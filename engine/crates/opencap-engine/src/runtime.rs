@@ -336,7 +336,7 @@ impl Poller {
             // RFC 0003: this node does nothing south or north until the pair says it is the active one
             self.active.store(false, std::sync::atomic::Ordering::SeqCst);
             let state_dir = PathBuf::from(&cfg.saf.dir);
-            let handle = crate::redundancy::start(&cfg.redundancy, &cfg.instance, &state_dir, FIRM_VERSION)
+            let handle = crate::redundancy::start(&cfg.redundancy, &cfg.mqtt, &cfg.instance, &state_dir, FIRM_VERSION)
                 .await
                 .map_err(|e| anyhow::anyhow!(e))?;
             let mut role = handle.role.clone();
@@ -348,8 +348,14 @@ impl Poller {
                     let Some(poller) = me.upgrade() else { return };
                     match info.role {
                         crate::redundancy::Role::Active => poller.set_active(true).await,
-                        crate::redundancy::Role::Standby | crate::redundancy::Role::Starting => {
+                        crate::redundancy::Role::Standby
+                        | crate::redundancy::Role::Starting
+                        | crate::redundancy::Role::Isolated => {
                             poller.set_active(false).await;
+                            // a planned hand-over waits for this before it gives the lease up
+                            if let Some(h) = lock(&poller.pair).as_ref() {
+                                h.deactivated();
+                            }
                         }
                     }
                     drop(poller);
@@ -1395,6 +1401,18 @@ impl Poller {
 
 #[async_trait]
 impl EngineView for Poller {
+    async fn redundancy_switchover(&self, who: &str) -> Result<Value, String> {
+        // the handle is cloned out of the lock: the call waits for the pair's answer
+        let (commands, status) = {
+            let g = lock(&self.pair);
+            let h = g.as_ref().ok_or("this node has no pair (redundancy.enabled is false)")?;
+            (h.commander(), h.status())
+        };
+        commands.switchover(who).await?;
+        Ok(json!({"ok": true, "from": status.role, "epoch": status.epoch,
+                  "note": "this node stops polling, then releases the lease; the peer takes over"}))
+    }
+
     fn redundancy(&self) -> Value {
         let cfg = rlock(&self.loaded).poller.redundancy.clone();
         match lock(&self.pair).as_ref().map(|h| h.status()) {

@@ -2580,6 +2580,7 @@ dependencies = [
  "opencap-streams",
  "opencap-testkit",
  "rand 0.9.5",
+ "rumqttc",
  "rusqlite",
  "rustls",
  "rustls-native-certs",

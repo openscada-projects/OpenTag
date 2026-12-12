@@ -276,6 +276,10 @@ pub trait EngineView: Send + Sync + 'static {
     fn alarms(&self) -> Result<Arc<opencap_alarms::Service>, String> {
         Err("alarms are not offered by this engine".into())
     }
+    /// `POST /api/v1/redundancy/switchover` (admin): hand the duty to the peer. `Err` says why not.
+    async fn redundancy_switchover(&self, _who: &str) -> Result<Value, String> {
+        Err("this node has no pair".into())
+    }
     /// `GET /api/v1/redundancy`: this node's place in its pair (RFC 0003): the role, the epoch, the peer, the counters.
     fn redundancy(&self) -> Value {
         json!({"enabled": false, "role": "active"})
@@ -831,6 +835,16 @@ async fn health_ready(State(st): St) -> Response {
 
 async fn about(State(st): St) -> Response {
     Json(st.view.about()).into_response()
+}
+
+/// `POST /api/v1/redundancy/switchover` (admin, as every POST): hand the duty to the peer.
+async fn redundancy_switchover(State(st): St, caller: Option<axum::Extension<Caller>>) -> Response {
+    let who = caller.map_or_else(|| UNKNOWN_WHO.to_string(), |axum::Extension(c)| c.who);
+    tracing::info!(who = %who, "pair.switchover_asked");
+    match st.view.redundancy_switchover(&who).await {
+        Ok(v) => Json(v).into_response(),
+        Err(why) => detail(StatusCode::CONFLICT, why),
+    }
 }
 
 /// `GET /api/v1/redundancy` (viewer): this node's place in its pair.
@@ -1461,6 +1475,7 @@ fn build(view: Arc<dyn EngineView>, auth: Auth, refusals: RefusalLog, opts: ApiO
         .route(live::PATH, get(v1_ws))
         .route("/api/v1/events", get(v1_events))
         .route("/api/v1/redundancy", get(redundancy_status))
+        .route("/api/v1/redundancy/switchover", axum::routing::post(redundancy_switchover))
         .route("/api/v1/drivers", get(v1_drivers))
         .route("/api/v1/drivers/{name}", get(v1_driver))
         .route("/api/v1/project/schema", get(v1_project_schema))

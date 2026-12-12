@@ -1446,6 +1446,12 @@
             "auto"
           ],
           "type": "string"
+        },
+        "give_back_after_s": {
+          "default": 300,
+          "maximum": 86400,
+          "minimum": 30,
+          "type": "integer"
         }
       },
       "title": "RedundancyCfg",

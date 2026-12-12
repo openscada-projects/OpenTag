@@ -56,6 +56,7 @@ rusqlite.workspace = true
 ureq.workspace = true
 rustls.workspace = true
 rustls-native-certs = "0.8"
+rumqttc.workspace = true
 hmac = "0.12"
 sha2 = "0.10"
 rand.workspace = true

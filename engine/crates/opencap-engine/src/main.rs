@@ -36,6 +36,7 @@ mod svcplan;
 mod systags;
 #[cfg(windows)]
 mod winsvc;
+mod witness;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -181,6 +182,22 @@ enum Cmd {
     /// Exit 0 when the engine's API answers 200 at `$OPENCAP_HEALTH_URL` (default
     /// `http://127.0.0.1:8080/health/live`): the container's HEALTHCHECK, no curl needed.
     Healthcheck,
+    /// The witness of a redundant pair (RFC 0003): holds the lease that decides which node is active. Run it on a third
+    /// machine; the two nodes name it in `redundancy.witness.host`.
+    Witness {
+        /// UDP address to listen on
+        #[arg(long, default_value = "0.0.0.0:4851")]
+        listen: String,
+        /// The pair this witness serves (`redundancy.pair` of the nodes)
+        #[arg(long)]
+        pair: String,
+        /// The environment variable that holds the pair's secret (the same as the nodes')
+        #[arg(long, default_value = "OPENCAP_PAIR_SECRET")]
+        secret_env: String,
+        /// Where the epoch is kept, so a restart never gives one out twice
+        #[arg(long, default_value = ".")]
+        state_dir: PathBuf,
+    },
     /// Print, as JSON, which of the drivers the config schema knows this build implements.
     /// The acceptance harness (tests/helpers/engine.py) skips suites for drivers not ported yet.
     Drivers,
@@ -880,6 +897,9 @@ fn main() {
                 cmd_field_check(opts, report.as_deref(), json.as_deref()).await
             }
             Cmd::Healthcheck => healthcheck::run(),
+            Cmd::Witness { listen, pair, secret_env, state_dir } => {
+                witness::serve(&listen, &pair, &secret_env, &state_dir).await.map(|()| 0).map_err(|e| anyhow::anyhow!(e))
+            }
             Cmd::Run { config, site } => {
                 #[cfg(unix)]
                 let ready = || sdnotify::notify("READY=1\nSTATUS=running");

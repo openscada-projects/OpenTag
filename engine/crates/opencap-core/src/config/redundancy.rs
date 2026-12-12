@@ -73,6 +73,13 @@ pub struct RedundancyCfg {
     pub witness: WitnessCfg,
     #[serde(default)]
     pub give_back: GiveBack,
+    /// `give_back: auto`: the primary asks for the duty back after it has stood by, ready, for this long.
+    #[serde(default = "d_give_back_after")]
+    pub give_back_after_s: i64,
+}
+
+fn d_give_back_after() -> i64 {
+    300
 }
 
 fn d_listen() -> String {
@@ -98,6 +105,7 @@ impl Default for RedundancyCfg {
             takeover_ms: d_takeover(),
             witness: WitnessCfg::default(),
             give_back: GiveBack::default(),
+            give_back_after_s: d_give_back_after(),
         }
     }
 }
@@ -154,18 +162,26 @@ impl RedundancyCfg {
                     return Err("redundancy.witness: kind none has no way to tell a dead peer from a cut network, so a cut can leave both nodes polling until it heals; set witness.i_accept_split_brain: true if the nodes are joined by a direct cable".into());
                 }
             }
-            WitnessKind::Mqtt | WitnessKind::Host => {
-                return Err(format!(
-                    "redundancy.witness.kind: {} is not built yet (RFC 0003 phase R2); use none with i_accept_split_brain for now",
-                    if self.witness.kind == WitnessKind::Mqtt { "mqtt" } else { "host" }
-                ));
+            WitnessKind::Host => {
+                let Some(h) = self.witness.host.as_deref() else {
+                    return Err("redundancy.witness.host: kind host needs the witness's host:port".into());
+                };
+                host_port("witness.host", h)?;
             }
+            // the broker both nodes use for MQTT (RFC 0003 §5): best effort, no stronger than the broker
+            WitnessKind::Mqtt => {}
         }
         if self.witness.kind != WitnessKind::Host && self.witness.host.is_some() {
             return Err("redundancy.witness.host: only for kind host".into());
         }
-        if self.give_back == GiveBack::Auto {
-            return Err("redundancy.give_back: auto is not built yet (RFC 0003 phase R2); manual is the default".into());
+        if self.give_back == GiveBack::Auto && self.witness.kind == WitnessKind::None {
+            return Err("redundancy.give_back: auto needs a witness (a hand-over releases the lease)".into());
+        }
+        if !(30..=86_400).contains(&self.give_back_after_s) {
+            return Err(format!(
+                "redundancy.give_back_after_s: {} is not between 30 and 86400",
+                self.give_back_after_s
+            ));
         }
         Ok(())
     }
@@ -206,9 +222,26 @@ mod tests {
         bad(&|c| c.heartbeat_ms = 10, "heartbeat_ms");
         bad(&|c| c.takeover_ms = 2000, "takeover_ms");
         bad(&|c| c.witness.i_accept_split_brain = false, "i_accept_split_brain");
-        bad(&|c| c.witness.kind = WitnessKind::Mqtt, "phase R2");
-        bad(&|c| c.witness.kind = WitnessKind::Host, "phase R2");
-        bad(&|c| c.give_back = GiveBack::Auto, "give_back");
+        let mut mqtt = ok();
+        mqtt.witness = WitnessCfg { kind: WitnessKind::Mqtt, host: None, i_accept_split_brain: false };
+        assert!(mqtt.validate().is_ok(), "the broker is the default witness");
+        mqtt.witness.host = Some("192.0.2.30:4851".into());
+        assert!(mqtt.validate().unwrap_err().contains("only for kind host"));
+        bad(&|c| c.witness.kind = WitnessKind::Host, "needs the witness");
+        bad(
+            &|c| {
+                c.witness.kind = WitnessKind::Host;
+                c.witness.host = Some("nowhere".into());
+            },
+            "witness.host",
+        );
+        bad(&|c| c.give_back = GiveBack::Auto, "needs a witness");
+        bad(&|c| c.give_back_after_s = 5, "give_back_after_s");
+        let mut host = ok();
+        host.witness =
+            WitnessCfg { kind: WitnessKind::Host, host: Some("192.0.2.30:4851".into()), i_accept_split_brain: false };
+        host.give_back = GiveBack::Auto;
+        assert!(host.validate().is_ok());
         // an unknown key is an error, and there is no field for the secret itself
         assert!(serde_json::from_value::<RedundancyCfg>(serde_json::json!({"secret": "x"})).is_err());
     }

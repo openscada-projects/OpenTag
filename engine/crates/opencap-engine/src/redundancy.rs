@@ -15,12 +15,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use hmac::{Hmac, Mac};
-use opencap_core::config::redundancy::{PairPriority, RedundancyCfg};
+use opencap_core::config::redundancy::{GiveBack, PairPriority, RedundancyCfg, WitnessKind};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use tokio::net::UdpSocket;
 use tokio::sync::watch;
 use tracing::{info, warn};
+
+use crate::witness::{Call, HostWitness, MqttWitness, Reply, Witness};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -29,6 +31,8 @@ pub enum Role {
     Starting,
     Active,
     Standby,
+    /// Neither sure it holds the lease nor sure the peer does: polls nothing, and keeps asking (RFC 0003 §4).
+    Isolated,
 }
 
 impl Role {
@@ -37,6 +41,7 @@ impl Role {
             Role::Starting => "starting",
             Role::Active => "active",
             Role::Standby => "standby",
+            Role::Isolated => "isolated",
         }
     }
 }
@@ -50,6 +55,10 @@ pub struct PeerSeen {
     pub epoch: u64,
     pub priority: PairPriority,
     pub ready: bool,
+    /// The peer can reach the witness (a lease machine only).
+    pub witness_ok: bool,
+    /// The peer is the primary and asks the active secondary to hand over (`give_back: auto`).
+    pub want_switch: bool,
 }
 
 /// A change of role and why.
@@ -76,6 +85,27 @@ pub struct Machine {
     started: Instant,
     /// When the role last changed (a standby that sees a standby waits a moment before the primary claims).
     since: Instant,
+    /// The lease machine (a witness): `None` for a pair that decides by heartbeat alone.
+    lease: Option<LeaseState>,
+}
+
+/// What a machine with a witness knows of the lease.
+#[derive(Debug, Clone)]
+struct LeaseState {
+    /// How long a lease lasts after a claim or a renewal at the witness.
+    ttl: Duration,
+    give_back_after: Option<Duration>,
+    /// When this node's lease was last claimed or renewed (the active node fences itself on this).
+    ok_at: Option<Instant>,
+    last_call: Option<Instant>,
+    witness_ok: bool,
+    witness_ok_since: Option<Instant>,
+    /// The last holder the witness named: node, epoch, and when its lease runs out by this node's clock.
+    holder: Option<(Option<String>, u64, Instant)>,
+    /// After a planned hand-over this node does not claim again before this time.
+    hold_off_until: Option<Instant>,
+    /// The primary has stood by, ready, beside an active secondary since this time.
+    giveback_since: Option<Instant>,
 }
 
 fn rank(p: PairPriority) -> u8 {
@@ -96,7 +126,25 @@ impl Machine {
             peer: None,
             started: now,
             since: now,
+            lease: None,
         }
+    }
+
+    /// A machine that decides with a witness: `ttl` is how long a lease lasts, `give_back_after` the time a primary
+    /// stands by before it asks the active secondary to hand over (`None`: never).
+    pub fn with_witness(mut self, ttl: Duration, give_back_after: Option<Duration>) -> Machine {
+        self.lease = Some(LeaseState {
+            ttl,
+            give_back_after,
+            ok_at: None,
+            last_call: None,
+            witness_ok: false,
+            witness_ok_since: None,
+            holder: None,
+            hold_off_until: None,
+            giveback_since: None,
+        });
+        self
     }
 
     pub fn role(&self) -> Role {
@@ -136,6 +184,9 @@ impl Machine {
     }
 
     fn evaluate(&mut self, now: Instant) -> Option<Change> {
+        if self.lease.is_some() {
+            return self.evaluate_lease(now);
+        }
         let hello = self.timing.heartbeat * 2;
         let takeover = self.timing.takeover;
         let primary = self.priority == PairPriority::Primary;
@@ -198,6 +249,206 @@ impl Machine {
                     _ => None,
                 }
             }
+            // a role of the lease machine; a pair without a witness never has it
+            Role::Isolated => None,
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------- the machine with a witness
+
+impl Machine {
+    fn lease(&self) -> &LeaseState {
+        self.lease.as_ref().expect("a machine with a witness")
+    }
+
+    fn lease_mut(&mut self) -> &mut LeaseState {
+        self.lease.as_mut().expect("a machine with a witness")
+    }
+
+    /// The active node stops polling this long after its last successful renewal: before the lease can run out at the
+    /// witness (two heartbeats of margin), so the successor never polls while this node still does.
+    pub fn fence_after(&self) -> Duration {
+        let l = self.lease();
+        l.ttl.saturating_sub(self.timing.heartbeat * 2).max(self.timing.heartbeat)
+    }
+
+    /// The holder the witness last named, and the epoch.
+    pub fn lease_holder(&self) -> Option<(Option<String>, u64)> {
+        self.lease.as_ref()?.holder.as_ref().map(|(h, e, _)| (h.clone(), *e))
+    }
+
+    pub fn witness_ok(&self) -> bool {
+        self.lease.as_ref().is_some_and(|l| l.witness_ok)
+    }
+
+    /// The primary asks the active secondary to hand over (sent in the heartbeat).
+    pub fn want_switch(&self, now: Instant) -> bool {
+        let Some(l) = &self.lease else { return false };
+        match (l.give_back_after, l.giveback_since) {
+            (Some(after), Some(since)) => self.role == Role::Standby && now.duration_since(since) >= after,
+            _ => false,
+        }
+    }
+
+    fn peer_alive(&self, now: Instant) -> Option<&PeerSeen> {
+        self.peer.as_ref().filter(|p| now.duration_since(p.at) < self.timing.takeover)
+    }
+
+    fn set_witness(&mut self, now: Instant, ok: bool) {
+        let l = self.lease_mut();
+        if ok && !l.witness_ok {
+            l.witness_ok_since = Some(now);
+        }
+        if !ok {
+            l.witness_ok_since = None;
+        }
+        l.witness_ok = ok;
+    }
+
+    /// Time passes, a heartbeat arrives: the rules that need no answer from the witness.
+    fn evaluate_lease(&mut self, now: Instant) -> Option<Change> {
+        // give-back bookkeeping: a primary that stands by, ready, beside an active secondary
+        let beside_secondary = self.priority == PairPriority::Primary
+            && self.role == Role::Standby
+            && self.peer_alive(now).is_some_and(|p| p.role == Role::Active && p.ready);
+        {
+            let l = self.lease_mut();
+            if beside_secondary {
+                l.giveback_since.get_or_insert(now);
+            } else {
+                l.giveback_since = None;
+            }
+        }
+        match self.role {
+            Role::Active => {
+                // fencing by epoch, as without a witness: a peer that is active at a higher epoch wins
+                if let Some(p) = self.peer_alive(now).cloned() {
+                    if p.role == Role::Active && self.peer_beats_me(&p) {
+                        return self.become_role(Role::Standby, p.epoch, "peer_has_higher_epoch", now);
+                    }
+                    // the primary asks the secondary to hand over
+                    let l = self.lease();
+                    if p.want_switch
+                        && p.priority == PairPriority::Primary
+                        && self.priority == PairPriority::Secondary
+                        && l.give_back_after.is_some()
+                    {
+                        return self.yield_now(now, "giveback");
+                    }
+                }
+                // the lease: not renewed for `fence_after` means the witness may give it to the peer soon
+                let stale = self.lease().ok_at.is_none_or(|t| now.duration_since(t) >= self.fence_after());
+                if stale {
+                    // the witness is down for both: nobody can claim, and the peer says so; keep polling
+                    let both_blind = self.peer_alive(now).is_some_and(|p| !p.witness_ok) && !self.witness_ok();
+                    if !both_blind {
+                        return self.become_role(Role::Isolated, self.epoch, "lease_unrenewed", now);
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// A planned hand-over: stop being active and do not claim again for a while. The caller releases the lease once
+    /// the node has stopped polling.
+    pub fn yield_now(&mut self, now: Instant, reason: &'static str) -> Option<Change> {
+        if self.role != Role::Active || self.lease.is_none() {
+            return None;
+        }
+        let hold = self.timing.takeover * 3;
+        self.lease_mut().hold_off_until = Some(now + hold);
+        self.become_role(Role::Standby, self.epoch, reason, now)
+    }
+
+    /// What to ask the witness now, if anything (each call at most once a heartbeat).
+    pub fn next_call(&mut self, now: Instant) -> Option<Call> {
+        self.lease.as_ref()?;
+        let due = self.lease().last_call.is_none_or(|t| now.duration_since(t) >= self.timing.heartbeat);
+        if !due {
+            return None;
+        }
+        let hello = self.timing.heartbeat * 2;
+        let primary = self.priority == PairPriority::Primary;
+        let call = match self.role {
+            Role::Active => Some(Call::Renew),
+            Role::Starting => {
+                // the primary goes first when both start together; a node whose peer already holds the lease learns it
+                // from the answer
+                if primary || now.duration_since(self.started) >= hello {
+                    Some(Call::Claim)
+                } else {
+                    Some(Call::Read)
+                }
+            }
+            Role::Standby | Role::Isolated => {
+                let l = self.lease();
+                let free = l.holder.as_ref().is_some_and(|(_, _, until)| now >= *until);
+                let held_off = l.hold_off_until.is_some_and(|t| now < t);
+                // after the witness was out of reach, wait two heartbeats: the active may be renewing after all
+                let settled = l.witness_ok_since.is_some_and(|t| now.duration_since(t) >= hello);
+                let peer_active = self.peer_alive(now).is_some_and(|p| p.role == Role::Active);
+                if free && settled && !held_off && !peer_active {
+                    Some(Call::Claim)
+                } else {
+                    Some(Call::Read)
+                }
+            }
+        };
+        self.lease_mut().last_call = Some(now);
+        call
+    }
+
+    /// What the witness answered to `call`.
+    pub fn on_reply(&mut self, now: Instant, call: Call, reply: &Reply) -> Option<Change> {
+        match reply {
+            Reply::Unreachable { .. } => {
+                self.set_witness(now, false);
+                // an active node's silence is judged by `evaluate_lease` against its last renewal
+                self.evaluate_lease(now)
+            }
+            Reply::Granted { epoch, .. } => {
+                self.set_witness(now, true);
+                match call {
+                    Call::Release => None,
+                    _ => {
+                        self.lease_mut().ok_at = Some(now);
+                        self.lease_mut().holder = None;
+                        if self.role == Role::Active {
+                            None
+                        } else {
+                            let reason = if self.role == Role::Starting { "claimed" } else { "takeover" };
+                            self.become_role(Role::Active, *epoch, reason, now)
+                        }
+                    }
+                }
+            }
+            Reply::Held { holder, epoch, remaining_ms } => {
+                self.set_witness(now, true);
+                let until = now + Duration::from_millis(*remaining_ms);
+                self.lease_mut().holder = Some((holder.clone(), *epoch, until));
+                let mine = holder.as_deref() == Some(self.node.as_str());
+                match (self.role, mine) {
+                    // the lease went to the peer: stand by at its epoch (a renewal refused, or a claim refused)
+                    (Role::Active, false) if call == Call::Renew => {
+                        self.become_role(Role::Standby, (*epoch).max(self.epoch), "lease_lost", now)
+                    }
+                    (Role::Starting | Role::Isolated, false) if holder.is_some() => {
+                        self.become_role(Role::Standby, (*epoch).max(self.epoch), "peer_holds_lease", now)
+                    }
+                    // a node that was isolated and finds the lease free is not blind any more: it stays isolated
+                    // until it claims
+                    (Role::Starting, false) if holder.is_none() => None,
+                    _ => {
+                        if *epoch > self.epoch && self.role != Role::Active {
+                            self.epoch = *epoch;
+                        }
+                        None
+                    }
+                }
+            }
         }
     }
 }
@@ -220,6 +471,12 @@ pub struct Wire {
     pub priority: PairPriority,
     pub ready: bool,
     pub version: String,
+    /// This node reaches the witness (only a pair with a witness sets it).
+    #[serde(default)]
+    pub witness_ok: bool,
+    /// The primary asks the active secondary to hand over (`give_back: auto`).
+    #[serde(default)]
+    pub want_switch: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -270,6 +527,10 @@ pub struct Status {
     pub peer_epoch: Option<u64>,
     pub peer_silent_for_ms: Option<u64>,
     pub peer_up: bool,
+    pub witness: &'static str,
+    /// The witness answered its last call (always false without one).
+    pub witness_ok: bool,
+    pub lease_holder: Option<String>,
     pub sent: u64,
     pub received: u64,
     pub rejected_bad_mac: u64,
@@ -277,6 +538,7 @@ pub struct Status {
     pub rejected_replayed: u64,
     pub takeovers: u64,
     pub demotions: u64,
+    pub switchovers: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -285,9 +547,16 @@ pub struct RoleInfo {
     pub epoch: u64,
 }
 
+/// What an operator can ask of the pair.
+enum Command {
+    Switchover { who: String, reply: tokio::sync::oneshot::Sender<Result<(), String>> },
+}
+
 pub struct Handle {
     pub role: watch::Receiver<RoleInfo>,
     status: Arc<Mutex<Status>>,
+    commands: tokio::sync::mpsc::Sender<Command>,
+    deactivated: Arc<tokio::sync::Notify>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -298,6 +567,34 @@ impl Handle {
 
     pub fn stop(&self) {
         self.task.abort();
+    }
+
+    /// The node has stopped polling and every north agent after it was told to stand by: a planned hand-over may now
+    /// release the lease.
+    pub fn deactivated(&self) {
+        self.deactivated.notify_one();
+    }
+
+    /// A handle to send commands with, that does not hold the pair's lock while it waits.
+    pub fn commander(&self) -> Commander {
+        Commander { commands: self.commands.clone() }
+    }
+}
+
+#[derive(Clone)]
+pub struct Commander {
+    commands: tokio::sync::mpsc::Sender<Command>,
+}
+
+impl Commander {
+    /// Hand the duty to the peer (a planned switchover): this node stops polling, then gives the lease up.
+    pub async fn switchover(&self, who: &str) -> Result<(), String> {
+        let (reply, rx) = tokio::sync::oneshot::channel();
+        self.commands
+            .send(Command::Switchover { who: who.to_string(), reply })
+            .await
+            .map_err(|_| "the pair is not running".to_string())?;
+        rx.await.map_err(|_| "the pair is not running".to_string())?
     }
 }
 
@@ -329,7 +626,13 @@ fn node_ready() -> bool {
 }
 
 /// Bind the redundancy port and run the pair. `state_dir` keeps the epoch.
-pub async fn start(cfg: &RedundancyCfg, node: &str, state_dir: &Path, version: &str) -> Result<Handle, String> {
+pub async fn start(
+    cfg: &RedundancyCfg,
+    mqtt: &opencap_core::config::MqttCfg,
+    node: &str,
+    state_dir: &Path,
+    version: &str,
+) -> Result<Handle, String> {
     let secret = std::env::var(&cfg.secret_env)
         .ok()
         .filter(|s| !s.is_empty())
@@ -344,16 +647,38 @@ pub async fn start(cfg: &RedundancyCfg, node: &str, state_dir: &Path, version: &
         heartbeat: Duration::from_millis(cfg.heartbeat_ms as u64),
         takeover: Duration::from_millis(cfg.takeover_ms as u64),
     };
+    let witness: Option<Arc<dyn Witness>> = match cfg.witness.kind {
+        WitnessKind::None => None,
+        WitnessKind::Host => {
+            let spec = cfg.witness.host.as_deref().unwrap_or_default();
+            Some(Arc::new(HostWitness::new(spec, &cfg.pair, node, secret.clone(), timing.heartbeat).await?))
+        }
+        WitnessKind::Mqtt => {
+            Some(Arc::new(MqttWitness::new(mqtt, &cfg.pair, node, timing.heartbeat)?) as Arc<dyn Witness>)
+        }
+    };
     let file = epoch_file(state_dir, &cfg.pair);
     let epoch0 = read_epoch(&file);
     let now = Instant::now();
     let mut machine = Machine::new(node, cfg.priority, timing, epoch0, now);
-    let status = Arc::new(Mutex::new(Status { epoch: epoch0, ..Default::default() }));
+    if witness.is_some() {
+        let give_back = (cfg.give_back == GiveBack::Auto).then(|| Duration::from_secs(cfg.give_back_after_s as u64));
+        machine = machine.with_witness(timing.takeover, give_back);
+    }
+    let witness_name = match cfg.witness.kind {
+        WitnessKind::None => "none",
+        WitnessKind::Host => "host",
+        WitnessKind::Mqtt => "mqtt",
+    };
+    let status = Arc::new(Mutex::new(Status { epoch: epoch0, witness: witness_name, ..Default::default() }));
     let (tx, rx) = watch::channel(RoleInfo { role: Role::Starting, epoch: epoch0 });
+    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<Command>(4);
+    let deactivated = Arc::new(tokio::sync::Notify::new());
     let (pair, node, version, peer_spec) = (cfg.pair.clone(), node.to_string(), version.to_string(), cfg.peer.clone());
     let priority = cfg.priority;
     let boot: u64 = rand::random();
     let st = status.clone();
+    let done = deactivated.clone();
     let task = tokio::spawn(async move {
         let mut seq = 0u64;
         let mut last_seen: Option<(u64, u64)> = None; // (boot, seq) of the peer
@@ -362,6 +687,10 @@ pub async fn start(cfg: &RedundancyCfg, node: &str, state_dir: &Path, version: &
         let mut next_beat = Instant::now();
         let mut role_since = Instant::now();
         let step = (timing.heartbeat / 4).max(Duration::from_millis(25));
+        let (reply_tx, mut reply_rx) = tokio::sync::mpsc::channel::<(Call, Reply)>(4);
+        let mut in_flight = false;
+        // after a planned hand-over: release the lease once the node has stopped polling (or after a while)
+        let mut release: Option<(u64, Instant)> = None;
         loop {
             let mut change = None;
             let now = Instant::now();
@@ -378,6 +707,8 @@ pub async fn start(cfg: &RedundancyCfg, node: &str, state_dir: &Path, version: &
                     priority,
                     ready: node_ready(),
                     version: version.clone(),
+                    witness_ok: machine.witness_ok(),
+                    want_switch: machine.want_switch(now),
                 };
                 match socket.send_to(&wire.encode(&secret), peer_addr).await {
                     Ok(_) => st.lock().unwrap_or_else(|e| e.into_inner()).sent += 1,
@@ -391,50 +722,111 @@ pub async fn start(cfg: &RedundancyCfg, node: &str, state_dir: &Path, version: &
                 }
                 next_beat = now + timing.heartbeat;
             }
-            match tokio::time::timeout(step, socket.recv_from(&mut buf)).await {
-                Ok(Ok((n, from))) => match Wire::decode(&buf[..n], &secret) {
-                    Err(WireError::BadMac) => {
-                        st.lock().unwrap_or_else(|e| e.into_inner()).rejected_bad_mac += 1;
-                        warn!(from = %from, "pair.bad_mac");
+            // the witness is asked on a task of its own: a witness that does not answer must not stop the heartbeat
+            if let (Some(w), false) = (&witness, in_flight) {
+                if let Some(call) = machine.next_call(Instant::now()) {
+                    in_flight = true;
+                    let (w, out, epoch, ttl) = (w.clone(), reply_tx.clone(), machine.epoch(), timing.takeover);
+                    tokio::spawn(async move {
+                        let reply = w.call(call, epoch, ttl).await;
+                        let _ = out.send((call, reply)).await;
+                    });
+                }
+            }
+            tokio::select! {
+                got = tokio::time::timeout(step, socket.recv_from(&mut buf)) => match got {
+                    Ok(Ok((n, from))) => match Wire::decode(&buf[..n], &secret) {
+                        Err(WireError::BadMac) => {
+                            st.lock().unwrap_or_else(|e| e.into_inner()).rejected_bad_mac += 1;
+                            warn!(from = %from, "pair.bad_mac");
+                        }
+                        Err(WireError::Malformed) => {
+                            st.lock().unwrap_or_else(|e| e.into_inner()).rejected_bad_mac += 1;
+                        }
+                        Ok(w) if w.pair != pair || w.node == node => {
+                            st.lock().unwrap_or_else(|e| e.into_inner()).rejected_other_pair += 1;
+                        }
+                        Ok(w) if w.v != 1 => {
+                            warn!(version = w.v, "pair.version_mismatch");
+                        }
+                        Ok(w) => {
+                            let replayed = last_seen.is_some_and(|(b, s)| b == w.boot && w.seq <= s);
+                            if replayed {
+                                st.lock().unwrap_or_else(|e| e.into_inner()).rejected_replayed += 1;
+                            } else {
+                                last_seen = Some((w.boot, w.seq));
+                                st.lock().unwrap_or_else(|e| e.into_inner()).received += 1;
+                                change = machine.on_peer(
+                                    Instant::now(),
+                                    PeerSeen {
+                                        at: Instant::now(),
+                                        node: w.node,
+                                        role: w.role,
+                                        epoch: w.epoch,
+                                        priority: w.priority,
+                                        ready: w.ready,
+                                        witness_ok: w.witness_ok,
+                                        want_switch: w.want_switch,
+                                    },
+                                );
+                            }
+                        }
+                    },
+                    Ok(Err(e)) => {
+                        warn!(error = %e, "pair.receive_failed");
+                        tokio::time::sleep(step).await;
                     }
-                    Err(WireError::Malformed) => {
-                        st.lock().unwrap_or_else(|e| e.into_inner()).rejected_bad_mac += 1;
-                    }
-                    Ok(w) if w.pair != pair || w.node == node => {
-                        st.lock().unwrap_or_else(|e| e.into_inner()).rejected_other_pair += 1;
-                    }
-                    Ok(w) if w.v != 1 => {
-                        warn!(version = w.v, "pair.version_mismatch");
-                    }
-                    Ok(w) => {
-                        let replayed = last_seen.is_some_and(|(b, s)| b == w.boot && w.seq <= s);
-                        if replayed {
-                            st.lock().unwrap_or_else(|e| e.into_inner()).rejected_replayed += 1;
-                        } else {
-                            last_seen = Some((w.boot, w.seq));
-                            st.lock().unwrap_or_else(|e| e.into_inner()).received += 1;
-                            change = machine.on_peer(
-                                Instant::now(),
-                                PeerSeen {
-                                    at: Instant::now(),
-                                    node: w.node,
-                                    role: w.role,
-                                    epoch: w.epoch,
-                                    priority: w.priority,
-                                    ready: w.ready,
-                                },
-                            );
+                    Err(_) => {}
+                },
+                Some((call, reply)) = reply_rx.recv() => {
+                    in_flight = false;
+                    if let Reply::Unreachable { why } = &reply {
+                        if machine.witness_ok() {
+                            warn!(why = %why, "pair.witness_unreachable");
                         }
                     }
-                },
-                Ok(Err(e)) => {
-                    warn!(error = %e, "pair.receive_failed");
-                    tokio::time::sleep(step).await;
+                    change = machine.on_reply(Instant::now(), call, &reply);
                 }
-                Err(_) => {}
+                Some(cmd) = cmd_rx.recv() => match cmd {
+                    Command::Switchover { who, reply } => {
+                        let now = Instant::now();
+                        let answer = if witness.is_none() {
+                            Err("a switchover needs a witness (witness.kind host or mqtt)".to_string())
+                        } else if machine.role() != Role::Active {
+                            Err(format!("this node is {}, not active: ask the active node", machine.role().as_str()))
+                        } else if !machine.peer().is_some_and(|p| now.duration_since(p.at) < timing.takeover && p.ready) {
+                            Err("the peer is not up and ready to take over".to_string())
+                        } else {
+                            change = machine.yield_now(now, "switchover");
+                            info!(who = %who, "pair.switchover_requested");
+                            Ok(())
+                        };
+                        let _ = reply.send(answer);
+                    }
+                },
+                () = done.notified() => {
+                    // the node has stopped polling: hand the lease over
+                    if let (Some((epoch, _)), Some(w)) = (release.take(), &witness) {
+                        let w = w.clone();
+                        tokio::spawn(async move {
+                            let _ = w.call(Call::Release, epoch, timing.takeover).await;
+                        });
+                    }
+                }
             }
             if change.is_none() {
                 change = machine.tick(Instant::now());
+            }
+            if let Some((_, deadline)) = release {
+                // the node did not say it stopped: release anyway, the peer must not wait for ever
+                if Instant::now() >= deadline {
+                    if let (Some((epoch, _)), Some(w)) = (release.take(), &witness) {
+                        let w = w.clone();
+                        tokio::spawn(async move {
+                            let _ = w.call(Call::Release, epoch, timing.takeover).await;
+                        });
+                    }
+                }
             }
             let now = Instant::now();
             if let Some(c) = &change {
@@ -442,18 +834,24 @@ pub async fn start(cfg: &RedundancyCfg, node: &str, state_dir: &Path, version: &
                 if c.role == Role::Active {
                     write_epoch(&file, c.epoch);
                 }
+                if matches!(c.reason, "switchover" | "giveback") {
+                    release = Some((c.epoch, now + Duration::from_secs(15)));
+                }
                 {
                     let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
                     match (c.role, c.reason) {
                         (Role::Active, _) => s.takeovers += 1,
-                        (Role::Standby, "peer_has_higher_epoch") => s.demotions += 1,
+                        (Role::Standby, "peer_has_higher_epoch" | "lease_lost") => s.demotions += 1,
+                        (Role::Standby, "switchover" | "giveback") => s.switchovers += 1,
                         _ => {}
                     }
                     s.reason = c.reason.to_string();
                 }
                 let event = match (c.role, c.reason) {
                     (Role::Active, _) => "pair.takeover",
-                    (Role::Standby, "peer_has_higher_epoch") => "pair.demoted",
+                    (Role::Isolated, _) => "pair.isolated",
+                    (Role::Standby, "peer_has_higher_epoch" | "lease_lost") => "pair.demoted",
+                    (Role::Standby, "switchover" | "giveback") => "pair.switchover",
                     _ => "pair.standby",
                 };
                 info!(role = c.role.as_str(), epoch = c.epoch, reason = c.reason, event, "pair.role_changed");
@@ -465,6 +863,8 @@ pub async fn start(cfg: &RedundancyCfg, node: &str, state_dir: &Path, version: &
             s.role = Some(machine.role());
             s.epoch = machine.epoch();
             s.since_ms = now.duration_since(role_since).as_millis() as u64;
+            s.witness_ok = machine.witness_ok();
+            s.lease_holder = machine.lease_holder().and_then(|(h, _)| h);
             if let Some(p) = machine.peer() {
                 let silent = now.duration_since(p.at);
                 s.peer_node = Some(p.node.clone());
@@ -475,11 +875,11 @@ pub async fn start(cfg: &RedundancyCfg, node: &str, state_dir: &Path, version: &
             }
         }
     });
-    info!(pair = %cfg.pair, priority = ?cfg.priority, listen = %cfg.listen, peer = %cfg.peer, "pair.started");
-    if cfg.witness.i_accept_split_brain {
+    info!(pair = %cfg.pair, priority = ?cfg.priority, listen = %cfg.listen, peer = %cfg.peer, witness = witness_name, "pair.started");
+    if cfg.witness.kind == WitnessKind::None && cfg.witness.i_accept_split_brain {
         warn!(pair = %cfg.pair, "pair.no_witness: a cut between the nodes can leave both of them polling until it heals");
     }
-    Ok(Handle { role: rx, status, task })
+    Ok(Handle { role: rx, status, commands: cmd_tx, deactivated, task })
 }
 
 async fn resolve(spec: &str) -> Result<SocketAddr, String> {
@@ -506,7 +906,16 @@ mod tests {
     }
 
     fn peer(c: &Clock, s: f64, node: &str, role: Role, epoch: u64, priority: PairPriority) -> PeerSeen {
-        PeerSeen { at: c.at(s), node: node.into(), role, epoch, priority, ready: true }
+        PeerSeen {
+            at: c.at(s),
+            node: node.into(),
+            role,
+            epoch,
+            priority,
+            ready: true,
+            witness_ok: false,
+            want_switch: false,
+        }
     }
 
     fn primary(c: &Clock) -> Machine {
@@ -651,6 +1060,241 @@ mod tests {
         }
     }
 
+    // ---- the machine with a witness
+
+    fn lease(c: &Clock, node: &str, prio: PairPriority) -> Machine {
+        Machine::new(node, prio, timing(), 0, c.at(0.0))
+            .with_witness(Duration::from_secs(6), Some(Duration::from_secs(300)))
+    }
+
+    fn held(holder: &str, epoch: u64, remaining_ms: u64) -> Reply {
+        Reply::Held { holder: Some(holder.into()), epoch, remaining_ms }
+    }
+
+    fn granted(epoch: u64) -> Reply {
+        Reply::Granted { epoch, ttl_left_ms: 6000 }
+    }
+
+    fn down() -> Reply {
+        Reply::Unreachable { why: "no answer".into() }
+    }
+
+    /// An active node whose lease was just granted at epoch 1.
+    fn active_a(c: &Clock) -> Machine {
+        let mut a = lease(c, "a", PairPriority::Primary);
+        assert_eq!(a.next_call(c.at(0.0)), Some(Call::Claim));
+        assert_eq!(
+            a.on_reply(c.at(0.0), Call::Claim, &granted(1)),
+            Some(Change { role: Role::Active, epoch: 1, reason: "claimed" })
+        );
+        a
+    }
+
+    #[test]
+    fn the_primary_claims_at_once_and_the_secondary_reads_first_then_learns_who_holds_the_lease() {
+        let c = Clock(Instant::now());
+        let _a = active_a(&c);
+        let mut b = lease(&c, "b", PairPriority::Secondary);
+        assert_eq!(b.next_call(c.at(0.0)), Some(Call::Read), "the primary goes first");
+        assert_eq!(b.next_call(c.at(0.5)), None, "one call a heartbeat");
+        assert_eq!(b.next_call(c.at(1.0)), Some(Call::Read));
+        assert_eq!(b.next_call(c.at(2.0)), Some(Call::Claim), "after two heartbeats the secondary may claim too");
+        assert_eq!(
+            b.on_reply(c.at(2.0), Call::Claim, &held("a", 1, 4000)),
+            Some(Change { role: Role::Standby, epoch: 1, reason: "peer_holds_lease" })
+        );
+        assert_eq!(b.lease_holder(), Some((Some("a".into()), 1)));
+    }
+
+    #[test]
+    fn an_unreachable_witness_keeps_a_starting_node_waiting() {
+        let c = Clock(Instant::now());
+        let mut a = lease(&c, "a", PairPriority::Primary);
+        for t in 0..10 {
+            let t = f64::from(t);
+            if a.next_call(c.at(t)).is_some() {
+                assert_eq!(a.on_reply(c.at(t), Call::Claim, &down()), None);
+            }
+            assert_eq!(a.tick(c.at(t)), None);
+        }
+        assert_eq!(a.role(), Role::Starting, "no lease, no polling");
+        assert!(!a.witness_ok());
+    }
+
+    #[test]
+    fn the_active_renews_every_heartbeat_and_stops_polling_before_its_lease_can_run_out() {
+        let c = Clock(Instant::now());
+        let mut a = active_a(&c);
+        assert_eq!(a.fence_after(), Duration::from_secs(4), "ttl 6 s less two heartbeats");
+        for t in 1..=3 {
+            let t = f64::from(t);
+            assert_eq!(a.next_call(c.at(t)), Some(Call::Renew));
+            assert_eq!(a.on_reply(c.at(t), Call::Renew, &granted(1)), None);
+        }
+        // the witness goes away at t=3 (last renewal)
+        for t in [4.0, 5.0, 6.0] {
+            assert_eq!(a.next_call(c.at(t)), Some(Call::Renew));
+            assert_eq!(a.on_reply(c.at(t), Call::Renew, &down()), None, "t={t}: inside the lease");
+        }
+        assert_eq!(a.tick(c.at(6.9)), None, "6.9: 3.9 s since the last renewal");
+        assert_eq!(a.next_call(c.at(7.0)), Some(Call::Renew));
+        assert_eq!(
+            a.on_reply(c.at(7.0), Call::Renew, &down()),
+            Some(Change { role: Role::Isolated, epoch: 1, reason: "lease_unrenewed" }),
+            "four seconds after the last renewal: before the witness lets the peer claim (six)"
+        );
+    }
+
+    #[test]
+    fn a_witness_that_is_down_for_both_nodes_does_not_stop_the_active_one() {
+        let c = Clock(Instant::now());
+        let mut a = active_a(&c);
+        // the standby says it cannot reach the witness either
+        let mut p = peer(&c, 3.0, "b", Role::Standby, 1, PairPriority::Secondary);
+        p.witness_ok = false;
+        a.on_peer(c.at(3.0), p);
+        for t in 1..=20 {
+            let t = f64::from(t);
+            // each heartbeat: the witness does not answer, and the standby says it cannot reach it either
+            a.next_call(c.at(t));
+            a.on_reply(c.at(t), Call::Renew, &down());
+            let mut p = peer(&c, t, "b", Role::Standby, 1, PairPriority::Secondary);
+            p.witness_ok = false;
+            assert_eq!(a.on_peer(c.at(t), p), None, "t={t}");
+        }
+        assert_eq!(a.role(), Role::Active);
+        // but when the standby can reach the witness and this node cannot, this node must stop
+        let mut p = peer(&c, 21.0, "b", Role::Standby, 1, PairPriority::Secondary);
+        p.witness_ok = true;
+        assert_eq!(
+            a.on_peer(c.at(21.0), p),
+            Some(Change { role: Role::Isolated, epoch: 1, reason: "lease_unrenewed" })
+        );
+    }
+
+    #[test]
+    fn a_renewal_that_names_another_holder_makes_the_node_stand_by_at_once() {
+        let c = Clock(Instant::now());
+        let mut a = active_a(&c);
+        a.next_call(c.at(1.0));
+        assert_eq!(
+            a.on_reply(c.at(1.0), Call::Renew, &held("b", 2, 5000)),
+            Some(Change { role: Role::Standby, epoch: 2, reason: "lease_lost" })
+        );
+    }
+
+    #[test]
+    fn a_standby_claims_only_when_the_lease_is_free_the_peer_is_not_active_and_the_witness_has_been_back_a_while() {
+        let c = Clock(Instant::now());
+        let mut b = lease(&c, "b", PairPriority::Secondary);
+        b.next_call(c.at(0.0));
+        b.on_reply(c.at(0.0), Call::Read, &held("a", 1, 3000)); // a holds it until t=3
+                                                                // the holder's lease is still running: only reads
+        assert_eq!(b.role(), Role::Standby);
+        assert_eq!(b.next_call(c.at(1.0)), Some(Call::Read));
+        b.on_reply(c.at(1.0), Call::Read, &held("a", 1, 2000));
+        // a's lease ran out (t=3) but its heartbeat says it is active: no claim
+        b.on_peer(c.at(3.5), peer(&c, 3.5, "a", Role::Active, 1, PairPriority::Primary));
+        assert_eq!(b.next_call(c.at(4.0)), Some(Call::Read));
+        b.on_reply(c.at(4.0), Call::Read, &held("a", 1, 0));
+        // a goes quiet; once the peer is silent for a takeover time the claim is allowed
+        assert_eq!(b.next_call(c.at(5.0)), Some(Call::Read), "a's last heartbeat is only 1.5 s old");
+        b.on_reply(c.at(5.0), Call::Read, &held("a", 1, 0));
+        assert_eq!(b.next_call(c.at(10.0)), Some(Call::Claim));
+        assert_eq!(
+            b.on_reply(c.at(10.0), Call::Claim, &granted(2)),
+            Some(Change { role: Role::Active, epoch: 2, reason: "takeover" })
+        );
+    }
+
+    #[test]
+    fn after_the_witness_was_out_of_reach_a_standby_waits_two_heartbeats_before_it_claims() {
+        let c = Clock(Instant::now());
+        let mut b = lease(&c, "b", PairPriority::Secondary);
+        b.next_call(c.at(0.0));
+        b.on_reply(c.at(0.0), Call::Read, &held("a", 1, 100));
+        b.next_call(c.at(1.0));
+        b.on_reply(c.at(1.0), Call::Read, &down());
+        // the witness answers again, and the lease is free; the active may be renewing in this very moment
+        b.next_call(c.at(20.0));
+        b.on_reply(c.at(20.0), Call::Read, &Reply::Held { holder: None, epoch: 1, remaining_ms: 0 });
+        assert_eq!(b.next_call(c.at(21.0)), Some(Call::Read), "one heartbeat after it came back: not yet");
+        b.on_reply(c.at(21.0), Call::Read, &Reply::Held { holder: None, epoch: 1, remaining_ms: 0 });
+        assert_eq!(b.next_call(c.at(22.0)), Some(Call::Claim), "two heartbeats after: now");
+    }
+
+    #[test]
+    fn a_planned_hand_over_stops_the_node_and_it_does_not_claim_the_lease_back() {
+        let c = Clock(Instant::now());
+        let mut a = active_a(&c);
+        a.on_peer(c.at(1.0), peer(&c, 1.0, "b", Role::Standby, 1, PairPriority::Secondary));
+        assert_eq!(
+            a.yield_now(c.at(1.0), "switchover"),
+            Some(Change { role: Role::Standby, epoch: 1, reason: "switchover" })
+        );
+        // the lease is released; a reads that it is free but is held off for three takeover times
+        a.next_call(c.at(2.0));
+        a.on_reply(c.at(2.0), Call::Read, &Reply::Held { holder: None, epoch: 1, remaining_ms: 0 });
+        for t in [3.0, 4.0, 10.0, 18.0] {
+            assert_eq!(a.next_call(c.at(t)), Some(Call::Read), "t={t}: held off");
+            a.on_reply(c.at(t), Call::Read, &Reply::Held { holder: None, epoch: 1, remaining_ms: 0 });
+        }
+        assert_eq!(a.next_call(c.at(20.0)), Some(Call::Claim), "after 18 s from the hand-over");
+        // only an active node can hand over
+        let mut b = lease(&c, "b", PairPriority::Secondary);
+        assert_eq!(b.yield_now(c.at(1.0), "switchover"), None);
+    }
+
+    #[test]
+    fn the_primary_asks_for_the_duty_back_after_a_while_and_the_active_secondary_hands_over() {
+        let c = Clock(Instant::now());
+        // the primary stands by beside an active, ready secondary
+        let mut a = lease(&c, "a", PairPriority::Primary);
+        a.next_call(c.at(0.0));
+        a.on_reply(c.at(0.0), Call::Read, &held("b", 3, 5000));
+        assert_eq!(a.role(), Role::Standby);
+        a.on_peer(c.at(0.5), peer(&c, 0.5, "b", Role::Active, 3, PairPriority::Secondary));
+        assert!(!a.want_switch(c.at(100.0)));
+        for t in 1..300 {
+            let t = f64::from(t);
+            a.on_peer(c.at(t), peer(&c, t, "b", Role::Active, 3, PairPriority::Secondary));
+        }
+        assert!(!a.want_switch(c.at(299.0)), "not yet five minutes since the first heartbeat");
+        a.on_peer(c.at(301.0), peer(&c, 301.0, "b", Role::Active, 3, PairPriority::Secondary));
+        assert!(a.want_switch(c.at(301.0)), "five minutes ready beside the active secondary");
+        // the secondary, active, sees the request and hands over
+        let mut b = lease(&c, "b", PairPriority::Secondary);
+        b.next_call(c.at(0.0));
+        b.on_reply(c.at(0.0), Call::Read, &Reply::Held { holder: None, epoch: 2, remaining_ms: 0 });
+        b.next_call(c.at(2.0));
+        b.on_reply(c.at(2.0), Call::Claim, &granted(3));
+        let mut ask = peer(&c, 302.0, "a", Role::Standby, 3, PairPriority::Primary);
+        ask.want_switch = true;
+        assert_eq!(b.on_peer(c.at(302.0), ask), Some(Change { role: Role::Standby, epoch: 3, reason: "giveback" }));
+        // the primary does not ask a secondary that is not active, or without give_back
+        let mut p =
+            Machine::new("a", PairPriority::Primary, timing(), 0, c.at(0.0)).with_witness(Duration::from_secs(6), None);
+        p.next_call(c.at(0.0));
+        p.on_reply(c.at(0.0), Call::Read, &held("b", 3, 5000));
+        for t in 1..400 {
+            let t = f64::from(t);
+            p.on_peer(c.at(t), peer(&c, t, "b", Role::Active, 3, PairPriority::Secondary));
+        }
+        assert!(!p.want_switch(c.at(400.0)), "give_back manual");
+    }
+
+    #[test]
+    fn two_actives_after_a_witness_outage_settle_by_epoch_as_well() {
+        let c = Clock(Instant::now());
+        let mut a = active_a(&c);
+        let mut p = peer(&c, 5.0, "b", Role::Active, 2, PairPriority::Secondary);
+        p.witness_ok = true;
+        assert_eq!(
+            a.on_peer(c.at(5.0), p),
+            Some(Change { role: Role::Standby, epoch: 2, reason: "peer_has_higher_epoch" })
+        );
+    }
+
     #[test]
     fn a_heartbeat_is_signed_and_a_forgery_a_wrong_key_and_garbage_are_refused() {
         let w = Wire {
@@ -664,6 +1308,8 @@ mod tests {
             priority: PairPriority::Primary,
             ready: true,
             version: "1.0.1".into(),
+            witness_ok: false,
+            want_switch: false,
         };
         let dg = w.encode(b"secret");
         assert_eq!(Wire::decode(&dg, b"secret"), Ok(w.clone()));
