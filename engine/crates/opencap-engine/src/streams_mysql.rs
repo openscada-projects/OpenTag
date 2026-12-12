@@ -9,6 +9,8 @@
 //!   table or a wrong statement **waits**: the message stays at the head of the outbox and is tried again.
 //! - Delivery is at least once; `INSERT ... ON DUPLICATE KEY UPDATE` (or `INSERT IGNORE`) on a unique column filled
 //!   from `_key` makes it exactly once.
+//! - **No TLS yet**: the library's TLS support bundles a CA list under a licence the project's gate has not accepted, so a MySQL
+//!   connection is plain TCP (`tls: false` must be set on purpose; use a closed network or a tunnel).
 //! - The placeholders are `?`; every parameter is sent as text, so the statement casts it (`CAST(? AS DATETIME(3))`).
 //!   Run the database in strict mode (`STRICT_TRANS_TABLES`, the default of MySQL 5.7 and later) so that a value that
 //!   does not fit is refused instead of changed.
@@ -18,7 +20,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use mysql_async::prelude::Queryable;
-use mysql_async::{Conn, Error, OptsBuilder, Params, SslOpts, Value};
+use mysql_async::{Conn, Error, OptsBuilder, Params, Value};
 use opencap_core::config::streams::{ConnectionCfg, SinkSpec};
 use tokio::runtime::Handle;
 
@@ -41,7 +43,6 @@ pub struct MysqlSender {
     user_env: String,
     password_env: Option<String>,
     tls: bool,
-    ca_file: Option<String>,
     timeout: Duration,
     sinks: Arc<RwLock<HashMap<String, SinkSpec>>>,
     session: Mutex<Option<Session>>,
@@ -74,8 +75,7 @@ fn described(e: &Error) -> String {
 
 impl MysqlSender {
     pub fn new(cfg: &ConnectionCfg, sinks: Arc<RwLock<HashMap<String, SinkSpec>>>) -> Option<MysqlSender> {
-        let ConnectionCfg::Mysql { host, port, database, user_env, password_env, tls, ca_file, statement_timeout_ms } =
-            cfg
+        let ConnectionCfg::Mysql { host, port, database, user_env, password_env, tls, statement_timeout_ms, .. } = cfg
         else {
             return None;
         };
@@ -88,7 +88,6 @@ impl MysqlSender {
             user_env: user_env.clone(),
             password_env: password_env.clone(),
             tls: *tls,
-            ca_file: ca_file.clone(),
             timeout: Duration::from_millis(u64::try_from(*statement_timeout_ms).unwrap_or(30_000)),
             sinks,
             session: Mutex::new(None),
@@ -114,11 +113,10 @@ impl MysqlSender {
             opts = opts.pass(Some(variable(name)?));
         }
         if self.tls {
-            let mut ssl = SslOpts::default();
-            if let Some(ca) = &self.ca_file {
-                ssl = ssl.with_root_certs(vec![std::path::PathBuf::from(ca).into()]);
-            }
-            opts = opts.ssl_opts(Some(ssl));
+            // refused when the project is loaded; a node that was handed such a connection anyway does not connect
+            return Err(SendError::Retry(
+                "mysql: TLS is not built into this version (connections.<name>.tls: false is the setting)".into(),
+            ));
         }
         let conn = tokio::time::timeout(CONNECT_TIMEOUT, Conn::new(opts))
             .await

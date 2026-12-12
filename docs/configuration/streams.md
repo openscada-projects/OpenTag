@@ -60,7 +60,7 @@ streams:
 | `mqtt` | `topic` (template), `qos` 0-2, `retain` | `host`, `port`, `tls`, `username`, `password_env`, `client_id` | publishes through the connection's MQTT 3.1.1 link |
 | `http` | `path` (template, joined to `base_url`), `method` `POST` (default), `PUT` or `PATCH`, `headers` | `base_url` (`http://` or `https://`, the only host a stream can reach), `auth` `none`, `bearer_env` (`token_env`) or `basic_env` (`username`, `password_env`), `timeout_ms` (100-600 000, default 5000) | one request per message with the payload as the body, the shape's content type, the stream's `headers` and `Idempotency-Key: <stream>:<instance>:<outbox row id>` |
 | `file` | `path` (template, relative, under the connection's directory), `rotate`, `max_files`, `header` | `directory` | appends the payload and a newline; `header` is written as the first line of every new file |
-| `sql` | `statement` (one SQL statement), `params` (a field of the shaped message for each parameter) | type `postgres`, `mysql` (MariaDB too) or `sqlserver`: `host`, `port` (5432, 3306, 1433), `database`, `user_env`, `password_env`, `tls` (true), `ca_file`, `statement_timeout_ms` (30 000); `sqlserver` also `trust_server_certificate` | runs the statement once per message, in a transaction per batch (see below) |
+| `sql` | `statement` (one SQL statement), `params` (a field of the shaped message for each parameter) | type `postgres`, `mysql` (MariaDB too; `tls: false` only, see below) or `sqlserver`: `host`, `port` (5432, 3306, 1433), `database`, `user_env`, `password_env`, `tls` (true), `ca_file`, `statement_timeout_ms` (30 000); `sqlserver` also `trust_server_certificate` | runs the statement once per message, in a transaction per batch (see below) |
 
 **HTTP.** `2xx` is accepted. `401`, `403`, `408`, `425`, `429`, any `5xx`, a timeout and a refused connection **wait**: the
 message stays at the head of its connection's outbox and is tried again with the backoff of `delivery.retry`, so a wrong
@@ -99,6 +99,11 @@ certificate checks is on unless `tls: false`, and a statement is one statement (
   database's message, and the stream goes on.
 - **At least once.** After a crash between the commit and the outbox delete a batch is run again. Put `_key` in a unique column with
   `ON CONFLICT (key) DO NOTHING` to make it exactly once; the key is the same at every retry.
+- **MySQL and MariaDB: no TLS yet.** The client library's TLS support bundles a list of certificate authorities under a licence
+  (`CDLA-Permissive-2.0`, `webpki-roots`) that the project's licence gate (ADR-0007, `engine/deny.toml`) has not accepted, so this
+  build talks to MySQL in plain TCP. A MySQL connection must say `tls: false` on purpose (the load refuses the default and tells you
+  why): use it for a database on the same machine or a closed network, or reach the database through a TLS tunnel. The password
+  is not sent in the clear (the handshake hashes it); the rows are not encrypted. PostgreSQL and SQL Server have TLS.
 - **MySQL and MariaDB** work the same way with `?` as the placeholder, `SAVEPOINT`s inside a transaction per batch, and
   `INSERT ... ON DUPLICATE KEY UPDATE k = k` (or `INSERT IGNORE`) for exactly once. A duplicate key (1062), a NOT NULL (1048),
   a value out of range, truncated or too long (1264, 1265, 1292, 1366, 1406), a foreign key (1451, 1452) and a CHECK (3819, 4025)

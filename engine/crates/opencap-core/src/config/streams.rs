@@ -698,6 +698,14 @@ pub fn validate_connections(connections: &BTreeMap<String, ConnectionCfg>) -> Re
         if !is_slug(name, 40) {
             return Err(format!("connections.{name}: the name must be a slug of 1 to 40 characters [a-z0-9-]"));
         }
+        // the MySQL client of this build has no TLS: its rustls support bundles a CA list (webpki-roots, CDLA-Permissive-2.0)
+        // that the licence gate (ADR-0007) has not accepted. The password would travel in the clear (it is hashed in the
+        // handshake, the data is not protected): the operator says so on purpose
+        if let ConnectionCfg::Mysql { tls: true, .. } = c {
+            return Err(format!(
+                "connections.{name}.tls: TLS to MySQL is not built into this version (a licence decision is open, see docs/configuration/streams.md); set tls: false for a database on the same machine or a closed network, or reach it through a TLS tunnel"
+            ));
+        }
         match c {
             ConnectionCfg::Mqtt { host, port, username, password_env, client_id, .. } => {
                 if host.trim().is_empty() || host.chars().any(|c| c.is_whitespace() || c.is_control() || c == '/') {
@@ -1483,11 +1491,15 @@ mod tests {
         assert!(conn(bad).unwrap_err().contains("choose one"));
         assert!(sink("SELECT 1", &[]).accepts("sqlserver"));
         let my = serde_json::json!({"type": "mysql", "host": "db", "database": "plant", "user_env": "MY_USER"});
-        assert!(conn(my.clone()).is_ok());
-        let mut bad = my;
-        bad["tls"] = false.into();
-        bad["ca_file"] = "/ca.pem".into();
-        assert!(conn(bad).unwrap_err().contains("ca_file"));
+        assert!(
+            conn(my.clone()).unwrap_err().contains("TLS to MySQL is not built"),
+            "the default is TLS, which this build lacks"
+        );
+        let mut plain = my;
+        plain["tls"] = false.into();
+        assert!(conn(plain.clone()).is_ok());
+        plain["ca_file"] = "/ca.pem".into();
+        assert!(conn(plain).unwrap_err().contains("ca_file"));
         assert!(sink("SELECT 1", &[]).accepts("postgres") && sink("SELECT 1", &[]).accepts("mysql"));
         assert!(!sink("SELECT 1", &[]).accepts("http"));
         let mut bad = ok;
