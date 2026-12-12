@@ -220,6 +220,32 @@ struct Request {
     pair: String,
     node: String,
     nonce: u64,
+    /// `project` (the default) or `alarms` (the alarm state, RFC 0003 phase R5).
+    #[serde(default)]
+    what: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct AlarmAnswer {
+    nonce: u64,
+    revision: String,
+    records: Vec<serde_json::Value>,
+}
+
+/// The alarm state of the active node, or `None` while this node is not the active one.
+pub type AlarmProvider = Arc<dyn Fn() -> Option<Vec<serde_json::Value>> + Send + Sync>;
+
+/// A revision of an alarm state: 16 hex digits over the records in the order of their keys.
+pub fn alarm_revision(records: &[serde_json::Value]) -> String {
+    let mut keyed: Vec<(&str, String)> =
+        records.iter().map(|r| (r["key"].as_str().unwrap_or(""), r.to_string())).collect();
+    keyed.sort();
+    let mut h = Sha256::new();
+    for (_, text) in keyed {
+        h.update((text.len() as u64).to_be_bytes());
+        h.update(text.as_bytes());
+    }
+    h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
 #[derive(Serialize, Deserialize)]
@@ -251,10 +277,16 @@ async fn write_frame(s: &mut TcpStream, body: &[u8]) -> Result<(), String> {
 pub type Provider = Arc<dyn Fn() -> Option<Bundle> + Send + Sync>;
 
 /// Answer the standby's requests on `listener` until the task is dropped.
-pub async fn serve(listener: TcpListener, secret: Vec<u8>, pair: String, provider: Provider) {
+pub async fn serve(
+    listener: TcpListener,
+    secret: Vec<u8>,
+    pair: String,
+    provider: Provider,
+    alarms: Option<AlarmProvider>,
+) {
     loop {
         let Ok((mut s, from)) = listener.accept().await else { return };
-        let (secret, pair, provider) = (secret.clone(), pair.clone(), provider.clone());
+        let (secret, pair, provider, alarms) = (secret.clone(), pair.clone(), provider.clone(), alarms.clone());
         tokio::spawn(async move {
             let work = async {
                 let frame = read_frame(&mut s, REQUEST_MAX).await?;
@@ -262,6 +294,15 @@ pub async fn serve(listener: TcpListener, secret: Vec<u8>, pair: String, provide
                 let req: Request = serde_json::from_slice(body).map_err(|e| e.to_string())?;
                 if req.v != 1 || req.pair != pair {
                     return Err("another pair".to_string());
+                }
+                if req.what == "alarms" {
+                    let Some(records) = alarms.as_ref().and_then(|a| a()) else {
+                        return Err("this node is not the active one".to_string());
+                    };
+                    let answer = AlarmAnswer { nonce: req.nonce, revision: alarm_revision(&records), records };
+                    let out = sign(&serde_json::to_vec(&answer).map_err(|e| e.to_string())?, &secret);
+                    write_frame(&mut s, &out).await?;
+                    return Ok(());
                 }
                 let Some(bundle) = provider() else {
                     return Err("this node is not the active one".to_string());
@@ -298,7 +339,7 @@ pub async fn pull(
     let work = async {
         let mut s = TcpStream::connect(peer).await.map_err(|e| format!("connect {peer}: {e}"))?;
         let nonce: u64 = rand::random();
-        let req = Request { v: 1, pair: pair.into(), node: node.into(), nonce };
+        let req = Request { v: 1, pair: pair.into(), node: node.into(), nonce, what: String::new() };
         write_frame(&mut s, &sign(&serde_json::to_vec(&req).map_err(|e| e.to_string())?, secret)).await?;
         // a refusal is a closed connection: the read fails
         let frame =
@@ -321,6 +362,33 @@ pub async fn pull(
         Ok((answer.revision, bundle))
     };
     tokio::time::timeout(Duration::from_secs(60), work).await.unwrap_or(Err("the transfer timed out".into()))
+}
+
+/// Fetch the alarm state of the active node at `peer`.
+pub async fn pull_alarms(
+    peer: std::net::SocketAddr,
+    secret: &[u8],
+    pair: &str,
+    node: &str,
+) -> Result<(String, Vec<serde_json::Value>), String> {
+    let work = async {
+        let mut s = TcpStream::connect(peer).await.map_err(|e| format!("connect {peer}: {e}"))?;
+        let nonce: u64 = rand::random();
+        let req = Request { v: 1, pair: pair.into(), node: node.into(), nonce, what: "alarms".into() };
+        write_frame(&mut s, &sign(&serde_json::to_vec(&req).map_err(|e| e.to_string())?, secret)).await?;
+        let frame =
+            read_frame(&mut s, MAX_TOTAL_BYTES).await.map_err(|e| format!("no alarm state from {peer}: {e}"))?;
+        let body = verify(&frame, secret).ok_or("an answer that is not signed with the pair's secret")?;
+        let answer: AlarmAnswer = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+        if answer.nonce != nonce {
+            return Err("an answer to another request".to_string());
+        }
+        if alarm_revision(&answer.records) != answer.revision {
+            return Err("the revision of the alarm state does not match its records".to_string());
+        }
+        Ok((answer.revision, answer.records))
+    };
+    tokio::time::timeout(Duration::from_secs(30), work).await.unwrap_or(Err("the transfer timed out".into()))
 }
 
 #[cfg(test)]
@@ -442,16 +510,31 @@ mod tests {
         let (flag, d) = (is_active.clone(), active.clone());
         let provider: Provider =
             Arc::new(move || flag.load(std::sync::atomic::Ordering::SeqCst).then(|| Bundle::collect(&d).unwrap()));
-        let server = tokio::spawn(serve(listener, b"secret".to_vec(), "p".into(), provider));
+        let records =
+            vec![serde_json::json!({"key": "a:hi", "state": "acknowledged"}), serde_json::json!({"key": "b:lo"})];
+        let alarms: AlarmProvider = {
+            let (flag, records) = (is_active.clone(), records.clone());
+            Arc::new(move || flag.load(std::sync::atomic::Ordering::SeqCst).then(|| records.clone()))
+        };
+        let server = tokio::spawn(serve(listener, b"secret".to_vec(), "p".into(), provider, Some(alarms)));
         let (rev, bundle) = pull(addr, b"secret", "p", "b").await.unwrap();
         assert_eq!(bundle, Bundle::collect(&active).unwrap());
         assert_eq!(rev, bundle.revision());
         // the wrong secret, the wrong pair, and a node that is not active get nothing
         assert!(pull(addr, b"other", "p", "b").await.is_err());
         assert!(pull(addr, b"secret", "q", "b").await.is_err());
+        // the alarm state: the same rules, and a revision that does not depend on the order of the records
+        let (rev, got) = pull_alarms(addr, b"secret", "p", "b").await.unwrap();
+        assert_eq!(got, records);
+        let mut reversed = records.clone();
+        reversed.reverse();
+        assert_eq!(rev, alarm_revision(&reversed));
+        assert_ne!(rev, alarm_revision(&records[..1]));
+        assert!(pull_alarms(addr, b"other", "p", "b").await.is_err());
         is_active.store(false, std::sync::atomic::Ordering::SeqCst);
         let e = pull(addr, b"secret", "p", "b").await.unwrap_err();
         assert!(e.contains("no project"), "{e}");
+        assert!(pull_alarms(addr, b"secret", "p", "b").await.unwrap_err().contains("no alarm state"));
         server.abort();
     }
 }

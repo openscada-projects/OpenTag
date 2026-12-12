@@ -593,7 +593,7 @@
       var get = utils.evaluateLater(dir.expression);
       utils.effect(function () { get(function (r) { renderRich(el, (r && r.text) || "", r && r.vars); }); });
     });
-    Alpine.store("app", { name: "", role: "", open: false, writable: false, writableReason: "", streamsWritable: false, importWritable: false, ready: false, route: parseHash(), pending: null, flash: null, writes: null, setupNeeded: false, setup: null });
+    Alpine.store("app", { name: "", role: "", open: false, writable: false, writableReason: "", streamsWritable: false, importWritable: false, ready: false, route: parseHash(), pending: null, pair: null, flash: null, writes: null, setupNeeded: false, setup: null });
 
     // ------------------------------------------------------------ shell
     Alpine.data("shell", function () {
@@ -605,6 +605,7 @@
           // the page shows once the strings and the caller are known (no flash of empty labels)
           Promise.all([this.whoami(), STRINGS_READY]).then(function (r) { self.signIn(r[0]); self.language = strings().lang; self.route(); });
           this.stopPending = poll(function () { self.loadPending(); }, 30000);
+          this.stopPair = poll(function () { self.loadPair(); }, 3000);
         },
         app: function () { return Alpine.store("app"); },
         view: function (name) { return Alpine.store("app").ready && Alpine.store("app").route.name === name; },
@@ -655,6 +656,35 @@
           if (!s.name) return;
           call("GET", "/api/v1/project/pending").then(function (p) { s.pending = p; }).catch(function () { /* keep */ });
           loadWritesInfo();
+          this.loadPair();
+        },
+        // the node's place in its active and standby pair (RFC 0003), when it has one
+        loadPair: function () {
+          var s = Alpine.store("app");
+          if (!s.name) return;
+          call("GET", "/api/v1/redundancy").then(function (p) { s.pair = p && p.enabled && p.status ? p : null; }).catch(function () { /* keep */ });
+        },
+        pairShown: function () { return !!Alpine.store("app").pair; },
+        pairRole: function () { var p = Alpine.store("app").pair; return p && p.status && p.status.role ? p.status.role : "starting"; },
+        pairClass: function () { return this.pairRole() === "active" ? "banner info" : "banner warn"; },
+        pairText: function () {
+          var p = Alpine.store("app").pair;
+          if (!p) return "";
+          var st = p.status || {}, role = this.pairRole();
+          var peer = st.peer_up ? tr("pair.peer_up", { role: tr("pair.role_" + (st.peer_role || "starting")) }) : tr("pair.peer_down");
+          return tr("pair." + role, { epoch: st.epoch === undefined ? 0 : st.epoch, peer: peer });
+        },
+        canSwitch: function () {
+          var p = Alpine.store("app").pair;
+          return !!p && this.isAdmin() && this.pairRole() === "active" && p.witness !== "none" && !!(p.status && p.status.peer_up);
+        },
+        switchover: function () {
+          var self = this;
+          if (!window.confirm(tr("pair.confirm_switch"))) return;
+          call("POST", "/api/v1/redundancy/switchover").then(function () {
+            self.flash(tr("pair.switched"), "ok");
+            self.loadPair();
+          }).catch(function (e) { self.flash(e.message, "error"); });
         },
         pendingShown: function () { var p = Alpine.store("app").pending; return !!(p && p.available && p.pending_reload); },
         pendingText: function () {

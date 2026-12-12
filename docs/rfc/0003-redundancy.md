@@ -1,6 +1,6 @@
 # RFC 0003: redundancy (active and warm standby)
 
-- Status: **Accepted** (2026-12-12). The owner answered the questions of §14 (recorded there). Phases R1 to R3 are built; R4 and R5 follow.
+- Status: **Accepted** (2026-12-12). The owner answered the questions of §14 (recorded there). All phases (R1 to R5) are built.
 - Date: 2026-12-12
 - Builds on: [ADR-0012](../adr/0012-redundancy-warm-standby.md) (the decision: two nodes, one active, the standby never
   polls), [ADR-0011](../adr/0011-store-and-forward.md) outboxes, [RFC 0002](0002-write-safety.md) (writes),
@@ -173,9 +173,9 @@ active, so the project cannot fork. Two admins editing during a split are covere
 
 | Interface | active | standby |
 |---|---|---|
-| MQTT (SubDevice JSON, IoT Gateway JSON) | connects, publishes, `online` retained | connects only to watch the lease (a separate client id), publishes nothing, no `online` |
+| MQTT (SubDevice JSON, IoT Gateway JSON) | connects, publishes, `online` retained | publishes no data; the node's own status topic (one per instance) still says the process is up, and an MQTT witness uses a client of its own (as built, R4) |
 | Sparkplug B | edge node connects, births | does not connect (a second edge node with the same id would take the first one's session); births after takeover |
-| OPC UA server | `ServiceLevel` 200 (`ServerUriArray` lists both) | `ServiceLevel` 100 while ready, 0 while not; values `Bad_NotConnected`-style stale quality, non-transparent redundancy: the client chooses |
+| OPC UA server | `ServiceLevel` 200 | `ServiceLevel` 100 (0 while starting or isolated); every tag `BadWaitingForInitialData`; non-transparent redundancy by ServiceLevel, no `ServerUriArray` (as built, R4) |
 | Streams, data logger | run | do not run (a log group never writes twice) |
 | Alarms | evaluate | do not evaluate; hold the replicated state (phase 3) |
 | Writes | accepted | `409 standby` |

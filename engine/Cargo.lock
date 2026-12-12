@@ -2560,6 +2560,7 @@ name = "opencap-engine"
 version = "1.0.1"
 dependencies = [
  "anyhow",
+ "async-opcua",
  "async-trait",
  "axum",
  "base64 0.22.1",

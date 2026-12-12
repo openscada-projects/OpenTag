@@ -61,6 +61,8 @@ pub struct PeerSeen {
     pub want_switch: bool,
     /// The revision of the peer's project (R3), when it says.
     pub project_rev: Option<String>,
+    /// The revision of the peer's alarm state (R5), when it says.
+    pub alarm_rev: Option<String>,
 }
 
 /// A change of role and why.
@@ -482,6 +484,9 @@ pub struct Wire {
     /// The revision of this node's project (`project.json` and `scripts/`): the standby copies the active's when they differ.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_rev: Option<String>,
+    /// The revision of this node's alarm state: the standby copies the active's when they differ (R5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alarm_rev: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -549,6 +554,9 @@ pub struct Status {
     pub project_synced_at: Option<String>,
     pub project_sync_error: Option<String>,
     pub project_syncs: u64,
+    pub alarm_synced_at: Option<String>,
+    pub alarm_sync_error: Option<String>,
+    pub alarm_syncs: u64,
 }
 
 /// Check, write and load a project that came from the active node.
@@ -558,6 +566,15 @@ pub type ApplyProject = Arc<
         + Sync,
 >;
 
+/// The alarm state of this node and what to do with the active node's (RFC 0003 phase R5).
+#[derive(Clone)]
+pub struct AlarmHooks {
+    /// Every condition's record, as JSON (`Record::to_state`).
+    pub snapshot: Arc<dyn Fn() -> Vec<serde_json::Value> + Send + Sync>,
+    /// Take the records of the active node as this node's own state.
+    pub apply: Arc<dyn Fn(Vec<serde_json::Value>) -> Result<(), String> + Send + Sync>,
+}
+
 /// What the pair needs of the node to copy the project (RFC 0003 §8).
 #[derive(Clone)]
 pub struct SyncHooks {
@@ -565,6 +582,8 @@ pub struct SyncHooks {
     pub dir: PathBuf,
     /// Check, write and load a project that came from the active node.
     pub apply: ApplyProject,
+    /// `None`: the alarm state is not copied (alarms are not available on this node).
+    pub alarms: Option<AlarmHooks>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -722,12 +741,27 @@ pub async fn start(
         let provider: crate::projsync::Provider = Arc::new(move || {
             (role_now.borrow().role == Role::Active).then(|| crate::projsync::Bundle::collect(&dir).ok()).flatten()
         });
-        server = Some(tokio::spawn(crate::projsync::serve(listener, secret.clone(), cfg.pair.clone(), provider)));
+        let role_alarms = tx.subscribe();
+        let alarm_provider: Option<crate::projsync::AlarmProvider> = h.alarms.clone().map(|a| {
+            Arc::new(move || (role_alarms.borrow().role == Role::Active).then(|| (a.snapshot)()))
+                as crate::projsync::AlarmProvider
+        });
+        server = Some(tokio::spawn(crate::projsync::serve(
+            listener,
+            secret.clone(),
+            cfg.pair.clone(),
+            provider,
+            alarm_provider,
+        )));
     }
     let (sync_tx, mut sync_rx) = tokio::sync::mpsc::channel::<Result<String, String>>(2);
+    let (alarm_tx, mut alarm_rx) = tokio::sync::mpsc::channel::<Result<String, String>>(2);
     let task = tokio::spawn(async move {
         let mut my_rev: Option<String> = None;
+        let mut my_alarm_rev: Option<String> = None;
         let mut pulling = false;
+        let mut pulling_alarms = false;
+        let mut alarm_backoff: Option<(String, Instant)> = None;
         // a revision of the peer that failed to load is not tried again at once
         let mut sync_backoff: Option<(String, Instant)> = None;
         let mut seq = 0u64;
@@ -748,6 +782,7 @@ pub async fn start(
                 if let Some(h) = &sync {
                     my_rev = revisions.revision(&h.dir);
                     st.lock().unwrap_or_else(|e| e.into_inner()).project_rev = my_rev.clone();
+                    my_alarm_rev = h.alarms.as_ref().map(|a| crate::projsync::alarm_revision(&(a.snapshot)()));
                 }
                 seq += 1;
                 let wire = Wire {
@@ -764,6 +799,7 @@ pub async fn start(
                     witness_ok: machine.witness_ok(),
                     want_switch: machine.want_switch(now),
                     project_rev: my_rev.clone(),
+                    alarm_rev: my_alarm_rev.clone(),
                 };
                 match socket.send_to(&wire.encode(&secret), peer_addr).await {
                     Ok(_) => st.lock().unwrap_or_else(|e| e.into_inner()).sent += 1,
@@ -823,6 +859,7 @@ pub async fn start(
                                         witness_ok: w.witness_ok,
                                         want_switch: w.want_switch,
                                         project_rev: w.project_rev,
+                                        alarm_rev: w.alarm_rev,
                                     },
                                 );
                             }
@@ -834,6 +871,25 @@ pub async fn start(
                     }
                     Err(_) => {}
                 },
+                Some(result) = alarm_rx.recv() => {
+                    pulling_alarms = false;
+                    let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+                    match result {
+                        Ok(rev) => {
+                            s.alarm_synced_at = Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+                            s.alarm_sync_error = None;
+                            s.alarm_syncs += 1;
+                            my_alarm_rev = Some(rev);
+                        }
+                        Err(e) => {
+                            warn!(error = %e, "pair.alarm_sync_failed");
+                            if let Some(r) = machine.peer().and_then(|p| p.alarm_rev.clone()) {
+                                alarm_backoff = Some((r, Instant::now()));
+                            }
+                            s.alarm_sync_error = Some(e);
+                        }
+                    }
+                }
                 Some(result) = sync_rx.recv() => {
                     pulling = false;
                     let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
@@ -942,6 +998,33 @@ pub async fn start(
                     });
                 }
             }
+            // R5: and its alarm state, so that after a takeover what was acknowledged stays acknowledged
+            if let (Some(a), false) = (sync.as_ref().and_then(|h| h.alarms.clone()), pulling_alarms) {
+                let ours = my_alarm_rev.clone();
+                let wanted = machine
+                    .peer()
+                    .filter(|p| p.role == Role::Active && now.duration_since(p.at) < timing.takeover)
+                    .and_then(|p| p.alarm_rev.clone())
+                    .filter(|theirs| Some(theirs) != ours.as_ref())
+                    .filter(|theirs| {
+                        alarm_backoff
+                            .as_ref()
+                            .is_none_or(|(r, at)| r != theirs || now.duration_since(*at) > Duration::from_secs(10))
+                    });
+                if machine.role() != Role::Active && wanted.is_some() {
+                    pulling_alarms = true;
+                    let (out, secret, pair, node) = (alarm_tx.clone(), secret.clone(), pair.clone(), node.clone());
+                    tokio::spawn(async move {
+                        let result = async {
+                            let (rev, records) = crate::projsync::pull_alarms(peer_addr, &secret, &pair, &node).await?;
+                            (a.apply)(records)?;
+                            Ok::<String, String>(rev)
+                        }
+                        .await;
+                        let _ = out.send(result).await;
+                    });
+                }
+            }
             if let Some(c) = &change {
                 role_since = now;
                 if c.role == Role::Active {
@@ -1029,6 +1112,7 @@ mod tests {
             witness_ok: false,
             want_switch: false,
             project_rev: None,
+            alarm_rev: None,
         }
     }
 
@@ -1425,6 +1509,7 @@ mod tests {
             witness_ok: false,
             want_switch: false,
             project_rev: None,
+            alarm_rev: None,
         };
         let dg = w.encode(b"secret");
         assert_eq!(Wire::decode(&dg, b"secret"), Ok(w.clone()));

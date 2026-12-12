@@ -3,9 +3,9 @@
 Two nodes of one project can run as a **pair**: the **active** node polls the PLCs and publishes north, the **standby** does
 neither and takes over when the active stops. Design, failure analysis and the tests: [RFC 0003](../rfc/0003-redundancy.md).
 
-> **Status: phases R1 to R3 (beta).** The witness, the lease with its epoch, planned switchover, give-back and the copy of the
-> project to the standby are built and tested on the wire, including a minute of random kills, freezes and cuts. OPC UA
-> `ServiceLevel`, Sparkplug and UI banner (R4) and replicated alarm state (R5) are open: see the end of this page.
+> **Status: all phases of RFC 0003 are built (beta).** The witness, the lease with its epoch, planned switchover, give-back,
+> the copy of the project and of the alarm state to the standby, the OPC UA `ServiceLevel` and the banner in the web UI are
+> tested on the wire, including a minute of random kills, freezes and cuts. What is still missing is at the end of this page.
 
 ## How it decides
 
@@ -77,12 +77,36 @@ settings differ by design, so do the API tokens). The copy travels over TCP on t
 - `project_sync: false` turns all of this off (the standby keeps its own project and takes edits). Use it only if something
   else, for example configuration management, keeps the two projects equal.
 
+## Alarms keep their state across a takeover
+
+The standby also copies the **alarm state** of the active node: what stands, what was acknowledged by whom and when (with the
+comment), the occurrence counts. A copy is checked for what this version can read, writes no history and publishes nothing
+(the alarm history of a node is its own). After a takeover the new active node goes on where the old one was: an alarm that
+was acknowledged and whose condition still holds stays **acknowledged**, it is not raised again; one that cleared in the
+meantime clears as usual. `status.alarm_syncs`, `alarm_synced_at` and `alarm_sync_error` show it. It follows `project_sync`.
+
+## OPC UA: two servers, one ServiceLevel
+
+Both nodes run their OPC UA server (the `opcua_server:` section is per node, with its own endpoint). Each shows its place in
+`Server/ServiceLevel`: **200** on the active node, **100** on a standby, **0** on a node that is starting or isolated. A client that
+follows the ServiceLevel (every client with a non-transparent redundancy setting does) connects to the higher one, and moves when
+it changes: the old active node drops to 100 the moment it stops being active, the new one rises to 200 once it polls. The standby
+answers, but every tag it serves has the status `BadWaitingForInitialData` until the node becomes active: a standby never offers
+a value that is not real. (The server does not publish a `ServerUriArray`: give your SCADA both endpoints.)
+
+## The web UI
+
+Every page of a node that belongs to a pair shows a **banner**: whether this node is the active one or a standby (and, on a
+standby, that changes are made on the active node), its epoch, and whether the other node is up. An admin gets a **Switch over**
+button on the active node when the pair has a witness and the other node is ready; a viewer sees the banner only.
+
 ## What each role does
 
 | | active | standby, isolated |
 |---|---|---|
 | polling the PLCs | yes | **no**: it sends no request, so a PLC with few connection slots is not asked twice |
-| MQTT data, Sparkplug B, OPC UA server | yes | not running (the node's own status topic stays) |
+| MQTT data, Sparkplug B | yes | not running: a standby publishes no data and Sparkplug does not connect (the node's own `.../poller/<instance>/status` topic still says the process is up) |
+| OPC UA server | yes, `ServiceLevel` 200 | running, `ServiceLevel` 100, tags Bad (see below) |
 | alarms, data logger, streams, derived tags | yes | not running |
 | writes | accepted | refused (`write.standby`) |
 | web UI, API, `/health` | yes | yes (`/health/ready` is 200 and says `role: standby`) |
@@ -117,11 +141,14 @@ configuration reload on a standby keeps the new project and polls nothing until 
   `lease_unrenewed`, `peer_has_higher_epoch`, `switchover`, `giveback`), `pair.witness_unreachable`, `pair.bad_mac`, `pair.no_witness`;
   `node_active` and `node_standby` when the node starts or stops its work.
 
-## Known limits (RFC 0003 phases)
+## Known limits
 
-- A frozen active that wakes up may send a request or two before its redundancy task runs (milliseconds); a pair without a witness
+- A frozen active that wakes up may send a request or two for milliseconds before its redundancy task runs; a pair without a witness
   polls twice until a cut heals.
-- R4: the OPC UA server does not run on a standby (no `ServiceLevel` yet); no UI banner.
-- R5: alarm state is not replicated: an unacknowledged alarm is raised again after a takeover.
 - The witness is one machine: if it is down and the active node then fails, nobody takes over until it is back (by design: a
   standby cannot tell a dead active from a cut network without it). Make the witness reliable, or use the broker.
+- The alarm **history** and the data logger's and streams' outboxes are per node; a backlog on a node that failed drains when it
+  returns, late and after newer data (consumers key on the source timestamp).
+- No `ServerUriArray` and no transparent OPC UA redundancy: the client chooses by ServiceLevel.
+- A change of the project made on the active node reaches a standby that is down when it returns; two active nodes (a split
+  without a witness) can each be edited, and the one that ends up standby then takes the other's project.

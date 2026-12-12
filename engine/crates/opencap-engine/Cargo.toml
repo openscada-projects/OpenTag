@@ -42,6 +42,7 @@ driver-dnp3 = ["opencap-drivers/driver-dnp3"]
 writes = ["opencap-core/writes", "opencap-api/writes", "opencap-drivers/writes"]
 
 [dev-dependencies]
+opcua = { package = "async-opcua", version = "0.19", default-features = false, features = ["client"] }
 opencap-testkit = { path = "../opencap-testkit" }
 opencap-bacnet.workspace = true
 rand.workspace = true

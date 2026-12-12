@@ -44,6 +44,10 @@
   <span x-text="pendingText()"></span>
   <button class="primary small" x-show="canReload()" @click="reload()" x-text="t('shell.reload_now')"></button>
 </div>
+<div :class="pairClass()" id="pair-banner" x-show="pairShown()" x-cloak>
+  <span id="pair-text" x-text="pairText()"></span>
+  <button class="primary small" id="pair-switch" x-show="canSwitch()" @click="switchover()" x-text="t('pair.switch_over')"></button>
+</div>
 <div id="flash" x-show="flashText()" x-cloak>
   <div :class="flashClass()" role="status"><span x-text="flashText()"></span><button class="link close" @click="closeFlash()" :aria-label="t('shell.close')">×</button></div>
 </div>

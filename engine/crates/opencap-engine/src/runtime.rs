@@ -194,6 +194,9 @@ pub struct Poller {
     /// False on a standby node (RFC 0003): nothing polls and no north agent runs until the pair makes this node active.
     /// Always true without `redundancy`.
     active: std::sync::atomic::AtomicBool,
+    /// What the OPC UA server shows as `ServiceLevel`: 255 without a pair; with one, 200 on the active node, 100 on a
+    /// standby and 0 on a node that is neither (RFC 0003 §9).
+    opcua_level: Arc<std::sync::atomic::AtomicU8>,
     /// The pair (RFC 0003), when `redundancy.enabled`.
     pair: StdMutex<Option<crate::redundancy::Handle>>,
     pair_task: StdMutex<Option<JoinHandle<()>>>,
@@ -274,6 +277,7 @@ impl Poller {
             logger_status: StdMutex::new(Err("the logger has not started yet".into())),
             reload_lock: tokio::sync::Mutex::new(()),
             active: std::sync::atomic::AtomicBool::new(true),
+            opcua_level: Arc::new(std::sync::atomic::AtomicU8::new(255)),
             pair: StdMutex::new(None),
             pair_task: StdMutex::new(None),
             north_failed: StdMutex::new(Vec::new()),
@@ -333,12 +337,25 @@ impl Poller {
         *lock(&self.systags_task) = Some(tokio::spawn(self.systags.clone().run()));
         self.open_alarms(&cfg);
         if cfg.redundancy.enabled {
-            // RFC 0003: this node does nothing south or north until the pair says it is the active one
+            // RFC 0003: this node does nothing south or north until the pair says it is the active one; its OPC UA
+            // server is the exception: it runs on a standby too, with a low ServiceLevel, so a client that follows the
+            // ServiceLevel finds the other server at once
             self.active.store(false, std::sync::atomic::Ordering::SeqCst);
+            self.opcua_level.store(0, std::sync::atomic::Ordering::SeqCst);
+            self.restart_opcua(true).await;
             let state_dir = PathBuf::from(&cfg.saf.dir);
             let hooks = cfg.redundancy.project_sync.then(|| {
                 let me = self.me.clone();
+                let (snap_me, apply_me) = (self.me.clone(), self.me.clone());
+                let alarms = Some(crate::redundancy::AlarmHooks {
+                    snapshot: Arc::new(move || snap_me.upgrade().map(|p| p.alarm_snapshot()).unwrap_or_default()),
+                    apply: Arc::new(move |records| match apply_me.upgrade() {
+                        Some(p) => p.apply_alarm_state(records),
+                        None => Err("the node is stopping".to_string()),
+                    }),
+                });
                 crate::redundancy::SyncHooks {
+                    alarms,
                     dir: self.config_dir.clone(),
                     apply: Arc::new(move |bundle| {
                         let me = me.clone();
@@ -362,11 +379,18 @@ impl Poller {
                 loop {
                     let info = *role.borrow_and_update();
                     let Some(poller) = me.upgrade() else { return };
+                    // what OPC UA clients are told: they leave a node as soon as it stops being the active one, and
+                    // come to it once it polls
+                    let level = |n: u8| poller.opcua_level.store(n, std::sync::atomic::Ordering::SeqCst);
                     match info.role {
-                        crate::redundancy::Role::Active => poller.set_active(true).await,
+                        crate::redundancy::Role::Active => {
+                            poller.set_active(true).await;
+                            level(200);
+                        }
                         crate::redundancy::Role::Standby
                         | crate::redundancy::Role::Starting
                         | crate::redundancy::Role::Isolated => {
+                            level(if info.role == crate::redundancy::Role::Standby { 100 } else { 0 });
                             poller.set_active(false).await;
                             // a planned hand-over waits for this before it gives the lease up
                             if let Some(h) = lock(&poller.pair).as_ref() {
@@ -381,7 +405,7 @@ impl Poller {
                 }
             }));
         } else {
-            self.activate().await;
+            self.activate(true).await;
         }
         let devices: usize = self.active_channels().iter().map(|c| c.devices.len()).sum();
         info!(
@@ -399,7 +423,7 @@ impl Poller {
     }
 
     /// Poll the devices and run every north agent: what an active node does (and a node without a pair, always).
-    async fn activate(&self) {
+    async fn activate(&self, restart_opcua: bool) {
         let channels = rlock(&self.loaded).channels.clone();
         self.apply_channels(&channels);
         self.systags.rebuild();
@@ -410,7 +434,8 @@ impl Poller {
         self.systags.rebuild();
         self.restart_publisher().await;
         self.restart_sparkplug(true).await;
-        self.restart_opcua(true).await;
+        // a pair keeps its OPC UA server across a change of role; it is built anew only if the devices changed
+        self.restart_opcua(restart_opcua).await;
     }
 
     /// Stop polling and every north agent: what a standby node does. The API, the system tags and the MQTT link stay.
@@ -425,14 +450,31 @@ impl Poller {
             h.stop(NORTH_STOP_GRACE).await;
         }
         *lock(&self.sparkplug_outbox) = None;
-        if let Some(h) = self.opcua.lock().await.1.take() {
-            h.stop(NORTH_STOP_GRACE).await;
-        }
+        // the OPC UA server stays: a standby serves with a low ServiceLevel (RFC 0003 §9)
         let workers: Vec<Arc<ChannelWorker>> = wlock(&self.state).workers.drain(..).map(|(_, w)| w).collect();
         wlock(&self.state).channel_cfg.clear();
         for w in workers {
             w.stop().await;
         }
+    }
+
+    /// This node's alarm state as JSON records (what the standby copies).
+    fn alarm_snapshot(&self) -> Vec<Value> {
+        match self.alarms.get() {
+            Some(Ok(a)) => a.snapshot().iter().map(|r| r.to_state()).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The standby got the active node's alarm state (RFC 0003 phase R5).
+    fn apply_alarm_state(&self, records: Vec<Value>) -> Result<(), String> {
+        let Some(Ok(a)) = self.alarms.get() else { return Err("this node has no alarms".into()) };
+        let parsed: Vec<opencap_alarms::Record> =
+            records.iter().filter_map(opencap_alarms::Record::from_state).collect();
+        if parsed.len() != records.len() {
+            return Err("the active node sent an alarm record this version cannot read".into());
+        }
+        a.replace_state(parsed).map_err(|e| e.to_string())
     }
 
     /// The standby got the active node's project (RFC 0003 §8): check it against this node's own files, write it, load it.
@@ -455,7 +497,7 @@ impl Poller {
             return;
         }
         if active {
-            self.activate().await;
+            self.activate(false).await;
             info!("node_active");
         } else {
             self.deactivate().await;
@@ -1280,7 +1322,7 @@ impl Poller {
         let endpoint = cfg.endpoint.clone();
         let failed = opencap_north_opcua::OpcUaStatus::new(&cfg);
         let north = match opencap_north_opcua::OpcUaNorth::new(cfg, devices, &|name| std::env::var(name).ok()) {
-            Ok(n) => n,
+            Ok(n) => n.with_service_level(self.opcua_level.clone()),
             Err(e) => {
                 error!(endpoint = %endpoint, error = %e, "opcua_server_start_failed");
                 // the status page says why instead of showing nothing
@@ -1337,6 +1379,8 @@ impl Poller {
         }
         if !self.active.load(std::sync::atomic::Ordering::SeqCst) {
             // a standby keeps the new project and polls nothing; it applies it when it becomes active
+            // the standby's OPC UA server follows the project (its address space is built from the devices)
+            self.restart_opcua(false).await;
             info!("config_reloaded_standby");
             return Ok(json!({"started": [], "restarted": [], "stopped": [], "unchanged": [], "standby": true}));
         }
