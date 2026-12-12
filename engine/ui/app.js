@@ -483,6 +483,8 @@
       else {
         var top = 0, m, re = /\$(\d+)/g;
         while ((m = re.exec(s.sink.statement))) top = Math.max(top, parseInt(m[1], 10));
+        var at = /@P(\d+)/gi;
+        while ((m = at.exec(s.sink.statement))) top = Math.max(top, parseInt(m[1], 10));
         if (!top) top = (s.sink.statement.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"/g, "").match(/\?/g) || []).length;
         if (top !== s.sink.params.length) errs["sink.params"] = tr("streams.params_mismatch", { used: top, named: s.sink.params.length });
       }
@@ -3859,7 +3861,7 @@
         // the sink: its type decides the fields, and the connections offered are those of that type
         isSink: function (t) { return this.form.stype === t; },
         pickSink: function (t) { this.form.stype = t; if (this.form.connection && this.connectionList().indexOf(this.form.connection) === -1) this.form.connection = ""; },
-        connectionList: function () { var t = this.form.stype; return (this.connections || []).filter(function (c) { return t === "sql" ? (c.type === "postgres" || c.type === "mysql") : c.type === t; }).map(function (c) { return c.name; }); },
+        connectionList: function () { var t = this.form.stype; return (this.connections || []).filter(function (c) { return t === "sql" ? (c.type === "postgres" || c.type === "mysql" || c.type === "sqlserver") : c.type === t; }).map(function (c) { return c.name; }); },
         targetLabel: function () { return tr(this.form.stype === "mqtt" ? "streams.topic" : "streams.path"); },
         pickTab: function (name) {
           if (this.keep.shape || this.tabDisabled(name)) return;

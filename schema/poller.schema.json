@@ -429,6 +429,80 @@
           ],
           "title": "MysqlConnection",
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ca_file": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "database": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "host": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "password_env": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "port": {
+              "default": 1433,
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "statement_timeout_ms": {
+              "default": 30000,
+              "maximum": 600000,
+              "minimum": 100,
+              "type": "integer"
+            },
+            "tls": {
+              "default": true,
+              "type": "boolean"
+            },
+            "type": {
+              "const": "sqlserver",
+              "type": "string"
+            },
+            "user_env": {
+              "maxLength": 128,
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "type": "string"
+            },
+            "trust_server_certificate": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "host",
+            "database",
+            "user_env"
+          ],
+          "title": "SqlserverConnection",
+          "type": "object"
         }
       ],
       "title": "ConnectionCfg"

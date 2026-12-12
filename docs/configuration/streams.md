@@ -6,7 +6,7 @@ Each stream is an entry of `streams` in `project.json`; where the messages go is
 are separate and unchanged.
 
 A stream shapes with a **template** or a **jq program** and sends to an **MQTT broker**, a **web service (HTTP)**, a
-**file** or a **PostgreSQL or MySQL/MariaDB database** (one SQL statement per message). Shapes can also be **JavaScript**. The other sinks (Kafka,
+**file** or a **PostgreSQL, MySQL/MariaDB or SQL Server database** (one SQL statement per message). Shapes can also be **JavaScript**. The other sinks (Kafka,
 NATS, InfluxDB) and the built-in presets come later; a stream
 that asks for what this build cannot do is listed with its reason and the others run.
 
@@ -33,7 +33,7 @@ that asks for what this build cannot do is listed with its reason and the others
 }]
 ```
 
-`node.yaml` holds the **connections** (MQTT, HTTP, PostgreSQL, MySQL and file) and the limits. A stream names a connection, never a host: a project that is copied or
+`node.yaml` holds the **connections** (MQTT, HTTP, PostgreSQL, MySQL, SQL Server and file) and the limits. A stream names a connection, never a host: a project that is copied or
 imported cannot make the node send data to an address of its own choosing.
 
 ```yaml
@@ -60,7 +60,7 @@ streams:
 | `mqtt` | `topic` (template), `qos` 0-2, `retain` | `host`, `port`, `tls`, `username`, `password_env`, `client_id` | publishes through the connection's MQTT 3.1.1 link |
 | `http` | `path` (template, joined to `base_url`), `method` `POST` (default), `PUT` or `PATCH`, `headers` | `base_url` (`http://` or `https://`, the only host a stream can reach), `auth` `none`, `bearer_env` (`token_env`) or `basic_env` (`username`, `password_env`), `timeout_ms` (100-600 000, default 5000) | one request per message with the payload as the body, the shape's content type, the stream's `headers` and `Idempotency-Key: <stream>:<instance>:<outbox row id>` |
 | `file` | `path` (template, relative, under the connection's directory), `rotate`, `max_files`, `header` | `directory` | appends the payload and a newline; `header` is written as the first line of every new file |
-| `sql` | `statement` (one SQL statement), `params` (a field of the shaped message for each parameter) | type `postgres` or `mysql` (MariaDB too): `host`, `port` (5432, 3306), `database`, `user_env`, `password_env`, `tls` (true), `ca_file`, `statement_timeout_ms` (30 000) | runs the statement once per message, in a transaction per batch (see below) |
+| `sql` | `statement` (one SQL statement), `params` (a field of the shaped message for each parameter) | type `postgres`, `mysql` (MariaDB too) or `sqlserver`: `host`, `port` (5432, 3306, 1433), `database`, `user_env`, `password_env`, `tls` (true), `ca_file`, `statement_timeout_ms` (30 000); `sqlserver` also `trust_server_certificate` | runs the statement once per message, in a transaction per batch (see below) |
 
 **HTTP.** `2xx` is accepted. `401`, `403`, `408`, `425`, `429`, any `5xx`, a timeout and a refused connection **wait**: the
 message stays at the head of its connection's outbox and is tried again with the backoff of `delivery.retry`, so a wrong
@@ -105,6 +105,16 @@ certificate checks is on unless `tls: false`, and a statement is one statement (
   make the message a dead letter; a deadlock, a lost connection or a missing table wait. Cast text explicitly
   (`CAST(? AS DATETIME(3))`) and keep the server in strict mode (the default since MySQL 5.7) so a value that does not
   fit is refused and not changed. `streams_mysql_e2e` is the acceptance test (outage, killed node, refused row).
+- **SQL Server** is reached natively over TDS: no ODBC driver to install on the node. The placeholders are `@P1`, `@P2`, ... (all sent as
+  text, so `CAST(@P2 AS datetime2)`, `CAST(@P3 AS float)`); the batch runs in one `BEGIN TRANSACTION`, committed before the outbox
+  delete, each message after a `SAVE TRANSACTION`. A duplicate key (2601, 2627), a NOT NULL (515), a CHECK or foreign key (547), a
+  value that does not convert, is out of range or is too long (241, 242, 245, 220, 8114, 8115, 8152, 2628) make the message a dead
+  letter; a deadlock victim, a lost connection, a missing table or a wrong statement wait. Exactly once: a `MERGE`, or
+  `INSERT ... SELECT ... WHERE NOT EXISTS (SELECT 1 FROM t WHERE k = @P1)` on a unique column filled from `_key`.
+  `tls: true` (the default) encrypts the connection and verifies the server's certificate against the system's authorities or
+  `ca_file`; SQL Server's own self-signed certificate needs `trust_server_certificate: true` (encrypted, server not verified: a
+  test server, not a plant) or the certificate's authority in `ca_file`. `tls: false` encrypts the login only (a server on the same
+  machine or a closed network). `streams_mssql_e2e` is the acceptance test (outage, killed node, refused row).
 - The statement and the table are yours: the sink creates nothing. Give the database user `INSERT` (and `UPDATE` for an upsert) on
   the table and nothing else.
 - The acceptance test (`streams_pg_e2e`) stops the database, crashes the server and kills the node while a stream writes a
@@ -209,7 +219,7 @@ read-only **Built in** table.
 ## Limits of this release
 
 - Shapes: templates, jq and JavaScript (see the limits above).
-- Sinks: MQTT (3.1.1), HTTP, file and SQL (PostgreSQL and MySQL/MariaDB natively; SQL Server and Oracle go through the data logger's ODBC destination for now). Kafka, NATS and InfluxDB are planned. Because the MQTT link is 3.1.1, the idempotency key is not sent as an MQTT 5 user property (HTTP sends it as `Idempotency-Key`); put `{{stream.id}}` and `{{count}}` in the payload if an MQTT consumer needs one.
+- Sinks: MQTT (3.1.1), HTTP, file and SQL (PostgreSQL, MySQL/MariaDB and SQL Server natively; Oracle goes through the data logger's ODBC destination for now). Kafka, NATS and InfluxDB are planned. Because the MQTT link is 3.1.1, the idempotency key is not sent as an MQTT 5 user property (HTTP sends it as `Idempotency-Key`); put `{{stream.id}}` and `{{count}}` in the payload if an MQTT consumer needs one.
 - HTTP: no `batch_max` (one request per message), no private CA, `expect` is fixed to 2xx.
 - The outbox is per connection, not per stream.
 - The built-in presets are reported, not run by the stream engine (see below). They cannot be copied into a stream (`copy_of` is not built).

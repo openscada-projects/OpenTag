@@ -25,6 +25,7 @@ mod runtime;
 #[cfg(unix)]
 mod sdnotify;
 mod streams_dead;
+mod streams_mssql;
 mod streams_mysql;
 mod streams_out;
 mod streams_pg;
