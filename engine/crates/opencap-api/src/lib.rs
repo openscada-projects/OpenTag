@@ -276,6 +276,11 @@ pub trait EngineView: Send + Sync + 'static {
     fn alarms(&self) -> Result<Arc<opencap_alarms::Service>, String> {
         Err("alarms are not offered by this engine".into())
     }
+    /// The host of the active node while this node is a standby that copies the project (RFC 0003 §8): a change of the
+    /// project is refused here (409) and made there. `None` on an active node and on a node without a pair.
+    fn standby_peer(&self) -> Option<String> {
+        None
+    }
     /// `POST /api/v1/redundancy/switchover` (admin): hand the duty to the peer. `Err` says why not.
     async fn redundancy_switchover(&self, _who: &str) -> Result<Value, String> {
         Err("this node has no pair".into())
@@ -726,6 +731,19 @@ async fn guard(State(st): St, req: Request, next: Next) -> Response {
         }
     };
     let who = Some(principal.name.as_str());
+    // a standby copies the project of the active node: an edit here would be overwritten, so it is refused
+    if is_project_edit(&parts.method, parts.uri.path()) {
+        if let Some(peer) = st.view.standby_peer() {
+            refuse(StatusCode::CONFLICT, who);
+            if declared.is_some_and(|n| n <= DRAIN_MAX) {
+                drain(body).await;
+            }
+            return closing(detail(
+                StatusCode::CONFLICT,
+                format!("this node is a standby and copies the project of the active node: change it on the active node ({peer})"),
+            ));
+        }
+    }
     // the import routes may carry a plant's export; an import is an admin's POST, so the token was checked above
     let limit = if is_import_route(&parts.method, parts.uri.path()) && principal.role == Role::Admin {
         st.import_max
@@ -759,6 +777,34 @@ async fn guard(State(st): St, req: Request, next: Next) -> Response {
     parts.extensions.insert(writes_api::ClientAddr(client.clone()));
     parts.extensions.insert(principal);
     next.run(Request::from_parts(parts, Body::from(bytes))).await
+}
+
+/// Does this request change the project (`project.json`, which a standby copies from the active node)? Per-node controls
+/// (an outbox, a paused stream, a test message, a browse) are not edits.
+fn is_project_edit(method: &Method, path: &str) -> bool {
+    if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) {
+        return false;
+    }
+    let under = |prefix: &str| path == prefix || path.strip_prefix(prefix).is_some_and(|r| r.starts_with('/'));
+    if under("/api/v1/channels")
+        || under("/api/v1/project/import")
+        || under("/api/v1/alarms/definitions")
+        || under("/api/v1/logger/groups")
+    {
+        return true;
+    }
+    if under("/api/v1/derived") {
+        return !path.ends_with("/_preview");
+    }
+    if under("/api/v1/streams") {
+        return !(path.ends_with("/pause")
+            || path.ends_with("/resume")
+            || path.ends_with("/test-publish")
+            || path.ends_with("/_preview")
+            || path.ends_with("/dead"));
+    }
+    // a device's own routes: a change of its config; its reads, its tests and its browse are not
+    under("/api/v1/devices") && matches!(*method, Method::PUT | Method::PATCH | Method::DELETE)
 }
 
 /// Who made the request, for the handlers' log lines (`config_reloaded` carries it).

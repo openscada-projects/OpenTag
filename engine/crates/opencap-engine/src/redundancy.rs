@@ -59,6 +59,8 @@ pub struct PeerSeen {
     pub witness_ok: bool,
     /// The peer is the primary and asks the active secondary to hand over (`give_back: auto`).
     pub want_switch: bool,
+    /// The revision of the peer's project (R3), when it says.
+    pub project_rev: Option<String>,
 }
 
 /// A change of role and why.
@@ -477,6 +479,9 @@ pub struct Wire {
     /// The primary asks the active secondary to hand over (`give_back: auto`).
     #[serde(default)]
     pub want_switch: bool,
+    /// The revision of this node's project (`project.json` and `scripts/`): the standby copies the active's when they differ.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_rev: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -539,6 +544,27 @@ pub struct Status {
     pub takeovers: u64,
     pub demotions: u64,
     pub switchovers: u64,
+    /// The revision of this node's project, and of the active node's.
+    pub project_rev: Option<String>,
+    pub project_synced_at: Option<String>,
+    pub project_sync_error: Option<String>,
+    pub project_syncs: u64,
+}
+
+/// Check, write and load a project that came from the active node.
+pub type ApplyProject = Arc<
+    dyn Fn(crate::projsync::Bundle) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send>>
+        + Send
+        + Sync,
+>;
+
+/// What the pair needs of the node to copy the project (RFC 0003 §8).
+#[derive(Clone)]
+pub struct SyncHooks {
+    /// The configuration directory (`project.json`, `scripts/`).
+    pub dir: PathBuf,
+    /// Check, write and load a project that came from the active node.
+    pub apply: ApplyProject,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -558,6 +584,8 @@ pub struct Handle {
     commands: tokio::sync::mpsc::Sender<Command>,
     deactivated: Arc<tokio::sync::Notify>,
     task: tokio::task::JoinHandle<()>,
+    /// Answers the standby's requests for the project (R3).
+    server: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl Handle {
@@ -567,6 +595,9 @@ impl Handle {
 
     pub fn stop(&self) {
         self.task.abort();
+        if let Some(s) = &self.server {
+            s.abort();
+        }
     }
 
     /// The node has stopped polling and every north agent after it was told to stand by: a planned hand-over may now
@@ -632,6 +663,7 @@ pub async fn start(
     node: &str,
     state_dir: &Path,
     version: &str,
+    sync: Option<SyncHooks>,
 ) -> Result<Handle, String> {
     let secret = std::env::var(&cfg.secret_env)
         .ok()
@@ -679,7 +711,25 @@ pub async fn start(
     let boot: u64 = rand::random();
     let st = status.clone();
     let done = deactivated.clone();
+    // R3: the project. Every node serves it while it is active; the standby fetches it from the active node
+    let revisions = Arc::new(crate::projsync::RevisionCache::default());
+    let mut server = None;
+    if let Some(h) = &sync {
+        let listener = tokio::net::TcpListener::bind(&cfg.listen)
+            .await
+            .map_err(|e| format!("redundancy: cannot listen on {} (TCP, for the project): {e}", cfg.listen))?;
+        let (role_now, dir) = (tx.subscribe(), h.dir.clone());
+        let provider: crate::projsync::Provider = Arc::new(move || {
+            (role_now.borrow().role == Role::Active).then(|| crate::projsync::Bundle::collect(&dir).ok()).flatten()
+        });
+        server = Some(tokio::spawn(crate::projsync::serve(listener, secret.clone(), cfg.pair.clone(), provider)));
+    }
+    let (sync_tx, mut sync_rx) = tokio::sync::mpsc::channel::<Result<String, String>>(2);
     let task = tokio::spawn(async move {
+        let mut my_rev: Option<String> = None;
+        let mut pulling = false;
+        // a revision of the peer that failed to load is not tried again at once
+        let mut sync_backoff: Option<(String, Instant)> = None;
         let mut seq = 0u64;
         let mut last_seen: Option<(u64, u64)> = None; // (boot, seq) of the peer
         let mut buf = vec![0u8; 2048];
@@ -695,6 +745,10 @@ pub async fn start(
             let mut change = None;
             let now = Instant::now();
             if now >= next_beat {
+                if let Some(h) = &sync {
+                    my_rev = revisions.revision(&h.dir);
+                    st.lock().unwrap_or_else(|e| e.into_inner()).project_rev = my_rev.clone();
+                }
                 seq += 1;
                 let wire = Wire {
                     v: 1,
@@ -709,6 +763,7 @@ pub async fn start(
                     version: version.clone(),
                     witness_ok: machine.witness_ok(),
                     want_switch: machine.want_switch(now),
+                    project_rev: my_rev.clone(),
                 };
                 match socket.send_to(&wire.encode(&secret), peer_addr).await {
                     Ok(_) => st.lock().unwrap_or_else(|e| e.into_inner()).sent += 1,
@@ -767,6 +822,7 @@ pub async fn start(
                                         ready: w.ready,
                                         witness_ok: w.witness_ok,
                                         want_switch: w.want_switch,
+                                        project_rev: w.project_rev,
                                     },
                                 );
                             }
@@ -778,6 +834,28 @@ pub async fn start(
                     }
                     Err(_) => {}
                 },
+                Some(result) = sync_rx.recv() => {
+                    pulling = false;
+                    let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+                    match result {
+                        Ok(rev) => {
+                            s.project_synced_at = Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+                            s.project_sync_error = None;
+                            s.project_syncs += 1;
+                            s.project_rev = Some(rev);
+                            my_rev = s.project_rev.clone();
+                        }
+                        Err(e) => {
+                            warn!(error = %e, "pair.project_sync_failed");
+                            if let Some(p) = machine.peer() {
+                                if let Some(r) = &p.project_rev {
+                                    sync_backoff = Some((r.clone(), Instant::now()));
+                                }
+                            }
+                            s.project_sync_error = Some(e);
+                        }
+                    }
+                }
                 Some((call, reply)) = reply_rx.recv() => {
                     in_flight = false;
                     if let Reply::Unreachable { why } = &reply {
@@ -829,6 +907,41 @@ pub async fn start(
                 }
             }
             let now = Instant::now();
+            // R3: a standby whose project differs from the active node's copies it
+            if sync.is_some() {
+                // the two projects agree again (the active node repaired its own): the standby has nothing to complain of
+                let agree = my_rev.is_some() && machine.peer().is_some_and(|p| p.project_rev == my_rev);
+                if agree {
+                    st.lock().unwrap_or_else(|e| e.into_inner()).project_sync_error = None;
+                }
+            }
+            if let (Some(h), false) = (&sync, pulling) {
+                let ours = my_rev.clone();
+                let wanted = machine
+                    .peer()
+                    .filter(|p| p.role == Role::Active && now.duration_since(p.at) < timing.takeover)
+                    .and_then(|p| p.project_rev.clone())
+                    .filter(|theirs| Some(theirs) != ours.as_ref())
+                    .filter(|theirs| {
+                        sync_backoff
+                            .as_ref()
+                            .is_none_or(|(r, at)| r != theirs || now.duration_since(*at) > Duration::from_secs(30))
+                    });
+                if machine.role() != Role::Active && wanted.is_some() {
+                    pulling = true;
+                    let (apply, out, secret, pair, node) =
+                        (h.apply.clone(), sync_tx.clone(), secret.clone(), pair.clone(), node.clone());
+                    tokio::spawn(async move {
+                        let result = async {
+                            let (rev, bundle) = crate::projsync::pull(peer_addr, &secret, &pair, &node).await?;
+                            apply(bundle).await?;
+                            Ok::<String, String>(rev)
+                        }
+                        .await;
+                        let _ = out.send(result).await;
+                    });
+                }
+            }
             if let Some(c) = &change {
                 role_since = now;
                 if c.role == Role::Active {
@@ -879,7 +992,7 @@ pub async fn start(
     if cfg.witness.kind == WitnessKind::None && cfg.witness.i_accept_split_brain {
         warn!(pair = %cfg.pair, "pair.no_witness: a cut between the nodes can leave both of them polling until it heals");
     }
-    Ok(Handle { role: rx, status, commands: cmd_tx, deactivated, task })
+    Ok(Handle { role: rx, status, commands: cmd_tx, deactivated, task, server })
 }
 
 async fn resolve(spec: &str) -> Result<SocketAddr, String> {
@@ -915,6 +1028,7 @@ mod tests {
             ready: true,
             witness_ok: false,
             want_switch: false,
+            project_rev: None,
         }
     }
 
@@ -1310,6 +1424,7 @@ mod tests {
             version: "1.0.1".into(),
             witness_ok: false,
             want_switch: false,
+            project_rev: None,
         };
         let dg = w.encode(b"secret");
         assert_eq!(Wire::decode(&dg, b"secret"), Ok(w.clone()));

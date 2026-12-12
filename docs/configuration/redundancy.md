@@ -3,9 +3,9 @@
 Two nodes of one project can run as a **pair**: the **active** node polls the PLCs and publishes north, the **standby** does
 neither and takes over when the active stops. Design, failure analysis and the tests: [RFC 0003](../rfc/0003-redundancy.md).
 
-> **Status: phases R1 and R2 (beta).** The witness, the lease with its epoch, planned switchover and give-back are built and
-> tested on the wire, including a minute of random kills, freezes and cuts. The project is **not yet copied** to the standby
-> (R3), and OPC UA `ServiceLevel`, Sparkplug and UI banner (R4) and replicated alarm state (R5) are open: see the end of this page.
+> **Status: phases R1 to R3 (beta).** The witness, the lease with its epoch, planned switchover, give-back and the copy of the
+> project to the standby are built and tested on the wire, including a minute of random kills, freezes and cuts. OPC UA
+> `ServiceLevel`, Sparkplug and UI banner (R4) and replicated alarm state (R5) are open: see the end of this page.
 
 ## How it decides
 
@@ -29,7 +29,7 @@ at which epoch, until when*. A node polls only while it holds the lease.
 
 ## Set it up
 
-Both nodes run the same project (copy `project.json` yourself, see below) and each has its own `node.yaml`:
+Each node has its own `node.yaml`; the **project** is made once, on the active node, and copied to the standby (next section):
 
 ```yaml
 # node A (the primary)
@@ -45,6 +45,7 @@ redundancy:
   witness: {kind: host, host: 192.0.2.30:4851}     # or {kind: mqtt}, or {kind: none, i_accept_split_brain: true}
   give_back: manual                  # or auto (needs a witness)
   give_back_after_s: 300             # auto: how long the primary stands by, ready, before it asks for the duty back
+  project_sync: true                 # the standby copies the active node's project (the default)
 ```
 
 Node B is the same with `priority: secondary` and the addresses the other way round. The witness machine runs
@@ -53,6 +54,28 @@ Node B is the same with `priority: secondary` and the addresses the other way ro
 Every message of the pair, to the peer and to the witness, carries an HMAC-SHA256 under that secret; a datagram that is not signed
 with it, or is replayed, is dropped and counted. Open UDP `4850` between the nodes and `4851` to the witness and nowhere else.
 The load refuses a pair that is not consistent, with a plain sentence.
+
+## The project is copied, `node.yaml` is not
+
+The standby **pulls the project of the active node** whenever their revisions differ (each heartbeat carries the revision of
+`project.json` and `scripts/`): at the start, and after every change made on the active node, through the UI, the API or
+by hand. What is copied is the project only; **`node.yaml` is never copied** (hosts, secrets, outbox paths, the pair's own
+settings differ by design, so do the API tokens). The copy travels over TCP on the redundancy port, signed with the pair's secret.
+
+- A project is **checked before it is written**: it is staged next to this node's own `node.yaml` and loaded by the ordinary
+  loader. One that does not load here (an unknown driver, a stream that names a connection this node lacks) is refused; the
+  project that runs stays; `status.project_sync_error` says why, and clears when the active node's project loads here or the
+  two agree again.
+- The project that was replaced is kept as `project.json.pre-sync`; a script the active node no longer has is removed.
+- A change of the project **on a standby is refused**: `409`, naming the active node, because it would be overwritten. This is
+  every route that edits channels, devices, tags, streams, alarms, log groups and derived tags, and an import. Per-node
+  controls (reload, outboxes, pause a stream, test messages, browse) still work. After a takeover the new active node
+  takes the edits.
+- Node-specific things go in `node.yaml`, not in the project: for example the connections of streams (`connections:`) and
+  the destinations of the data logger are per node, so name them the same on both nodes (a stream that names a connection the
+  standby lacks is refused there).
+- `project_sync: false` turns all of this off (the standby keeps its own project and takes edits). Use it only if something
+  else, for example configuration management, keeps the two projects equal.
 
 ## What each role does
 
@@ -98,7 +121,6 @@ configuration reload on a standby keeps the new project and polls nothing until 
 
 - A frozen active that wakes up may send a request or two before its redundancy task runs (milliseconds); a pair without a witness
   polls twice until a cut heals.
-- R3: the project is not copied from the active to the standby (copy it yourself), and a UI edit on a standby is not refused.
 - R4: the OPC UA server does not run on a standby (no `ServiceLevel` yet); no UI banner.
 - R5: alarm state is not replicated: an unacknowledged alarm is raised again after a takeover.
 - The witness is one machine: if it is down and the active node then fails, nobody takes over until it is back (by design: a

@@ -146,7 +146,7 @@ impl LeaseTable {
 
 // ----------------------------------------------------------------------------------------------------- the wire
 
-fn sign(body: &[u8], secret: &[u8]) -> Vec<u8> {
+pub(crate) fn sign(body: &[u8], secret: &[u8]) -> Vec<u8> {
     let mut mac = HmacSha256::new_from_slice(secret).expect("hmac takes a key of any length");
     mac.update(body);
     let tag = mac.finalize().into_bytes();
@@ -156,7 +156,7 @@ fn sign(body: &[u8], secret: &[u8]) -> Vec<u8> {
     out
 }
 
-fn verify<'a>(datagram: &'a [u8], secret: &[u8]) -> Option<&'a [u8]> {
+pub(crate) fn verify<'a>(datagram: &'a [u8], secret: &[u8]) -> Option<&'a [u8]> {
     let cut = datagram.iter().rposition(|b| *b == b'\n')?;
     let (body, hex) = (&datagram[..cut], &datagram[cut + 1..]);
     let tag: Vec<u8> = hex

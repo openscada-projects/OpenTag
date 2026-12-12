@@ -37,7 +37,7 @@ fn node(name: &str, unit: u8, modbus: u16, primary: bool, mine: u16, theirs: u16
     let yaml = n.dir.join("cfg/node.yaml");
     let mut text = std::fs::read_to_string(&yaml).unwrap();
     text.push_str(&format!(
-        "redundancy:\n  enabled: true\n  pair: plant-a\n  priority: {}\n  peer: 127.0.0.1:{theirs}\n  listen: 127.0.0.1:{mine}\n  secret_env: PAIR_SECRET\n  heartbeat_ms: 200\n  takeover_ms: 1000\n  witness: {{kind: none, i_accept_split_brain: true}}\n",
+        "redundancy:\n  enabled: true\n  pair: plant-a\n  priority: {}\n  peer: 127.0.0.1:{theirs}\n  listen: 127.0.0.1:{mine}\n  secret_env: PAIR_SECRET\n  heartbeat_ms: 200\n  takeover_ms: 1000\n  witness: {{kind: none, i_accept_split_brain: true}}\n  project_sync: false\n",
         if primary { "primary" } else { "secondary" }
     ));
     std::fs::write(&yaml, text).unwrap();

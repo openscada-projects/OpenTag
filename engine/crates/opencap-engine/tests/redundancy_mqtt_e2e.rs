@@ -88,7 +88,7 @@ fn node(name: &str, unit: u8, modbus: u16, broker: u16, primary: bool, mine: u16
     // the node's own MQTT is the witness: the real broker, and a client id of its own
     text = text.replace("port: 1, client_id: e2e", &format!("port: {broker}, client_id: e2e-{name}"));
     text.push_str(&format!(
-        "redundancy:\n  enabled: true\n  pair: plant-a\n  priority: {}\n  peer: 127.0.0.1:{theirs}\n  listen: 127.0.0.1:{mine}\n  secret_env: PAIR_SECRET\n  heartbeat_ms: 300\n  takeover_ms: 1800\n  witness: {{kind: mqtt}}\n",
+        "redundancy:\n  enabled: true\n  pair: plant-a\n  priority: {}\n  peer: 127.0.0.1:{theirs}\n  listen: 127.0.0.1:{mine}\n  secret_env: PAIR_SECRET\n  heartbeat_ms: 300\n  takeover_ms: 1800\n  witness: {{kind: mqtt}}\n  project_sync: false\n",
         if primary { "primary" } else { "secondary" }
     ));
     std::fs::write(&yaml, text).unwrap();

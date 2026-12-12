@@ -161,7 +161,7 @@ fn node_with(
     let yaml = n.dir.join("cfg/node.yaml");
     let mut text = std::fs::read_to_string(&yaml).unwrap();
     text.push_str(&format!(
-        "redundancy:\n  enabled: true\n  pair: plant-a\n  priority: {}\n  peer: 127.0.0.1:{peer_relay}\n  listen: 127.0.0.1:{mine}\n  secret_env: PAIR_SECRET\n  heartbeat_ms: {HEARTBEAT_MS}\n  takeover_ms: {TAKEOVER_MS}\n  witness: {witness}\n{extra}",
+        "redundancy:\n  enabled: true\n  pair: plant-a\n  priority: {}\n  peer: 127.0.0.1:{peer_relay}\n  listen: 127.0.0.1:{mine}\n  secret_env: PAIR_SECRET\n  heartbeat_ms: {HEARTBEAT_MS}\n  takeover_ms: {TAKEOVER_MS}\n  witness: {witness}\n  project_sync: false\n{extra}",
         if primary { "primary" } else { "secondary" }
     ));
     std::fs::write(&yaml, text).unwrap();

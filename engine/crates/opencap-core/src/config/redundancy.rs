@@ -73,9 +73,17 @@ pub struct RedundancyCfg {
     pub witness: WitnessCfg,
     #[serde(default)]
     pub give_back: GiveBack,
+    /// The standby copies the project of the active node (`project.json` and `scripts/`, never `node.yaml`), and refuses
+    /// edits of its own. Turn it off only if something else (configuration management) keeps the two projects equal.
+    #[serde(default = "d_true")]
+    pub project_sync: bool,
     /// `give_back: auto`: the primary asks for the duty back after it has stood by, ready, for this long.
     #[serde(default = "d_give_back_after")]
     pub give_back_after_s: i64,
+}
+
+fn d_true() -> bool {
+    true
 }
 
 fn d_give_back_after() -> i64 {
@@ -106,6 +114,7 @@ impl Default for RedundancyCfg {
             witness: WitnessCfg::default(),
             give_back: GiveBack::default(),
             give_back_after_s: d_give_back_after(),
+            project_sync: true,
         }
     }
 }

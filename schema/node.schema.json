@@ -1452,6 +1452,10 @@
           "maximum": 86400,
           "minimum": 30,
           "type": "integer"
+        },
+        "project_sync": {
+          "default": true,
+          "type": "boolean"
         }
       },
       "title": "RedundancyCfg",

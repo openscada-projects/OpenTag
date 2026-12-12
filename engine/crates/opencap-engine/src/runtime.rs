@@ -336,9 +336,25 @@ impl Poller {
             // RFC 0003: this node does nothing south or north until the pair says it is the active one
             self.active.store(false, std::sync::atomic::Ordering::SeqCst);
             let state_dir = PathBuf::from(&cfg.saf.dir);
-            let handle = crate::redundancy::start(&cfg.redundancy, &cfg.mqtt, &cfg.instance, &state_dir, FIRM_VERSION)
-                .await
-                .map_err(|e| anyhow::anyhow!(e))?;
+            let hooks = cfg.redundancy.project_sync.then(|| {
+                let me = self.me.clone();
+                crate::redundancy::SyncHooks {
+                    dir: self.config_dir.clone(),
+                    apply: Arc::new(move |bundle| {
+                        let me = me.clone();
+                        Box::pin(async move {
+                            match me.upgrade() {
+                                Some(p) => p.apply_synced_project(bundle).await,
+                                None => Err("the node is stopping".to_string()),
+                            }
+                        })
+                    }),
+                }
+            });
+            let handle =
+                crate::redundancy::start(&cfg.redundancy, &cfg.mqtt, &cfg.instance, &state_dir, FIRM_VERSION, hooks)
+                    .await
+                    .map_err(|e| anyhow::anyhow!(e))?;
             let mut role = handle.role.clone();
             *lock(&self.pair) = Some(handle);
             let me = self.me.clone();
@@ -417,6 +433,19 @@ impl Poller {
         for w in workers {
             w.stop().await;
         }
+    }
+
+    /// The standby got the active node's project (RFC 0003 §8): check it against this node's own files, write it, load it.
+    /// A project that does not load here is refused and the running one stays.
+    async fn apply_synced_project(&self, bundle: crate::projsync::Bundle) -> Result<(), String> {
+        let dir = self.config_dir.clone();
+        let b = bundle.clone();
+        tokio::task::spawn_blocking(move || b.validate(&dir)).await.map_err(|e| e.to_string())??;
+        let dir = self.config_dir.clone();
+        tokio::task::spawn_blocking(move || bundle.apply(&dir)).await.map_err(|e| e.to_string())??;
+        self.reload().await.map(|_| ()).map_err(|e| format!("the project was copied but does not load: {e}"))?;
+        info!("pair.project_synced");
+        Ok(())
     }
 
     /// The pair changed this node's role (RFC 0003). Serialised with reloads.
@@ -1401,6 +1430,15 @@ impl Poller {
 
 #[async_trait]
 impl EngineView for Poller {
+    fn standby_peer(&self) -> Option<String> {
+        let cfg = rlock(&self.loaded).poller.redundancy.clone();
+        if !cfg.enabled || !cfg.project_sync || self.active.load(std::sync::atomic::Ordering::SeqCst) {
+            return None;
+        }
+        // the nodes' API ports are not the redundancy port: the host is what an operator needs
+        Some(cfg.peer.rsplit_once(':').map_or(cfg.peer.clone(), |(h, _)| h.to_string()))
+    }
+
     async fn redundancy_switchover(&self, who: &str) -> Result<Value, String> {
         // the handle is cloned out of the lock: the call waits for the pair's answer
         let (commands, status) = {

@@ -1,6 +1,6 @@
 # RFC 0003: redundancy (active and warm standby)
 
-- Status: **Accepted** (2026-12-12). The owner answered the questions of §14 (recorded there). Phases R1 and R2 are built; R3 to R5 follow.
+- Status: **Accepted** (2026-12-12). The owner answered the questions of §14 (recorded there). Phases R1 to R3 are built; R4 and R5 follow.
 - Date: 2026-12-12
 - Builds on: [ADR-0012](../adr/0012-redundancy-warm-standby.md) (the decision: two nodes, one active, the standby never
   polls), [ADR-0011](../adr/0011-store-and-forward.md) outboxes, [RFC 0002](0002-write-safety.md) (writes),

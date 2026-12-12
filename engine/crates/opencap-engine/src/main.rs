@@ -19,6 +19,7 @@ mod check;
 mod fieldcheck;
 mod healthcheck;
 mod logging;
+mod projsync;
 mod redundancy;
 mod runtime;
 #[cfg(unix)]
