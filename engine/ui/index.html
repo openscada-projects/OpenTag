@@ -1546,8 +1546,6 @@
         <button type="button" role="tab" id="tab-jq" :class="tabClass('jq')" :aria-selected="tabSelected('jq')" @click="pickTab('jq')" x-text="t('streams.tab_jq')"></button>
         <button type="button" role="tab" id="tab-script" :class="tabClass('script')" :aria-selected="tabSelected('script')" @click="pickTab('script')" :disabled="tabDisabled('script')" :title="tabTitle('script')" x-text="t('streams.tab_script')"></button>
       </div>
-      <p class="muted small wide" id="stream-later-note" x-show="laterNote()" x-text="t('streams.shapes_later')"></p>
-      <p class="banner warn wide" id="stream-uses-later" x-show="usesLater()" x-text="t('streams.uses_later')"></p>
       <div class="wide" x-show="isTab('template')">
         <label class="wide"><span x-text="t('streams.template')"></span>
           <textarea name="template" rows="8" spellcheck="false" x-model="form.template"></textarea><span class="field-error" x-show="err('shape.template')" x-text="err('shape.template')"></span></label>

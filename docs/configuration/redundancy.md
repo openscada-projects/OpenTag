@@ -143,7 +143,8 @@ configuration reload on a standby keeps the new project and polls nothing until 
 
 ## Known limits
 
-- A frozen active that wakes up may send a request or two for milliseconds before its redundancy task runs; a pair without a witness
+- A frozen active that wakes up sends no request: every poller checks a fence (the lease expiry minus a safety margin) before each
+  request, so a node whose lease ran out while it slept stays silent until it renews. A pair without a witness still
   polls twice until a cut heals.
 - The witness is one machine: if it is down and the active node then fails, nobody takes over until it is back (by design: a
   standby cannot tell a dead active from a cut network without it). Make the witness reliable, or use the broker.

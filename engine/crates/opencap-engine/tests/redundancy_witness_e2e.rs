@@ -333,19 +333,20 @@ fn an_active_cut_from_the_witness_and_its_peer_stops_polling_and_the_standby_tak
 }
 
 #[test]
-fn a_frozen_active_that_wakes_up_demotes_itself_at_once_r02() {
+fn a_frozen_active_that_wakes_up_demotes_itself_and_sends_not_one_request_r02() {
     let mut p = pair("r02", "");
     start_both(&mut p);
     signal(&p.a, "STOP");
     until("b to take over", 20, || role(&p.b) == "active");
     until("b to poll", 10, || !polls(&p.slave, 2).is_empty());
-    signal(&p.a, "CONT");
+    // the instant before it wakes: from here on a must send nothing (its lease ran out while it slept, and the channel
+    // workers check the fence before every request)
     let woke = Instant::now();
+    signal(&p.a, "CONT");
     until("a to give up", 10, || role(&p.a) != "active");
-    // the old active's own clock shows the lease ran out while it slept: it stops at its first look, not a heartbeat later
     assert!(woke.elapsed() < Duration::from_secs(2), "{:?}", woke.elapsed());
-    std::thread::sleep(Duration::from_secs(1));
-    assert_eq!(polls_since(&p.slave, 1, woke + Duration::from_secs(1)), 0, "no request after a stood down");
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(polls_since(&p.slave, 1, woke), 0, "a frozen node that wakes sends no request at all");
     assert_eq!(dual_polling(&p.slave, 2), None);
     until("a to stand by", 10, || role(&p.a) == "standby");
 }

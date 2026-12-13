@@ -65,6 +65,17 @@ pub struct PeerSeen {
     pub alarm_rev: Option<String>,
 }
 
+/// Until when this node may send requests to a PLC (the fence, RFC 0003 §10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PollUntil {
+    /// Without a witness an active node polls for as long as it is active.
+    Open,
+    /// With a witness: until the lease may run out at the witness, less the margin (see [`Machine::fence_after`]).
+    Until(Instant),
+    /// Not the active node.
+    Closed,
+}
+
 /// A change of role and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
@@ -275,6 +286,25 @@ impl Machine {
     pub fn fence_after(&self) -> Duration {
         let l = self.lease();
         l.ttl.saturating_sub(self.timing.heartbeat * 2).max(self.timing.heartbeat)
+    }
+
+    /// When this node must stop sending requests: checked by every channel worker before a request, so a node that was
+    /// frozen and wakes up (its own clock kept running) sends nothing until its lease is proven again.
+    pub fn poll_until(&self, now: Instant) -> PollUntil {
+        match (self.role, &self.lease) {
+            (Role::Active, None) => PollUntil::Open,
+            (Role::Active, Some(l)) => {
+                // the witness is down for both nodes: nobody can claim the lease, so the active node goes on (the same
+                // rule as in `evaluate_lease`, which keeps its role)
+                let both_blind = self.peer_alive(now).is_some_and(|p| !p.witness_ok) && !self.witness_ok();
+                if both_blind {
+                    PollUntil::Open
+                } else {
+                    l.ok_at.map_or(PollUntil::Closed, |t| PollUntil::Until(t + self.fence_after()))
+                }
+            }
+            _ => PollUntil::Closed,
+        }
     }
 
     /// The holder the witness last named, and the epoch.
@@ -683,6 +713,7 @@ pub async fn start(
     state_dir: &Path,
     version: &str,
     sync: Option<SyncHooks>,
+    fence: opencap_core::worker::Fence,
 ) -> Result<Handle, String> {
     let secret = std::env::var(&cfg.secret_env)
         .ok()
@@ -1055,6 +1086,15 @@ pub async fn start(
                 next_beat = now;
                 let _ = tx.send(RoleInfo { role: c.role, epoch: c.epoch });
             }
+            // the fence of the channel workers follows the lease, at every turn of this loop
+            fence.store(
+                match machine.poll_until(Instant::now()) {
+                    PollUntil::Open => u64::MAX,
+                    PollUntil::Until(t) => opencap_core::worker::fence_in(t.saturating_duration_since(Instant::now())),
+                    PollUntil::Closed => 0,
+                },
+                std::sync::atomic::Ordering::Relaxed,
+            );
             let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
             s.role = Some(machine.role());
             s.epoch = machine.epoch();
@@ -1419,6 +1459,36 @@ mod tests {
         assert_eq!(b.next_call(c.at(21.0)), Some(Call::Read), "one heartbeat after it came back: not yet");
         b.on_reply(c.at(21.0), Call::Read, &Reply::Held { holder: None, epoch: 1, remaining_ms: 0 });
         assert_eq!(b.next_call(c.at(22.0)), Some(Call::Claim), "two heartbeats after: now");
+    }
+
+    #[test]
+    fn the_fence_follows_the_lease_and_is_shut_to_a_node_that_is_not_active() {
+        let c = Clock(Instant::now());
+        // without a witness an active node polls without a deadline, a standby never
+        let mut n = primary(&c);
+        assert_eq!(n.poll_until(c.at(0.0)), PollUntil::Closed);
+        n.tick(c.at(2.0));
+        assert_eq!(n.poll_until(c.at(2.0)), PollUntil::Open);
+        // with a witness the deadline is the last renewal plus the time the lease may go unrenewed
+        let mut a = active_a(&c);
+        assert_eq!(a.poll_until(c.at(0.5)), PollUntil::Until(c.at(4.0)));
+        a.next_call(c.at(1.0));
+        a.on_reply(c.at(1.0), Call::Renew, &granted(1));
+        assert_eq!(a.poll_until(c.at(1.5)), PollUntil::Until(c.at(5.0)), "every renewal moves it on");
+        a.next_call(c.at(2.0));
+        a.on_reply(c.at(2.0), Call::Renew, &down());
+        assert_eq!(a.poll_until(c.at(2.5)), PollUntil::Until(c.at(5.0)), "a failed renewal does not");
+        // a node that has not got its lease, or lost it, is shut
+        let b = lease(&c, "b", PairPriority::Secondary);
+        assert_eq!(b.poll_until(c.at(0.0)), PollUntil::Closed);
+        // the witness is down for the peer too: nobody can claim the lease, the fence stays open
+        let mut blind = peer(&c, 2.6, "b", Role::Standby, 1, PairPriority::Secondary);
+        blind.witness_ok = false;
+        a.on_peer(c.at(2.6), blind);
+        assert_eq!(a.poll_until(c.at(2.7)), PollUntil::Open);
+        a.next_call(c.at(3.0));
+        a.on_reply(c.at(3.0), Call::Renew, &held("b", 2, 5000));
+        assert_eq!(a.poll_until(c.at(3.1)), PollUntil::Closed);
     }
 
     #[test]

@@ -194,6 +194,8 @@ pub struct Poller {
     /// False on a standby node (RFC 0003): nothing polls and no north agent runs until the pair makes this node active.
     /// Always true without `redundancy`.
     active: std::sync::atomic::AtomicBool,
+    /// The pair's fence (RFC 0003 §10): the channel workers send no request after its deadline. Never closes without a pair.
+    fence: opencap_core::worker::Fence,
     /// What the OPC UA server shows as `ServiceLevel`: 255 without a pair; with one, 200 on the active node, 100 on a
     /// standby and 0 on a node that is neither (RFC 0003 §9).
     opcua_level: Arc<std::sync::atomic::AtomicU8>,
@@ -277,6 +279,7 @@ impl Poller {
             logger_status: StdMutex::new(Err("the logger has not started yet".into())),
             reload_lock: tokio::sync::Mutex::new(()),
             active: std::sync::atomic::AtomicBool::new(true),
+            fence: opencap_core::worker::open_fence(),
             opcua_level: Arc::new(std::sync::atomic::AtomicU8::new(255)),
             pair: StdMutex::new(None),
             pair_task: StdMutex::new(None),
@@ -342,6 +345,7 @@ impl Poller {
             // ServiceLevel finds the other server at once
             self.active.store(false, std::sync::atomic::Ordering::SeqCst);
             self.opcua_level.store(0, std::sync::atomic::Ordering::SeqCst);
+            self.fence.store(0, std::sync::atomic::Ordering::SeqCst);
             self.restart_opcua(true).await;
             let state_dir = PathBuf::from(&cfg.saf.dir);
             let hooks = cfg.redundancy.project_sync.then(|| {
@@ -368,10 +372,17 @@ impl Poller {
                     }),
                 }
             });
-            let handle =
-                crate::redundancy::start(&cfg.redundancy, &cfg.mqtt, &cfg.instance, &state_dir, FIRM_VERSION, hooks)
-                    .await
-                    .map_err(|e| anyhow::anyhow!(e))?;
+            let handle = crate::redundancy::start(
+                &cfg.redundancy,
+                &cfg.mqtt,
+                &cfg.instance,
+                &state_dir,
+                FIRM_VERSION,
+                hooks,
+                self.fence.clone(),
+            )
+            .await
+            .map_err(|e| anyhow::anyhow!(e))?;
             let mut role = handle.role.clone();
             *lock(&self.pair) = Some(handle);
             let me = self.me.clone();
@@ -781,7 +792,12 @@ impl Poller {
                     p.check_ready();
                 }
             });
-            let opts = WorkerOptions { stats_interval_s, on_cycle: Some(on_cycle), ..Default::default() };
+            let opts = WorkerOptions {
+                stats_interval_s,
+                on_cycle: Some(on_cycle),
+                fence: Some(self.fence.clone()),
+                ..Default::default()
+            };
             let worker = ChannelWorker::new(ch, &plans, self.store.clone(), self.factory.clone(), opts);
             worker.start();
             st.workers.insert(name.clone(), worker);

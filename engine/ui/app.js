@@ -3856,8 +3856,6 @@
         // templates, jq and JavaScript all run
         tabDisabled: function () { return false; },
         tabTitle: function () { return ""; },
-        laterNote: function () { return false; },
-        usesLater: function () { return false; },
         // the sink: its type decides the fields, and the connections offered are those of that type
         isSink: function (t) { return this.form.stype === t; },
         pickSink: function (t) { this.form.stype = t; if (this.form.connection && this.connectionList().indexOf(this.form.connection) === -1) this.form.connection = ""; },
