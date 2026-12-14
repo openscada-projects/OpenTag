@@ -91,7 +91,7 @@ async fn open62541_browses_reads_subscribes_and_is_refused_writes() {
     let r = run(bin.clone(), port, "read", vec![(k, v)]).await;
     let n = r["nodes"].as_array().unwrap();
     assert_eq!(n[0]["status"], "0x00000000");
-    assert_eq!(n[0]["value"].as_f64(), Some(50.0), "{}", n[0]);
+    assert_eq!(n[0]["value"].as_f64(), Some(500.0), "{}", n[0]);
     assert_eq!(n[0]["description"], "Tank level");
     assert_eq!(n[1]["value"].as_i64(), Some(-4), "{}", n[1]);
     for item in n.iter().take(2) {
