@@ -377,6 +377,24 @@
       "additionalProperties": false,
       "description": "A derived (computed) tag of a project v2 (docs/spec/derived-tags.md).",
       "properties": {
+        "aggregate": {
+          "anyOf": [
+            {
+              "enum": [
+                "avg",
+                "min",
+                "max",
+                "sum",
+                "delta"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "description": {
           "anyOf": [
             {
@@ -448,9 +466,21 @@
           "enum": [
             "expression",
             "script",
-            "totalizer"
+            "totalizer",
+            "window"
           ],
           "type": "string"
+        },
+        "of": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "path": {
           "description": "Channel/Device/Tag; Channel/Device is a virtual device, never a device of the project",
@@ -472,6 +502,11 @@
             }
           ],
           "default": null
+        },
+        "persist": {
+          "default": false,
+          "type": "boolean",
+          "description": "Totalizer: keep the total across an engine restart"
         },
         "quality": {
           "default": "propagate",
@@ -532,6 +567,19 @@
             {
               "maxLength": 32,
               "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "window_s": {
+          "anyOf": [
+            {
+              "maximum": 86400,
+              "minimum": 1,
+              "type": "integer"
             },
             {
               "type": "null"

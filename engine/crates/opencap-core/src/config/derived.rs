@@ -88,7 +88,25 @@ pub enum DerivedKind {
     Expression,
     Script,
     Totalizer,
+    /// An aggregate (average, min, max, sum, delta) of one input over a sliding time window.
+    Window,
 }
+
+/// What a `window` tag computes over its samples.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Aggregate {
+    Avg,
+    Min,
+    Max,
+    Sum,
+    /// The newest sample minus the oldest one in the window.
+    Delta,
+}
+
+/// The longest window (a day) and the shortest (a second).
+pub const MIN_WINDOW_S: i64 = 1;
+pub const MAX_WINDOW_S: i64 = 86_400;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -158,10 +176,24 @@ pub struct DerivedSpec {
     pub per: Option<Per>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset: Option<String>,
+    /// Totalizer: keep the total across a restart of the engine (a state file next to the outbox).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub persist: bool,
+    /// Window: the input that is aggregated, what is computed and the length of the window in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aggregate: Option<Aggregate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_s: Option<i64>,
     #[serde(default, skip_serializing_if = "is_propagate")]
     pub quality: QualityMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trigger: Option<DerivedTrigger>,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn is_propagate(q: &QualityMode) -> bool {
@@ -182,7 +214,7 @@ impl DerivedSpec {
     /// The trigger in force: the given one, else `interval` for a totalizer and `on_change` for the rest.
     pub fn effective_trigger(&self) -> DerivedTrigger {
         self.trigger.unwrap_or(match self.kind {
-            DerivedKind::Totalizer => DerivedTrigger::Interval { every_ms: DEFAULT_INTERVAL_MS },
+            DerivedKind::Totalizer | DerivedKind::Window => DerivedTrigger::Interval { every_ms: DEFAULT_INTERVAL_MS },
             _ => DerivedTrigger::OnChange,
         })
     }
@@ -244,14 +276,14 @@ impl DerivedSpec {
                 if e.trim().is_empty() || e.len() > MAX_EXPRESSION_BYTES {
                     return err("expression", &format!("1 to {MAX_EXPRESSION_BYTES} bytes"));
                 }
-                self.no_other(at, &["script", "rate", "per", "reset"])?;
+                self.no_other(at, &["script", "rate", "per", "reset", "persist", "of", "aggregate", "window_s"])?;
             }
             DerivedKind::Script => {
                 let Some(s) = &self.script else { return err("script", "a script tag needs one") };
                 if s.trim().is_empty() || s.len() > MAX_SCRIPT_BYTES {
                     return err("script", &format!("1 to {MAX_SCRIPT_BYTES} bytes"));
                 }
-                self.no_other(at, &["expression", "rate", "per", "reset"])?;
+                self.no_other(at, &["expression", "rate", "per", "reset", "persist", "of", "aggregate", "window_s"])?;
             }
             DerivedKind::Totalizer => {
                 let Some(rate) = &self.rate else { return err("rate", "a totalizer names the input that is its rate") };
@@ -275,7 +307,27 @@ impl DerivedSpec {
                 ) {
                     return err("dtype", "a totalizer is a float or a 32 or 64 bit integer");
                 }
-                self.no_other(at, &["expression", "script"])?;
+                self.no_other(at, &["expression", "script", "of", "aggregate", "window_s"])?;
+            }
+            DerivedKind::Window => {
+                let Some(of) = &self.of else { return err("of", "a window tag names the input it aggregates") };
+                if !self.inputs.contains_key(of) {
+                    return err("of", &format!("{of:?} is not one of the inputs"));
+                }
+                if self.aggregate.is_none() {
+                    return err("aggregate", "a window tag needs what to compute (avg, min, max, sum, delta)");
+                }
+                let Some(w) = self.window_s else { return err("window_s", "a window tag needs its length in seconds") };
+                if !(MIN_WINDOW_S..=MAX_WINDOW_S).contains(&w) {
+                    return err("window_s", &format!("{w} is outside {MIN_WINDOW_S} to {MAX_WINDOW_S} seconds"));
+                }
+                if self.inputs.len() != 1 {
+                    return err("inputs", "a window tag has exactly one input");
+                }
+                if matches!(self.dtype, DType::Bool | DType::String) {
+                    return err("dtype", "a window tag is a number");
+                }
+                self.no_other(at, &["expression", "script", "rate", "per", "reset", "persist"])?;
             }
         }
         if self.kind != DerivedKind::Totalizer && self.inputs.is_empty() {
@@ -292,6 +344,10 @@ impl DerivedSpec {
                 "rate" => self.rate.is_some(),
                 "per" => self.per.is_some(),
                 "reset" => self.reset.is_some(),
+                "persist" => self.persist,
+                "of" => self.of.is_some(),
+                "aggregate" => self.aggregate.is_some(),
+                "window_s" => self.window_s.is_some(),
                 _ => false,
             };
             if set {

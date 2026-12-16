@@ -5414,3 +5414,18 @@ Status: built by the lead's instruction; owner to confirm at merge.
   server on the build machine), so there is **no independent peer**; the vectors are not captured from a device. No real drive or I/O block
   was read. The docs say so, ROADMAP marks the field check open, `docs/drivers/field-validation.md` has a "not yet validated" row.
   The natural next step is a CI workflow with OpENer as the peer, like `ads-peer.yml`.
+
+### D-524 Derived tags: a `window` kind and an opt-in persisted totalizer
+Status: built by the lead's instruction; owner to confirm at merge.
+
+- **Decision:** `kind: "window"` aggregates one input (`avg`, `min`, `max`, `sum`, `delta`) over `window_s` seconds (1 to 86 400)
+  from one sample per evaluation. `totalizer` gets `persist: true`, which writes the total to `derived-state.json` in the state
+  directory every 10 s when changed and at shutdown (temporary file, rename). Both default to the old behaviour.
+- **Why a sample window and a state file:** the evaluation loop already gives one sample per interval, so no second clock or history
+  store is needed. The outbox database was the intended home for state, but it belongs to the streams; a small JSON file written
+  with rename is crash-safe and keeps the derived task independent of them.
+- **Limits:** the average is of samples, not time-weighted; a window starts empty after a restart or reload (its samples are not
+  persisted); a crash loses at most 10 s of a persisted total; downtime is never integrated.
+- **Checked:** unit tests for every aggregate, a bad input adding no sample, and a persisted total surviving a new task; schema and
+  OpenAPI drift tests; UI editor fields and i18n keys. Not checked: a restart of a real node with the state file on a read-only
+  directory (it only warns, by the code path).

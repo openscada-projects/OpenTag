@@ -2797,6 +2797,7 @@ dependencies = [
  "opencap-core",
  "opencap-north",
  "rquickjs",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-util",

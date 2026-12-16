@@ -12,14 +12,15 @@
 pub mod expr;
 pub mod js;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use opencap_core::config::derived::{
-    order, split_tag_path, DerivedKind, DerivedSpec, DerivedTrigger, Per, QualityMode, DEFAULT_INTERVAL_MS,
+    order, split_tag_path, Aggregate, DerivedKind, DerivedSpec, DerivedTrigger, Per, QualityMode, DEFAULT_INTERVAL_MS,
 };
 use opencap_core::config::streams::ScriptLimits;
 use opencap_core::config::DType;
@@ -232,13 +233,22 @@ impl TagStats {
 }
 
 /// The running state of a totalizer; kept across a reload by the caller (a restart begins at 0).
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TotState {
     pub total: f64,
+    #[serde(skip)]
     last_t: Option<DateTime<Utc>>,
+    #[serde(skip)]
     last_rate: Option<f64>,
+    #[serde(default)]
     last_reset: bool,
 }
+
+/// The samples of a `window` tag, oldest first.
+type Samples = VecDeque<(DateTime<Utc>, f64)>;
+
+/// The file that keeps the totals of `persist` totalizers across a restart.
+pub const STATE_FILE: &str = "derived-state.json";
 
 pub type TotalStore = Arc<Mutex<HashMap<String, TotState>>>;
 
@@ -246,6 +256,7 @@ enum Engine {
     Plain(Plain),
     Script(ScriptId),
     Totalizer { rate: usize, reset: Option<usize>, per: Per },
+    Window { of: usize, agg: Aggregate, window: chrono::Duration },
 }
 
 /// A tag that could not be built.
@@ -271,6 +282,7 @@ pub struct DerivedSet {
     by_path: HashMap<String, usize>,
     host: Option<Arc<ScriptHost>>,
     totals: TotalStore,
+    windows: Mutex<HashMap<String, Samples>>,
     problems: Vec<BuildProblem>,
 }
 
@@ -293,7 +305,14 @@ impl DerivedSet {
             Err(e) => {
                 // the loader refuses this; a caller that built a set from a draft gets every tag as a problem
                 problems.extend(specs.iter().map(|s| BuildProblem { id: s.id.clone(), message: e.clone() }));
-                return DerivedSet { tags: Vec::new(), by_path: HashMap::new(), host: None, totals, problems };
+                return DerivedSet {
+                    tags: Vec::new(),
+                    by_path: HashMap::new(),
+                    host: None,
+                    totals,
+                    windows: Default::default(),
+                    problems,
+                };
             }
         };
         let mut host: Option<Arc<ScriptHost>> = None;
@@ -337,6 +356,18 @@ impl DerivedSet {
                         _ => Err("a totalizer needs its rate input and the unit of the rate".to_string()),
                     }
                 }
+                DerivedKind::Window => {
+                    let of = spec.of.as_ref().and_then(|n| names.iter().position(|x| x == n));
+                    match (of, spec.aggregate, spec.window_s) {
+                        (Some(of), Some(agg), Some(w)) => {
+                            Ok(Engine::Window { of, agg, window: chrono::Duration::seconds(w) })
+                        }
+                        _ => {
+                            Err("a window tag needs its input, what to compute and the length of the window"
+                                .to_string())
+                        }
+                    }
+                }
             };
             let engine = match built {
                 Ok(e) => {
@@ -344,6 +375,7 @@ impl DerivedSet {
                         Engine::Plain(_) => "plain",
                         Engine::Script(_) => "script",
                         Engine::Totalizer { .. } => "totalizer",
+                        Engine::Window { .. } => "window",
                     };
                     Some(e)
                 }
@@ -356,7 +388,7 @@ impl DerivedSet {
             tags.push(Tag { spec: spec.clone(), paths, engine, stats, every });
         }
         let by_path = tags.iter().enumerate().map(|(i, t)| (t.spec.path.clone(), i)).collect();
-        DerivedSet { tags, by_path, host, totals, problems }
+        DerivedSet { tags, by_path, host, totals, windows: Default::default(), problems }
     }
 
     pub fn problems(&self) -> &[BuildProblem] {
@@ -401,8 +433,11 @@ impl DerivedSet {
             let m = t.stats.last_error().map(|(_, m)| m);
             return Out::bad(Quality::BadConfig, None, m.or_else(|| Some("the tag could not be built".into())));
         };
-        let ts =
-            if t.every.is_some() || matches!(engine, Engine::Totalizer { .. }) { Some(now) } else { newest(inputs) };
+        let ts = if t.every.is_some() || matches!(engine, Engine::Totalizer { .. } | Engine::Window { .. }) {
+            Some(now)
+        } else {
+            newest(inputs)
+        };
         let worst = worst(inputs);
         if t.spec.quality == QualityMode::Propagate && worst != Quality::Good {
             if let Engine::Totalizer { .. } = engine {
@@ -440,6 +475,9 @@ impl DerivedSet {
             Engine::Totalizer { rate, reset, per } => {
                 self.totalize(t, inputs, *rate, *reset, *per, now).map(|n| (Res::Num(n), None))
             }
+            Engine::Window { of, agg, window } => {
+                self.windowed(t, &inputs[*of], *agg, *window, now).map(|n| (Res::Num(n), None))
+            }
         };
         match result {
             Ok((res, asked)) => match coerce(t.spec.dtype, &res) {
@@ -450,6 +488,57 @@ impl DerivedSet {
                 Err(e) => Out::bad(Quality::BadDecode, ts, Some(e)),
             },
             Err(e) => Out::bad(Quality::BadDecode, ts, Some(e)),
+        }
+    }
+
+    /// Add the input's value to the window of tag `t`, drop what fell out of it and aggregate what is left. The samples
+    /// are the values at the evaluations (every second by default), so the average is of those, not time-weighted.
+    fn windowed(
+        &self,
+        t: &Tag,
+        input: &Reading,
+        agg: Aggregate,
+        window: chrono::Duration,
+        now: DateTime<Utc>,
+    ) -> Result<f64, String> {
+        let v = match plain_arg(input) {
+            Dv::Num(n) if n.is_finite() => n,
+            Dv::Bool(b) => f64::from(u8::from(b)),
+            _ => return Err("the input has no numeric value".into()),
+        };
+        let mut g = self.windows.lock().unwrap_or_else(|e| e.into_inner());
+        let q = g.entry(t.spec.id.clone()).or_default();
+        q.push_back((now, v));
+        while q.front().is_some_and(|(at, _)| now - *at > window) {
+            q.pop_front();
+        }
+        let n = q.len() as f64;
+        Ok(match agg {
+            Aggregate::Avg => q.iter().map(|(_, x)| x).sum::<f64>() / n,
+            Aggregate::Sum => q.iter().map(|(_, x)| x).sum(),
+            Aggregate::Min => q.iter().map(|(_, x)| *x).fold(f64::INFINITY, f64::min),
+            Aggregate::Max => q.iter().map(|(_, x)| *x).fold(f64::NEG_INFINITY, f64::max),
+            Aggregate::Delta => q.back().map_or(0.0, |(_, last)| last - q.front().map_or(0.0, |(_, first)| *first)),
+        })
+    }
+
+    /// The totals of the `persist` totalizers, as the state file keeps them.
+    pub fn persisted_totals(&self) -> std::collections::BTreeMap<String, TotState> {
+        let g = self.totals.lock().unwrap_or_else(|e| e.into_inner());
+        self.tags
+            .iter()
+            .filter(|t| t.spec.persist && t.spec.kind == DerivedKind::Totalizer)
+            .filter_map(|t| g.get(&t.spec.id).map(|s| (t.spec.id.clone(), s.clone())))
+            .collect()
+    }
+
+    /// Put totals read from the state file back, for persisted totalizers that have none yet.
+    pub fn restore_totals(&self, saved: std::collections::BTreeMap<String, TotState>) {
+        let mut g = self.totals.lock().unwrap_or_else(|e| e.into_inner());
+        for t in self.tags.iter().filter(|t| t.spec.persist && t.spec.kind == DerivedKind::Totalizer) {
+            if let Some(s) = saved.get(&t.spec.id) {
+                g.entry(t.spec.id.clone()).or_insert_with(|| s.clone());
+            }
         }
     }
 
@@ -553,7 +642,13 @@ pub struct DerivedTask {
     readers: HashMap<String, Vec<usize>>,
     last: Vec<Option<TagValue>>,
     due: Vec<Option<DateTime<Utc>>>,
+    /// Where the totals of `persist` totalizers are kept, when the node has a state directory.
+    state_file: Option<PathBuf>,
+    saved: String,
 }
+
+/// How often the totals are written, besides at shutdown.
+const SAVE_EVERY: Duration = Duration::from_secs(10);
 
 impl DerivedTask {
     /// Register the virtual devices (one layout per `Channel/Device`) and build the tags. The tags start `stale` until
@@ -597,11 +692,55 @@ impl DerivedTask {
             *sh.problems.lock().unwrap_or_else(|e| e.into_inner()) = set.problems().to_vec();
         }
         let n = set.len();
-        DerivedTask { set, store, clock, writers, place, readers, last: vec![None; n], due: vec![None; n] }
+        DerivedTask {
+            set,
+            store,
+            clock,
+            writers,
+            place,
+            readers,
+            last: vec![None; n],
+            due: vec![None; n],
+            state_file: None,
+            saved: String::new(),
+        }
     }
 
     pub fn problems(&self) -> &[BuildProblem] {
         self.set.problems()
+    }
+
+    /// Keep the totals of `persist` totalizers in `file`: read it now, write it every few seconds and at shutdown. An
+    /// unreadable file is a warning and the totals start at 0; it is never a reason not to run.
+    pub fn with_state_file(mut self, file: PathBuf) -> DerivedTask {
+        match std::fs::read_to_string(&file) {
+            Ok(text) => match serde_json::from_str(&text) {
+                Ok(saved) => self.set.restore_totals(saved),
+                Err(e) => warn!(file = %file.display(), error = %e, "derived.state_unreadable"),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => warn!(file = %file.display(), error = %e, "derived.state_unreadable"),
+        }
+        self.state_file = Some(file);
+        self
+    }
+
+    /// Write the totals when they changed: to a temporary file, then renamed over the old one.
+    fn save_state(&mut self) {
+        let Some(file) = &self.state_file else { return };
+        let totals = self.set.persisted_totals();
+        if totals.is_empty() && self.saved.is_empty() {
+            return;
+        }
+        let Ok(text) = serde_json::to_string_pretty(&totals) else { return };
+        if text == self.saved {
+            return;
+        }
+        let tmp = file.with_extension("json.tmp");
+        match std::fs::write(&tmp, &text).and_then(|()| std::fs::rename(&tmp, file)) {
+            Ok(()) => self.saved = text,
+            Err(e) => warn!(file = %file.display(), error = %e, "derived.state_not_saved"),
+        }
     }
 
     /// The virtual devices this task writes.
@@ -658,6 +797,7 @@ impl DerivedTask {
         let all: BTreeSet<usize> = (0..self.set.len()).collect();
         let start = (self.clock)();
         self.pass(all, start).await;
+        let mut next_save = start + chrono::Duration::from_std(SAVE_EVERY).unwrap_or_default();
         loop {
             let now = (self.clock)();
             let wait = self
@@ -667,10 +807,14 @@ impl DerivedTask {
                 .min()
                 .map(|t| (*t - now).to_std().unwrap_or_default())
                 .unwrap_or(Duration::from_secs(3600))
-                .min(Duration::from_secs(3600));
+                .min(Duration::from_secs(3600))
+                .min((next_save - now).to_std().unwrap_or_default());
             let mut dirty: BTreeSet<usize> = BTreeSet::new();
             tokio::select! {
-                () = shutdown.cancelled() => break,
+                () = shutdown.cancelled() => {
+                    self.save_state();
+                    break;
+                }
                 c = rx.recv() => match c {
                     Some(c) => {
                         self.mark(c, &mut dirty);
@@ -684,6 +828,10 @@ impl DerivedTask {
                 () = tokio::time::sleep(wait) => {}
             }
             let now = (self.clock)();
+            if now >= next_save {
+                self.save_state();
+                next_save = now + chrono::Duration::from_std(SAVE_EVERY).unwrap_or_default();
+            }
             for i in 0..self.set.len() {
                 if self.due[i].is_some_and(|t| t <= now) || (self.due[i].is_none() && self.set.tags[i].every.is_some())
                 {

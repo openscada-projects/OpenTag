@@ -384,6 +384,90 @@ async fn the_total_survives_a_rebuild_with_the_same_store() {
     assert!((f - 2.0).abs() < 1e-9, "{f}");
 }
 
+#[tokio::test]
+async fn a_window_aggregates_the_samples_of_its_span() {
+    let mk = |agg: &str| {
+        build(&[spec(json!({"id": "w", "path": "D/C/w", "dtype": "float64", "kind": "window",
+                            "inputs": {"x": "P/D/x"}, "of": "x", "aggregate": agg, "window_s": 3}))])
+    };
+    let run = |agg: &'static str| async move {
+        let set = mk(agg);
+        let mut last = None;
+        for (at, v) in [(0, 10.0), (1, 20.0), (2, 30.0), (3, 40.0), (4, 50.0)] {
+            last = Some(set.evaluate(0, &[good(v, secs(at))], secs(at)).await);
+        }
+        let Some(Value::Float(f)) = last.unwrap().value else { panic!() };
+        f
+    };
+    // at t=4 the window of 3 s holds the samples from t=1: 20, 30, 40, 50
+    assert!((run("avg").await - 35.0).abs() < 1e-9);
+    assert!((run("min").await - 20.0).abs() < 1e-9);
+    assert!((run("max").await - 50.0).abs() < 1e-9);
+    assert!((run("sum").await - 140.0).abs() < 1e-9);
+    assert!((run("delta").await - 30.0).abs() < 1e-9);
+}
+
+#[tokio::test]
+async fn a_window_skips_a_bad_input_and_keeps_its_samples() {
+    let set = build(&[spec(json!({"id": "w", "path": "D/C/w", "dtype": "float64", "kind": "window",
+                                  "inputs": {"x": "P/D/x"}, "of": "x", "aggregate": "avg", "window_s": 60}))]);
+    set.evaluate(0, &[good(10.0, secs(0))], secs(0)).await;
+    let o = set.evaluate(0, &[bad(Quality::BadComm)], secs(1)).await;
+    assert_eq!((o.value, o.quality), (None, Quality::BadComm));
+    let o = set.evaluate(0, &[good(20.0, secs(2))], secs(2)).await;
+    let Some(Value::Float(f)) = o.value else { panic!() };
+    assert!((f - 15.0).abs() < 1e-9, "the bad sample is not in the average: {f}");
+}
+
+#[tokio::test]
+async fn a_persisted_total_comes_back_from_the_state_file() {
+    let dir = std::env::temp_dir().join(format!("opencap-derived-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(STATE_FILE);
+    let _ = std::fs::remove_file(&file);
+    let specs =
+        [spec(json!({"id": "tot", "path": "D/C/tot", "dtype": "float64", "kind": "totalizer", "persist": true,
+                             "inputs": {"flow": "P/D/flow"}, "rate": "flow", "per": "hour"}))];
+    let one = |at: i64| [good(3600.0, secs(at))];
+    let store = Arc::new(TagStore::new());
+    let mk = |store: &Arc<TagStore>| {
+        DerivedTask::new(
+            store.clone(),
+            &specs,
+            &float,
+            &ScriptLimits::default(),
+            Default::default(),
+            Arc::new(|| secs(0)),
+            None,
+        )
+        .with_state_file(file.clone())
+    };
+    let mut first = mk(&store);
+    first.set.evaluate(0, &one(0), secs(0)).await;
+    first.set.evaluate(0, &one(5), secs(5)).await;
+    first.save_state();
+    assert!(file.exists());
+    // a restart: new task, empty totals, same file
+    let store2 = Arc::new(TagStore::new());
+    let second = mk(&store2);
+    second.set.evaluate(0, &one(100), secs(100)).await;
+    let o = second.set.evaluate(0, &one(101), secs(101)).await;
+    let Some(Value::Float(f)) = o.value else { panic!() };
+    assert!((f - 6.0).abs() < 1e-9, "5 s before the restart plus 1 s after, the downtime not integrated: {f}");
+    // a total that is not persisted is not written
+    let plain: Vec<DerivedSpec> = specs
+        .iter()
+        .map(|s| {
+            let mut s = s.clone();
+            s.persist = false;
+            s
+        })
+        .collect();
+    let third = DerivedSet::build(&plain, &float, &ScriptLimits::default(), Default::default());
+    assert!(third.persisted_totals().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // ------------------------------------------------------------------------------------------- the task, live
 
 use opencap_core::config::{Device, Tag as CfgTag};

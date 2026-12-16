@@ -33,7 +33,8 @@ values routes, the Quick Client, streams and other derived tags all see it.
 |---|---|---|
 | `expression` (default) | one expression of the inputs | `expression` |
 | `script` | a JavaScript function body of the inputs, with `ctx.state` between calls | `script` |
-| `totalizer` | the integral of a rate input over time, with an optional reset input | `rate`, `per`, optional `reset` |
+| `totalizer` | the integral of a rate input over time, with an optional reset input | `rate`, `per`, optional `reset`, `persist` |
+| `window` | an aggregate of one input over a sliding time window | `of`, `aggregate`, `window_s` |
 
 ### 2.1 Expressions
 
@@ -109,8 +110,23 @@ trigger is `interval` 1000 ms (an `on_change` totalizer would stop counting whil
 
 While the rate input is bad the total is **held** (output bad, see 3) and the time of the bad period is not integrated: when
 the input is good again, integration restarts from that moment. A gap longer than 10 trigger periods (the engine was
-stopped or starved) is treated as a bad period, never integrated. The total is **kept in memory only**: a reload of the configuration keeps it, a restart of the engine begins at 0
-(persistence is deferred, section 8).
+stopped or starved) is treated as a bad period, never integrated. By default the total is **kept in memory only**: a reload of the configuration keeps it, a restart of the engine begins at 0.
+With `"persist": true` the total (and the state of the reset edge) is also written to `derived-state.json` in the node's
+state directory (next to the outbox), every 10 s when it changed and at shutdown, to a temporary file renamed over the
+old one. After a restart the total continues from the saved value; the time the engine was down is not integrated. A
+crash loses at most the last 10 s of counting. A missing or unreadable file is a warning and the total starts at 0.
+
+### 2.5 Window aggregates
+
+`{"kind": "window", "inputs": {"t": "Plant A/PLC1/TEMP"}, "of": "t", "aggregate": "avg", "window_s": 300}`
+
+`aggregate` is `avg`, `min`, `max`, `sum` or `delta` (newest sample minus oldest). `window_s` is 1 to 86 400. The tag has
+exactly one input and a numeric `dtype`. The default trigger is `interval` 1000 ms, and each evaluation adds one sample;
+the result covers the samples of the last `window_s` seconds. With the `on_change` trigger a sample is added only when the
+input changes, so `avg` is then an average of the changes, not of time. While the input is not good (and `quality` is
+`propagate`) the output takes that quality and no sample is added; the older samples stay until they age out. The samples
+are in memory: a restart or a reload of the configuration starts the window empty, and the first evaluations
+aggregate what has been seen so far.
 
 ## 3. Quality and timestamp
 
@@ -192,18 +208,17 @@ importer (`import-kep`, see `docs/import/index.md`) and anything it does not rec
 | KEPServerEX type | here | status |
 |---|---|---|
 | Average Tag, Min-Max Tag (over several tags) | `avg()`, `min()`, `max()`, `sum()` in an expression | adopted |
-| Average / Min-Max **over a time window** | a `script` with `ctx.state`; no built-in window kind | deferred |
+| Average / Min-Max **over a time window** | `window` kind (`avg`, `min`, `max`, `sum`, `delta`) | adopted, in memory (a restart empties the window) |
 | Math Tag, Complex Tag (an equation of several tags) | `expression` | adopted |
 | Derived Tag (a value chosen by conditions) | `?:` in an `expression` | adopted |
-| Totalizer (rate to total) | `totalizer` kind | adopted, in memory only; persistence deferred |
+| Totalizer (rate to total) | `totalizer` kind, `persist` option | adopted |
 | Reference Tag (a second name for a tag) | an `expression` that names one input | adapted (the alias map, TAG-16, is the proper home) |
 | bit extraction | `bit()`, `bits()` | adopted |
 | scaling | `scale()` | adopted |
 | Link Tag (copies a value to another tag, a PLC register included) | none | **out of scope**: it writes to devices (ADR-0008) |
 
-Deferred, with the reason: time-window aggregates need a clocked state per tag and a persisted history to survive a restart;
-a persisted totalizer needs a state store with a crash-safe write (the outbox database of streams is the intended home).
-Neither blocks the use of the tag as an input of a stream or of an alarm.
+Deferred: persisting the samples of a window across a restart (a window starts empty), and storing totals in the outbox
+database instead of a state file. Neither blocks the use of the tag as an input of a stream or of an alarm.
 
 ## 9. API and project file
 

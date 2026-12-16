@@ -878,9 +878,14 @@ impl Poller {
     /// ones the project no longer has, and run. Totals are kept; `ctx.state` of a script is not.
     async fn restart_derived(&self) {
         self.stop_derived().await;
-        let (specs, limits, channels) = {
+        let (specs, limits, channels, state_file) = {
             let l = rlock(&self.loaded);
-            (l.derived.clone(), l.poller.streams.script, l.channels.clone())
+            (
+                l.derived.clone(),
+                l.poller.streams.script,
+                l.channels.clone(),
+                PathBuf::from(&l.poller.saf.dir).join(opencap_streams::derived::STATE_FILE),
+            )
         };
         let dtypes: HashMap<String, opencap_core::config::DType> = channels
             .iter()
@@ -896,7 +901,8 @@ impl Poller {
             self.derived.totals.clone(),
             Arc::new(opencap_core::value::now_utc),
             Some(&self.derived.shared),
-        );
+        )
+        .with_state_file(state_file);
         for p in task.problems() {
             warn!(derived = %p.id, error = %p.message, "derived.build_failed");
         }
