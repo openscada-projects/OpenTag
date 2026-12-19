@@ -312,28 +312,32 @@ async fn ack_all(
 // ------------------------------------------------------------------------------------------------- definitions
 
 async fn definitions(State(r): State<Reader>) -> Response {
-    match reader(&r) {
+    crate::off_runtime(move || match reader(&r) {
         Ok(rd) => opencap_core::config::alarm_edit::read_alarms(rd.dir()).map_or_else(write_failure, with_rev),
         Err(e) => e,
-    }
+    })
+    .await
 }
 
 async fn definition(State(r): State<Reader>, Path(id): Path<String>) -> Response {
-    let rd = match reader(&r) {
-        Ok(rd) => rd,
-        Err(e) => return e,
-    };
-    match opencap_core::config::alarm_edit::read_alarm(rd.dir(), &id) {
-        Ok(Some((revision, alarm))) => {
-            let mut resp = Json(alarm).into_response();
-            if let Ok(v) = HeaderValue::from_str(&format!("\"{revision}\"")) {
-                resp.headers_mut().insert(header::ETAG, v);
+    crate::off_runtime(move || {
+        let rd = match reader(&r) {
+            Ok(rd) => rd,
+            Err(e) => return e,
+        };
+        match opencap_core::config::alarm_edit::read_alarm(rd.dir(), &id) {
+            Ok(Some((revision, alarm))) => {
+                let mut resp = Json(alarm).into_response();
+                if let Ok(v) = HeaderValue::from_str(&format!("\"{revision}\"")) {
+                    resp.headers_mut().insert(header::ETAG, v);
+                }
+                resp
             }
-            resp
+            Ok(None) => detail(StatusCode::NOT_FOUND, format!("no alarm {id:?}")),
+            Err(f) => write_failure(f),
         }
-        Ok(None) => detail(StatusCode::NOT_FOUND, format!("no alarm {id:?}")),
-        Err(f) => write_failure(f),
-    }
+    })
+    .await
 }
 
 async fn create(

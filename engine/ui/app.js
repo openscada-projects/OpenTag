@@ -29,8 +29,24 @@
     try { if (t) { sessionStorage.setItem(TOKEN_KEY, t); } else { sessionStorage.removeItem(TOKEN_KEY); } } catch (e) { /* private mode */ }
   }
 
+  // GETs already in flight, by path (D-657): a poll that comes round while the server is still answering the same GET joins
+  // that request instead of opening another, so a slow server never collects a pile of requests from one tab. Every joiner gets
+  // its own copy of the answer.
+  var inflightGets = {};
   function call(method, path, opts) {
     opts = opts || {};
+    if (method === "GET" && opts.token === undefined && !opts.headers) {
+      var shared = inflightGets[path];
+      if (shared) return shared.then(function (d) { return d === null || typeof d !== "object" ? d : JSON.parse(JSON.stringify(d)); });
+      var p = send(method, path, opts);
+      inflightGets[path] = p;
+      var clear = function () { if (inflightGets[path] === p) delete inflightGets[path]; };
+      p.then(clear, clear);
+      return p;
+    }
+    return send(method, path, opts);
+  }
+  function send(method, path, opts) {
     var headers = { "X-Opencap-Client": "ui" };
     var token = opts.token !== undefined ? opts.token : readToken();
     if (token) headers.Authorization = "Bearer " + token;
@@ -327,8 +343,16 @@
   }
   function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
 
+  // A tick is skipped while the previous one's promise (when fn returns one) has not settled (D-657): a slow answer stretches
+  // the period instead of stacking requests.
   function poll(fn, ms) {
-    var id = setInterval(function () { if (!document.hidden) fn(); }, ms);
+    var busy = false;
+    var done = function () { busy = false; };
+    var id = setInterval(function () {
+      if (document.hidden || busy) return;
+      var r = fn();
+      if (r && typeof r.then === "function") { busy = true; r.then(done, done); }
+    }, ms);
     return function () { clearInterval(id); };
   }
 
@@ -1211,14 +1235,14 @@
           this.restoreSizes();
           setTimeout(function () { self.fit(); }, 0);
           this.loadEvents();
-          this._stopEvents = poll(function () { self.loadEvents(); self.fit(); }, 5000);
+          this._stopEvents = poll(function () { var r = self.loadEvents(); self.fit(); return r; }, 5000);
           routed(this, this.select);
           this.select();
           this.loadStatus();
           this.loadSystem();
           this.loadConfig();
-          this._stopStatus = poll(function () { self.loadStatus(); }, 5000);
-          this._stopCfg = poll(function () { self.loadConfig(); }, 10000);
+          this._stopStatus = poll(function () { return self.loadStatus(); }, 5000);
+          this._stopCfg = poll(function () { return self.loadConfig(); }, 10000);
           this._stopDevs = poll(function () { self.refreshDevices(); }, 2000);
           this.drvInit();
         },
@@ -3673,7 +3697,7 @@
           // what the streams are doing, every few seconds while the page is open and visible; at once when it becomes visible again
           this.loadStatus();
           // the list too: a change made elsewhere (another admin, the files) shows without a reload of the page
-          this._stopPoll = poll(function () { self.loadStatus(); self.load(true); }, 4000);
+          this._stopPoll = poll(function () { return Promise.all([self.loadStatus(), self.load(true)]); }, 4000);
           this._onVisible = function () { if (!document.hidden) { self.loadStatus(); self.load(true); } };
           document.addEventListener("visibilitychange", this._onVisible);
         },

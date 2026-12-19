@@ -689,6 +689,26 @@ pub const IDENTITY_TTL: Duration = Duration::from_secs(300);
 
 type St = State<Arc<AppState>>;
 
+/// At most this many CPU-heavy API answers are built at once (D-656): half the cores, at least one.
+fn heavy_permits() -> &'static tokio::sync::Semaphore {
+    static SEM: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    SEM.get_or_init(|| {
+        let cores = std::thread::available_parallelism().map_or(2, std::num::NonZeroUsize::get);
+        tokio::sync::Semaphore::new((cores / 2).max(1))
+    })
+}
+
+/// Builds an answer that does synchronous, CPU-heavy work (a large JSON body, a config read) on the blocking pool instead of
+/// the async worker threads, which the pollers, MQTT and the servers share (D-656), and at most [`heavy_permits`] at once, so
+/// the API cannot take every core either. A panic in `f` is a panic of the caller, as it was when `f` ran inline.
+pub(crate) async fn off_runtime<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let _permit = heavy_permits().acquire().await.expect("the semaphore is never closed");
+    match tokio::task::spawn_blocking(f).await {
+        Ok(v) => v,
+        Err(e) => std::panic::resume_unwind(e.into_panic()),
+    }
+}
+
 fn detail(code: StatusCode, text: impl Into<String>) -> Response {
     (code, Json(json!({ "detail": text.into() }))).into_response()
 }
@@ -981,15 +1001,19 @@ async fn support(State(st): St) -> Response {
 }
 
 async fn metrics(State(st): St) -> Response {
-    ([(header::CONTENT_TYPE, METRICS_CONTENT_TYPE)], st.view.metrics()).into_response()
+    crate::off_runtime(move || ([(header::CONTENT_TYPE, METRICS_CONTENT_TYPE)], st.view.metrics()).into_response())
+        .await
 }
 
 async fn channels(State(st): St) -> Response {
-    Json(st.view.channels_summary()).into_response()
+    crate::off_runtime(move || Json(st.view.channels_summary()).into_response()).await
 }
 
 async fn system_tags(State(st): St, Query(q): Query<HashMap<String, String>>) -> Response {
-    Json(st.view.system_tags(q.get("prefix").map(String::as_str).unwrap_or(""))).into_response()
+    crate::off_runtime(move || {
+        Json(st.view.system_tags(q.get("prefix").map(String::as_str).unwrap_or(""))).into_response()
+    })
+    .await
 }
 
 /// The configuration API's own `/api/v1` routes (the legacy ones above keep their paths).
@@ -1052,8 +1076,11 @@ fn writes_capability(st: &AppState, role: Role) -> Value {
 }
 
 async fn v1_status(State(st): St) -> Response {
-    Json(json!({"health": st.view.health(), "channels": st.view.channels_summary(), "config": st.view.config_status()}))
-        .into_response()
+    crate::off_runtime(move || {
+        Json(json!({"health": st.view.health(), "channels": st.view.channels_summary(), "config": st.view.config_status()}))
+            .into_response()
+    })
+    .await
 }
 
 /// `GET /api/v1/drivers` (viewer): name, transport and abilities of every driver this engine can poll.
@@ -1327,7 +1354,7 @@ async fn v1_device_browse_unsaved(
 const UNKNOWN_WHO: &str = "unknown";
 
 async fn v1_pending(State(st): St) -> Response {
-    Json(st.view.config_status()).into_response()
+    crate::off_runtime(move || Json(st.view.config_status()).into_response()).await
 }
 
 async fn v1_device_get(
@@ -1397,7 +1424,8 @@ async fn v1_device_get(
         let admin = principal.is_some_and(|p| p.0.role == Role::Admin);
         return device_identity(&st, id, refresh, admin).await;
     }
-    config_api::device_read(&st.config, &path, &q)
+    let config = st.config.clone();
+    off_runtime(move || config_api::device_read(&config, &path, &q)).await
 }
 
 /// Identity over the open connection, cached for [`IDENTITY_TTL`]; `?refresh=true` (admin) asks again now.

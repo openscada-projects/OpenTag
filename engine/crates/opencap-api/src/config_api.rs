@@ -112,48 +112,62 @@ fn paged(key: &str, items: Vec<Value>, revision: &Value, q: &CollectionQuery, fi
 }
 
 async fn list_channels(State(r): State<Reader>, Query(p): Params) -> Response {
-    let (rd, q) = match (reader(&r), collection_query(&p)) {
-        (Ok(rd), Ok(q)) => (rd, q),
-        (Err(e), _) | (_, Err(e)) => return e,
-    };
-    match rd.list_channels() {
-        Ok(d) => {
-            paged("channels", d["channels"].as_array().cloned().unwrap_or_default(), &d["revision"], &q, &CHANNEL_SORT)
+    crate::off_runtime(move || {
+        let (rd, q) = match (reader(&r), collection_query(&p)) {
+            (Ok(rd), Ok(q)) => (rd, q),
+            (Err(e), _) | (_, Err(e)) => return e,
+        };
+        match rd.list_channels() {
+            Ok(d) => paged(
+                "channels",
+                d["channels"].as_array().cloned().unwrap_or_default(),
+                &d["revision"],
+                &q,
+                &CHANNEL_SORT,
+            ),
+            Err(e) => read_error(e),
         }
-        Err(e) => read_error(e),
-    }
+    })
+    .await
 }
 
 async fn get_channel(State(r): State<Reader>, Path(name): Path<String>) -> Response {
-    match reader(&r).map(|rd| rd.get_channel(&name)) {
+    crate::off_runtime(move || match reader(&r).map(|rd| rd.get_channel(&name)) {
         Ok(Ok(v)) => with_rev(v),
         Ok(Err(e)) => read_error(e),
         Err(e) => e,
-    }
+    })
+    .await
 }
 
 async fn list_channel_devices(State(r): State<Reader>, Path(name): Path<String>) -> Response {
-    let rd = match reader(&r) {
-        Ok(rd) => rd,
-        Err(e) => return e,
-    };
-    match rd.get_channel(&name).and_then(|_| rd.list_devices(Some(&name))) {
-        Ok(v) => with_rev(v),
-        Err(e) => read_error(e),
-    }
+    crate::off_runtime(move || {
+        let rd = match reader(&r) {
+            Ok(rd) => rd,
+            Err(e) => return e,
+        };
+        match rd.get_channel(&name).and_then(|_| rd.list_devices(Some(&name))) {
+            Ok(v) => with_rev(v),
+            Err(e) => read_error(e),
+        }
+    })
+    .await
 }
 
 async fn list_devices(State(r): State<Reader>, Query(p): Params) -> Response {
-    let (rd, q) = match (reader(&r), collection_query(&p)) {
-        (Ok(rd), Ok(q)) => (rd, q),
-        (Err(e), _) | (_, Err(e)) => return e,
-    };
-    match rd.list_devices(p.get("channel").map(String::as_str)) {
-        Ok(d) => {
-            paged("devices", d["devices"].as_array().cloned().unwrap_or_default(), &d["revision"], &q, &DEVICE_SORT)
+    crate::off_runtime(move || {
+        let (rd, q) = match (reader(&r), collection_query(&p)) {
+            (Ok(rd), Ok(q)) => (rd, q),
+            (Err(e), _) | (_, Err(e)) => return e,
+        };
+        match rd.list_devices(p.get("channel").map(String::as_str)) {
+            Ok(d) => {
+                paged("devices", d["devices"].as_array().cloned().unwrap_or_default(), &d["revision"], &q, &DEVICE_SORT)
+            }
+            Err(e) => read_error(e),
         }
-        Err(e) => read_error(e),
-    }
+    })
+    .await
 }
 
 /// `/devices/{id}`, `/devices/{id}/tags`, `/devices/{id}/tags/{tag}` (device ids contain `/`).
@@ -192,28 +206,33 @@ pub fn device_read(r: &Reader, path: &str, p: &HashMap<String, String>) -> Respo
 }
 
 async fn project(State(r): State<Reader>, Query(p): Params) -> Response {
-    let rd = match reader(&r) {
-        Ok(rd) => rd,
-        Err(e) => return e,
-    };
-    match rd.export() {
-        Ok(v) => {
-            let name =
-                format!("attachment; filename=\"opencap-config-{}.json\"", v["revision"].as_str().unwrap_or_default());
-            let mut resp = with_rev(v);
-            if matches!(p.get("download").map(String::as_str), Some("true" | "1")) {
-                if let Ok(h) = HeaderValue::from_str(&name) {
-                    resp.headers_mut().insert(header::CONTENT_DISPOSITION, h);
+    crate::off_runtime(move || {
+        let rd = match reader(&r) {
+            Ok(rd) => rd,
+            Err(e) => return e,
+        };
+        match rd.export() {
+            Ok(v) => {
+                let name = format!(
+                    "attachment; filename=\"opencap-config-{}.json\"",
+                    v["revision"].as_str().unwrap_or_default()
+                );
+                let mut resp = with_rev(v);
+                if matches!(p.get("download").map(String::as_str), Some("true" | "1")) {
+                    if let Ok(h) = HeaderValue::from_str(&name) {
+                        resp.headers_mut().insert(header::CONTENT_DISPOSITION, h);
+                    }
                 }
+                resp
             }
-            resp
+            Err(e) => read_error(e),
         }
-        Err(e) => read_error(e),
-    }
+    })
+    .await
 }
 
 async fn project_status(State(r): State<Reader>) -> Response {
-    answer(&r, ConfigReader::summary)
+    crate::off_runtime(move || answer(&r, ConfigReader::summary)).await
 }
 
 /// Revisions written through the API, newest first: the audit entries that carry a revision and files.
@@ -538,10 +557,11 @@ async fn get_stream(State(r): State<Reader>, Path(id): Path<String>) -> Response
 }
 
 async fn list_connections(State(r): State<Reader>) -> Response {
-    match reader(&r) {
+    crate::off_runtime(move || match reader(&r) {
         Ok(rd) => opencap_core::config::stream_edit::read_connections(rd.dir()).map_or_else(write_failure, with_rev),
         Err(e) => e,
-    }
+    })
+    .await
 }
 
 async fn create_stream(
@@ -624,10 +644,11 @@ async fn delete_stream(
 // ------------------------------------------------------------------------------------------------- derived tags
 
 async fn list_derived(State(r): State<Reader>) -> Response {
-    match reader(&r) {
+    crate::off_runtime(move || match reader(&r) {
         Ok(rd) => opencap_core::config::derived_edit::read_derived(rd.dir()).map_or_else(write_failure, with_rev),
         Err(e) => e,
-    }
+    })
+    .await
 }
 
 async fn get_derived(State(r): State<Reader>, Path(id): Path<String>) -> Response {

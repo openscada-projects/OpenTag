@@ -42,7 +42,7 @@
       init: function () {
         var self = this;
         ui.routed(this, this.uaRoute);
-        this._stop = ui.poll(function () { self.uaRefresh(); }, REFRESH_MS);
+        this._stop = ui.poll(function () { return self.uaRefresh(); }, REFRESH_MS);
         this.uaRoute();
       },
       destroy: function () { ui.unrouted(this); },

@@ -6,10 +6,12 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
 
-use super::loader::{is_v2, load_config, load_project, PROJECT_FILE};
+use super::cache::DirCache;
+use super::loader::{is_v2, load_project, PROJECT_FILE};
 use super::{config_revision, KNOWN_DRIVERS, V2_FILES};
 use crate::pyfmt::py_repr_str as r;
 
@@ -141,19 +143,22 @@ pub(crate) fn without_nulls(v: Json) -> Json {
     }
 }
 
+#[derive(Clone)]
 struct State {
     revision: String,
-    /// `{"version", "channels": [...], "excluded": [...]}` of the project.
-    devices: Json,
+    /// `{"version", "channels": [...], "excluded": [...]}` of the project; shared, never changed (D-655).
+    devices: Arc<Json>,
 }
 
 pub struct ConfigReader {
     dir: PathBuf,
+    /// The parsed project while the files are unchanged (D-655): a read is no longer a parse of the whole project.
+    parsed: DirCache<State>,
 }
 
 impl ConfigReader {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+        Self { dir: dir.into(), parsed: DirCache::default() }
     }
 
     pub fn dir(&self) -> &Path {
@@ -167,9 +172,13 @@ impl ConfigReader {
     /// The project's channels; a directory without `project.json` reads as an empty project (the summary says why it
     /// does not load).
     fn state(&self) -> Result<State, ReadError> {
+        self.parsed.get_or(&self.dir, || self.parse())
+    }
+
+    fn parse(&self) -> Result<State, ReadError> {
         let revision = self.revision();
         if !is_v2(&self.dir) {
-            return Ok(State { revision, devices: json!({"version": 1, "channels": [], "excluded": []}) });
+            return Ok(State { revision, devices: Arc::new(json!({"version": 1, "channels": [], "excluded": []})) });
         }
         let project = load_project(&self.dir.join(PROJECT_FILE))
             .map_err(|e| ReadError::new(409, format!("{PROJECT_FILE} is invalid: {e}")))?;
@@ -180,7 +189,7 @@ impl ConfigReader {
                 o.remove(key);
             }
         }
-        Ok(State { revision, devices })
+        Ok(State { revision, devices: Arc::new(devices) })
     }
 
     fn channels(state: &State) -> Vec<&Json> {
@@ -271,9 +280,10 @@ impl ConfigReader {
 
     /// `GET /api/v1/project/status`: the files, whether they load, and the counts.
     pub fn summary(&self) -> Result<Json, ReadError> {
-        let st = self
-            .state()
-            .unwrap_or_else(|_| State { revision: self.revision(), devices: json!({"channels": [], "excluded": []}) });
+        let st = self.state().unwrap_or_else(|_| State {
+            revision: self.revision(),
+            devices: Arc::new(json!({"channels": [], "excluded": []})),
+        });
         let names: &[&str] = &V2_FILES;
         let mut files = BTreeMap::new();
         for name in names {
@@ -288,9 +298,9 @@ impl ConfigReader {
             };
             files.insert((*name).to_string(), entry);
         }
-        let (valid, error, warnings) = match load_config(&self.dir) {
-            Ok(l) => (true, Json::Null, l.warnings),
-            Err(e) => (false, Json::String(e.to_string().lines().next().unwrap_or_default().to_string()), Vec::new()),
+        let (valid, error, warnings) = match super::cache::load_config_cached(&self.dir) {
+            Ok(l) => (true, Json::Null, l.warnings.clone()),
+            Err(e) => (false, Json::String(e.lines().next().unwrap_or_default().to_string()), Vec::new()),
         };
         let channels = Self::channels(&st);
         let tags: usize = channels

@@ -117,7 +117,7 @@
         this.$watch("dd.f", function () { self.drvSchedule(); });
         this.$watch("dd.inputs", function () { self.drvSchedule(); });
         this.drvLoad();
-        this._drvStop = ui.poll(function () { self.drvLoad(); }, 5000);
+        this._drvStop = ui.poll(function () { return self.drvLoad(); }, 5000);
       },
       drvDestroy: function () {
         if (this._drvMsg) window.removeEventListener("message", this._drvMsg);

@@ -6815,3 +6815,44 @@ enable, the setting off); `tests/master.rs` (opencap's own master driver enables
 over a real socket; the counters and the status). **Not tested: opendnp3 or a commercial master.** The opendnp3 peer could not be
 built where this was written (the sources are not reachable from there), so the CI job "dnp3 outstation against opendnp3" still runs the
 default-off start-up only. An unsolicited test for it is the next step.
+
+### D-655 Configuration reads are kept while the files are unchanged
+
+**Decision.** `config_revision()`, the configuration API's parsed project (`ConfigReader`), `project.json` as read by the read-only
+helpers (alarms, derived tags, log groups, streams, connections) and `load_config` for the project status and the alarm problems are
+kept per config directory (`opencap_core::config::cache`) and made again only when a file changes. A file is the same when its size,
+modification and change times, inode and device are (on Windows: size, modification and creation times). A file modified less than
+2 s before it is looked at is never trusted, git's "racy" rule: two writes in one timestamp tick could leave every field as it was.
+Whether the config loads can also depend on files outside `project.json` and `node.yaml`, so that answer is kept 30 s at most.
+Writers still read the files themselves.
+
+**Why.** At 200,000 tags (a 14 to 20 MB `project.json`) every read of the configuration API read, hashed, parsed and null-stripped
+the whole project: 0.7 to 1.9 s a request even to answer one tag, and about 65 places re-hashed the files for the revision. A repeated
+read is now 4 to 80 ms. **Cost:** about 0.6 GB more RAM at 200,000 tags (the parsed project is held in three forms); the first read
+after a change still parses. **Risk:** the revision is the `If-Match` of every write; a stale one would refuse a good write or
+accept one made against older content. The racy rule and the change time (set by every write and rename) are what prevent that.
+Tested in `config::cache` (kept while unchanged, dropped on a same-size write with the old timestamp put back, never kept for a fresh
+file, a file appearing changes the fingerprint) and by every existing test of the API, which writes and re-reads within the racy window.
+
+### D-656 CPU-heavy API answers run off the async workers, two at a time on four cores
+
+**Decision.** The answers that build large values synchronously (configuration reads, `/api/v1/status`, `/api/v1/project/pending`,
+`/api/v1/system/tags`, `/metrics`, the legacy `/channels`, alarm definitions, derived tags, connections) run through
+`opencap_api::off_runtime`: on Tokio's blocking pool, at most half the cores at once (at least one), waiting asynchronously for a turn.
+
+**Why.** The pollers, MQTT, the OPC UA server and the API share one multi-threaded runtime. A handler that worked for a second on a
+worker thread held back every poller scheduled on it: at 200,000 tags one browser tab caused 2,891 scan overruns a minute, and four
+cut polling to 2% and left MQTT 44,000 messages behind. Off the workers and capped, the same REST load leaves polling at full rate.
+**Cost:** under heavy API load those answers queue (p50 of several seconds with 64 clients at 200,000 tags) instead of taking CPU
+from data collection. That trade is deliberate. **Not done:** a separate runtime or thread priority for acquisition. Only the
+handlers listed above moved; a new heavy handler has to use `off_runtime` too.
+
+### D-657 The web UI does not stack requests on a slow server
+
+**Decision.** `call()` coalesces identical GETs that are in flight: a second caller joins the first request and gets its own copy
+of the answer. `poll()` skips a tick while the previous tick's promise has not settled, and the pollers return their promises.
+
+**Why.** `poll()` was a bare `setInterval`. When the answers took longer than the period, every open page added requests until
+Chrome refused them (`ERR_INSUFFICIENT_RESOURCES`: 6,584 console errors and "Failed to fetch" on every page in a two-minute run with
+four browsers). After the change the same run logs 28 and fails no request. **Not done:** long lists are not virtualised; a
+200-tag device at 100 ms builds 35,000 DOM nodes and keeps the browser's main thread busy (see docs/stress-test.md).

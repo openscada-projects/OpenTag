@@ -47,7 +47,7 @@ pub fn read_stream(dir: &Path, id: &str) -> Result<Option<(String, Json)>, Write
     if !is_v2(dir) {
         return Ok(None);
     }
-    let streams = stored_streams(&read_project(dir)?)?;
+    let streams = stored_streams(&*super::cache::project_json(dir)?)?;
     Ok(streams.iter().find(|s| s.id == id).map(|s| (revision, serde_json::to_value(s).unwrap_or(Json::Null))))
 }
 
@@ -65,7 +65,8 @@ pub fn read_connections(dir: &Path) -> Result<Json, WriteFailure> {
         Some(p) => load_node(&p).map_err(|e| WriteFailure::new(409, e.to_string()))?,
         None => Default::default(),
     };
-    let used: Vec<StreamSpec> = if is_v2(dir) { stored_streams(&read_project(dir)?)? } else { Vec::new() };
+    let used: Vec<StreamSpec> =
+        if is_v2(dir) { stored_streams(&*super::cache::project_json(dir)?)? } else { Vec::new() };
     let items: Vec<Json> = node
         .connections
         .iter()

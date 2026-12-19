@@ -101,6 +101,45 @@ server, the IEC 104 server and the DNP3 outstation all on, a live broker, an ala
 500 devices every page showed in under 400 ms and the browser logged no error; the engine used 1.6 GB (2026-12-16, before the
 memory change). The API took 411 ms for the device list and 84 ms for the project at that size.
 
+## API and UI under load: does data collection hold? (2026-12-19)
+
+Measured with `tests/stress/load_ui.js` (and `tests/stress/probe_ui.js` for one page at a time). Engine A: 2,000 simulator
+devices of 100 tags (200,000 tags, 1 s scan), 20 devices of 200 tags at 100 ms, 50 derived tags, 320 limit alarms, two
+data-logger groups into SQLite, MQTT (about 2,100 messages/s) and the OPC UA server; engine B reads 1,000 of its tags over OPC UA.
+The load is 64 REST workers over 22 endpoints, 100 WebSocket subscribers, 4 Chromium browsers walking all 21 pages, and tag
+additions through the API. **Everything, browsers included, ran on the one 4 vCPU machine above**, so the browsers took CPU from the engine.
+
+```bash
+node tests/stress/load_ui.js engine/target/release/opencap-engine /tmp/load --http 64 --ws 100 --browsers 4 --secs 120
+node tests/stress/load_ui.js engine/target/release/opencap-engine /tmp/load20k --plant-devices 200 --secs 90
+```
+
+Before D-655 to D-657 every API read of the configuration read, hashed and parsed `project.json` again (0.7 to 1.9 s a request
+at 200,000 tags), on the same threads as the pollers; the UI polled on a timer whatever the server's answer time.
+
+| Run (60 to 120 s) | Poll cycles/s, before → after | Scan overruns, before → after | MQTT msg/s, before → after |
+|---|---|---|---|
+| 20,000 tags, everything at once (expected 400 cycles/s, 273 msg/s) | 72 → **400** | 2,845 → **0** | 117 → **277** |
+| 200,000 tags, REST only (expected 2,200 cycles/s, 2,100 msg/s) | 212 → **2,330** | 6,765 → **0** | 481 → **2,258** |
+| 200,000 tags, one browser | 2,046 → **2,183** | 2,891 → **0** | normal |
+| 200,000 tags, four browsers | 50 → 1,850 | 690 → 35,352 | 83 (44,128 behind) → **2,108** (none behind) |
+| 200,000 tags, everything at once | 81 → 1,451 | 4,345 → 89,645 | 39 (39,480 behind) → **2,082** (none behind) |
+
+Other numbers, before → after: browser console errors over a full run 6,584 → 28 (no failed request); WebSocket lag p50 at
+20,000 tags 950 → 116 ms; REST throughput at 20,000 tags 106 → 242 requests/s with no error; a repeated read of
+`/api/v1/project/status` at 200,000 tags 1,500 to 1,900 → 5 ms, `/api/v1/derived` 330 → 4 ms, `/api/v1/devices` 800 → 45 to 80 ms
+(the first read after a change still parses, about 0.9 s).
+
+**Not solved yet:**
+- With four browsers on 200,000 tags on this machine, the engine still overruns. The browsers themselves need about a core each
+  (a 200-tag device at 100 ms builds 35,000 DOM nodes and keeps the browser's main thread busy). With the engine pinned to two cores
+  and the browsers to the other two it still overran, at 1.7 of its 2 cores. At this size the engine needs about 1.3 cores with no
+  client, so this machine cannot show whether the overruns remain on a real server. Large pages need virtualised lists.
+- Memory: the cached configuration costs about 0.6 GB at 200,000 tags (1.6 GB with no client instead of 1.0 GB). Under API load the
+  engine grows to 4 to 6 GB and keeps it after the load stops (allocator retention from multi-megabyte answers: `/api/v1/system/tags`
+  is 8.5 MB, `/metrics` 2.4 MB, `/api/v1/project` 16 MB).
+- A tag added through the API under this load takes 4 to 14 s (1.1 to 1.7 s at 20,000 tags).
+
 ## What to do with this
 
 - Plan **about 2 KB of RAM per tag** plus about 33 MB, and keep below half of the machine's RAM.
