@@ -132,7 +132,7 @@ Read from `main` on 2026-12-17. Nothing below is started unless it says so.
 
 | Item | Where it comes from |
 |---|---|
-| Large projects under UI load (D-655 to D-657 fixed the config re-parse, the starved pollers and the UI's request pile-up): virtualised lists in the device and Quick Client pages, a separate runtime or priority for acquisition, the memory kept after API load and the cost of the config cache, `/api/v1/system/tags` and `/metrics` size | [stress test](docs/stress-test.md#api-and-ui-under-load-does-data-collection-hold-2026-12-19) |
+| Large projects under UI load (D-655 to D-661 fixed the config re-parse, the starved pollers, the UI's request pile-up and the heavy pages): a separate runtime or priority for acquisition, virtualised lists, the memory taken under API load, `/api/v1/system/tags` and `/metrics` size, a tag write that does not read the whole project | [stress test](docs/stress-test.md#api-and-ui-under-load-does-data-collection-hold-2026-12-19) |
 | OPC UA `TranslateBrowsePaths` into a 100,000-tag folder (13 s for 200 paths) | OPC UA server hardening row, D-580; #438 |
 | A reset action for totalizers in the API and UI; browser test of the derived-tag fields; history that survives a restart; wall-clock-aligned windows | Derived tags row; #439 |
 | Output streams: copy a built-in preset into a stream; inbound sources; JS shapes `persist` and script files | Output streams row, [known gaps](docs/known-gaps.md) |

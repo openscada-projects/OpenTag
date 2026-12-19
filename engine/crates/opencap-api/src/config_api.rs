@@ -241,26 +241,29 @@ async fn project_revisions(
     Extension(audit): Extension<Arc<AuditLog>>,
     Query(p): Params,
 ) -> Response {
-    let rd = match reader(&r) {
-        Ok(rd) => rd,
-        Err(e) => return e,
-    };
-    let limit = match int_param(&p, "limit", 50, 1, 500) {
-        Ok(n) => n,
-        Err(e) => return e,
-    };
-    let revisions: Vec<Value> = audit
-        .tail(limit * 4, 0, &AuditFilter::default())
-        .into_iter()
-        .filter(|e| e.get("revision").is_some() && e.get("files").is_some())
-        .take(limit)
-        .map(|e| {
-            let pick = |k: &str| e.get(k).cloned().unwrap_or(Value::Null);
-            json!({"revision": pick("revision"), "ts": pick("ts"), "who": pick("who"), "action": pick("action"),
-                   "target": pick("target"), "files": pick("files")})
-        })
-        .collect();
-    Json(json!({"current": rd.revision(), "revisions": revisions})).into_response()
+    crate::off_runtime(move || {
+        let rd = match reader(&r) {
+            Ok(rd) => rd,
+            Err(e) => return e,
+        };
+        let limit = match int_param(&p, "limit", 50, 1, 500) {
+            Ok(n) => n,
+            Err(e) => return e,
+        };
+        let revisions: Vec<Value> = audit
+            .tail(limit * 4, 0, &AuditFilter::default())
+            .into_iter()
+            .filter(|e| e.get("revision").is_some() && e.get("files").is_some())
+            .take(limit)
+            .map(|e| {
+                let pick = |k: &str| e.get(k).cloned().unwrap_or(Value::Null);
+                json!({"revision": pick("revision"), "ts": pick("ts"), "who": pick("who"), "action": pick("action"),
+                       "target": pick("target"), "files": pick("files")})
+            })
+            .collect();
+        Json(json!({"current": rd.revision(), "revisions": revisions})).into_response()
+    })
+    .await
 }
 
 fn int_param(
@@ -532,28 +535,32 @@ async fn streams_status(Extension(view): Extension<PreviewView>) -> Response {
 }
 
 async fn list_streams(State(r): State<Reader>) -> Response {
-    match reader(&r) {
+    crate::off_runtime(move || match reader(&r) {
         Ok(rd) => opencap_core::config::stream_edit::read_streams(rd.dir()).map_or_else(write_failure, with_rev),
         Err(e) => e,
-    }
+    })
+    .await
 }
 
 async fn get_stream(State(r): State<Reader>, Path(id): Path<String>) -> Response {
-    let rd = match reader(&r) {
-        Ok(rd) => rd,
-        Err(e) => return e,
-    };
-    match opencap_core::config::stream_edit::read_stream(rd.dir(), &id) {
-        Ok(Some((revision, stream))) => {
-            let mut resp = Json(stream).into_response();
-            if let Ok(v) = HeaderValue::from_str(&format!("\"{revision}\"")) {
-                resp.headers_mut().insert(header::ETAG, v);
+    crate::off_runtime(move || {
+        let rd = match reader(&r) {
+            Ok(rd) => rd,
+            Err(e) => return e,
+        };
+        match opencap_core::config::stream_edit::read_stream(rd.dir(), &id) {
+            Ok(Some((revision, stream))) => {
+                let mut resp = Json(stream).into_response();
+                if let Ok(v) = HeaderValue::from_str(&format!("\"{revision}\"")) {
+                    resp.headers_mut().insert(header::ETAG, v);
+                }
+                resp
             }
-            resp
+            Ok(None) => detail(StatusCode::NOT_FOUND, format!("no stream {id:?}")),
+            Err(f) => write_failure(f),
         }
-        Ok(None) => detail(StatusCode::NOT_FOUND, format!("no stream {id:?}")),
-        Err(f) => write_failure(f),
-    }
+    })
+    .await
 }
 
 async fn list_connections(State(r): State<Reader>) -> Response {
@@ -652,21 +659,24 @@ async fn list_derived(State(r): State<Reader>) -> Response {
 }
 
 async fn get_derived(State(r): State<Reader>, Path(id): Path<String>) -> Response {
-    let rd = match reader(&r) {
-        Ok(rd) => rd,
-        Err(e) => return e,
-    };
-    match opencap_core::config::derived_edit::read_derived_one(rd.dir(), &id) {
-        Ok(Some((revision, spec))) => {
-            let mut resp = Json(serde_json::to_value(&spec).unwrap_or(Value::Null)).into_response();
-            if let Ok(v) = HeaderValue::from_str(&format!("\"{revision}\"")) {
-                resp.headers_mut().insert(header::ETAG, v);
+    crate::off_runtime(move || {
+        let rd = match reader(&r) {
+            Ok(rd) => rd,
+            Err(e) => return e,
+        };
+        match opencap_core::config::derived_edit::read_derived_one(rd.dir(), &id) {
+            Ok(Some((revision, spec))) => {
+                let mut resp = Json(serde_json::to_value(&spec).unwrap_or(Value::Null)).into_response();
+                if let Ok(v) = HeaderValue::from_str(&format!("\"{revision}\"")) {
+                    resp.headers_mut().insert(header::ETAG, v);
+                }
+                resp
             }
-            resp
+            Ok(None) => detail(StatusCode::NOT_FOUND, format!("no derived tag {id:?}")),
+            Err(f) => write_failure(f),
         }
-        Ok(None) => detail(StatusCode::NOT_FOUND, format!("no derived tag {id:?}")),
-        Err(f) => write_failure(f),
-    }
+    })
+    .await
 }
 
 /// The dtype of an input tag, from the running engine (an unknown one makes the tag a script tag: the safe side).

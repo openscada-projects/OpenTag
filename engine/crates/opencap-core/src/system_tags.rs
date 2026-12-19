@@ -882,9 +882,17 @@ impl SystemTagWriter {
     /// (the `GET /api/v1/system/tags` items), folders and tags in name order.
     pub fn items(&self, prefix: &str) -> Vec<serde_json::Value> {
         let mut out = Vec::new();
-        for folder in self.folders() {
-            let f = &self.folders[&folder];
-            let snap = self.store.snapshot(&folder);
+        // only the folders that can hold a match are read (D-660): the tree asks for one device's every 2 s, and
+        // reading all 4,000 folders of a 2,000-device node held the writer's lock for most of a second
+        let mut folders: Vec<&String> = self
+            .folders
+            .keys()
+            .filter(|f| f.starts_with(prefix) || prefix.strip_prefix(f.as_str()).is_some_and(|r| r.starts_with('.')))
+            .collect();
+        folders.sort();
+        for folder in folders {
+            let f = &self.folders[folder];
+            let snap = self.store.snapshot(folder);
             for name in &f.names {
                 let path = format!("{folder}.{name}");
                 let (Some(sv), Some(tv)) = (f.last.get(name), snap.get(name)) else { continue };
@@ -998,6 +1006,27 @@ pub fn is_tick(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn items_match_on_the_whole_path_whatever_the_prefix() {
+        let store = Arc::new(TagStore::new());
+        let mut w = SystemTagWriter::new(store);
+        let mut tags = Tags::new();
+        for p in ["P.D1._System._Error", "P.D1._Statistics._Reads", "P.D10._System._Error", "_System._UptimeS"] {
+            tags.insert(p.into(), SysValue::Bool(false));
+        }
+        w.apply(&tags, parse_ts("2026-11-18T10:00:00.000Z").unwrap());
+        let paths = |prefix: &str| -> Vec<String> {
+            w.items(prefix).iter().map(|i| i["path"].as_str().unwrap().to_string()).collect()
+        };
+        assert_eq!(paths("").len(), 4);
+        assert_eq!(paths("P.D1._"), vec!["P.D1._Statistics._Reads", "P.D1._System._Error"]);
+        assert_eq!(paths("P.D1"), vec!["P.D1._Statistics._Reads", "P.D1._System._Error", "P.D10._System._Error"]);
+        assert_eq!(paths("P.D1._System._Err"), vec!["P.D1._System._Error"], "a prefix longer than the folder");
+        assert!(paths("P.D1._System._ErrorX").is_empty());
+        assert!(paths("P.D1._SystemX").is_empty());
+        assert_eq!(paths("_System"), vec!["_System._UptimeS"]);
+    }
 
     #[test]
     fn writer_publishes_changes_only_and_good_quality() {

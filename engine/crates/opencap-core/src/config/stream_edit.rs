@@ -35,8 +35,7 @@ pub fn read_streams(dir: &Path) -> Result<Json, WriteFailure> {
     if !is_v2(dir) {
         return Ok(json!({"revision": revision, "supported": false, "total": 0, "streams": []}));
     }
-    let project = read_project(dir)?;
-    let streams = stored_streams(&project)?;
+    let streams = stored_streams(&*super::cache::project_sections(dir)?)?;
     let list: Vec<Json> = streams.iter().map(|s| serde_json::to_value(s).unwrap_or(Json::Null)).collect();
     Ok(json!({"revision": revision, "supported": true, "total": list.len(), "streams": list}))
 }
@@ -47,7 +46,7 @@ pub fn read_stream(dir: &Path, id: &str) -> Result<Option<(String, Json)>, Write
     if !is_v2(dir) {
         return Ok(None);
     }
-    let streams = stored_streams(&*super::cache::project_json(dir)?)?;
+    let streams = stored_streams(&*super::cache::project_sections(dir)?)?;
     Ok(streams.iter().find(|s| s.id == id).map(|s| (revision, serde_json::to_value(s).unwrap_or(Json::Null))))
 }
 
@@ -66,7 +65,7 @@ pub fn read_connections(dir: &Path) -> Result<Json, WriteFailure> {
         None => Default::default(),
     };
     let used: Vec<StreamSpec> =
-        if is_v2(dir) { stored_streams(&*super::cache::project_json(dir)?)? } else { Vec::new() };
+        if is_v2(dir) { stored_streams(&*super::cache::project_sections(dir)?)? } else { Vec::new() };
     let items: Vec<Json> = node
         .connections
         .iter()

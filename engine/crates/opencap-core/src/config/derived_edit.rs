@@ -32,7 +32,7 @@ pub fn read_derived(dir: &Path) -> Result<Json, WriteFailure> {
     if !is_v2(dir) {
         return Ok(json!({"revision": revision, "supported": false, "total": 0, "derived": []}));
     }
-    let list: Vec<Json> = stored(&*super::cache::project_json(dir)?)?
+    let list: Vec<Json> = stored(&*super::cache::project_sections(dir)?)?
         .iter()
         .map(|s| serde_json::to_value(s).unwrap_or(Json::Null))
         .collect();
@@ -45,7 +45,7 @@ pub fn read_derived_one(dir: &Path, id: &str) -> Result<Option<(String, DerivedS
     if !is_v2(dir) {
         return Ok(None);
     }
-    Ok(stored(&*super::cache::project_json(dir)?)?.into_iter().find(|s| s.id == id).map(|s| (revision, s)))
+    Ok(stored(&*super::cache::project_sections(dir)?)?.into_iter().find(|s| s.id == id).map(|s| (revision, s)))
 }
 
 /// A body as a validated `DerivedSpec`, in its normalised form.

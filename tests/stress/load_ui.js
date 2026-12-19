@@ -176,7 +176,7 @@ async function browserLoad(browser, port, until_, ui, idx) {
   page.on("console", (m) => { if (m.type() === "error") ui.console.push(`[b${idx}] ${page.url().split("#")[1] || ""} ${m.text().slice(0, 250)}`); });
   page.on("pageerror", (e) => ui.pageerr.push(`[b${idx}] ${page.url().split("#")[1] || ""} ${e.message.slice(0, 250)}`));
   page.on("requestfailed", (r) => { if (!/ERR_ABORTED/.test(r.failure() && r.failure().errorText)) ui.reqfail.push(`[b${idx}] ${r.url()} ${r.failure() && r.failure().errorText}`); });
-  page.on("response", (r) => { if (r.status() >= 500) ui.http5xx.push(`[b${idx}] ${r.status()} ${r.url()}`); });
+  page.on("response", (r) => { if (r.status() >= 500) ui.http5xx.push(`[b${idx}] ${r.status()} ${r.url()}`); else if (r.status() >= 400) (ui.http4xx = ui.http4xx || {})[`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`] = ((ui.http4xx || {})[`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`] || 0) + 1; });
   let first = true, pass = 0;
   while (Date.now() < until_) {
     for (const r of ROUTES) {
@@ -318,7 +318,7 @@ async function browserLoad(browser, port, until_, ui, idx) {
   report.ws = { open: ws.open, of: WSN, msgs: ws.msgs, msgs_per_s: Math.round(ws.msgs / SECS), MB: +(ws.bytes / 1e6).toFixed(1), types: ws.types, errors: ws.err, closed_early: ws.early.slice(0, 10), closed_early_n: ws.early.length,
     proto_errors: ws.errors.slice(0, 5), lag_ms: { p50: pct(ws.lag, 0.5), p95: pct(ws.lag, 0.95), p99: pct(ws.lag, 0.99), max: ws.lag.reduce((a, b) => Math.max(a, b), 0) } };
   report.ui = { passes: ui.passes, routes: Object.fromEntries(Object.entries(ui.routes).map(([r, a]) => [r, { n: a.length, p50: Math.round(pct(a, 0.5)), p95: Math.round(pct(a, 0.95)), max: Math.round(a.reduce((x, y) => Math.max(x, y), 0)) }])),
-    noidle: ui.noidle, console_errors: [...new Set(ui.console)].slice(0, 40), console_n: ui.console.length, pageerrors: [...new Set(ui.pageerr)].slice(0, 20), reqfail: [...new Set(ui.reqfail)].slice(0, 20), http5xx: [...new Set(ui.http5xx)].slice(0, 20), nav_fail: ui.fail.slice(0, 20), suspicious_text: ui.texts };
+    noidle: ui.noidle, console_errors: [...new Set(ui.console)].slice(0, 40), console_n: ui.console.length, pageerrors: [...new Set(ui.pageerr)].slice(0, 20), reqfail: [...new Set(ui.reqfail)].slice(0, 20), http5xx: [...new Set(ui.http5xx)].slice(0, 20), http4xx: ui.http4xx || {}, nav_fail: ui.fail.slice(0, 20), suspicious_text: ui.texts };
   report.config_edits = edits;
   report.engine_alive = { A: !eA.exited, B: !eB.exited };
   report.engineA_log_tail = fs.readFileSync(path.join(OUT, "engineA.log"), "utf8").split("\n").filter((l) => /ERROR|WARN|panic/i.test(l)).slice(-30);

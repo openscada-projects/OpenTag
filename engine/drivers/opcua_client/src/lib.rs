@@ -13,6 +13,7 @@
 pub mod browse;
 pub mod keys;
 pub mod params;
+pub mod pki;
 pub mod subscribe;
 pub mod values;
 
@@ -230,11 +231,7 @@ impl OpcUaClientDriver {
     }
 
     fn pki_dir(&self) -> std::path::PathBuf {
-        self.params
-            .pki_dir
-            .clone()
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::env::temp_dir().join("opencap-opcua-client-pki"))
+        self.params.pki_dir.clone().map(std::path::PathBuf::from).unwrap_or_else(pki::default_dir)
     }
 
     fn identity_token(&self) -> Result<IdentityToken, String> {
@@ -289,6 +286,14 @@ impl Driver for OpcUaClientDriver {
         let identity = self.identity_token().map_err(|e| lost(self, e))?;
         let p = &self.params;
         let pki = self.pki_dir();
+        if p.pki_dir.is_none() {
+            // the default store must be this user's own (D-658)
+            let dir = pki.clone();
+            tokio::task::spawn_blocking(move || pki::ensure_private(&dir))
+                .await
+                .map_err(|e| lost(self, e.to_string()))?
+                .map_err(|e| lost(self, e))?;
+        }
         let mut b = ClientBuilder::new()
             .application_name("opencap")
             .application_uri(p.application_uri.clone())

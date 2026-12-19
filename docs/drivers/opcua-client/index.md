@@ -22,7 +22,7 @@
 | `private_key` | str \| null | null | — (its key; a self-signed pair is generated at both paths when both files are missing) |
 | `private_key_password_env` | str \| null | null | — (**not implemented yet**: the driver ignores it, so an encrypted private key is not read) |
 | `server_certificate` | str \| null | null | — (**not implemented yet**: the driver ignores it and takes the server's certificate from GetEndpoints; trust it with `pki_dir/trusted`) |
-| `pki_dir` | str \| null | null | — (the client's certificate store: `trusted/`, `rejected/`; null = a folder `opencap-opcua-client-pki` under the temporary directory. Give a folder of your own in production) |
+| `pki_dir` | str \| null | null | — (the client's certificate store: `trusted/`, `rejected/`; null = `opencap/opcua-client-pki` in the user's state directory: `$XDG_STATE_HOME` or `~/.local/state` on Linux, `%LOCALAPPDATA%` on Windows, kept across restarts; it must belong to the user running the engine and not be writable by others, or the connection is refused (D-658). Give a folder of your own in production) |
 | `trust_server_certs` | bool | false | — (accept a server certificate that is not in `trusted/`; off = fail closed, see **Secure sessions**) |
 | `application_uri` | str | "urn:opencap:client" | — (must match the client certificate's URI) |
 | `max_items` | int | 100 | — (monitored items per CreateMonitoredItems, nodes per Read, tags per block) |

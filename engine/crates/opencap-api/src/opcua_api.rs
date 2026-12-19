@@ -19,17 +19,20 @@ use crate::config_api::{detail, json_body, reader, run_write, with_rev, write_fa
 use crate::{Caller, CertAction, CertFailure, Principal};
 
 async fn settings(State(r): State<Reader>, Extension(view): Extension<PreviewView>) -> Response {
-    let rd = match reader(&r) {
-        Ok(rd) => rd,
-        Err(e) => return e,
-    };
-    match opencap_core::config::opcua_edit::read_settings(rd.dir()) {
-        Ok(mut body) => {
-            body["status"] = view.0.opcua_server();
-            with_rev(body)
+    crate::off_runtime(move || {
+        let rd = match reader(&r) {
+            Ok(rd) => rd,
+            Err(e) => return e,
+        };
+        match opencap_core::config::opcua_edit::read_settings(rd.dir()) {
+            Ok(mut body) => {
+                body["status"] = view.0.opcua_server();
+                with_rev(body)
+            }
+            Err(f) => write_failure(f),
         }
-        Err(f) => write_failure(f),
-    }
+    })
+    .await
 }
 
 async fn status(Extension(view): Extension<PreviewView>) -> Response {

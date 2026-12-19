@@ -29,7 +29,7 @@ pub fn read_groups(dir: &Path) -> Result<Json, WriteFailure> {
     if !is_v2(dir) {
         return Ok(json!({"revision": revision, "supported": false, "total": 0, "groups": []}));
     }
-    let groups = stored(&*super::cache::project_json(dir)?)?;
+    let groups = stored(&*super::cache::project_sections(dir)?)?;
     let list: Vec<Json> = groups.iter().map(|g| serde_json::to_value(g).unwrap_or(Json::Null)).collect();
     Ok(json!({"revision": revision, "supported": true, "total": list.len(), "groups": list}))
 }
@@ -40,7 +40,7 @@ pub fn read_group(dir: &Path, id: &str) -> Result<Option<(String, Json)>, WriteF
     if !is_v2(dir) {
         return Ok(None);
     }
-    let groups = stored(&*super::cache::project_json(dir)?)?;
+    let groups = stored(&*super::cache::project_sections(dir)?)?;
     Ok(groups.iter().find(|g| g.id == id).map(|g| (revision, serde_json::to_value(g).unwrap_or(Json::Null))))
 }
 
@@ -52,7 +52,7 @@ pub fn read_destinations(dir: &Path) -> Result<Json, WriteFailure> {
         Some(p) => load_node(&p).map_err(|e| WriteFailure::new(409, e.to_string()))?,
         None => Default::default(),
     };
-    let used: Vec<LogGroup> = if is_v2(dir) { stored(&*super::cache::project_json(dir)?)? } else { Vec::new() };
+    let used: Vec<LogGroup> = if is_v2(dir) { stored(&*super::cache::project_sections(dir)?)? } else { Vec::new() };
     let items: Vec<Json> = node
         .logger
         .destinations

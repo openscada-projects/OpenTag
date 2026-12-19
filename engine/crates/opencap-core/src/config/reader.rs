@@ -13,6 +13,7 @@ use serde_json::{json, Map, Value as Json};
 use super::cache::DirCache;
 use super::loader::{is_v2, load_project, PROJECT_FILE};
 use super::{config_revision, KNOWN_DRIVERS, V2_FILES};
+use super::{Channel, Device, ProjectV2};
 use crate::pyfmt::py_repr_str as r;
 
 /// A failed read: the HTTP status, a message, and pydantic-style `{loc, msg, type}` errors (422).
@@ -146,19 +147,22 @@ pub(crate) fn without_nulls(v: Json) -> Json {
 #[derive(Clone)]
 struct State {
     revision: String,
-    /// `{"version", "channels": [...], "excluded": [...]}` of the project; shared, never changed (D-655).
-    devices: Arc<Json>,
+    /// The project as loaded (`None`: not a project v2, read as empty); shared, never changed. The typed model, not a JSON
+    /// tree: at 200,000 tags it is several times smaller (D-655).
+    project: Option<Arc<ProjectV2>>,
 }
 
 pub struct ConfigReader {
     dir: PathBuf,
     /// The parsed project while the files are unchanged (D-655): a read is no longer a parse of the whole project.
     parsed: DirCache<State>,
+    /// The warnings of `load_config`, or why it fails.
+    validity: DirCache<Result<Vec<String>, String>>,
 }
 
 impl ConfigReader {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into(), parsed: DirCache::default() }
+        Self { dir: dir.into(), parsed: DirCache::default(), validity: DirCache::default() }
     }
 
     pub fn dir(&self) -> &Path {
@@ -178,29 +182,27 @@ impl ConfigReader {
     fn parse(&self) -> Result<State, ReadError> {
         let revision = self.revision();
         if !is_v2(&self.dir) {
-            return Ok(State { revision, devices: Arc::new(json!({"version": 1, "channels": [], "excluded": []})) });
+            return Ok(State { revision, project: None });
         }
         let project = load_project(&self.dir.join(PROJECT_FILE))
             .map_err(|e| ReadError::new(409, format!("{PROJECT_FILE} is invalid: {e}")))?;
-        let mut devices =
-            without_nulls(serde_json::to_value(&project).map_err(|e| ReadError::new(500, e.to_string()))?);
-        if let Some(o) = devices.as_object_mut() {
-            for key in ["revision", "name", "title", "generated_from", "generated_at"] {
-                o.remove(key);
-            }
-        }
-        Ok(State { revision, devices: Arc::new(devices) })
+        Ok(State { revision, project: Some(Arc::new(project)) })
     }
 
-    fn channels(state: &State) -> Vec<&Json> {
-        state.devices["channels"].as_array().map(|a| a.iter().collect()).unwrap_or_default()
+    fn channels(state: &State) -> &[Channel] {
+        state.project.as_deref().map_or(&[], |p| p.channels.as_slice())
     }
 
-    fn device_summary(dev: &Json) -> Json {
+    /// A device as the API shows it: the stored model, defaults filled in, no `null` keys.
+    fn device_json(dev: &Device) -> Result<Json, ReadError> {
+        serde_json::to_value(dev).map(without_nulls).map_err(|e| ReadError::new(500, e.to_string()))
+    }
+
+    fn device_summary(dev: &Device) -> Json {
         json!({
-            "id": dev["id"], "channel": dev["channel"], "name": dev["name"], "driver": dev["driver"],
-            "host": dev["host"], "port": dev["port"], "enabled": dev.get("enabled").unwrap_or(&Json::Bool(true)),
-            "scan_ms": dev["scan_ms"], "tags": dev["tags"].as_array().map_or(0, Vec::len), "sub_device_id": dev["publish"]["sub_device_id"],
+            "id": dev.id, "channel": dev.channel, "name": dev.name, "driver": dev.driver,
+            "host": dev.host, "port": dev.port, "enabled": dev.enabled,
+            "scan_ms": dev.scan_ms, "tags": dev.tags.len(), "sub_device_id": dev.publish.sub_device_id,
         })
     }
 
@@ -208,10 +210,7 @@ impl ConfigReader {
         let st = self.state()?;
         let channels: Vec<Json> = Self::channels(&st)
             .iter()
-            .map(|c| {
-                json!({"name": c["name"], "enabled": c.get("enabled").unwrap_or(&Json::Bool(true)),
-                       "devices": c["devices"].as_array().map_or(0, Vec::len)})
-            })
+            .map(|c| json!({"name": c.name, "enabled": c.enabled, "devices": c.devices.len()}))
             .collect();
         Ok(json!({"channels": channels, "revision": st.revision}))
     }
@@ -219,11 +218,9 @@ impl ConfigReader {
     pub fn get_channel(&self, name: &str) -> Result<Json, ReadError> {
         let st = self.state()?;
         for c in Self::channels(&st) {
-            if c["name"] == name {
-                let devices: Vec<Json> =
-                    c["devices"].as_array().into_iter().flatten().map(Self::device_summary).collect();
-                return Ok(json!({"name": name, "enabled": c.get("enabled").unwrap_or(&Json::Bool(true)),
-                                 "devices": devices, "revision": st.revision}));
+            if c.name == name {
+                let devices: Vec<Json> = c.devices.iter().map(Self::device_summary).collect();
+                return Ok(json!({"name": name, "enabled": c.enabled, "devices": devices, "revision": st.revision}));
             }
         }
         Err(ReadError::not_found(format!("unknown channel {}", r(name))))
@@ -234,8 +231,8 @@ impl ConfigReader {
         let st = self.state()?;
         let devices: Vec<Json> = Self::channels(&st)
             .iter()
-            .filter(|c| channel.is_none_or(|n| c["name"] == n))
-            .flat_map(|c| c["devices"].as_array().into_iter().flatten())
+            .filter(|c| channel.is_none_or(|n| c.name == n))
+            .flat_map(|c| c.devices.iter())
             .map(Self::device_summary)
             .collect();
         Ok(json!({"devices": devices, "revision": st.revision}))
@@ -244,9 +241,9 @@ impl ConfigReader {
     pub fn get_device(&self, id: &str) -> Result<Json, ReadError> {
         let st = self.state()?;
         for c in Self::channels(&st) {
-            for d in c["devices"].as_array().into_iter().flatten() {
-                if d["id"] == id {
-                    return Ok(json!({"device": d, "revision": st.revision}));
+            for d in &c.devices {
+                if d.id == id {
+                    return Ok(json!({"device": Self::device_json(d)?, "revision": st.revision}));
                 }
             }
         }
@@ -280,10 +277,7 @@ impl ConfigReader {
 
     /// `GET /api/v1/project/status`: the files, whether they load, and the counts.
     pub fn summary(&self) -> Result<Json, ReadError> {
-        let st = self.state().unwrap_or_else(|_| State {
-            revision: self.revision(),
-            devices: Arc::new(json!({"channels": [], "excluded": []})),
-        });
+        let st = self.state().unwrap_or_else(|_| State { revision: self.revision(), project: None });
         let names: &[&str] = &V2_FILES;
         let mut files = BTreeMap::new();
         for name in names {
@@ -298,22 +292,19 @@ impl ConfigReader {
             };
             files.insert((*name).to_string(), entry);
         }
-        let (valid, error, warnings) = match super::cache::load_config_cached(&self.dir) {
-            Ok(l) => (true, Json::Null, l.warnings.clone()),
-            Err(e) => (false, Json::String(e.lines().next().unwrap_or_default().to_string()), Vec::new()),
-        };
+        let (valid, error, warnings) =
+            match super::cache::from_loaded(&self.validity, &self.dir, |l| l.warnings.clone()) {
+                Ok(w) => (true, Json::Null, w),
+                Err(e) => (false, Json::String(e.lines().next().unwrap_or_default().to_string()), Vec::new()),
+            };
         let channels = Self::channels(&st);
-        let tags: usize = channels
-            .iter()
-            .flat_map(|c| c["devices"].as_array().into_iter().flatten())
-            .map(|d| d["tags"].as_array().map_or(0, Vec::len))
-            .sum();
+        let tags: usize = channels.iter().flat_map(|c| c.devices.iter()).map(|d| d.tags.len()).sum();
         Ok(json!({
             "revision": st.revision, "config_dir": self.dir.display().to_string(), "files": files,
             "valid": valid, "error": error, "errors": [], "warnings": warnings,
             "counts": {"channels": channels.len(),
-                       "devices": channels.iter().map(|c| c["devices"].as_array().map_or(0, Vec::len)).sum::<usize>(),
-                       "tags": tags, "excluded": st.devices["excluded"].as_array().map_or(0, Vec::len)},
+                       "devices": channels.iter().map(|c| c.devices.len()).sum::<usize>(),
+                       "tags": tags, "excluded": st.project.as_deref().map_or(0, |p| p.excluded.len())},
             "drivers": KNOWN_DRIVERS,
             "dtypes": ["bool", "int16", "uint16", "int32", "uint32", "int64", "uint64", "float32", "float64", "string"],
         }))

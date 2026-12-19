@@ -1202,6 +1202,7 @@
     function csvCell(v) { v = v === undefined || v === null ? "" : String(v); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
     var DEVICE_DEFAULTS = { port: "", scan_ms: 1000, min_scan_ms: 1000, timeout_ms: 3000, retries: 2, demote_after: 3, demote_for_ms: 30000 };
     var TREE_TAG_ROWS = 500;           // tag rows drawn per device; the filter narrows the rest
+    var TREE_DEVICE_ROWS = 300;        // device rows drawn per channel (the selected one always); the filter narrows the rest (D-660)
     var TREE_REFRESH_DEVICES = 25;     // expanded devices refreshed at once
     var TREE_LOAD_ALL = 60;            // devices loaded to search their tags
     Alpine.data("treeView", function () {
@@ -1603,6 +1604,13 @@
                                                         dim: !!(self.cfgChannels[ch.name] && self.cfgChannels[ch.name].enabled === false),
                                                         selected: s.kind === "channel" && s.id === ch.name }));
             if (!cOpen) return;
+            // a channel of thousands of devices draws the first TREE_DEVICE_ROWS, the selected and the opened ones (D-660)
+            var hidden = 0;
+            devs = devs.filter(function (e, i) {
+              var keep = i < TREE_DEVICE_ROWS || self.isOpen("dev:" + e.d.id) || ((s.kind === "device" || s.kind === "tag") && s.id === e.d.id);
+              if (!keep) hidden += 1;
+              return keep;
+            });
             devs.forEach(function (e) {
               var dKey = "dev:" + e.d.id, dOpen = (searching && e.tags.length > 0) || self.isOpen(dKey), n = self.tagCount(e.d.id);
               out.push(row(dKey, "device", 2, e.name, { expandable: true, open: dOpen, state: e.d.state || "offline", href: "#/tree/dev/" + encId(e.d.id),
@@ -1613,6 +1621,7 @@
               var total = tagRows(e.d.id, e.tags, e.entry, 3);
               if (total > TREE_TAG_ROWS) out.push(row(dKey + "!more", "note", 3, tr("tree.more", { n: total - TREE_TAG_ROWS }), {}));
             });
+            if (hidden) out.push(row(cKey + "!more", "note", 2, tr("tree.more_devices", { n: hidden }), {}));
           });
           if (this.sysLoaded) {
             var sysHits = this.sys.filter(function (t) { return !searching || self.matches(t.path); });
@@ -3050,7 +3059,9 @@
           return k;                // aliases, advanced, events
         },
         isPane: function (name) { return this.paneKind() === name; },
+        // a hidden table builds no rows (D-660): with 2,000 devices the hidden ones were most of the page's work
         channelRows: function () {
+          if (!this.isPane("channels")) return [];
           var self = this, f = this.paneFilter.trim().toLowerCase();
           return this.channelList().filter(function (c) { return !f || c.name.toLowerCase().indexOf(f) !== -1; }).map(function (c) {
             var drivers = {}, n = 0, bad = 0;
@@ -3061,6 +3072,7 @@
           });
         },
         deviceRows: function () {
+          if (!this.isPane("devices")) return [];
           var self = this, f = this.paneFilter.trim().toLowerCase();
           return this.channelDevices().filter(function (d) { return !f || d.id.toLowerCase().indexOf(f) !== -1; }).map(function (d) {
             var cd = self.cfgDevices[d.id] || {};
@@ -3069,6 +3081,7 @@
           });
         },
         sysRows: function () {
+          if (!this.isPane("sys")) return [];
           var f = this.paneFilter.trim().toLowerCase(), self = this;
           return this.sys.filter(function (t) { return !f || t.path.toLowerCase().indexOf(f) !== -1; }).slice(0, TREE_TAG_ROWS).map(function (t) {
             return { path: t.path, href: "#/tree/sys/" + encId(t.path), dtype: t.dtype || "", value: self.fmt(t.value), quality: t.quality || "", selected: self.sel.kind === "systag" && self.sel.path === t.path };

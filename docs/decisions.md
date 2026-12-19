@@ -6828,8 +6828,9 @@ Writers still read the files themselves.
 
 **Why.** At 200,000 tags (a 14 to 20 MB `project.json`) every read of the configuration API read, hashed, parsed and null-stripped
 the whole project: 0.7 to 1.9 s a request even to answer one tag, and about 65 places re-hashed the files for the revision. A repeated
-read is now 4 to 80 ms. **Cost:** about 0.6 GB more RAM at 200,000 tags (the parsed project is held in three forms); the first read
-after a change still parses. **Risk:** the revision is the `If-Match` of every write; a stale one would refuse a good write or
+read is now 4 to 80 ms. **Cost:** the configuration API keeps the typed project (not a JSON copy) and the read-only helpers keep
+`project.json` without its channels; at 200,000 tags the engine holds 707 MB after one read of each configuration endpoint
+(461 MB before any read; 1,022 MB when the cache held JSON). The first read after a change still parses. **Risk:** the revision is the `If-Match` of every write; a stale one would refuse a good write or
 accept one made against older content. The racy rule and the change time (set by every write and rename) are what prevent that.
 Tested in `config::cache` (kept while unchanged, dropped on a same-size write with the old timestamp put back, never kept for a fresh
 file, a file appearing changes the fingerprint) and by every existing test of the API, which writes and re-reads within the racy window.
@@ -6845,7 +6846,7 @@ worker thread held back every poller scheduled on it: at 200,000 tags one browse
 cut polling to 2% and left MQTT 44,000 messages behind. Off the workers and capped, the same REST load leaves polling at full rate.
 **Cost:** under heavy API load those answers queue (p50 of several seconds with 64 clients at 200,000 tags) instead of taking CPU
 from data collection. That trade is deliberate. **Not done:** a separate runtime or thread priority for acquisition. Only the
-handlers listed above moved; a new heavy handler has to use `off_runtime` too.
+handlers listed above moved; a new heavy handler has to use `off_runtime` too (D-661 moved the ones this list missed).
 
 ### D-657 The web UI does not stack requests on a slow server
 
@@ -6854,5 +6855,56 @@ of the answer. `poll()` skips a tick while the previous tick's promise has not s
 
 **Why.** `poll()` was a bare `setInterval`. When the answers took longer than the period, every open page added requests until
 Chrome refused them (`ERR_INSUFFICIENT_RESOURCES`: 6,584 console errors and "Failed to fetch" on every page in a two-minute run with
-four browsers). After the change the same run logs 28 and fails no request. **Not done:** long lists are not virtualised; a
-200-tag device at 100 ms builds 35,000 DOM nodes and keeps the browser's main thread busy (see docs/stress-test.md).
+four browsers). After the change the same run logs 28 and fails no request. **Not done:** long lists are not virtualised (D-660
+made the big pages lighter without it).
+
+### D-658 The OPC UA client keeps its certificate in the user's state directory, not in /tmp
+
+**Decision.** With no `pki_dir`, the OPC UA client keeps its own certificate and trust lists in
+`$XDG_STATE_HOME/opencap/opcua-client-pki` (else `~/.local/state/opencap/opcua-client-pki`; on Windows
+`%LOCALAPPDATA%\opencap\opcua-client-pki`). The directory is created with mode 0700; the client refuses to start a session when the
+directory belongs to another user or is writable by group or others. Only when there is no home directory does it fall back to the
+temporary directory, under a name that carries the user id.
+
+**Why.** The default was a fixed directory under `/tmp`: any local user could create it first and plant a trusted server certificate
+or read the client's private key. **Cost:** an existing client certificate under `/tmp` is not moved: a server that trusted it must
+trust the new one (or set `pki_dir` to the old directory). **Not done:** making a certificate for a `None` endpoint too, which would
+quiet the stack's "no certificate" log line; an RSA key at every first connect slowed the client's tests (D-658 keeps the old rule). Tested in `opcua_client::pki` (the default is in the user's state directory,
+a folder others can write to is refused).
+
+### D-659 A configuration write parses the project once and renders it once
+
+**Decision.** A write to a device or a tag reads `project.json` once (devices and the other sections from the same parse), renders
+the new devices once to validate them and keeps that text to write. The temporary file's name takes a random number from the hasher
+instead of a hash of the whole text.
+
+**Why.** At 200,000 tags a tag added through the API took 5.2 s with no load: the project was parsed twice and rendered three times.
+It now takes 2.8 s (the parse, about 0.7 s, and the full check of the new configuration, about 0.7 s, remain). Under the full load of
+docs/stress-test.md a tag addition takes 4 to 6 s (it was 4 to 19 s). **Not done:** an index that would avoid reading the whole
+project for one tag.
+
+### D-660 Big projects in the web UI draw only what is shown
+
+**Decision.** A hidden pane of the workspace (devices, channels, system tags, tags) builds no rows. The device list of the
+derived-tag dialog is built only while the dialog is open. The tree draws at most 300 devices per channel, plus the selected device
+and every open one, and says how many more there are ("Use the filter to find one").
+
+**Why.** At 2,000 devices one device page held 37,658 DOM nodes: all 2,000 devices in the tree (25,357 nodes), the hidden system-tag
+table (4,009) and the dialog's 2,002 options, rebuilt at every refresh. The browser's main thread was busy 12 s of every 10 s. It now
+holds 11,257 nodes and is busy 1.6 s of every 10 s. **Not done:** virtualised lists (the Quick Client still draws every device,
+8,000 nodes at this size, but its main thread stays idle).
+
+### D-661 No configuration read runs on the poller threads
+
+**Decision.** The handlers D-656 missed also run through `off_runtime`: `/api/v1/validate`, the streams (`/api/v1/streams`, one
+stream), one derived tag, the log-group destinations and groups, the OPC UA server settings, the active alarms, the project
+revisions and a device's tag groups. `/api/v1/streams` reads the cached project sections. `/api/v1/system/tags?prefix=` reads only
+the folders that can hold a match.
+
+**Why.** Thread dumps taken under load showed the four runtime threads in `v1_validate` (the Check page plans all 200,000 tags) and
+in `list_streams` (a full parse of `project.json`): with four browsers polling fell to 1,047 of 2,200 cycles a second, at times to 9,
+with 42,000 overruns in two minutes. The tree asked for one device's diagnostics every 2 s and the engine copied all 4,000 folders to
+answer. After the change the same run polls at 2,209 cycles a second with 18 overruns, and a browser on any page costs the engine no
+measurable CPU. **Rule:** a handler that reads the configuration or walks every device goes through `off_runtime`. **Not done:** a
+separate runtime for acquisition; the remaining overruns under the full mixed load come from CPU contention on the test machine
+(see docs/stress-test.md).

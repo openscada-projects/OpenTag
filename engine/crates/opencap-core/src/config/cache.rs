@@ -127,25 +127,34 @@ impl<T: Clone> DirCache<T> {
     }
 }
 
-/// `project.json` as JSON, shared by the read-only callers (alarms, derived tags, log groups, streams, connections); writers read
-/// the file themselves.
-pub(crate) fn project_json(dir: &Path) -> Result<std::sync::Arc<serde_json::Value>, super::writes::WriteFailure> {
+/// `project.json` as JSON without its `channels` (the bulk of the file, which these callers never read), shared by the read-only
+/// callers of the other sections (alarms, derived tags, log groups, streams, connections); writers read the file themselves.
+pub(crate) fn project_sections(dir: &Path) -> Result<std::sync::Arc<serde_json::Value>, super::writes::WriteFailure> {
     static CACHE: OnceLock<DirCache<std::sync::Arc<serde_json::Value>>> = OnceLock::new();
-    CACHE.get_or_init(DirCache::default).get_or(dir, || super::stream_edit::read_project(dir).map(std::sync::Arc::new))
+    CACHE.get_or_init(DirCache::default).get_or(dir, || {
+        let mut doc = super::stream_edit::read_project(dir)?;
+        if let Some(o) = doc.as_object_mut() {
+            o.remove("channels");
+        }
+        Ok(std::sync::Arc::new(doc))
+    })
 }
 
-/// How long [`load_config_cached`] keeps a result at most: whether a config loads can depend on files the fingerprint does
-/// not cover.
+/// How long a result of [`super::load_config`] is kept at most: whether a config loads can depend on files the fingerprint
+/// does not cover.
 pub const LOADED_MAX_AGE: Duration = Duration::from_secs(30);
 
-/// [`super::load_config`] for read-only answers (the project status, the alarm problems), kept while the files are unchanged and
-/// at most [`LOADED_MAX_AGE`]. The error is its text.
-pub fn load_config_cached(dir: &Path) -> Result<std::sync::Arc<super::LoadedConfig>, String> {
-    static CACHE: OnceLock<DirCache<Result<std::sync::Arc<super::LoadedConfig>, String>>> = OnceLock::new();
-    let Ok(r) =
-        CACHE.get_or_init(DirCache::default).get_within::<std::convert::Infallible>(dir, Some(LOADED_MAX_AGE), || {
-            Ok(super::load_config(dir).map(std::sync::Arc::new).map_err(|e| e.to_string()))
-        });
+/// What a read-only answer derives from [`super::load_config`] (`f` of the loaded config, or the error's text), kept while the
+/// files are unchanged and at most [`LOADED_MAX_AGE`]. Only `f`'s result is kept, never the whole loaded config. One `cache`
+/// per kind of answer.
+pub fn from_loaded<T: Clone>(
+    cache: &DirCache<Result<T, String>>,
+    dir: &Path,
+    f: impl FnOnce(&super::LoadedConfig) -> T,
+) -> Result<T, String> {
+    let Ok(r) = cache.get_within::<std::convert::Infallible>(dir, Some(LOADED_MAX_AGE), || {
+        Ok(super::load_config(dir).map(|l| f(&l)).map_err(|e| e.to_string()))
+    });
     r
 }
 

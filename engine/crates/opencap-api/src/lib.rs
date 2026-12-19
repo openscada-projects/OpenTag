@@ -1166,12 +1166,15 @@ async fn v1_events(State(st): St, Query(q): Query<HashMap<String, String>>) -> R
 
 /// `GET /api/v1/project/validate?site=&verbose=` (viewer): `opencap check` as JSON.
 async fn v1_validate(State(st): St, Query(q): Query<HashMap<String, String>>) -> Response {
-    let verbose = matches!(q.get("verbose").map(String::as_str), Some("true" | "1"));
-    let site = q.get("site").filter(|s| !s.is_empty()).map(String::as_str);
-    match st.view.validate(site, verbose) {
-        Some(report) => Json(report).into_response(),
-        None => config_api::not_yet(),
-    }
+    crate::off_runtime(move || {
+        let verbose = matches!(q.get("verbose").map(String::as_str), Some("true" | "1"));
+        let site = q.get("site").filter(|s| !s.is_empty()).map(String::as_str);
+        match st.view.validate(site, verbose) {
+            Some(report) => Json(report).into_response(),
+            None => config_api::not_yet(),
+        }
+    })
+    .await
 }
 
 /// `POST /api/v1/devices/test` (admin): a device config in the body, read once, nothing stored.
@@ -1366,7 +1369,8 @@ async fn v1_device_get(
 ) -> Response {
     // tag groups (TAG-15) first: a group may be named like one of the suffixes below
     if let Some((id, group)) = config_api::group_route(&path) {
-        return config_api::groups_read(&st.config, &id, group.as_deref(), &q);
+        let config = st.config.clone();
+        return off_runtime(move || config_api::groups_read(&config, &id, group.as_deref(), &q)).await;
     }
     if let Some(id) = path.strip_suffix("/status") {
         return match st.view.device_detail(id) {

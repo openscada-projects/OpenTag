@@ -89,7 +89,13 @@
         this.rows.forEach(function (r) { r.value = String(self.ua.settings[r.key]); r.error = ""; });
       },
       uaCerts: function () {
-        var self = this;
+        var self = this, sec = (this.ua.status && this.ua.status.security) || null;
+        // a server that offers only the None policy has no certificates: say so without asking (the API answers 409)
+        if (sec && Array.isArray(sec.policies) && !sec.policies.some(function (p) { return p !== "None"; })) {
+          this.cf.loaded = true; this.cf.own = null; this.cf.trusted = []; this.cf.rejected = [];
+          this.cf.error = tr("opcua.certs_none_secure");
+          return Promise.resolve();
+        }
         return call("GET", "/api/v1/opcua-server/certificates").then(function (r) {
           self.cf.pki = r.pki_dir || ""; self.cf.own = r.own || null; self.cf.trusted = r.trusted || []; self.cf.rejected = r.rejected || [];
           self.cf.error = ""; self.cf.loaded = true;
