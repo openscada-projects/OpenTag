@@ -174,6 +174,20 @@ pub fn render(
     Some(Value::Object(out).to_string())
 }
 
+/// The OPC UA stack's errors for a missing own certificate, written at every connection even when the endpoint's
+/// policy is `None` and no certificate is used. They are not written (D-658): the client makes or checks its
+/// certificate before it connects with a secure policy, and the server says so itself (`Server is missing ...`).
+const OPCUA_NO_CERTIFICATE: [&str; 3] = [
+    "Client is missing its application instance certificate",
+    "Failed to read own certificate",
+    "Failed to read own private key",
+];
+
+fn is_opcua_no_certificate(target: &str, message: Option<&str>) -> bool {
+    target.starts_with("opcua_")
+        && message.is_some_and(|m| OPCUA_NO_CERTIFICATE.iter().any(|known| m.starts_with(known)))
+}
+
 /// The `tracing` formatter: one JSON object per line.
 pub struct LineFormat {
     flood: FloodControl,
@@ -204,6 +218,9 @@ where
     fn format_event(&self, _ctx: &FmtContext<'_, S, N>, mut writer: Writer<'_>, event: &Event<'_>) -> fmt::Result {
         let mut fields = Fields(Map::new());
         event.record(&mut fields);
+        if is_opcua_no_certificate(event.metadata().target(), fields.0.get("message").and_then(Value::as_str)) {
+            return Ok(());
+        }
         match render(event.metadata().level(), fields.0, &self.flood, INSTANCE.get().map(String::as_str)) {
             Some(line) => {
                 opencap_core::eventlog::global().push_line(&line);
@@ -217,6 +234,21 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_opcua_stacks_no_certificate_lines_are_dropped() {
+        let client =
+            "Client is missing its application instance certificate and/or its private key. Encrypted endpoints \
+                      will not function correctly.";
+        assert!(is_opcua_no_certificate("opcua_client::session::client", Some(client)));
+        assert!(is_opcua_no_certificate(
+            "opcua_core::comms::secure_channel",
+            Some("Failed to read own certificate: Cannot read cert. Check paths, crypto won't work")
+        ));
+        assert!(!is_opcua_no_certificate("opencap_driver_opcua_client", Some(client)), "our own lines are kept");
+        assert!(!is_opcua_no_certificate("opcua_core::comms::secure_channel", Some("Failed to decrypt")));
+        assert!(!is_opcua_no_certificate("opcua_server::server", Some("Server is missing its certificate")));
+    }
     use std::io::Write;
     use tracing_subscriber::fmt::MakeWriter;
 

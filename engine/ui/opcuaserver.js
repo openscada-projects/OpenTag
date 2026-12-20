@@ -53,7 +53,8 @@
         var what = (r.arg || "").split("/")[0];
         this.tab = what === "security" || what === "clients" ? what : "general";
         this.uaLoad();
-        if (this.tab === "clients") this.uaCerts();
+        // the status first: it says whether the server has certificates at all
+        if (this.tab === "clients") this.uaRefresh();
       },
       uaSelected: function (name) { return this.tab === name ? "page" : null; },
       uaTab: function (name) { return this.tab === name; },

@@ -94,6 +94,8 @@ policy-level summary, reconciled with it after #64.
 | Expression engine | own grammar (Pratt parser) or rhai | — ; MIT or Apache-2.0 | no | Decide in the derived-tags spec; **Avoid evalexpr** until its current licence is verified (reported to have moved to AGPL) |
 | Password hashing | argon2 | MIT or Apache-2.0 | no | Adopt (security RFC) |
 | Windows service | windows-service | MIT or Apache-2.0 | no | Adopt |
+| Memory allocator | mimalloc 0.1.52 (+ libmimalloc-sys 0.1.49, which builds the bundled C mimalloc v2, MIT, Microsoft) | MIT ([`LICENSE` in the crate](https://github.com/purpleprotocol/mimalloc_rust/blob/master/LICENSE.txt)) | yes (crate metadata and the bundled `LICENSE`, 2026-12-20) | Adopt (D-663): the engine's global allocator |
+| Thread priority (Linux) | rustix 1.1 (`process`, `thread`) | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | yes (crate metadata, 2026-12-20) | Adopt (D-662; already in the tree through tokio and tempfile) |
 | Windows COM (OPC DA bridge) | windows (windows-rs) | MIT or Apache-2.0 | no | Adopt |
 | OPC DA proxy/stub, OpcEnum | OPC Foundation Core Components | OPC Foundation redistributable licence | no | **Owner decision** (OPC DA RFC) |
 | Desktop shell | Tauri 2.12.6 (+ tauri-build 2.7.5) | MIT or Apache-2.0; pulls in MPL-2.0 `cssparser`, `cssparser-macros`, `selectors`, `dtoa-short`, `option-ext` (unmodified; allowed per crate in `desktop/deny.toml`, ADR-0007) | yes (cargo-deny, `desktop/deny.toml`, #90) | Adopt (#87) |

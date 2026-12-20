@@ -776,26 +776,30 @@ async fn cmd_run(
     };
     let view: Arc<dyn opencap_api::EngineView> = poller.clone();
     let (api_stop_tx, api_stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let api = tokio::spawn(opencap_api::serve(
-        listener,
-        opencap_api::router_with_options(
-            view,
-            auth,
-            opencap_api::ApiOptions {
-                config_dir: Some(config_dir.to_path_buf()),
-                audit_path,
-                audit_log: Some(audit_log),
-                #[cfg(feature = "writes")]
-                writes: Some(write_service),
-                cors_origins: api_cfg.cors_origins.clone(),
-                import_max_bytes: usize::try_from(api_cfg.max_import_bytes).ok(),
-                ..Default::default()
-            },
-        ),
-        async move {
-            let _ = api_stop_rx.await;
+    // the API, its WebSockets and its heavy answers run on their own runtime (D-662): a poll never waits in a queue
+    // behind them
+    let app = opencap_api::router_with_options(
+        view,
+        auth,
+        opencap_api::ApiOptions {
+            config_dir: Some(config_dir.to_path_buf()),
+            audit_path,
+            audit_log: Some(audit_log),
+            #[cfg(feature = "writes")]
+            writes: Some(write_service),
+            cors_origins: api_cfg.cors_origins.clone(),
+            import_max_bytes: usize::try_from(api_cfg.max_import_bytes).ok(),
+            ..Default::default()
         },
-    ));
+    );
+    let listener = listener.into_std()?;
+    let api = api_runtime().spawn(async move {
+        let listener = tokio::net::TcpListener::from_std(listener)?;
+        opencap_api::serve(listener, app, async move {
+            let _ = api_stop_rx.await;
+        })
+        .await
+    });
     info!(
         bind = %api_cfg.bind,
         port = listener_port,
@@ -839,6 +843,41 @@ async fn cmd_run(
     poller.stop().await;
     Ok(0)
 }
+
+/// mimalloc instead of the system allocator (D-663): glibc keeps the large answers of the API in per-thread arenas
+/// after they are freed (1.1 GB held at 200,000 tags a minute after the load stopped).
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+/// The runtime of the API (D-662): half the cores for its workers (at least one), its own blocking pool. The pollers,
+/// MQTT and the servers keep the main runtime. Never dropped: it lives as long as the process.
+fn api_runtime() -> &'static tokio::runtime::Runtime {
+    static RT: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    RT.get_or_init(|| {
+        let workers = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).max(1));
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(workers)
+            .thread_name("opencap-api")
+            .on_thread_start(lower_priority)
+            .enable_all()
+            .build()
+            .expect("api runtime")
+    })
+}
+
+/// Nice 10 for the thread calling it (Linux, where the nice value is per thread): when the machine is saturated the
+/// pollers, at the process's own priority, run first and the API answers later (D-662).
+fn lower_priority() {
+    #[cfg(target_os = "linux")]
+    {
+        let tid = rustix::thread::gettid();
+        let _ = rustix::process::setpriority_process(Some(tid), API_NICE);
+    }
+}
+
+/// The nice value of the API runtime's threads.
+#[cfg(target_os = "linux")]
+const API_NICE: i32 = 10;
 
 fn main() {
     let cli = Cli::parse();

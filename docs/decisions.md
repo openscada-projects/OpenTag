@@ -6868,8 +6868,11 @@ temporary directory, under a name that carries the user id.
 
 **Why.** The default was a fixed directory under `/tmp`: any local user could create it first and plant a trusted server certificate
 or read the client's private key. **Cost:** an existing client certificate under `/tmp` is not moved: a server that trusted it must
-trust the new one (or set `pki_dir` to the old directory). **Not done:** making a certificate for a `None` endpoint too, which would
-quiet the stack's "no certificate" log line; an RSA key at every first connect slowed the client's tests (D-658 keeps the old rule). Tested in `opcua_client::pki` (the default is in the user's state directory,
+trust the new one (or set `pki_dir` to the old directory). The stack's own errors for a missing client certificate ("Client is missing its application
+instance certificate", "Failed to read own certificate", "Failed to read own private key"), written at every connection to a `None`
+endpoint, are not written: the engine's log formatter drops these three messages from the `opcua_*` modules. A secure policy never
+reaches them (the client makes or checks its certificate before it connects). Making a certificate for `None` too was tried and
+dropped: an RSA key at every first connect made the client's tests slow and flaky. Tested in `opcua_client::pki` (the default is in the user's state directory,
 a folder others can write to is refused).
 
 ### D-659 A configuration write parses the project once and renders it once
@@ -6908,3 +6911,40 @@ answer. After the change the same run polls at 2,209 cycles a second with 18 ove
 measurable CPU. **Rule:** a handler that reads the configuration or walks every device goes through `off_runtime`. **Not done:** a
 separate runtime for acquisition; the remaining overruns under the full mixed load come from CPU contention on the test machine
 (see docs/stress-test.md).
+
+### D-662 The API runs on its own runtime, at a lower priority than acquisition
+
+**Decision.** The HTTP API, its WebSockets and its heavy answers (`off_runtime`) run on a second Tokio runtime: half the cores for
+its workers (at least one) and its own blocking pool. The pollers, MQTT, the OPC UA server and the other servers keep the main
+runtime. On Linux every thread of the API runtime runs at nice 10 (`rustix`, set when the thread starts); elsewhere they run at the
+process's priority.
+
+**Why.** Under the full load of docs/stress-test.md (64 REST clients, 100 WebSockets, four browsers, tag edits) at 200,000 tags the
+engine still started 39,000 scans late in two minutes, with no API work on the poller threads left (D-661): the poll tasks waited in
+the same run queue as the WebSocket fan-out and competed with the API's threads for the CPU. A separate runtime alone made it worse
+(92,000 late: the API's threads took a full share of a saturated machine); with the lower priority 60, and 26 to 32 with D-663.
+**Cost:** when the machine is saturated the API answers later (the trade D-656 already made). **Not done:** a priority on Windows
+and macOS.
+
+### D-663 The engine uses mimalloc
+
+**Decision.** The engine's global allocator is mimalloc (MIT), not the system allocator.
+
+**Why.** With glibc the API's large answers stay in per-thread arenas after they are freed: at 200,000 tags 32 REST clients took the
+engine from 511 MB to 1,619 MB, and it still held 1,154 MB a minute and a half later. With mimalloc: 369 MB idle, 905 MB at the peak,
+429 MB after. Under the full load the peak went from 3.9 to 1.8 GB, the engine's CPU from 2.9 to 2.6 cores, and a tag addition from
+2.8 to about 1.4 s with no load. **Cost:** a C library built with the engine (`cc`, already needed for SQLite).
+
+### D-664 A configuration write does not parse or check the whole project again
+
+**Decision.** The writer keeps the project as it last read or wrote it, with the exact bytes of `project.json`, for 60 s after its
+last use. A write reads the file (a few milliseconds) and parses it only when the bytes differ, so a change made beside the API is
+always seen. The check "as the engine would load it" builds the project from the channels the writer already holds in the model
+instead of writing the text to a scratch folder and parsing it again (the same steps, the same messages: tested against the text
+check). The devices document is assembled by moving the channels, not with `json!`, which copied them. `/api/v1/system/tags` is
+assembled the same way.
+
+**Why.** A tag added at 200,000 tags took 2.8 s with no load: two full parses, a deep copy hidden in `json!` (0.4 to 0.9 s) and a
+14 MB scratch file. It now takes 1.0 to 1.4 s, and 2.2 to 4.1 s under the full load (it was 4 to 19 s before D-655). What remains is
+the model check of the devices and the rendering of the 14 MB file. **Cost:** about 100 MB held while an editing session lasts at
+200,000 tags. **Not done:** a project split in several files, which would let a write touch only one device's.

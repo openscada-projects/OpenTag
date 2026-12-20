@@ -208,7 +208,9 @@ pub(super) fn yaml_has_comments(text: &str) -> bool {
 
 /// Every write grant of a devices document: `device id` → its `writes` block, `device id#tag` → its `write` block,
 /// plus the names of all devices and tags (to tell a deleted thing from one that lost its grant).
-fn grants_of(doc: &Json) -> (std::collections::BTreeMap<String, Json>, std::collections::BTreeSet<String>) {
+type Grants = (std::collections::BTreeMap<String, Json>, std::collections::BTreeSet<String>);
+
+fn grants_of(doc: &Json) -> Grants {
     let (mut grants, mut names) = (std::collections::BTreeMap::new(), std::collections::BTreeSet::new());
     for dev in
         doc["channels"].as_array().into_iter().flatten().flat_map(|c| c["devices"].as_array().into_iter().flatten())
@@ -232,7 +234,12 @@ fn grants_of(doc: &Json) -> (std::collections::BTreeMap<String, Json>, std::coll
 /// RFC 0002 §14.2: no route of the API adds, changes or drops a write grant (`writes` of a device, `write` of a tag):
 /// they are set in `project.json` on the node. Deleting a device, tag or channel takes its grants with it.
 pub(super) fn check_grants_unchanged(old: &Json, new: &Json) -> Result<(), WriteFailure> {
-    let ((old_g, _), (new_g, new_names)) = (grants_of(old), grants_of(new));
+    check_grants_kept(&grants_of(old), new)
+}
+
+/// [`check_grants_unchanged`] with the old document's grants taken beforehand (the old document need not be kept).
+fn check_grants_kept(old: &Grants, new: &Json) -> Result<(), WriteFailure> {
+    let (old_g, (new_g, new_names)) = (&old.0, grants_of(new));
     for (key, grant) in &new_g {
         if old_g.get(key) != Some(grant) {
             return Err(WriteFailure::invalid(
@@ -252,6 +259,84 @@ pub(super) fn check_grants_unchanged(old: &Json, new: &Json) -> Result<(), Write
         }
     }
     Ok(())
+}
+
+/// The devices document [`ConfigWriter::read_devices`] gives: the project's channels and its exclusions.
+fn devices_doc(channels: Option<Json>, rest: &Json) -> Json {
+    // built by hand: `json!` copies a `Value` it is given (`to_value(&v)`), all 200,000 tags of a big project
+    let mut doc = Map::new();
+    doc.insert("version".into(), Json::from(1));
+    doc.insert("channels".into(), channels.unwrap_or_else(|| Json::Array(Vec::new())));
+    doc.insert("excluded".into(), rest.get("excluded").cloned().unwrap_or_else(|| Json::Array(Vec::new())));
+    Json::Object(doc)
+}
+
+/// The project as a write last read or wrote it (D-664), with the exact bytes of its file: a write reads the file
+/// (a few milliseconds) and parses it only when the bytes differ. Kept [`parsed::KEEP`] after its last use, so the
+/// parsed project (about 100 MB at 200,000 tags) is held through an editing session only.
+mod parsed {
+    use super::Json;
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    pub const KEEP: Duration = Duration::from_secs(60);
+
+    struct Kept {
+        dir: PathBuf,
+        raw: Vec<u8>,
+        devices: Json,
+        rest: Json,
+        used: Instant,
+    }
+
+    static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
+    static SWEEPER: Mutex<bool> = Mutex::new(false);
+
+    fn kept() -> std::sync::MutexGuard<'static, Option<Kept>> {
+        KEPT.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The devices document and the rest of the project, when `raw` is the file they were taken from.
+    pub fn get(dir: &Path, raw: &[u8]) -> Option<(Json, Json)> {
+        let mut k = kept();
+        let hit = k.as_mut().filter(|k| k.dir == dir && k.raw == raw)?;
+        hit.used = Instant::now();
+        Some((hit.devices.clone(), hit.rest.clone()))
+    }
+
+    pub fn put(dir: &Path, raw: Vec<u8>, devices: Json, rest: Json) {
+        let old = kept().replace(Kept { dir: dir.to_path_buf(), raw, devices, rest, used: Instant::now() });
+        // freeing a project of 200,000 tags takes a tenth of a second: not on the writer's way
+        if let Some(old) = old {
+            // (when no thread can be made, the refused closure frees it here)
+            let _ = std::thread::Builder::new().name("opencap-write-cache".into()).spawn(move || drop(old));
+        }
+        sweep_later();
+    }
+
+    /// One thread drops the kept project once it has not been used for [`KEEP`].
+    fn sweep_later() {
+        let mut running = SWEEPER.lock().unwrap_or_else(|p| p.into_inner());
+        if *running {
+            return;
+        }
+        *running = true;
+        let spawned = std::thread::Builder::new().name("opencap-write-cache".into()).spawn(|| loop {
+            std::thread::sleep(KEEP / 4);
+            let mut k = kept();
+            if k.as_ref().is_none_or(|k| k.used.elapsed() >= KEEP) {
+                let old = k.take();
+                *SWEEPER.lock().unwrap_or_else(|p| p.into_inner()) = false;
+                drop(k);
+                drop(old);
+                return;
+            }
+        });
+        if spawned.is_err() {
+            *running = false;
+        }
+    }
 }
 
 impl ConfigWriter {
@@ -357,16 +442,25 @@ impl ConfigWriter {
     /// The text of `project.json` with `dumped` (a validated devices document) in it: the project keeps its other
     /// sections (streams, alarms, ...) and takes the new `channels` and `excluded`.
     /// `project` (the file as read) with the channels and exclusions of `dumped` put in, as text.
-    fn render_devices_into(&self, mut project: Json, dumped: &Json) -> Result<String, WriteFailure> {
-        let Some(o) = project.as_object_mut() else {
+    /// The project's text with `dumped` as its devices, and the rest of the project as written (without its channels).
+    fn render_devices_keep(&self, mut project: Json, dumped: &Json) -> Result<(String, Json), WriteFailure> {
+        if !project.is_object() {
             return Err(WriteFailure::new(409, format!("{PROJECT_FILE} is not an object; fix it by hand first")));
-        };
-        o.insert("channels".into(), dumped["channels"].clone());
-        let excluded = dumped["excluded"].as_array().is_some_and(|e| !e.is_empty());
-        if excluded || o.contains_key("excluded") {
-            o.insert("excluded".into(), dumped["excluded"].clone());
         }
-        Ok(devices_json_text_owned(project))
+        let excluded = dumped["excluded"].as_array().is_some_and(|e| !e.is_empty());
+        let mut rest = project.clone();
+        if let Some(o) = rest.as_object_mut() {
+            if excluded || o.contains_key("excluded") {
+                o.insert("excluded".into(), dumped["excluded"].clone());
+            }
+        }
+        if let Some(o) = project.as_object_mut() {
+            o.insert("channels".into(), dumped["channels"].clone());
+            if excluded || o.contains_key("excluded") {
+                o.insert("excluded".into(), dumped["excluded"].clone());
+            }
+        }
+        Ok((devices_json_text_owned(project), rest))
     }
 
     /// The devices document of the project: its channels (and the devices the import left out).
@@ -377,34 +471,55 @@ impl ConfigWriter {
     /// The channels and exclusions as [`Self::read_devices`] gives them, and the rest of `project.json` (to render the
     /// changed file from), from one read of the file.
     fn read_devices_and_rest(&self) -> Result<(Json, Json), WriteFailure> {
+        self.read_devices_rest_raw().map(|(devices, rest, _)| (devices, rest))
+    }
+
+    /// [`Self::read_devices_and_rest`] and the bytes of the file they come from.
+    fn read_devices_rest_raw(&self) -> Result<(Json, Json, Vec<u8>), WriteFailure> {
         self.require_project()?;
-        let mut project = super::stream_edit::read_project(&self.dir)?;
-        let (channels, excluded) = match project.as_object_mut() {
-            Some(o) => (o.remove("channels"), o.get("excluded").cloned()),
-            None => (None, None),
-        };
-        let devices = json!({
-            "version": 1,
-            "channels": channels.unwrap_or_else(|| json!([])),
-            "excluded": excluded.unwrap_or_else(|| json!([])),
-        });
-        Ok((devices, project))
+        let raw = fs::read(self.dir.join(PROJECT_FILE))
+            .map_err(|e| WriteFailure::new(503, format!("cannot read {PROJECT_FILE}: {e}")))?;
+        if let Some((devices, rest)) = parsed::get(&self.dir, &raw) {
+            return Ok((devices, rest, raw));
+        }
+        let text = raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&raw);
+        let mut project: Json = serde_json::from_slice(text)
+            .map_err(|e| WriteFailure::new(409, format!("{PROJECT_FILE} is invalid; fix it by hand first: {e}")))?;
+        let channels = project.as_object_mut().and_then(|o| o.remove("channels"));
+        let devices = devices_doc(channels, &project);
+        parsed::put(&self.dir, raw.clone(), devices.clone(), project.clone());
+        Ok((devices, project, raw))
     }
 
     /// The new document, validated twice: as the model (names, fields) and by loading the whole
     /// directory with it in place of the old one, as the engine would at start-up.
     /// Returns the model as dumped, the load's warnings and the text that was loaded: the file to write (D-659: rendered
     /// once, from `rest`, the rest of `project.json` as read for this write).
-    fn validate(&self, doc: Json, rest: Json) -> Result<(Json, Vec<String>, String), WriteFailure> {
+    fn validate(&self, doc: Json, rest: Json) -> Result<(Json, Vec<String>, String, Json), WriteFailure> {
         let file = self.devices_file();
         let model: DevicesFile = from_json(doc).map_err(|e| WriteFailure::invalid(e, &[file]))?;
         let dumped = without_nulls(serde_json::to_value(&model).map_err(|e| WriteFailure::new(500, e.to_string()))?);
-        let text = self.render_devices_into(rest, &dumped)?;
-        let warnings = self.probe(&[(file, &text)])?;
-        Ok((dumped, warnings, text))
+        let (text, rest) = self.render_devices_keep(rest, &dumped)?;
+        let warnings = self.probe_channels(model.channels, &rest)?;
+        Ok((dumped, warnings, text, rest))
+    }
+
+    /// [`Self::probe`] of the project made of `rest` and `channels`, from the model instead of the text (D-664): the
+    /// same checks and the same messages, without writing the project to a scratch folder and parsing it again.
+    fn probe_channels(&self, channels: Vec<super::models::Channel>, rest: &Json) -> Result<Vec<String>, WriteFailure> {
+        let shown = Path::new(".").join(PROJECT_FILE);
+        let mut data = rest.clone();
+        if let Some(o) = data.as_object_mut() {
+            o.insert("channels".into(), json!([]));
+        }
+        let here = self.dir.display().to_string();
+        super::loader::load_v2_with(&self.dir, || super::loader::project_from_json(&shown, data, Some(channels)))
+            .map(|l| l.warnings)
+            .map_err(|e| super::stream_edit::failure_in("channels", e.to_string().replace(&here, "."), ""))
     }
 
     /// Load the directory as the engine would, with `texts` in place of those files; returns the load's warnings.
+    #[cfg(test)]
     pub(super) fn probe(&self, texts: &[(&str, &str)]) -> Result<Vec<String>, WriteFailure> {
         let text = match texts.iter().find(|(n, _)| *n == PROJECT_FILE) {
             Some((_, t)) => (*t).to_string(),
@@ -427,14 +542,14 @@ impl ConfigWriter {
         let current = config_revision(&self.dir);
         check_if_match(if_match, &current)?;
         self.require_project()?;
-        let (old_doc, rest) = self.read_devices_and_rest()?;
-        let mut doc = old_doc.clone();
+        // one read of the file: its parse (or the project kept from the last write, D-664) and its bytes
+        let (mut doc, rest, old_raw) = self.read_devices_rest_raw()?;
+        let old_grants = grants_of(&doc);
         let (before, after, data) = apply(&mut doc)?;
-        check_grants_unchanged(&old_doc, &doc)?;
-        let (_dumped, warnings, new_text) = self.validate(doc, rest)?;
+        check_grants_kept(&old_grants, &doc)?;
+        let (dumped, warnings, new_text, rest) = self.validate(doc, rest)?;
         let file = self.devices_file();
-        let old_text = fs::read_to_string(self.dir.join(file)).ok();
-        if old_text.as_deref() == Some(new_text.as_str()) {
+        if old_raw == new_text.as_bytes() {
             return Ok(Outcome {
                 action: action.into(),
                 target: target.into(),
@@ -448,6 +563,13 @@ impl ConfigWriter {
             });
         }
         write_files(&self.dir, &[(file, &new_text)])?;
+        // the file just written, as the next write would parse it (D-664)
+        let channels = match dumped {
+            Json::Object(mut o) => o.remove("channels"),
+            _ => None,
+        };
+        let devices = devices_doc(channels, &rest);
+        parsed::put(&self.dir, new_text.as_bytes().to_vec(), devices, rest);
         let revision = config_revision(&self.dir);
         let changes = vec![json!({"path": "", "old": before, "new": after})];
         let files = vec![file.to_string()];
@@ -461,8 +583,7 @@ impl ConfigWriter {
         };
         if let Err(e) = audit.record(actor, &entry) {
             // an unaudited change is not made: put the old file back
-            let restore = old_text.unwrap_or_else(|| devices_json_text(&old_doc));
-            let _ = write_files(&self.dir, &[(file, &restore)]);
+            let _ = write_files(&self.dir, &[(file, &String::from_utf8_lossy(&old_raw))]);
             return Err(WriteFailure::new(
                 503,
                 format!("the audit log cannot be written, so the change was not made: {e}"),
@@ -1543,6 +1664,82 @@ mod tests {
         assert_eq!(lines, 1, "refused writes leave no audit line");
         fs::remove_dir_all(&d).unwrap();
     }
+    /// What a write keeps (D-664) is what the next write would parse from the file it wrote.
+    #[test]
+    fn the_kept_project_is_the_file_as_written() {
+        let (d, w, _audit) = setup("keptequal");
+        let mut p: Json = serde_json::from_str(&fs::read_to_string(d.join("project.json")).unwrap()).unwrap();
+        p["excluded"] = json!([]);
+        p["alarms"] = json!([]);
+        fs::write(d.join("project.json"), p.to_string()).unwrap();
+        let (mut devices, rest) = w.read_devices_and_rest().unwrap();
+        devices["channels"][0]["devices"][0]["tags"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name": "T2", "address": "2", "dtype": "float32", "scale": null}));
+        let (dumped, _, text, rest) = w.validate(devices, rest).unwrap();
+        let channels = dumped.get("channels").cloned();
+        let kept = (devices_doc(channels, &rest), rest);
+        let mut parsed: Json = serde_json::from_str(&text).unwrap();
+        let channels = parsed.as_object_mut().unwrap().remove("channels");
+        assert_eq!(kept, (devices_doc(channels, &parsed), parsed));
+    }
+
+    /// The check from the model (D-664) answers as the check of the text: the same warnings, the same refusal.
+    #[test]
+    fn the_check_from_the_model_is_the_check_of_the_text() {
+        let (d, w, _audit) = setup("probeequal");
+        fs::write(d.join("devices.json"), "{}").unwrap(); // a legacy file: a warning
+        for (tag, ok) in [("T2", true), ("_T2", false), ("T1", false)] {
+            let (mut devices, rest) = w.read_devices_and_rest().unwrap();
+            devices["channels"][0]["devices"][0]["tags"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"name": tag, "address": "2", "dtype": "int16"}));
+            let model: DevicesFile = from_json(devices).unwrap();
+            let dumped = without_nulls(serde_json::to_value(&model).unwrap());
+            let (text, rest) = w.render_devices_keep(rest, &dumped).unwrap();
+            let by_text = w.probe(&[(PROJECT_FILE, &text)]);
+            let by_model = w.probe_channels(model.channels, &rest);
+            match (by_text, by_model) {
+                (Ok(a), Ok(b)) => {
+                    assert!(ok, "{tag}");
+                    assert_eq!(a, b);
+                    assert!(!a.is_empty(), "the legacy file warns");
+                }
+                (Err(a), Err(b)) => {
+                    assert!(!ok, "{tag}: {}", a.message);
+                    assert_eq!((a.status, &a.message, &a.errors), (b.status, &b.message, &b.errors));
+                }
+                (a, b) => panic!("{tag}: {a:?} / {b:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_change_made_beside_the_api_is_seen_by_the_next_write() {
+        let (d, w, audit) = setup("keptoutside");
+        let id = "Site 001/PUMP";
+        let t = |n: &str| json!({"name": n, "address": "2", "dtype": "int16"});
+        let made = w.create_tags(&audit, &actor(), id, &json!([t("A")]), Some(&config_revision(&d))).unwrap();
+        // someone edits the file by hand, keeping its size and modification time
+        let path = d.join("project.json");
+        let before = fs::metadata(&path).unwrap().modified().unwrap();
+        let text = fs::read_to_string(&path).unwrap().replace("\"A\"", "\"Z\"");
+        fs::write(&path, &text).unwrap();
+        fs::File::options().write(true).open(&path).unwrap().set_modified(before).unwrap();
+        let _ = made;
+        w.create_tags(&audit, &actor(), id, &json!([t("B")]), Some(&config_revision(&d))).unwrap();
+        let doc: Json = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let names: Vec<&str> = doc["channels"][0]["devices"][0]["tags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["T1", "Z", "B"]);
+    }
+
     #[test]
     fn many_tags_are_deleted_or_patched_in_one_write() {
         let (d, w, audit) = setup("bulktags");

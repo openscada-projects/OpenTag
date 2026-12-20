@@ -125,30 +125,26 @@ poller threads, and a configuration write parses the project once.
 | 200,000 tags, REST only (expected 2,200 cycles/s, 2,100 msg/s) | 212 → **2,330** | 6,765 → **0** | 481 → **2,258** |
 | 200,000 tags, one browser | 2,046 → **2,183** | 2,891 → **0** | normal |
 | 200,000 tags, four browsers | 50 → 1,850 → **2,209** | 690 → 35,352 → **18** | 83 (44,128 behind) → 2,108 → **2,165** (none behind) |
-| 200,000 tags, everything at once | 81 → 1,451 → **2,094** | 4,345 → 89,645 → 39,322 | 39 (39,480 behind) → 2,082 → **2,160** (none behind) |
+| 200,000 tags, everything at once | 81 → 1,451 → 2,094 → **2,220** (D-662 to D-664) | 4,345 → 89,645 → 39,322 → **32** | 39 (39,480 behind) → 2,082 → 2,160 → **2,178** (none behind) |
 
-Other numbers at 200,000 tags under the full load, now: 2,761 REST requests in two minutes with no error (p50 about 5 s: the heavy
-answers queue, D-656), 100 WebSockets at 1,934 messages/s (lag p50 427 ms), a tag added through the API in 3.8 to 4.9 s (was 4 to
-19 s), the engine at 2.9 cores and 3.9 GB at most. Browser console errors over a full run 6,584 → 25, all of them the OPC UA
-certificate list answering 409 on a server that offers only the None policy; the page no longer asks in that case. Before → after
-D-655: WebSocket lag p50 at 20,000 tags 950 → 116 ms; REST throughput at 20,000 tags 106 → 242 requests/s; a repeated read of
-`/api/v1/project/status` 1,500 to 1,900 → 5 ms, `/api/v1/derived` 330 → 4 ms, `/api/v1/devices` 800 → 45 to 80 ms (the first read
-after a change still parses, about 0.9 s).
+Other numbers at 200,000 tags under the full load, now: 3,265 REST requests in two minutes with no error, 100 WebSockets at
+2,122 messages/s (lag p50 339 ms), a tag added through the API in 2.2 to 4.1 s (it was 4 to 19 s), the engine at 2.6 cores and
+1.9 GB at most (3.9 GB before D-663), no browser console error. Before → after D-655: WebSocket lag p50 at 20,000 tags 950 → 116 ms;
+REST throughput at 20,000 tags 106 → 242 requests/s; a repeated read of `/api/v1/project/status` 1,500 to 1,900 → 5 ms,
+`/api/v1/derived` 330 → 4 ms, `/api/v1/devices` 800 → 45 to 80 ms (the first read after a change still parses, about 0.9 s).
 
 The web UI at 2,000 devices (`#/tree/dev/Plant/D0005`, one browser): 37,658 → 11,257 DOM nodes, main thread busy 12 s → 1.6 s of
 every 10 s (D-660). A browser left on any page costs the engine no measurable CPU (0.55 to 0.59 cores with or without it).
 
-Memory at 200,000 tags with no client 461 MB; after one read of each configuration endpoint 707 MB (1,022 MB when the cache held
-JSON); 30 s after a 30 s burst of 16 REST clients 681 MB (1,146 MB).
+Memory at 200,000 tags (`mem2.sh`-style run: 60 s of 32 REST clients on the big answers), glibc → mimalloc (D-663): idle 511 →
+369 MB, peak 1,619 → 799 MB, 90 s after 1,154 → 442 MB. A tag added with no load: 5.2 s (before D-659) → 2.8 s → 1.0 to 1.4 s (D-663,
+D-664).
 
 **Not solved yet:**
-- Under everything at once the engine still overruns (about 5% of cycles late, none lost, MQTT not behind). Thread dumps taken during
-  that run show the runtime threads doing data work only (WebSocket fan-out to 100 clients, MQTT, system tags, the OPC UA server); the
-  clients, four Chromium browsers among them, run on the same 4 vCPU machine and the machine is saturated. A separate runtime or
-  priority for acquisition would show whether the overruns remain on a real server.
-- Under heavy API load the engine grows to about 4 GB at 200,000 tags (multi-megabyte answers: `/api/v1/system/tags` is 8.5 MB,
-  `/metrics` 2.4 MB, `/api/v1/project` 16 MB) and gives part of it back slowly.
-- A tag addition at 200,000 tags still reads and checks the whole project: 2.8 s with no load (D-659).
+- A tag addition still renders and writes the whole `project.json` (14 MB at 200,000 tags) and checks every device in the model:
+  about 1 s. Only a project in several files would make it proportional to the change.
+- The API's threads run at a lower priority on Linux only (D-662); on Windows and macOS they share the CPU with acquisition.
+- Everything here ran on one 4 vCPU machine with the clients on it; a real server is still the measure.
 
 ## What to do with this
 

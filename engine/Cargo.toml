@@ -84,6 +84,10 @@ tokio-modbus = { version = "0.17", default-features = false, features = ["tcp"] 
 tokio-util = { version = "0.7", default-features = false, features = ["compat"] }
 tokio-serial = { version = "5.4", default-features = false }   # MIT; serialport is MPL-2.0 (unmodified, ADR-0007), no libudev
 windows-service = "0.8"   # MIT OR Apache-2.0: the native Windows service (#57)
+# the global allocator of the engine (D-663): MIT, gives freed memory back to the system
+mimalloc = { version = "0.1", default-features = false }
+# thread priority of the API runtime on Linux (D-662); already in the tree through tokio and tempfile
+rustix = { version = "1.1", default-features = false, features = ["std", "process", "thread"] }
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter", "fmt"] }

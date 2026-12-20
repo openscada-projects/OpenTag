@@ -2615,8 +2615,11 @@ impl EngineView for Poller {
     }
 
     fn system_tags(&self, prefix: &str) -> Value {
-        json!({"items": self.systags.items(prefix),
-               "revision": opencap_core::config::config_revision(&self.config_dir)})
+        // the items are moved in: `json!` would copy them (8.5 MB of answer at 200,000 tags)
+        let mut body = serde_json::Map::new();
+        body.insert("items".into(), Value::Array(self.systags.items(prefix)));
+        body.insert("revision".into(), opencap_core::config::config_revision(&self.config_dir).into());
+        Value::Object(body)
     }
 
     fn live_version(&self, device_id: &str) -> Option<u64> {

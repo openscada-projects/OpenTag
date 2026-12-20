@@ -320,6 +320,13 @@ pub fn load_project(path: &Path) -> Result<ProjectV2, ConfigError> {
     let raw = raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&raw); // utf-8-sig
     let data: Json =
         serde_json::from_slice(raw).map_err(|e| invalid(format!("{}: invalid JSON: {e}", path.display())))?;
+    project_from_json(path, data, None)
+}
+
+/// [`load_project`] of a document already parsed. `channels`, when given, are the project's channels already read
+/// into the model (the document's own are then ignored): a configuration write checks its result without parsing
+/// the whole project once more (D-664).
+pub fn project_from_json(path: &Path, data: Json, channels: Option<Vec<Channel>>) -> Result<ProjectV2, ConfigError> {
     if let Json::Object(o) = &data {
         let version = o.get("version");
         if version.and_then(Json::as_i64) != Some(2) || version.is_some_and(Json::is_boolean) {
@@ -330,13 +337,24 @@ pub fn load_project(path: &Path) -> Result<ProjectV2, ConfigError> {
             )));
         }
     }
-    let project: ProjectV2 = model(path, data)?;
+    let mut project: ProjectV2 = model(path, data)?;
+    if let Some(channels) = channels {
+        project.channels = channels;
+    }
     project.validate().map_err(|e| invalid(format!("{}: {e}", path.display())))?;
     Ok(project)
 }
 
 /// Project v2: `project.json` as written plus `node.yaml`, then the finalize steps.
 pub fn load_v2(config_dir: &Path) -> Result<LoadedConfig, ConfigError> {
+    load_v2_with(config_dir, || load_project(&config_dir.join(PROJECT_FILE)))
+}
+
+/// [`load_v2`] with the project given: the node file and the checks of the directory, then the finalize steps.
+pub fn load_v2_with(
+    config_dir: &Path,
+    project: impl FnOnce() -> Result<ProjectV2, ConfigError>,
+) -> Result<LoadedConfig, ConfigError> {
     let mut warnings: Vec<String> = Vec::new();
     let node = load_node(&config_dir.join(NODE_FILE))?;
     for name in LEGACY_FILES {
@@ -344,7 +362,7 @@ pub fn load_v2(config_dir: &Path) -> Result<LoadedConfig, ConfigError> {
             warnings.push(format!("{name} is not read: {PROJECT_FILE} and {NODE_FILE} are the configuration"));
         }
     }
-    finalize_project(&load_project(&config_dir.join(PROJECT_FILE))?, node, warnings)
+    finalize_project(&project()?, node, warnings)
 }
 
 /// The load-time steps a project v2 shares with v1: unmapped serial devices disabled, default

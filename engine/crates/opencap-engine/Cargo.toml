@@ -51,6 +51,7 @@ opencap-dnp3.workspace = true
 rand.workspace = true
 
 [dependencies]
+mimalloc.workspace = true
 opencap-core.workspace = true
 opencap-drivers.workspace = true
 opencap-north.workspace = true
@@ -100,6 +101,9 @@ tracing-subscriber.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-service.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
 
 [lints]
 workspace = true
