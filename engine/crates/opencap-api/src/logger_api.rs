@@ -28,30 +28,33 @@ async fn status(Extension(view): Extension<PreviewView>) -> Response {
 }
 
 async fn destinations(State(r): State<Reader>, Extension(view): Extension<PreviewView>) -> Response {
-    let rd = match reader(&r) {
-        Ok(rd) => rd,
-        Err(e) => return e,
-    };
-    let mut body = match opencap_core::config::logger_edit::read_destinations(rd.dir()) {
-        Ok(b) => b,
-        Err(f) => return write_failure(f),
-    };
-    // join the running state (connected, queued) to the configured destinations
-    let running = view.0.logger_status();
-    let live: HashMap<&str, &Value> = running["destinations"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|d| Some((d["name"].as_str()?, d)))
-        .collect();
-    if let Some(items) = body["destinations"].as_array_mut() {
-        for item in items {
-            let state = item["name"].as_str().and_then(|n| live.get(n)).map(|d| (*d).clone());
-            item["running"] = json!(state.is_some());
-            item["status"] = state.unwrap_or(Value::Null);
+    crate::off_runtime(move || {
+        let rd = match reader(&r) {
+            Ok(rd) => rd,
+            Err(e) => return e,
+        };
+        let mut body = match opencap_core::config::logger_edit::read_destinations(rd.dir()) {
+            Ok(b) => b,
+            Err(f) => return write_failure(f),
+        };
+        // join the running state (connected, queued) to the configured destinations
+        let running = view.0.logger_status();
+        let live: HashMap<&str, &Value> = running["destinations"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|d| Some((d["name"].as_str()?, d)))
+            .collect();
+        if let Some(items) = body["destinations"].as_array_mut() {
+            for item in items {
+                let state = item["name"].as_str().and_then(|n| live.get(n)).map(|d| (*d).clone());
+                item["running"] = json!(state.is_some());
+                item["status"] = state.unwrap_or(Value::Null);
+            }
         }
-    }
-    with_rev(body)
+        with_rev(body)
+    })
+    .await
 }
 
 async fn backlog(
@@ -85,28 +88,32 @@ async fn backlog(
 // ------------------------------------------------------------------------------------------------------ groups
 
 async fn groups(State(r): State<Reader>) -> Response {
-    match reader(&r) {
+    crate::off_runtime(move || match reader(&r) {
         Ok(rd) => opencap_core::config::logger_edit::read_groups(rd.dir()).map_or_else(write_failure, with_rev),
         Err(e) => e,
-    }
+    })
+    .await
 }
 
 async fn group(State(r): State<Reader>, Path(id): Path<String>) -> Response {
-    let rd = match reader(&r) {
-        Ok(rd) => rd,
-        Err(e) => return e,
-    };
-    match opencap_core::config::logger_edit::read_group(rd.dir(), &id) {
-        Ok(Some((revision, group))) => {
-            let mut resp = Json(group).into_response();
-            if let Ok(v) = HeaderValue::from_str(&format!("\"{revision}\"")) {
-                resp.headers_mut().insert(header::ETAG, v);
+    crate::off_runtime(move || {
+        let rd = match reader(&r) {
+            Ok(rd) => rd,
+            Err(e) => return e,
+        };
+        match opencap_core::config::logger_edit::read_group(rd.dir(), &id) {
+            Ok(Some((revision, group))) => {
+                let mut resp = Json(group).into_response();
+                if let Ok(v) = HeaderValue::from_str(&format!("\"{revision}\"")) {
+                    resp.headers_mut().insert(header::ETAG, v);
+                }
+                resp
             }
-            resp
+            Ok(None) => detail(StatusCode::NOT_FOUND, format!("no log group {id:?}")),
+            Err(f) => write_failure(f),
         }
-        Ok(None) => detail(StatusCode::NOT_FOUND, format!("no log group {id:?}")),
-        Err(f) => write_failure(f),
-    }
+    })
+    .await
 }
 
 async fn create(

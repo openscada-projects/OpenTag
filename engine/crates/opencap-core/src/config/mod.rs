@@ -4,6 +4,7 @@ pub mod alarm_edit;
 pub mod alarms;
 pub mod arrays;
 pub mod audit;
+pub mod cache;
 pub mod derived;
 pub mod derived_edit;
 pub mod device_limits;
@@ -54,6 +55,12 @@ pub const V2_FILES: [&str; 2] = ["project.json", "node.yaml"];
 /// (`name NUL (0x01 bytes | 0x00) NUL`, a missing file as 0x00), so both engines report the
 /// same revision for the same directory.
 pub fn config_revision(dir: &std::path::Path) -> String {
+    // read and hashed again only when a file changed (D-655)
+    let Ok(rev) = cache::revisions().get_or::<std::convert::Infallible>(dir, || Ok(hash_config_files(dir)));
+    rev
+}
+
+fn hash_config_files(dir: &std::path::Path) -> String {
     let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
     for name in V2_FILES {
         ctx.update(name.as_bytes());

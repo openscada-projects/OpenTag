@@ -153,7 +153,7 @@
       init: function () {
         var self = this;
         ui.routed(this, this.alRoute);
-        this._stop = ui.poll(function () { self.alRefresh(); }, REFRESH_MS);
+        this._stop = ui.poll(function () { return self.alRefresh(); }, REFRESH_MS);
         this.alRoute();
       },
       destroy: function () { ui.unrouted(this); },

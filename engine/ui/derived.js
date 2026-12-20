@@ -117,7 +117,7 @@
         this.$watch("dd.f", function () { self.drvSchedule(); });
         this.$watch("dd.inputs", function () { self.drvSchedule(); });
         this.drvLoad();
-        this._drvStop = ui.poll(function () { self.drvLoad(); }, 5000);
+        this._drvStop = ui.poll(function () { return self.drvLoad(); }, 5000);
       },
       drvDestroy: function () {
         if (this._drvMsg) window.removeEventListener("message", this._drvMsg);
@@ -225,7 +225,8 @@
       drvFormat: function () { ui.toEditor({ type: "format" }); },
 
       // ---- the input picker: device, then tag, then a name; the paths come from the configuration routes
-      drvDevices: function () { return this.deviceList().map(function (d) { return d.id; }); },
+      // built only while the dialog is open (D-660): its 2,000 options were rebuilt at every status refresh of the tree
+      drvDevices: function () { return this.dd.open ? this.deviceList().map(function (d) { return d.id; }) : []; },
       drvPickDevice: function () {
         var self = this, p = this.dd.pick;
         p.tag = ""; p.tags = [];

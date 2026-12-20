@@ -11,7 +11,7 @@ use super::alarms::{tag_problem, AlarmSpec};
 use super::audit::{Actor, AuditLog};
 use super::config_revision;
 use super::loader::{from_json, is_v2, load_config, PROJECT_FILE};
-use super::stream_edit::{failure_in, read_project};
+use super::stream_edit::failure_in;
 use super::writes::{ConfigWriter, Outcome, WriteFailure};
 
 const KEY: &str = "alarms";
@@ -28,12 +28,15 @@ pub fn read_alarms(dir: &Path) -> Result<Json, WriteFailure> {
     if !is_v2(dir) {
         return Ok(json!({"revision": revision, "supported": false, "total": 0, "definitions": [], "problems": []}));
     }
-    let alarms = stored(&read_project(dir)?)?;
-    let problems: Vec<Json> = match load_config(dir) {
-        Ok(loaded) => {
-            let channels = loaded.tag_channels();
-            alarms.iter().filter_map(|a| tag_problem(a, &channels).map(|p| json!({"id": a.id, "message": p}))).collect()
-        }
+    let alarms = stored(&*super::cache::project_sections(dir)?)?;
+    // the problems come from the alarms of the same files, so they are kept with them (D-655)
+    static PROBLEMS: std::sync::OnceLock<super::cache::DirCache<Result<Vec<Json>, String>>> =
+        std::sync::OnceLock::new();
+    let problems: Vec<Json> = match super::cache::from_loaded(PROBLEMS.get_or_init(Default::default), dir, |loaded| {
+        let channels = loaded.tag_channels();
+        alarms.iter().filter_map(|a| tag_problem(a, &channels).map(|p| json!({"id": a.id, "message": p}))).collect()
+    }) {
+        Ok(p) => p,
         Err(e) => vec![json!({"id": null, "message": format!("the configuration does not load: {e}")})],
     };
     let list: Vec<Json> = alarms.iter().map(|a| serde_json::to_value(a).unwrap_or(Json::Null)).collect();
@@ -46,7 +49,7 @@ pub fn read_alarm(dir: &Path, id: &str) -> Result<Option<(String, Json)>, WriteF
     if !is_v2(dir) {
         return Ok(None);
     }
-    let alarms = stored(&read_project(dir)?)?;
+    let alarms = stored(&*super::cache::project_sections(dir)?)?;
     Ok(alarms.iter().find(|a| a.id == id).map(|a| (revision, serde_json::to_value(a).unwrap_or(Json::Null))))
 }
 

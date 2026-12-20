@@ -40,7 +40,7 @@
       init: function () {
         var self = this;
         ui.routed(this, this.nsRefresh);
-        this._stop = ui.poll(function () { self.nsRefresh(); }, REFRESH_MS);
+        this._stop = ui.poll(function () { return self.nsRefresh(); }, REFRESH_MS);
         this.nsRefresh();
       },
       destroy: function () { ui.unrouted(this); },

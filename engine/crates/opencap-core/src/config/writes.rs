@@ -135,9 +135,18 @@ pub type DeviceCheck = std::sync::Arc<dyn Fn(&Json) -> Option<String> + Send + S
 
 /// `devices.json` text as the Python engine writes it: indent 2, one tag per line.
 pub fn devices_json_text(doc: &Json) -> String {
-    let mut doc = doc.clone();
+    devices_json_text_owned(doc.clone())
+}
+
+/// [`devices_json_text`] of a document the caller no longer needs (no copy of it is made).
+pub fn devices_json_text_owned(mut doc: Json) -> String {
     let mut lines: Vec<String> = Vec::new();
-    let nonce = format!("@@{:x}", doc.to_string().len() ^ 0x5bd1_e995);
+    // a random marker: a string of the document that only looks like one is kept as it is (below), and one that is equal to a
+    // marker cannot be guessed. (Its length used to be the document's text length, which serialized the whole project once more.)
+    let nonce = {
+        use std::hash::BuildHasher;
+        format!("@@{:x}", std::collections::hash_map::RandomState::new().hash_one(0x5bd1_e995_u64))
+    };
     if let Some(channels) = doc.get_mut("channels").and_then(Json::as_array_mut) {
         for ch in channels {
             for dev in ch.get_mut("devices").and_then(Json::as_array_mut).into_iter().flatten() {
@@ -347,8 +356,8 @@ impl ConfigWriter {
 
     /// The text of `project.json` with `dumped` (a validated devices document) in it: the project keeps its other
     /// sections (streams, alarms, ...) and takes the new `channels` and `excluded`.
-    pub(super) fn render_devices(&self, dumped: &Json) -> Result<String, WriteFailure> {
-        let mut project = super::stream_edit::read_project(&self.dir)?;
+    /// `project` (the file as read) with the channels and exclusions of `dumped` put in, as text.
+    fn render_devices_into(&self, mut project: Json, dumped: &Json) -> Result<String, WriteFailure> {
         let Some(o) = project.as_object_mut() else {
             return Err(WriteFailure::new(409, format!("{PROJECT_FILE} is not an object; fix it by hand first")));
         };
@@ -357,28 +366,42 @@ impl ConfigWriter {
         if excluded || o.contains_key("excluded") {
             o.insert("excluded".into(), dumped["excluded"].clone());
         }
-        Ok(devices_json_text(&project))
+        Ok(devices_json_text_owned(project))
     }
 
     /// The devices document of the project: its channels (and the devices the import left out).
     pub(super) fn read_devices(&self) -> Result<Json, WriteFailure> {
+        self.read_devices_and_rest().map(|(devices, _)| devices)
+    }
+
+    /// The channels and exclusions as [`Self::read_devices`] gives them, and the rest of `project.json` (to render the
+    /// changed file from), from one read of the file.
+    fn read_devices_and_rest(&self) -> Result<(Json, Json), WriteFailure> {
         self.require_project()?;
-        let project = super::stream_edit::read_project(&self.dir)?;
-        Ok(json!({
+        let mut project = super::stream_edit::read_project(&self.dir)?;
+        let (channels, excluded) = match project.as_object_mut() {
+            Some(o) => (o.remove("channels"), o.get("excluded").cloned()),
+            None => (None, None),
+        };
+        let devices = json!({
             "version": 1,
-            "channels": project.get("channels").cloned().unwrap_or_else(|| json!([])),
-            "excluded": project.get("excluded").cloned().unwrap_or_else(|| json!([])),
-        }))
+            "channels": channels.unwrap_or_else(|| json!([])),
+            "excluded": excluded.unwrap_or_else(|| json!([])),
+        });
+        Ok((devices, project))
     }
 
     /// The new document, validated twice: as the model (names, fields) and by loading the whole
     /// directory with it in place of the old one, as the engine would at start-up.
-    fn validate(&self, doc: Json) -> Result<(Json, Vec<String>), WriteFailure> {
+    /// Returns the model as dumped, the load's warnings and the text that was loaded: the file to write (D-659: rendered
+    /// once, from `rest`, the rest of `project.json` as read for this write).
+    fn validate(&self, doc: Json, rest: Json) -> Result<(Json, Vec<String>, String), WriteFailure> {
         let file = self.devices_file();
         let model: DevicesFile = from_json(doc).map_err(|e| WriteFailure::invalid(e, &[file]))?;
         let dumped = without_nulls(serde_json::to_value(&model).map_err(|e| WriteFailure::new(500, e.to_string()))?);
-        let warnings = self.probe(&[(file, &self.render_devices(&dumped)?)])?;
-        Ok((dumped, warnings))
+        let text = self.render_devices_into(rest, &dumped)?;
+        let warnings = self.probe(&[(file, &text)])?;
+        Ok((dumped, warnings, text))
     }
 
     /// Load the directory as the engine would, with `texts` in place of those files; returns the load's warnings.
@@ -404,14 +427,13 @@ impl ConfigWriter {
         let current = config_revision(&self.dir);
         check_if_match(if_match, &current)?;
         self.require_project()?;
-        let old_doc = self.read_devices()?;
+        let (old_doc, rest) = self.read_devices_and_rest()?;
         let mut doc = old_doc.clone();
         let (before, after, data) = apply(&mut doc)?;
         check_grants_unchanged(&old_doc, &doc)?;
-        let (dumped, warnings) = self.validate(doc)?;
+        let (_dumped, warnings, new_text) = self.validate(doc, rest)?;
         let file = self.devices_file();
         let old_text = fs::read_to_string(self.dir.join(file)).ok();
-        let new_text = self.render_devices(&dumped)?;
         if old_text.as_deref() == Some(new_text.as_str()) {
             return Ok(Outcome {
                 action: action.into(),

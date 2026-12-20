@@ -249,7 +249,7 @@
       init: function () {
         var self = this;
         ui.routed(this, this.dlRoute);
-        this._stop = ui.poll(function () { self.dlRefresh(); }, REFRESH_MS);
+        this._stop = ui.poll(function () { return self.dlRefresh(); }, REFRESH_MS);
         this.dlRoute();
       },
       destroy: function () { ui.unrouted(this); },

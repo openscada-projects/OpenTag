@@ -116,30 +116,33 @@ fn active_query(p: &HashMap<String, String>) -> Result<ActiveQuery, Response> {
 }
 
 async fn active(State(r): State<Reader>, Extension(view): Extension<PreviewView>, Query(p): Params) -> Response {
-    let (s, q) = match (service(&view), active_query(&p)) {
-        (Ok(s), Ok(q)) => (s, q),
-        (Err(e), _) | (_, Err(e)) => return e,
-    };
-    let page = s.active(&q);
-    // a v1 project has no alarm definitions
-    let supported = r.as_deref().is_none_or(|rd| opencap_core::config::is_v2(rd.dir()));
-    let items: Vec<Value> = page.items.iter().map(Record::to_json).collect();
-    let m = &page.summary;
-    Json(json!({
-        "supported": supported,
-        "total": page.total,
-        "limit": q.limit,
-        "offset": q.offset,
-        "items": items,
-        "summary": {
-            "active": m.active,
-            "acknowledged": m.acknowledged,
-            "unacked_cleared": m.unacked_cleared,
-            "unacknowledged": m.unacknowledged(),
-            "highest_severity": m.highest_severity,
-        },
-    }))
-    .into_response()
+    crate::off_runtime(move || {
+        let (s, q) = match (service(&view), active_query(&p)) {
+            (Ok(s), Ok(q)) => (s, q),
+            (Err(e), _) | (_, Err(e)) => return e,
+        };
+        let page = s.active(&q);
+        // a v1 project has no alarm definitions
+        let supported = r.as_deref().is_none_or(|rd| opencap_core::config::is_v2(rd.dir()));
+        let items: Vec<Value> = page.items.iter().map(Record::to_json).collect();
+        let m = &page.summary;
+        Json(json!({
+            "supported": supported,
+            "total": page.total,
+            "limit": q.limit,
+            "offset": q.offset,
+            "items": items,
+            "summary": {
+                "active": m.active,
+                "acknowledged": m.acknowledged,
+                "unacked_cleared": m.unacked_cleared,
+                "unacknowledged": m.unacknowledged(),
+                "highest_severity": m.highest_severity,
+            },
+        }))
+        .into_response()
+    })
+    .await
 }
 
 #[allow(clippy::result_large_err)]
@@ -312,28 +315,32 @@ async fn ack_all(
 // ------------------------------------------------------------------------------------------------- definitions
 
 async fn definitions(State(r): State<Reader>) -> Response {
-    match reader(&r) {
+    crate::off_runtime(move || match reader(&r) {
         Ok(rd) => opencap_core::config::alarm_edit::read_alarms(rd.dir()).map_or_else(write_failure, with_rev),
         Err(e) => e,
-    }
+    })
+    .await
 }
 
 async fn definition(State(r): State<Reader>, Path(id): Path<String>) -> Response {
-    let rd = match reader(&r) {
-        Ok(rd) => rd,
-        Err(e) => return e,
-    };
-    match opencap_core::config::alarm_edit::read_alarm(rd.dir(), &id) {
-        Ok(Some((revision, alarm))) => {
-            let mut resp = Json(alarm).into_response();
-            if let Ok(v) = HeaderValue::from_str(&format!("\"{revision}\"")) {
-                resp.headers_mut().insert(header::ETAG, v);
+    crate::off_runtime(move || {
+        let rd = match reader(&r) {
+            Ok(rd) => rd,
+            Err(e) => return e,
+        };
+        match opencap_core::config::alarm_edit::read_alarm(rd.dir(), &id) {
+            Ok(Some((revision, alarm))) => {
+                let mut resp = Json(alarm).into_response();
+                if let Ok(v) = HeaderValue::from_str(&format!("\"{revision}\"")) {
+                    resp.headers_mut().insert(header::ETAG, v);
+                }
+                resp
             }
-            resp
+            Ok(None) => detail(StatusCode::NOT_FOUND, format!("no alarm {id:?}")),
+            Err(f) => write_failure(f),
         }
-        Ok(None) => detail(StatusCode::NOT_FOUND, format!("no alarm {id:?}")),
-        Err(f) => write_failure(f),
-    }
+    })
+    .await
 }
 
 async fn create(

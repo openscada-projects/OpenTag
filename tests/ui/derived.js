@@ -3,7 +3,9 @@
 //   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/derived.js <opencap-engine binary> [screenshot-dir]
 // Fails on any assertion, console error or Content-Security-Policy violation. No PLC, no broker, no real data.
 "use strict";
-const { chromium } = require("playwright-core");
+let playwright;
+try { playwright = require("playwright"); } catch (e) { playwright = require("playwright-core"); }
+const { chromium } = playwright;
 const { spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
