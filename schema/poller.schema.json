@@ -1843,6 +1843,34 @@
             "$ref": "#/$defs/ModbusMapEntry"
           },
           "type": "array"
+        },
+        "quality_block": {
+          "$ref": "#/$defs/ModbusQualityBlock"
+        }
+      },
+      "type": "object"
+    },
+    "ModbusQualityBlock": {
+      "additionalProperties": false,
+      "description": "Registers a master reads to see which map entries have no usable value: one bit per entry of `map`, 16 to a register; entry n is bit n % 16 of the register at address + n / 16; a set bit is a point that is not usable. Read-only; off by default.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "table": {
+          "default": "input",
+          "enum": [
+            "input",
+            "holding"
+          ],
+          "type": "string"
+        },
+        "address": {
+          "default": 60000,
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "type": "object"

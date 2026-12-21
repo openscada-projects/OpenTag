@@ -89,6 +89,48 @@ fn is_default_order(o: &WordOrder) -> bool {
     *o == WordOrder::Big
 }
 
+/// The quality block (D-680): registers a master reads to see which mapped points have no usable value. Modbus has no
+/// quality of its own. One bit per map entry, packed 16 to a register: point `n` (the `n`-th entry of `map`, from 0) is
+/// bit `n % 16` (bit 0 = the least significant) of the register at `address + n / 16`. A set bit means the point is not
+/// usable (no value, bad quality, not a number, out of range for its type, or its tag is not in the project). Read-only
+/// like every table; off by default.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModbusQualityBlock {
+    #[serde(default)]
+    pub enabled: bool,
+    /// `input` (function 04) or `holding` (function 03).
+    #[serde(default = "d_quality_table")]
+    pub table: ModbusTable,
+    /// Zero-based address of the first register of the block.
+    #[serde(default = "d_quality_address")]
+    pub address: i64,
+}
+
+fn d_quality_table() -> ModbusTable {
+    ModbusTable::Input
+}
+fn d_quality_address() -> i64 {
+    60000
+}
+
+impl Default for ModbusQualityBlock {
+    fn default() -> Self {
+        ModbusQualityBlock { enabled: false, table: d_quality_table(), address: d_quality_address() }
+    }
+}
+
+impl ModbusQualityBlock {
+    pub fn is_default(&self) -> bool {
+        *self == ModbusQualityBlock::default()
+    }
+
+    /// Registers the block takes for `points` map entries.
+    pub fn registers(points: usize) -> u32 {
+        points.div_ceil(16) as u32
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModbusServerCfg {
@@ -122,6 +164,9 @@ pub struct ModbusServerCfg {
     pub fill_gaps: bool,
     #[serde(default)]
     pub map: Vec<ModbusMapEntry>,
+    /// Which map entries have no usable value, as bits in registers (D-680). Off by default.
+    #[serde(default, skip_serializing_if = "ModbusQualityBlock::is_default")]
+    pub quality_block: ModbusQualityBlock,
 }
 
 fn d_bind() -> String {
@@ -154,6 +199,7 @@ impl Default for ModbusServerCfg {
             on_bad_quality: OnBadQuality::default(),
             fill_gaps: false,
             map: Vec::new(),
+            quality_block: ModbusQualityBlock::default(),
         }
     }
 }
@@ -221,6 +267,34 @@ impl ModbusServerCfg {
             }
             list.push((first, last, i));
         }
+        let q = &self.quality_block;
+        if q.enabled {
+            if q.table.is_bits() {
+                return e("quality_block.table must be input or holding (the block is registers)".into());
+            }
+            if !(0..=65535).contains(&q.address) {
+                return e(format!("quality_block.address must be between 0 and 65535 (got {})", q.address));
+            }
+            let regs = ModbusQualityBlock::registers(self.map.len());
+            if regs > 0 {
+                let (first, last) = (q.address as u32, q.address as u32 + regs - 1);
+                if last > 65535 {
+                    return e(format!(
+                        "quality_block at {} needs {regs} registers for {} map entries and runs past address 65535",
+                        q.address,
+                        self.map.len()
+                    ));
+                }
+                if let Some((a, b, j)) =
+                    used.get(&q.table).into_iter().flatten().find(|(a, b, _)| first <= *b && *a <= last)
+                {
+                    return e(format!(
+                        "quality_block ({first}..{last}) overlaps map.{j} ({a}..{b}) in the {:?} table",
+                        q.table
+                    ));
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -271,6 +345,32 @@ mod tests {
         assert!(cfg(vec![entry("holding", 65535, "float32")]).validate().unwrap_err().contains("past address 65535"));
         assert!(cfg(vec![entry("holding", 65535, "uint16")]).validate().is_ok());
         assert!(cfg(vec![entry("holding", -1, "uint16")]).validate().is_err());
+    }
+
+    #[test]
+    fn the_quality_block_is_off_by_default_and_checked_when_on() {
+        let mut c = cfg(vec![entry("input", 0, "uint16"), entry("input", 1, "uint16")]);
+        assert!(c.quality_block.is_default() && !c.quality_block.enabled);
+        c.quality_block.enabled = true;
+        assert!(c.validate().is_ok(), "60000 in the input table is free");
+        c.quality_block.address = 1;
+        assert!(c.validate().unwrap_err().contains("overlaps map.1"));
+        c.quality_block.table = ModbusTable::Holding;
+        assert!(c.validate().is_ok(), "another table");
+        c.quality_block.table = ModbusTable::Coils;
+        assert!(c.validate().unwrap_err().contains("registers"));
+        c.quality_block.table = ModbusTable::Input;
+        c.quality_block.address = 65535;
+        assert!(c.validate().is_ok(), "one register fits at the last address");
+        let q = c.quality_block.clone();
+        c = cfg((0..17).map(|i| entry("holding", i, "uint16")).collect());
+        c.quality_block = q;
+        assert!(c.validate().unwrap_err().contains("past address 65535"), "17 points need two registers");
+        c.quality_block.address = 70000;
+        assert!(c.validate().is_err());
+        let loaded: ModbusServerCfg =
+            serde_json::from_value(serde_json::json!({"quality_block": {"enabled": true, "address": 100}})).unwrap();
+        assert_eq!((loaded.quality_block.table, loaded.quality_block.address), (ModbusTable::Input, 100));
     }
 
     #[test]

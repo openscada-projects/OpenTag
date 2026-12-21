@@ -3,7 +3,7 @@
 //! Functions answered: 01 read coils, 02 read discrete inputs, 03 read holding registers, 04 read input registers.
 //! Everything else, the writes 05, 06, 15, 16, 22 and 23 included, is exception 01.
 
-use opentag_core::config::modbus_server::{ModbusTable, OnBadQuality};
+use opentag_core::config::modbus_server::{ModbusTable, ModbusType, OnBadQuality};
 use opentag_core::store::TagStoreReader;
 use opentag_core::value::TagValue;
 
@@ -102,26 +102,36 @@ impl Handler {
         }
     }
 
-    /// Exception 02 when the range holds no tag at all, or a gap and `fill_gaps` is off.
-    fn check_coverage(&self, table: &[crate::map::Resolved], start: u32, end: u32) -> Result<(), u8> {
-        let mut next = start;
-        let mut any = false;
-        for r in overlapping(table, start, end) {
-            any = true;
-            if r.address > next && !self.fill_gaps {
+    /// Exception 02 when the range holds no tag at all, or a gap and `fill_gaps` is off. The quality block of the table
+    /// counts as a tag.
+    fn check_coverage(&self, table: ModbusTable, start: u32, end: u32) -> Result<(), u8> {
+        let mut ranges: Vec<(u32, u32)> =
+            overlapping(self.tables.table(table), start, end).map(|r| (r.address, r.last())).collect();
+        if let Some(q) = self.tables.quality().filter(|q| q.table == table && q.address <= end && start <= q.last()) {
+            ranges.push((q.address, q.last()));
+        }
+        ranges.sort_unstable();
+        if ranges.is_empty() {
+            return Err(ILLEGAL_DATA_ADDRESS);
+        }
+        if !self.fill_gaps {
+            let mut next = start;
+            for (first, last) in &ranges {
+                if *first > next {
+                    return Err(ILLEGAL_DATA_ADDRESS);
+                }
+                next = next.max(last + 1);
+            }
+            if next <= end {
                 return Err(ILLEGAL_DATA_ADDRESS);
             }
-            next = next.max(r.last() + 1);
-        }
-        if !any || (next <= end && !self.fill_gaps) {
-            return Err(ILLEGAL_DATA_ADDRESS);
         }
         Ok(())
     }
 
     fn read_words(&self, src: &dyn TagSource, table: ModbusTable, start: u32, end: u32) -> Result<Vec<u16>, u8> {
         let entries = self.tables.table(table);
-        self.check_coverage(entries, start, end)?;
+        self.check_coverage(table, start, end)?;
         let mut out = vec![0u16; (end - start + 1) as usize];
         for r in overlapping(entries, start, end) {
             let words = src.get(&r.device, &r.tag).and_then(|tv| encode(r.kind, r.word_order, &tv));
@@ -138,12 +148,24 @@ impl Handler {
                 }
             }
         }
+        // the quality block is never an exception: it is how a client sees which values are not usable
+        let usable = |r: &crate::map::Resolved| {
+            src.get(&r.device, &r.tag).is_some_and(|tv| match r.kind {
+                ModbusType::Bool => encode_bit(&tv).is_some(),
+                kind => encode(kind, r.word_order, &tv).is_some(),
+            })
+        };
+        if self.tables.quality().is_some_and(|q| q.table == table) {
+            for (a, w) in self.tables.quality_words(start, end, &usable) {
+                out[(a - start) as usize] = w;
+            }
+        }
         Ok(out)
     }
 
     fn read_bits(&self, src: &dyn TagSource, table: ModbusTable, start: u32, end: u32) -> Result<Vec<bool>, u8> {
         let entries = self.tables.table(table);
-        self.check_coverage(entries, start, end)?;
+        self.check_coverage(table, start, end)?;
         let mut out = vec![false; (end - start + 1) as usize];
         for r in overlapping(entries, start, end) {
             match src.get(&r.device, &r.tag).and_then(|tv| encode_bit(&tv)) {

@@ -6908,3 +6908,44 @@ answer. After the change the same run polls at 2,209 cycles a second with 18 ove
 measurable CPU. **Rule:** a handler that reads the configuration or walks every device goes through `off_runtime`. **Not done:** a
 separate runtime for acquisition; the remaining overruns under the full mixed load come from CPU contention on the test machine
 (see docs/stress-test.md).
+
+### D-680 The Modbus server can serve a quality block: one bit per map entry
+
+**Decision.** `modbus_server.quality_block` (`enabled`, `table` `input` or `holding`, `address`; off by default) serves
+`ceil(entries / 16)` registers in which entry `n` of `map` is bit `n % 16` of the register at `address + n / 16`; a set bit is a point
+with no usable value (never read, bad or stale quality, not a number, out of range for its type, or its tag is not in the project).
+The test is the one that decides between a value and exception 04, so the two always agree. Reading the block never raises an
+exception; it is read-only (every write is still exception 01); it may not overlap a map entry of its table, and it counts as
+mapped for `fill_gaps`. All unit ids see the same block, as they see the same map.
+
+**Why.** Modbus has no quality: a bad point is exception 04 for the whole read, which does not say which point, or a zero a master
+cannot tell from a real zero. A bit per point is the smallest thing a master can poll, costs one register in 16, and needs no
+change to how values are read. One register per point with a code (good, bad, stale) was the alternative: it says more, takes
+sixteen times the room and the master has to read many registers to see one change. **Not done:** a quality code that separates stale
+from bad, a block per unit id (the map is one for all), a count or a "any bad" summary register (a master reads one register and
+tests it for zero).
+
+### D-681 `opentag-engine modbus-map generate` writes the register map from the project's tags
+
+**Decision.** The command prints the `modbus_server:` block (or `--format csv`: one line per point with its quality register and bit),
+to stdout or `--out FILE`; a file that exists is never replaced without `--force`. It reads the project and writes nothing into it or
+into `node.yaml`. Rules: enabled channels, devices and tags only (`--channel`, `--device` narrow them); order by channel, device and
+tag name; each table counts up from `--start` without gaps; bools go to discrete (or coils, `--bools`), numbers to input (or holding,
+`--numbers`) at their width (`int8` as `int16`, `uint8` and the BCD types as unsigned, a scaled tag as `float32` because the store
+holds its engineering value); text, date, array and disabled tags, an ambiguous path and a tag that no longer fits are left out
+and printed with the reason. The result is checked with the server's own validation before it is printed.
+
+**Why.** A map of hundreds of tags written by hand is where addresses overlap and types are wrong. Sorted names make the map the same
+every time; addresses are not kept stable when a tag is added, so a person keeps the map they generated. The generator lives in the
+`opentag-north-modbus` crate (pure, tested without a network) and the command only reads the configuration. **Not done:** merging into
+an existing map (the note on stderr says there is one), a per-entry `scale` or byte order inside a register (D-682), aligning
+32-bit and 64-bit values to a register boundary a master expects.
+
+### D-682 No per-entry scale or byte swap in the Modbus map yet
+
+**Decision.** The map entry keeps `tag`, `table`, `address`, `type` and `word_order`. The values are the tags' engineering values (the
+scale of the tag is already applied by the poller), the word order is per entry, bytes inside a register stay big-endian.
+
+**Why.** A scale on the map entry would apply a second scale to a value that is already scaled, and a master can scale a register
+itself; the tag's own scale or a derived tag does it in one place. Byte swap inside a register (`BADC`, `DCBA`) is wanted by few
+masters; it is not built until one needs it. **Not done:** `scale` and `byte_order` on the entry.
