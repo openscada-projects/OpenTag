@@ -1,6 +1,6 @@
 # Build from source
 
-You do not need to build opencap to use it: every release has a Linux archive, a Windows MSI and zip, desktop
+You do not need to build OpenTag to use it: every release has a Linux archive, a Windows MSI and zip, desktop
 installers and a container image ([Install and run](install.md)). Build from source to change the code, to leave
 drivers out, or to run on a platform without a release file.
 
@@ -16,7 +16,7 @@ sudo apt install -y build-essential pkg-config git curl      # C compiler for th
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 source "$HOME/.cargo/env"
 
-git clone https://github.com/openscada-projects/opencap && cd opencap/engine
+git clone https://github.com/openscada-projects/OpenTag && cd OpenTag/engine
 cargo build --release --locked
 ./target/release/opencap-engine drivers                          # the drivers this build has
 ./target/release/opencap-engine run --config ../demo/config      # two simulated devices
@@ -34,8 +34,8 @@ setup** page sets the token and the MQTT broker ([Web UI guide](web-ui.md#first-
 3. In a new PowerShell window:
 
 ```powershell
-git clone https://github.com/openscada-projects/opencap
-cd opencap\engine
+git clone https://github.com/openscada-projects/OpenTag
+cd OpenTag\engine
 cargo build --release --locked
 .\target\release\opencap-engine.exe drivers
 .\target\release\opencap-engine.exe run --config ..\demo\config
@@ -78,7 +78,7 @@ The desktop app in `desktop/` (Tauri 2) is built separately and needs more packa
 sudo apt install libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev file
 ```
 
-See [desktop/README.md](https://github.com/openscada-projects/opencap/blob/main/desktop/README.md).
+See [desktop/README.md](https://github.com/openscada-projects/OpenTag/blob/main/desktop/README.md).
 
 ## Test
 
@@ -90,7 +90,7 @@ cargo test --locked
 ```
 
 Pull requests run the same checks in CI, plus the Windows build, the service smoke test, the protocol peers and the UI
-tests. [CONTRIBUTING.md](https://github.com/openscada-projects/opencap/blob/main/CONTRIBUTING.md) has the conventions.
+tests. [CONTRIBUTING.md](https://github.com/openscada-projects/OpenTag/blob/main/CONTRIBUTING.md) has the conventions.
 
 ## Build this documentation
 

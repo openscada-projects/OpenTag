@@ -5,7 +5,7 @@
 - Deciders: technical lead
 
 ## Context
-KEPServerEX ships a Windows configuration tool and a Quick Client. opencap needs a web UI
+KEPServerEX ships a Windows configuration tool and a Quick Client. OpenTag needs a web UI
 (`web-ui` PR in flight) and desktop apps for Linux and Windows.
 
 ## Decision

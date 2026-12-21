@@ -50,7 +50,7 @@ redundancy:
 
 Node B is the same with `priority: secondary` and the addresses the other way round. The witness machine runs
 `opencap-engine witness --pair plant-a --listen 0.0.0.0:4851 --state-dir /var/lib/opencap-witness` with the **same**
-`OPENCAP_PAIR_SECRET` ([`deploy/opencap-witness.service`](https://github.com/openscada-projects/opencap/blob/main/deploy/opencap-witness.service)).
+`OPENCAP_PAIR_SECRET` ([`deploy/opencap-witness.service`](https://github.com/openscada-projects/OpenTag/blob/main/deploy/opencap-witness.service)).
 Every message of the pair, to the peer and to the witness, carries an HMAC-SHA256 under that secret; a datagram that is not signed
 with it, or is replayed, is dropped and counted. Open UDP `4850` between the nodes and `4851` to the witness and nowhere else.
 The load refuses a pair that is not consistent, with a plain sentence.

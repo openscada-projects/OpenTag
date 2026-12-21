@@ -1,6 +1,6 @@
 # Import from KEPServerEX
 
-opencap is built to take over from KEPServerEX, keeping the same device ids (`<channel>/<device>`), address syntax and
+OpenTag is built to take over from KEPServerEX, keeping the same device ids (`<channel>/<device>`), address syntax and
 OPC UA NodeIds (`ns=2;s=<channel>.<device>.<tag>`), so a SCADA client changes only its endpoint URL.
 
 ## Status
@@ -102,11 +102,11 @@ POST   /api/v1/project/import/{import_id}/apply[?apply=true]   write it (If-Matc
 DELETE /api/v1/project/import/{import_id}                      discard it
 ```
 
-The review is the same report as the command's (counts, drivers, excluded devices, same-address groups, the log groups) plus what would change in the project (devices and tags added, changed, removed or kept, log groups added or updated, the conflicts and the probable renames). A staged import lives in `config/.import-staging/` (private to the service user) for an hour; the uploaded file is deleted as soon as it was read, and no credential is kept. Applying is one atomic write of `project.json` (with a `.bak`) and an audit line (`config.import_kep`); a changed configuration since the upload is a 412. An opencap export (`GET /api/v1/project`) is not accepted (422). The size limit of these routes is `api.max_import_bytes` (64 MiB by default).
+The review is the same report as the command's (counts, drivers, excluded devices, same-address groups, the log groups) plus what would change in the project (devices and tags added, changed, removed or kept, log groups added or updated, the conflicts and the probable renames). A staged import lives in `config/.import-staging/` (private to the service user) for an hour; the uploaded file is deleted as soon as it was read, and no credential is kept. Applying is one atomic write of `project.json` (with a `.bak`) and an audit line (`config.import_kep`); a changed configuration since the upload is a 412. An OpenTag export (`GET /api/v1/project`) is not accepted (422). The size limit of these routes is `api.max_import_bytes` (64 MiB by default).
 
 ## How KEPServerEX settings map
 
-| KEPServerEX | opencap |
+| KEPServerEX | OpenTag |
 |---|---|
 | Channel | channel (`project.json`); one request on the wire at a time per channel |
 | Device | device, id `<channel>/<device>` |
@@ -126,7 +126,7 @@ The review is the same report as the command's (counts, drivers, excluded device
 | OPC UA server | [OPC UA server](../northbound/opcua-server/index.md) |
 
 Not carried over (this is the list of what is **not imported**): array tags of BACnet/IP, SNMP, DNP3 and IEC 104 and any
-array without a size in its address (reported per tag, above); aliases, Advanced Tags, Custom Alarms, IoT Gateway REST agents and the user manager. The Data Logger's log groups are imported ([below](#data-logger-log-groups)); what of them is not carried over is in their own report. The report no longer drops them silently: when the export holds any, `import_summary.json` has a `not_imported` section (alias names and count, Advanced Tag groups, Custom Alarm areas, Data Logger log groups and items) and the console prints a `not imported:` line. Alias names are listed so the SCADA's NodeIds that go through them can be re-created by hand (an alias is a second NodeId for a tag; opencap serves the tag under its own `<channel>.<device>.<tag>` id).
+array without a size in its address (reported per tag, above); aliases, Advanced Tags, Custom Alarms, IoT Gateway REST agents and the user manager. The Data Logger's log groups are imported ([below](#data-logger-log-groups)); what of them is not carried over is in their own report. The report no longer drops them silently: when the export holds any, `import_summary.json` has a `not_imported` section (alias names and count, Advanced Tag groups, Custom Alarm areas, Data Logger log groups and items) and the console prints a `not imported:` line. Alias names are listed so the SCADA's NodeIds that go through them can be re-created by hand (an alias is a second NodeId for a tag; OpenTag serves the tag under its own `<channel>.<device>.<tag>` id).
 
 ### Array tags
 
@@ -167,7 +167,7 @@ log groups would settle the code numbers; pass it through `scripts/sanitize_kep_
 
 What an import makes, per log group (`opencap_core::config::kep_logger`):
 
-| KEPServerEX | opencap |
+| KEPServerEX | OpenTag |
 |---|---|
 | the group (its name) | a log group `id` (the name as a slug, numbered when two collide), `name`, description |
 | `LOG_GROUP_ENABLED` | **`enabled: false` always** (the export's flag is in the report): an import never starts writing to a database |
@@ -177,9 +177,9 @@ What an import makes, per log group (`opencap_core::config::kep_logger`):
 | trigger: data change only | `{"kind": "on_change"}` |
 | trigger: interval and data change | `on_change` with that `heartbeat_ms` (1 s or more); under 1 s an `interval` of that length, and the report says that a change between two rows is logged at the next one |
 | a second trigger, a monitor item, start and stop conditions, a time-of-day trigger | **not carried over**, listed; a group with no usable trigger gets an `interval` of its update rate as a **placeholder**, and the report says so |
-| `LOG_GROUP_TABLE_NAME` | `table` (a name opencap does not accept, such as one with a space, is replaced by one made from the group's name, with a note) |
+| `LOG_GROUP_TABLE_NAME` | `table` (a name OpenTag does not accept, such as one with a space, is replaced by one made from the group's name, with a note) |
 | the data source name (`LOG_GROUP_DSN`) | a destination `kep-dsn-1`, `kep-dsn-2`, ... one per distinct data source name (groups that shared one share the destination). **The name itself is not copied** (it can name a server), nor are the DSN user name, its password or the store-and-forward directory: not into the project, the base file or any report. |
-| table format and the column mapping (`TABLE_ALIAS_*`) | **not carried over**: opencap writes its own layout (`narrow`: time, tag, value, text, quality). The value column of each tag is listed in the report (`column_map`) for a `layout: wide` and `columns` made by hand |
+| table format and the column mapping (`TABLE_ALIAS_*`) | **not carried over**: OpenTag writes its own layout (`narrow`: time, tag, value, text, quality). The value column of each tag is listed in the report (`column_map`) for a `layout: wide` and `columns` made by hand |
 | deadband of an item, batch id item, numeric ids as text, local-time timestamps, row buffer, store and forward, alias-table regeneration flags | **not carried over**, listed (store and forward is always on here: [outbox](../configuration/data-logger.md#3-when-something-is-wrong)); the properties that are not read are named in `other_properties_not_read`, never their values |
 
 **Before a group can run:** the node needs a destination of that name. The report's `destinations_needed` has the `node.yaml`
@@ -215,14 +215,14 @@ What the importer reported for the full 141-channel, 157-device, 22,412-tag expo
 1. Build the configuration, then run `opencap-engine check -v`: it shows each device's read plan and flags tags with an
    unusable address (`bad_config`) before anything goes on the wire.
 2. `opencap-engine read "<channel>/<device>"` and compare every value with the KEPServerEX Quick Client.
-3. Run side by side: point opencap at a test broker and slow the device (`min_scan_ms: 30000` in `project.json`) so the two
+3. Run side by side: point OpenTag at a test broker and slow the device (`min_scan_ms: 30000` in `project.json`) so the two
    servers do not compete for the PLC's connections. For PLCs with few free connections (Micro800), skip this and cut over directly.
 4. Cut over channel by channel: disable the channel in KEPServerEX, remove the slow-down override, reload.
 5. Watch `/metrics` (`poll_requests_total{result="conn_error"}` should stay flat), the device status topics and the Event Log.
 
 ## Tag lists as CSV
 
-KEPServerEX keeps a device's tags as a CSV file (Tag Management, Export CSV / Import CSV). opencap reads and writes
+KEPServerEX keeps a device's tags as a CSV file (Tag Management, Export CSV / Import CSV). OpenTag reads and writes
 the same file, so a tag list can be edited in a spreadsheet and moved both ways:
 
 ```

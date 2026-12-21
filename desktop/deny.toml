@@ -78,4 +78,4 @@ id = "RUSTSEC-2024-0370"
 reason = """proc-macro-error 1.0.4 is unmaintained (not a vulnerability). It is a compile-time proc-macro helper of
 glib-macros 0.18, reached only through Tauri's Linux webview stack (gtk/glib 0.18 via muda, tao, wry,
 webkit2gtk); nothing from it ships in the binary and we cannot replace it ourselves.
-Remove when Tauri leaves gtk-rs 0.18: https://github.com/openscada-projects/opencap/issues/102"""
+Remove when Tauri leaves gtk-rs 0.18: https://github.com/openscada-projects/OpenTag/issues/102"""

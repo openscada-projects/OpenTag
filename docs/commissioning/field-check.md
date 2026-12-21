@@ -1,6 +1,6 @@
 # Field check: the first run against a real device
 
-Every opencap driver is tested against simulators. `opencap-engine field-check` is the tool for the step after that: the
+Every OpenTag driver is tested against simulators. `opencap-engine field-check` is the tool for the step after that: the
 first time a driver talks to a real PLC, RTU or server. It runs a fixed sequence of steps against one device, gives each
 step a verdict, compares what it read with values you know, and writes a report you can keep with the commissioning
 notes or [send to the project](#submit-a-report).
@@ -215,7 +215,7 @@ in both files, is redacted unless you say otherwise.
 | in the identity: serial numbers, addresses, and the names a site gives a device (an S7 station name, a BACnet object name, an SNMP name, location and contact) | `[redacted]` |
 | the path of the config directory | `[config-dir]` |
 
-opencap takes secrets from environment variables, and the report is built to hold none of their values; replacing the
+OpenTag takes secrets from environment variables, and the report is built to hold none of their values; replacing the
 variable's value wherever it appears is the guard against a driver's or a device's error text that repeats it.
 
 **Not replaced:**
@@ -282,7 +282,7 @@ what you found. Nothing here is a statement about how a device behaves: it is th
 ## Array order and date types
 
 Two things were checked against other implementations and the simulators only (D-509), and a real device has to settle them.
-Example files are in `docs/commissioning/examples/`; opencap does not write to the device, so the values are entered at
+Example files are in `docs/commissioning/examples/`; OpenTag does not write to the device, so the values are entered at
 the controller's own programming tool first.
 
 **Two-dimensional array order (`ab_logix`).** Create `OpencapGrid` as `DINT[3,4]` (3 rows, 4 columns), all zero, then set
@@ -311,7 +311,7 @@ A report from a real device is the most useful contribution the project can get 
 2. Read the Markdown file once. Replace anything that still names your site (see
    [What the redaction cannot know](#what-is-redacted)), or run again with `--redact-names`.
 3. Open an issue with the **Field report** template
-   ([new issue](https://github.com/openscada-projects/opencap/issues/new?template=field-report.md)) and paste the
+   ([new issue](https://github.com/openscada-projects/OpenTag/issues/new?template=field-report.md)) and paste the
    Markdown report into it. Add what the report cannot know: the device's model and firmware if the identity step did
    not report them, how the device is connected (directly, through a gateway, over a serial converter), and what you
    found for the driver's row in the table above.

@@ -18,7 +18,7 @@ autoscroll and clear. It stays open while channel settings are changed, so their
 immediately (manual p. 247–249). The event log is where both views persist their data. Individual
 event messages are catalogued in plan 15.
 
-## opencap today
+## OpenTag today
 - **Health and metrics** (Python, and Rust #64/#84): `GET /health` (version, instance, MQTT,
   outbox, device counts by state), Prometheus `/metrics` (`poll_requests_total{device,result}`,
   `poll_cycle_seconds`, `poll_overrun_total`, `device_state`, `mqtt_published_total`,
@@ -151,7 +151,7 @@ event messages are catalogued in plan 15.
 - **What:** The manual lists the OPC UA service sets that appear in the trace: Attribute (Read,
   Write), Discovery, MonitoredItem, Secure Channel, Session, Subscription, View, and others
   (ServiceFault, unsupported services).
-- **Decision:** Adapt: trace every service set the opencap OPC UA server implements. Write and
+- **Decision:** Adapt: trace every service set the OpenTag OPC UA server implements. Write and
   method calls are answered as refused (read-only, ADR-0008) and traced with their status code, so
   an operator can see a SCADA trying to write.
 - **Status:** Not started
@@ -243,7 +243,7 @@ event messages are catalogued in plan 15.
 ### DIAG-13 Refused-write diagnostics (manual p. 240–247, 248)
 - **What:** In KEPServerEX, write calls show up in the traces and in the good and failed write
   counters.
-- **Decision:** Adapt: opencap never writes (ADR-0008). Instead, every write attempt a north server
+- **Decision:** Adapt: OpenTag never writes (ADR-0008). Instead, every write attempt a north server
   refuses is counted and logged, so operators can find SCADA screens that still try to write.
 - **Status:** Not started
 - **Requirements:**

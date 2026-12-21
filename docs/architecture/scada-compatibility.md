@@ -1,6 +1,6 @@
 # SCADA compatibility matrix
 
-Goal: every SCADA system that talks to KEPServerEX today can talk to opencap, with no
+Goal: every SCADA system that talks to KEPServerEX today can talk to OpenTag, with no
 change on the SCADA side beyond pointing it at a new server. Strategy and rationale:
 [ADR-0009](../adr/0009-scada-connectivity-strategy.md).
 
@@ -10,7 +10,7 @@ names are used only to describe compatibility.
 
 ## Matrix
 
-| SCADA / consumer | Primary path to opencap | Alternatives | Not possible | Notes |
+| SCADA / consumer | Primary path to OpenTag | Alternatives | Not possible | Notes |
 |---|---|---|---|---|
 | Inductive Automation Ignition | OPC UA server (Ignition's OPC UA client connection) | MQTT Sparkplug B through a third-party MQTT Engine module; Modbus TCP server | — | Ignition's OPC UA stack is Eclipse Milo, so Milo is our L1 test client |
 | AVEVA InTouch / System Platform (Wonderware) | OPC UA through AVEVA's OI Gateway (*verify* version support) | OPC DA through OI Gateway / FSGateway (needs the OPC DA bridge) | SuiteLink, FastDDE (proprietary, undocumented) | Most InTouch sites using KEPServerEX use SuiteLink: their tags must be repointed to an OI Gateway topic |

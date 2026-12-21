@@ -18,12 +18,12 @@ generic serial and socket errors that drivers share. Page 308 lists support reso
 about (channel, device, tag, file, endpoint, user), has a fixed severity, and comes with a cause
 and a fix the operator can act on.
 
-## opencap today
+## OpenTag today
 
 **Python reference engine.**
 - **Process log.** `src/opencap/logsetup.py` configures structlog to write one JSON object per
   line to stdout, with `timestamp` (ISO-8601 UTC), `level` (lower case), `event` and context
-  fields. opencap never writes or rotates log files: journald, Docker or WinSW do that
+  fields. OpenTag never writes or rotates log files: journald, Docker or WinSW do that
   (D-030, `docs/deployment.md` "Logs and log rotation").
 - **Levels.** INFO carries only state changes, plus one `device.stats` line per device every
   `stats_interval_s` (D-023, `docs/architecture/04-scale-reliability.md` §4.5). DEBUG logs
@@ -109,7 +109,7 @@ and a fix the operator can act on.
 ## Event classes
 
 Convention: **Status** is the state of that class's requirements as written below.
-**opencap event(s)** lists what already exists. Requirements that apply to every class
+**OpenTag event(s)** lists what already exists. Requirements that apply to every class
 (catalogue entry, fields, test, both engines) are in the cross-cutting section and are not
 repeated.
 
@@ -119,14 +119,14 @@ repeated.
   project needs but that is not installed; a driver that fails to initialise; banners when a
   driver starts, stops, loads or unloads.
 - **Severities:** Error, Warning, Informational.
-- **Decision:** Adapt. Drivers are built into opencap, and protocol libraries are imported
-  lazily (D-002). There is no DLL to lose; the opencap failure cases are:
+- **Decision:** Adapt. Drivers are built into OpenTag, and protocol libraries are imported
+  lazily (D-002). There is no DLL to lose; the OpenTag failure cases are:
   - an unknown `driver` name (config invalid, D-061);
   - a known driver whose optional extra is not installed, or that this engine does not
     implement yet (the device is not polled);
   - later, a plug-in process that fails to start (plugin host #49).
 - **Status:** Planned (#49)
-- **opencap event(s):** `device.unsupported` (WARNING, `error` names the missing library or
+- **OpenTag event(s):** `device.unsupported` (WARNING, `error` names the missing library or
   "not implemented"); config invalid at load. Proposed: `poller_started` gains `drivers` (the
   available drivers with versions), plus `plugin.start_failed` and `plugin.restarted`
   (with #49).
@@ -135,7 +135,7 @@ repeated.
     WARNING, with `device`, `driver`, and a fix naming the extra to install (for example
     `pip install 'opencap[ab]'`). Its `/devices/{id}` `last_error` gives the same reason.
   - `poller_started` lists every driver that this engine and this install can run, with its
-    library version. `GET /api/v1/status` returns the same list (the opencap version of the
+    library version. `GET /api/v1/status` returns the same list (the OpenTag version of the
     manual's version screen).
   - A plug-in process that exits or fails its handshake logs `plugin.start_failed` (ERROR,
     `plugin`, `reason`). A restart logs `plugin.restarted` and increments
@@ -146,12 +146,12 @@ repeated.
   version, refers to a missing object, a device model this build lacks, or an object type
   that is not allowed; informational opening and closing of a project.
 - **Severities:** Error (most), Warning, Informational.
-- **Decision:** Adapt. opencap's "project" is the config directory. An invalid config is
+- **Decision:** Adapt. OpenTag's "project" is the config directory. An invalid config is
   refused as a whole: `run` does not start, a reload keeps the running config, and the API
   answers 422. The two gaps: nothing on stdout says which config revision is running, and the
   loader warnings only show up in `opencap check`.
 - **Status:** Not started
-- **opencap event(s):** `reload_failed` (ERROR, `error`); `check` prints the invalid-config
+- **OpenTag event(s):** `reload_failed` (ERROR, `error`); `check` prints the invalid-config
   error and exits 1; 422 with `{loc,msg,type}` errors. Proposed: `config.loaded` (INFO:
   `revision`, `channels`, `devices`, `tags`, `warnings`), `config.warning` (WARNING: `file`,
   `path`, `reason`), and `config.invalid` (ERROR: `file`, `errors` (first 20), `count`).
@@ -176,7 +176,7 @@ repeated.
   file name and a body with size caps. What is missing is a log line, so an operator who did
   not make the request never learns that a write failed.
 - **Status:** Not started
-- **opencap event(s):** HTTP 503/507/500 and 422 bodies. Proposed: `config.write_failed`
+- **OpenTag event(s):** HTTP 503/507/500 and 422 bodies. Proposed: `config.write_failed`
   (ERROR: `who`, `action`, `files`, `reason` = `read_only` | `disk_full` | `partial` | `io`,
   `status`).
 - **Requirements / Acceptance:**
@@ -194,7 +194,7 @@ repeated.
   revision in the audit log, and `/project/revisions` lists them. The audit entry replaces
   the manual's "backup created" note.
 - **Status:** Done
-- **opencap event(s):** audit entries with `revision`; `GET /api/v1/project/revisions`; a
+- **OpenTag event(s):** audit entries with `revision`; `GET /api/v1/project/revisions`; a
   failed backup surfaces through LOG-03 (`config.write_failed`).
 - **Requirements / Acceptance:**
   - An accepted write leaves `<file>.bak` holding the previous content and one audit entry
@@ -205,12 +205,12 @@ repeated.
 - **Covers:** rules on which file types may be saved encrypted, and a password being
   required (or refused) for encrypted project files.
 - **Severities:** Error.
-- **Decision:** Out of scope. opencap config files hold no secrets: tokens and credentials
+- **Decision:** Out of scope. OpenTag config files hold no secrets: tokens and credentials
   come from environment variables (NFR-11, FR-11). The files are protected by file
   permissions and a read-only mount (D-030). There is no encrypted project format to report
   on.
 - **Status:** Out of scope
-- **opencap event(s):** none.
+- **OpenTag event(s):** none.
 
 ### LOG-06 Adding, editing, moving and deleting objects (manual pp. 252–253, 255, 258, 272, 277, 279, 305)
 - **Covers:**
@@ -222,11 +222,11 @@ repeated.
 - **Severities:** Error, Warning.
 - **Decision:** Adapt. The configuration API answers 404, 409 or 422 with field-level errors.
   The driver validates addresses before anything is written. A write changes files only, and
-  the reload applies it (D-039), so opencap has no "busy while polling" refusal. Rejected
+  the reload applies it (D-039), so OpenTag has no "busy while polling" refusal. Rejected
   changes stay out of the audit log (D-043, nothing changed), but they should appear in the
   process log so someone can troubleshoot a UI session afterwards.
 - **Status:** Not started
-- **opencap event(s):** HTTP 404/409/412/422/428. Proposed: `config.change_rejected` (INFO:
+- **OpenTag event(s):** HTTP 404/409/412/422/428. Proposed: `config.change_rejected` (INFO:
   `who`, `via`, `action`, `target`, `status`, `count`, the first error's `loc` and `msg`).
 - **Requirements / Acceptance:**
   - Every 4xx from a config write logs `config.change_rejected` at INFO. Field values are
@@ -238,13 +238,13 @@ repeated.
 - **Covers:** a rename collides with an existing name; a name contains forbidden characters
   or starts with an underscore; a name is longer than allowed.
 - **Severities:** Error, Warning.
-- **Decision:** Adapt. opencap forbids `/` in channel and device names (device ids are
+- **Decision:** Adapt. OpenTag forbids `/` in channel and device names (device ids are
   `<channel>/<device>`). It also rejects empty names and device names reserved by the API
   paths. Duplicates answer 409/422. A rename moves the map entry and the override along. Tag
   names may contain dots (group paths). Once system tags exist, names starting with `_` must
   be reserved for them.
 - **Status:** Planned (#22)
-- **opencap event(s):** 422/409 bodies; LOG-06's `config.change_rejected`.
+- **OpenTag event(s):** 422/409 bodies; LOG-06's `config.change_rejected`.
 - **Requirements / Acceptance:**
   - A tag, device or channel name starting with `_` is refused with 422 once system tags are
     specified (#22). The importer reports such names from a KEPServerEX project instead of
@@ -259,10 +259,10 @@ repeated.
   - the device did not answer, or returned nothing without a reason;
   - suppression of further per-tag messages once there are too many.
 - **Severities:** Warning, Informational.
-- **Decision:** Defer to the Logix browse issue (#11). Today opencap reads the controller tag
+- **Decision:** Defer to the Logix browse issue (#11). Today OpenTag reads the controller tag
   list only to check configured tags. Generation must never write to the PLC.
 - **Status:** Planned (#11)
-- **opencap event(s):** existing `ab_logix.tag_list`, `ab_logix.tags_missing`,
+- **OpenTag event(s):** existing `ab_logix.tag_list`, `ab_logix.tags_missing`,
   `ab_logix.tags_recased`, `ab_pccc.file_directory`. Proposed: `taggen.started`,
   `taggen.completed` (`created`, `overwritten`, `kept`, `skipped`), `taggen.failed` (`reason`
   = `no_response` | `empty` | `unsupported`).
@@ -277,13 +277,13 @@ repeated.
 - **Covers:** a tag address that is too long or invalid for the device, invalid tag
   parameters, and a tag-import file name that includes a path.
 - **Severities:** Warning.
-- **Decision:** Adopt. opencap checks addresses at three points:
+- **Decision:** Adopt. OpenTag checks addresses at three points:
   - at plan time: the tag becomes `bad_config` and is listed in `check`, `/devices/{id}` and
     the UI;
   - at write time: the API answers 422;
   - at run time: when the PLC rejects a block, that block is disabled until reload.
 - **Status:** Done
-- **opencap event(s):** `device.invalid_tags` (INFO: `count`, `tags` (first 20)),
+- **OpenTag event(s):** `device.invalid_tags` (INFO: `count`, `tags` (first 20)),
   `device.block_rejected` (WARNING: `block`, `error`), `ab_pccc.block_rejected`,
   `ab_df1.block_rejected`, `bad_config` quality, `poll_requests_total{result="bad_config"}`,
   and `check`'s `BAD` column.
@@ -301,7 +301,7 @@ repeated.
   `bad_decode`, logged only at DEBUG as `device.scale_error`. The config should be refused at
   load instead.
 - **Status:** Not started
-- **opencap event(s):** `device.scale_error` (DEBUG). Proposed: a load-time validation error,
+- **OpenTag event(s):** `device.scale_error` (DEBUG). Proposed: a load-time validation error,
   and `device.scale_error` raised to WARNING once per tag per load.
 - **Requirements / Acceptance:**
   - A tag with `raw_hi == raw_lo`, or a non-finite scale bound, is a validation error: 422
@@ -317,7 +317,7 @@ repeated.
 - **Decision:** Adopt (state machine of D-015). Toggling demotion from a client would be a
   write to a system tag. That part is Out of scope (ADR-0008) and goes to #19 and #22.
 - **Status:** Done
-- **opencap event(s):** `device.demoted` (INFO: `after_failed_cycles`, `for_ms`, `error`),
+- **OpenTag event(s):** `device.demoted` (INFO: `after_failed_cycles`, `for_ms`, `error`),
   `device.probe_failed` (DEBUG), `device.resumed` (INFO), `device_state` = 2,
   `/health.devices.demoted`, and the `offline`/`ok` status topic (`device_status_changed`).
 - **Requirements / Acceptance:**
@@ -328,11 +328,11 @@ repeated.
 ### LOG-12 Data collection enabled or disabled (manual p. 265)
 - **Covers:** a device's data collection being switched on or off.
 - **Severities:** Informational.
-- **Decision:** Adapt. opencap switches a device off through `enabled` in `devices.json` or
+- **Decision:** Adapt. OpenTag switches a device off through `enabled` in `devices.json` or
   `overrides.yaml`. The change goes through the API and the audit log, and the reload applies
   it. There is no run-time toggle tag (that would be a write).
 - **Status:** Done
-- **opencap event(s):** `device.not_polled` (INFO, `reason` = `device disabled` | `channel
+- **OpenTag event(s):** `device.not_polled` (INFO, `reason` = `device disabled` | `channel
   disabled` | `no readable blocks` | plan error); audit `device.update` / `override.update`;
   `last_error` on `/devices/{id}`.
 - **Requirements / Acceptance:**
@@ -346,7 +346,7 @@ repeated.
   is added later, it must be visible in data quality as well as in the log, so that a SCADA
   never mistakes simulated values for live ones.
 - **Status:** Planned (#12)
-- **opencap event(s):** proposed `device.simulated` (INFO: `enabled`), logged at start and on
+- **OpenTag event(s):** proposed `device.simulated` (INFO: `enabled`), logged at start and on
   change.
 - **Requirements / Acceptance:**
   - A device in simulated mode logs `device.simulated enabled=true` at start. `/devices/{id}`
@@ -360,7 +360,7 @@ repeated.
 - **Decision:** Defer (M5, not filed). Discovery must be read-only, rate-limited and opt-in,
   because sites sit behind a VPN (C-6).
 - **Status:** Not started
-- **opencap event(s):** proposed `discovery.started`, `discovery.completed` (`found`),
+- **OpenTag event(s):** proposed `discovery.started`, `discovery.completed` (`found`),
   `discovery.cancelled`, `discovery.failed` (`reason`), `discovery.limit_reached`.
 - **Requirements / Acceptance:**
   - A discovery run on a range larger than the cap stops at the cap, logs
@@ -371,20 +371,20 @@ repeated.
 - **Covers:** opening, dialling, connecting and dropping modem lines; telephony service
   errors; phonebook and auto-dial configuration.
 - **Severities:** Error, Warning, Informational.
-- **Decision:** Out of scope. opencap reaches sites over IP and VPN (C-6). There is no
+- **Decision:** Out of scope. OpenTag reaches sites over IP and VPN (C-6). There is no
   dial-up and no Windows telephony layer.
 - **Status:** Out of scope
-- **opencap event(s):** none.
+- **OpenTag event(s):** none.
 
 ### LOG-16 Network adapter selection (manual pp. 258, 262, 302)
 - **Covers:** the network adapter a channel names does not exist on this PC (the server falls
   back to the default, or cannot bind).
 - **Severities:** Warning, Error.
-- **Decision:** Defer (M5, not filed). opencap leaves interface choice to OS routing. If a
+- **Decision:** Defer (M5, not filed). OpenTag leaves interface choice to OS routing. If a
   per-channel source address is ever added, it must fail loudly rather than fall back
   silently.
 - **Status:** Not started
-- **opencap event(s):** proposed `channel.bind_failed` (ERROR: `channel`, `address`,
+- **OpenTag event(s):** proposed `channel.bind_failed` (ERROR: `channel`, `address`,
   `reason`).
 - **Requirements / Acceptance:**
   - A channel configured with a source address that does not exist on the host is not
@@ -394,13 +394,13 @@ repeated.
 ### LOG-17 Serial over TCP (Ethernet encapsulation) (manual p. 260)
 - **Covers:** an invalid IP address for a device on a serial channel tunnelled over Ethernet.
 - **Severities:** Warning.
-- **Decision:** Adapt. opencap uses `transport: tcp|rfc2217|serial` and the `serial_ports`
+- **Decision:** Adapt. OpenTag uses `transport: tcp|rfc2217|serial` and the `serial_ports`
   map in `overrides.yaml` (`docs/driver_params.md`, D-033, D-037):
   - a mapping that cannot be parsed makes the config invalid;
   - a mapping no device uses is a warning;
   - an `unmapped` port leaves the device disabled, with a warning.
 - **Status:** Done
-- **opencap event(s):** config invalid at load; `check` warnings; `device.not_polled`.
+- **OpenTag event(s):** config invalid at load; `check` warnings; `device.not_polled`.
 - **Requirements / Acceptance:**
   - `serial_ports: {COM5: "not-an-address"}` fails `opencap check` (exit 1) with the key
     named. An unused entry appears as a warning, and the config still loads.
@@ -412,7 +412,7 @@ repeated.
 - **Decision:** Adapt. pyserial errors surface as a failed connect, then the device goes
   offline with the error text. Stable `reason` codes come from LOG-R6.
 - **Status:** Done
-- **opencap event(s):** `device.connect_failed` (DEBUG: `error`, `retry_in_s`),
+- **OpenTag event(s):** `device.connect_failed` (DEBUG: `error`, `retry_in_s`),
   `device.offline` (INFO: `error`), `poll_requests_total{result="conn_error"}`, and DF1
   `df1 bad frame` (DEBUG).
 - **Requirements / Acceptance:**
@@ -426,7 +426,7 @@ repeated.
 - **Decision:** Adopt for socket and timeout failures. The Windows socket-library messages
   (pp. 302–303) are Out of scope (they are platform-specific).
 - **Status:** Done
-- **opencap event(s):** `device.connect_failed`, `device.connection_dropped`,
+- **OpenTag event(s):** `device.connect_failed`, `device.connection_dropped`,
   `device.reconnected`, `device.disconnected`, `device.offline`, `device.demoted`,
   `poll_requests_total{result="timeout"|"conn_error"}`, and `last_error` on
   `/devices/{id}`.
@@ -439,21 +439,21 @@ repeated.
 - **Covers:** writes refused on read-only items or disabled devices, type conversion and
   scaling failures on write, array size mismatches, and writes the device rejected.
 - **Severities:** Warning.
-- **Decision:** Out of scope. opencap never writes PLC values (ADR-0008). The question goes
+- **Decision:** Out of scope. OpenTag never writes PLC values (ADR-0008). The question goes
   back to RFC 0002 (#19). The north-server files decide how a client's write attempt is
   refused and logged (for example on OPC UA).
 - **Status:** Out of scope
-- **opencap event(s):** none.
+- **OpenTag event(s):** none.
 
 ### LOG-21 Time zones (manual p. 261)
 - **Covers:** a device configured with a time zone the system does not know; the server falls
   back to a default.
 - **Severities:** Warning.
-- **Decision:** Adapt. opencap has one `payload.timezone` (no per-device zone; time sync to a
+- **Decision:** Adapt. OpenTag has one `payload.timezone` (no per-device zone; time sync to a
   PLC would be a write). It is not checked at load, so an unknown name only fails once
-  payloads are built. opencap must refuse such a name at load and never fall back silently.
+  payloads are built. OpenTag must refuse such a name at load and never fall back silently.
 - **Status:** Not started
-- **opencap event(s):** none at load; `publish_failed` at run time. Proposed: a validation
+- **OpenTag event(s):** none at load; `publish_failed` at run time. Proposed: a validation
   error.
 - **Requirements / Acceptance:**
   - `payload.timezone: Mars/Olympus` fails `opencap check` (exit 1) and the API (422), naming
@@ -469,7 +469,7 @@ repeated.
 - **Decision:** Adapt with the KEPServerEX CSV issue (#10). Errors are reported per row in the
   dry-run response, like the project import. Nothing is written while any row is invalid.
 - **Status:** Planned (#10)
-- **opencap event(s):** proposed audit action `config.import_csv`; LOG-06's
+- **OpenTag event(s):** proposed audit action `config.import_csv`; LOG-06's
   `config.change_rejected` for refused uploads.
 - **Requirements / Acceptance:**
   - The dry run returns `errors` with `row`, `column`, `value` (truncated) and `reason` for
@@ -481,11 +481,11 @@ repeated.
 - **Covers:** CSV rows mapping an alias to an invalid tag address, or with an invalid alias
   name.
 - **Severities:** Error.
-- **Decision:** Out of scope. Alias maps exist for DDE and legacy client addressing. opencap
+- **Decision:** Out of scope. Alias maps exist for DDE and legacy client addressing. OpenTag
   has no DDE (RFC 0001 §7), and clients address devices as `<channel>/<device>`. If another
   file adopts aliases, this class moves there.
 - **Status:** Out of scope
-- **opencap event(s):** none.
+- **OpenTag event(s):** none.
 
 ### LOG-24 Users, groups, permissions and access denials (manual pp. 267–271, 274, 278)
 - **Covers:**
@@ -500,7 +500,7 @@ repeated.
   roles are fixed in `poller.yaml` (D-040), and 401/403 answers are not logged. The Windows
   account case is Out of scope.
 - **Status:** Planned (#21)
-- **opencap event(s):** 401/403 responses; audit for config changes only. Proposed:
+- **OpenTag event(s):** 401/403 responses; audit for config changes only. Proposed:
   `api.auth_failed` (401) and `api.forbidden` (403), both WARNING with `method`, `route`,
   `token` (the name if known, never the secret), `remote` and `suppressed`. Also proposed:
   audit actions `user.*` / `role.*` when #21 adds them, and `tokens.changed` (names and roles
@@ -517,11 +517,11 @@ repeated.
   having permissions changed; a second configuration tool conflicting with the first; a
   startup project ignored while a session is open.
 - **Severities:** Security, Warning.
-- **Decision:** Adapt. opencap has no sessions: the REST API is stateless and uses optimistic
+- **Decision:** Adapt. OpenTag has no sessions: the REST API is stateless and uses optimistic
   concurrency (`If-Match`: 428 when it is missing, 412 when it is stale). Every accepted
   change is audited with `who` and `via`.
 - **Status:** Done
-- **opencap event(s):** 428/412 responses; audit `who`, `role` and `via`.
+- **OpenTag event(s):** 428/412 responses; audit `who`, `role` and `via`.
 - **Requirements / Acceptance:**
   - Two writers using the same revision: the first gets 200 and an audit entry, the second
     gets 412 and no audit entry (`tests/unit/test_config_api.py`).
@@ -535,7 +535,7 @@ repeated.
   - remote connection or synchronisation with the runtime failing;
   - a server-wide communication mode change.
 - **Severities:** Informational, Warning, Error.
-- **Decision:** Adopt. opencap's equivalents:
+- **Decision:** Adopt. OpenTag's equivalents:
   - start and stop of the poller;
   - `POST /api/v1/reload` or SIGHUP: only changed channels restart, and an invalid config
     keeps the old one;
@@ -543,7 +543,7 @@ repeated.
 
   The communication-mode change (p. 275) belongs to the channel serialization file (D-015).
 - **Status:** Done
-- **opencap event(s):** `poller_started` (`version`, `channels`, `devices`),
+- **OpenTag event(s):** `poller_started` (`version`, `channels`, `devices`),
   `poller_stopping` (Rust, `signal`), `poller_stopped`, `config_reloaded` (counts of
   started/restarted/stopped/unchanged), `reload_failed` (ERROR), `mqtt_settings_changed`
   (WARNING, restart needed), audit `reload` / `config.import*`.
@@ -558,10 +558,10 @@ repeated.
   changing the runtime operating mode, and a missing application data directory.
 - **Severities:** Informational.
 - **Decision:** Out of scope. systemd and WinSW own service registration (D-030, D-031). The
-  installers (#34) log their own work. opencap has no licensing or operating modes (FR
+  installers (#34) log their own work. OpenTag has no licensing or operating modes (FR
   out-of-scope list).
 - **Status:** Out of scope
-- **opencap event(s):** none (`poller_started` and `poller_stopped` cover process start and
+- **OpenTag event(s):** none (`poller_started` and `poller_stopped` cover process start and
   stop).
 
 ### LOG-28 OPC ProgID redirect (manual pp. 269–270)
@@ -570,20 +570,20 @@ repeated.
 - **Decision:** Out of scope. This is OPC DA classic and DCOM registration. Any DA bridge is
   RFC 0004's (#18) and logs its own events.
 - **Status:** Out of scope
-- **opencap event(s):** none.
+- **OpenTag event(s):** none.
 
 ### LOG-29 Configuration API service: port and TLS (manual pp. 283–284, 288–289)
 - **Covers:** the REST configuration service starting with or without TLS on a port, failing
   to bind its port, and certificate problems (bad signature, cannot load, expired,
   self-signed, outdated TLS version).
 - **Severities:** Error, Warning, Informational.
-- **Decision:** Adapt. opencap's API is plain HTTP bound to localhost or a VPN address, and
+- **Decision:** Adapt. OpenTag's API is plain HTTP bound to localhost or a VPN address, and
   refuses a non-loopback bind without a token (D-019, D-062). TLS, where wanted, is a reverse
   proxy's job (deployment doc). The gaps:
   - Python logs no structured start line;
   - a bind failure is not a named event in either engine.
 - **Status:** Not started
-- **opencap event(s):** Rust `api_started` (`bind`, `port`); Python only uvicorn's plain-text
+- **OpenTag event(s):** Rust `api_started` (`bind`, `port`); Python only uvicorn's plain-text
   lines. Proposed: `api.started` (INFO: `bind`, `port`, `open_mode`, `tokens` (count)) and
   `api.bind_failed` (ERROR: `bind`, `port`, `reason`), in both engines.
 - **Requirements / Acceptance:**
@@ -605,7 +605,7 @@ repeated.
   config changes (audited). Certificate expiry is warned about in advance, not only once it
   has happened.
 - **Status:** Planned (#74)
-- **opencap event(s):** proposed:
+- **OpenTag event(s):** proposed:
   - `opcua.started` (`endpoints`, `security_policies`);
   - `opcua.listen_failed` (ERROR);
   - `opcua.cert_missing`, `opcua.cert_invalid`, `opcua.cert_expired` (ERROR);
@@ -626,7 +626,7 @@ repeated.
 - **Decision:** Out of scope. OPC .NET (Xi) and OPC HDA are on the FR out-of-scope list (HDA
   is revisited with the local historian). DDE is ✗ in RFC 0001 §7.
 - **Status:** Out of scope
-- **opencap event(s):** none.
+- **OpenTag event(s):** none.
 
 ### LOG-32 OPC AE subscription filters (manual p. 288)
 - **Covers:** a client setting an alarm subscription filter on an unknown area or source.
@@ -634,7 +634,7 @@ repeated.
 - **Decision:** Defer to the alarms spec (#24). OPC AE is a backlog north item; an equivalent
   filter error on OPC UA Alarms & Conditions belongs there too.
 - **Status:** Planned (#24)
-- **opencap event(s):** proposed `alarms.filter_rejected` (INFO, `client`, `filter`),
+- **OpenTag event(s):** proposed `alarms.filter_rejected` (INFO, `client`, `filter`),
   rate-limited.
 - **Requirements / Acceptance:**
   - A subscription with an unknown area is refused with the protocol's error code and one
@@ -644,20 +644,20 @@ repeated.
 - **Covers:** the script engine service starting, stopping, or failing to bind its port;
   exceptions and errors inside user script functions; log lines emitted by device profiles.
 - **Severities:** Error, Informational.
-- **Decision:** Out of scope. opencap has no user scripting. Derived tags (#23) are
+- **Decision:** Out of scope. OpenTag has no user scripting. Derived tags (#23) are
   declarative; their evaluation errors belong to that spec.
 - **Status:** Out of scope
-- **opencap event(s):** none.
+- **OpenTag event(s):** none.
 
 ### LOG-34 North-side platform connection (manual pp. 289–292, 296–298)
 - **Covers:** the connection to the upstream platform failing (with a known or unknown
   reason), being closed, being rejected for bad credentials, and being established;
   publishing errors; updates lost because the send buffer was full.
 - **Severities:** Error, Warning, Informational.
-- **Decision:** Adapt. The manual describes the ThingWorx link. opencap's equivalent is the
+- **Decision:** Adapt. The manual describes the ThingWorx link. OpenTag's equivalent is the
   MQTT link with an outbox-always design (D-016).
 - **Status:** Done
-- **opencap event(s):** `mqtt_connected`, `mqtt_disconnected`, `mqtt_connect_failed` (Rust),
+- **OpenTag event(s):** `mqtt_connected`, `mqtt_disconnected`, `mqtt_connect_failed` (Rust),
   `mqtt_message_rejected` (ERROR), `publish_failed`, `status_publish_failed`,
   `/health.mqtt_connected`, `mqtt_published_total`, `saf_queue_messages`.
 - **Requirements / Acceptance:**
@@ -677,7 +677,7 @@ repeated.
 - **Decision:** Out of scope. RFC 0001 §7 lists the ThingWorx native interface as ✗,
   replaced by documented recipes. The link-level part is LOG-34.
 - **Status:** Out of scope
-- **opencap event(s):** none.
+- **OpenTag event(s):** none.
 
 ### LOG-36 Store-and-forward datastore (manual pp. 290–291, 294–296, 298–300)
 - **Covers:**
@@ -688,7 +688,7 @@ repeated.
   - stored data deleted on request, and a delete failing;
   - mode changes, an invalid path, a port conflict, service start and stop.
 - **Severities:** Error, Warning, Informational.
-- **Decision:** Adapt. opencap's outbox is one SQLite file per durable agent (D-016,
+- **Decision:** Adapt. OpenTag's outbox is one SQLite file per durable agent (D-016,
   ADR-0011). It drops the oldest messages at the size cap and logs that once a minute. The
   gaps: disk-full and corruption, which today surface only as generic publish errors.
 - **Status:** Done for the outbox events (PR #402, D-404); the reasons are in `reasons.rs`.
@@ -697,7 +697,7 @@ repeated.
   `saf.memory_full` (WARNING, `disk_full`), `saf.paused`, `saf.resumed`, `saf.purged` (INFO), `saf.legacy_ignored`
   (WARNING), `saf.adopted` (INFO), `saf.adopt_failed` (WARNING). Each names its `agent`, and flood control counts two
   agents' identical events apart.
-- **opencap event(s):** `saf_reopened` (INFO: `messages`, `bytes`), `saf_dropped_oldest`
+- **OpenTag event(s):** `saf_reopened` (INFO: `messages`, `bytes`), `saf_dropped_oldest`
   (WARNING, rate-limited: `dropped`, `queued`), `saf_not_wal` (WARNING),
   `saf_queue_messages`, `saf_dropped_total`, `/health.saf_queue`. Proposed: `saf.write_failed`
   (ERROR: `path`, `reason` = `disk_full` | `io`) and `saf.corrupt` (ERROR: `path`,
@@ -714,7 +714,7 @@ repeated.
 - **Severities:** Error.
 - **Decision:** Adopt with #56 (FR-10: frame capture on demand, rate limited).
 - **Status:** Planned (#56)
-- **opencap event(s):** proposed `diag.capture_started` and `diag.capture_stopped` (`device`,
+- **OpenTag event(s):** proposed `diag.capture_started` and `diag.capture_stopped` (`device`,
   `who`, `duration_s`, `frames`), and `diag.capture_failed` (ERROR, `reason`). Each start is
   also an audit entry.
 - **Requirements / Acceptance:**
@@ -724,10 +724,10 @@ repeated.
 ### LOG-38 Event log service health (manual pp. 276–277)
 - **Covers:** the server losing its connection to the event logging service.
 - **Severities:** Security.
-- **Decision:** Adapt. The opencap event log is in-process (LOG-R9). If its file cannot be
+- **Decision:** Adapt. The OpenTag event log is in-process (LOG-R9). If its file cannot be
   written, polling must not stop or slow down, and the failure must be visible.
 - **Status:** Planned (#56)
-- **opencap event(s):** proposed `event_log.write_failed` (ERROR, once a minute at most) and
+- **OpenTag event(s):** proposed `event_log.write_failed` (ERROR, once a minute at most) and
   `/health.event_log_ok`.
 - **Requirements / Acceptance:**
   - Making the event-log file read-only keeps polling and stdout logging working. It logs
@@ -878,7 +878,7 @@ JSON with `event` and `level`.
 
 ## Open questions
 
-1. **Log file or not.** D-030 says opencap never writes log files, while 04 §4.5 plans an
+1. **Log file or not.** D-030 says OpenTag never writes log files, while 04 §4.5 plans an
    event-log JSONL file. Is the event log a product file (like `audit.jsonl`) and therefore
    allowed? It needs a decision entry.
 2. **Tracking issue.** RFC 0001 §7 tracks the event log under #56, while the BOARD backlog

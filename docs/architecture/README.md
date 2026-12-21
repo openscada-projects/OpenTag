@@ -1,6 +1,6 @@
-# opencap architecture
+# OpenTag architecture
 
-opencap is an open-source replacement for everything KEPServerEX offers: southbound drivers
+OpenTag is an open-source replacement for everything KEPServerEX offers: southbound drivers
 for PLCs and field protocols, a tag model with scan control, derived tags, alarms, a data
 logger, an IoT gateway (MQTT, Sparkplug B, REST), servers for SCADA systems (OPC UA,
 OPC DA, Modbus, DNP3, IEC 104), a configuration API, redundancy, diagnostics, users and

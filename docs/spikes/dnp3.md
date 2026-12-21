@@ -1,11 +1,11 @@
 # DNP3 spike: library choice, simulator plan, master and outstation design
 
-Spike for [#14](https://github.com/openscada-projects/opencap/issues/14), dated 2026-11-25. The
+Spike for [#14](https://github.com/openscada-projects/OpenTag/issues/14), dated 2026-11-25. The
 decision it supports is [ADR-0015](../adr/0015-dnp3-native-rust-subset.md). The master driver it plans is built
 ([driver page](../drivers/dnp3/index.md), D-320 to D-325); where they differ, the driver page and the decisions
 hold.
 
-opencap needs DNP3 (IEEE 1815) in two places:
+OpenTag needs DNP3 (IEEE 1815) in two places:
 
 - **as a master driver**, polling RTUs and IEDs (FR-1, KEPServerEX "DNP3 Client");
 - **as an outstation northbound**, serving the tag store to utility SCADA such as Geo SCADA and
@@ -30,7 +30,7 @@ Versions and dates come from the git tags, crates.io and PyPI.
 | **opendnp3** (C++; Java and .NET bindings) | Apache-2.0 ([LICENSE@3.1.2](https://github.com/dnp3/opendnp3/blob/3.1.2/LICENSE)) | 3.1.2, 2022-04-22 | **Archived 2022-09-01** with an end-of-life notice. It passed automated Subset Level 2 conformance ([report](https://dnp3.github.io/conformance/report.html)) | **Test-only** (through yadnp3). Allowed as a design reference. Not adopted: EOL C++ with no C ABI |
 | **yadnp3** (opendnp3 fork, pybind11 bindings; import name `opendnp3`) | Apache-2.0 ([LICENSE@v3.2.1.5](https://github.com/f0rw4rd/opendnp3/blob/v3.2.1.5/LICENSE); wheel metadata `License-Expression: Apache-2.0`) | 3.2.1.5, 2026-11-01 | Active and self-described as "experimental". Wheels for cp312 manylinux_2_28 x86_64 and win_amd64. The wheel bundles OpenSSL 1.1.1k (EOL; only the TLS transport uses it) | **Test-only** (CI peer: master and outstation) |
 | **dnp3py** (pure Python; import name `dnp3`) | MIT ([LICENSE@v0.6.0](https://github.com/craigpnnl/dnp3py/blob/v0.6.0/LICENSE)) | 0.6.0, 2026-09-29 | Active (Beta). Master and outstation; targets the Subset Level 2 object set; `py3-none-any` wheel | **Test-only** (second, unrelated CI peer) |
-| **Step Function I/O `dnp3`** (Rust, plus C/C++/.NET/Java bindings) | **Custom non-commercial / non-production licence** ([LICENSE.txt@1.8.0](https://github.com/stepfunc/dnp3/blob/1.8.0/LICENSE.txt); crates.io shows "non-standard" for every version, and the same kind of licence ships at [0.9.0](https://github.com/stepfunc/dnp3/blob/0.9.0/LICENSE.txt) and [1.7.0](https://github.com/stepfunc/dnp3/blob/1.7.0/LICENSE.txt)) | 1.8.0, 2026-10-29 | Active; claims Subset Level 3 | **Avoid** in every role. §2.6 of the 1.8.0 licence also forbids using it "as a reference, oracle, test peer, or source of expected results" and forbids deriving behaviour or design from it. **Engineers must not read its source for opencap work** |
+| **Step Function I/O `dnp3`** (Rust, plus C/C++/.NET/Java bindings) | **Custom non-commercial / non-production licence** ([LICENSE.txt@1.8.0](https://github.com/stepfunc/dnp3/blob/1.8.0/LICENSE.txt); crates.io shows "non-standard" for every version, and the same kind of licence ships at [0.9.0](https://github.com/stepfunc/dnp3/blob/0.9.0/LICENSE.txt) and [1.7.0](https://github.com/stepfunc/dnp3/blob/1.7.0/LICENSE.txt)) | 1.8.0, 2026-10-29 | Active; claims Subset Level 3 | **Avoid** in every role. §2.6 of the 1.8.0 licence also forbids using it "as a reference, oracle, test peer, or source of expected results" and forbids deriving behaviour or design from it. **Engineers must not read its source for OpenTag work** |
 | rusty-dnp3 (`-master`, `-outstation`, `-serde`) | Apache-2.0 in the repo ([LICENSE@492db97](https://github.com/gazzasaur/rusty-dnp3/blob/492db97e02b63e4e73c95154d37b2ce69a7e0757/LICENSE)); crates.io says "MIT OR Apache-2.0", which does not match | 0.0.1, 2026-07-10 | 9 commits, early stage | Permissive but immature: not adopted |
 | industrial-protocols-dnp3 | MIT ([LICENSE@v2.0.0](https://github.com/erikwang2013/industrial-protocols-rust/blob/v2.0.0/LICENSE)) | 2.0.0, 2026-11-07 | One crate of a 38-protocol set; 10 commits | Not adopted (immature) |
 | tpt-protocol-dnp3 | MIT OR Apache-2.0 ([LICENSE-MIT@v0.1.0](https://github.com/tpt-solutions/tpt-protocol/blob/v0.1.0/LICENSE-MIT)) | 0.1.0, 2026-11-10 | Parser only | Not adopted |
@@ -138,7 +138,7 @@ reporting is off by default and on by config, with confirm timeout and retries.
 
 **IIN:** the outstation keeps IIN bits for its own state:
 - IIN1.7 is set at start-up;
-- IIN1.4 NEED_TIME stays clear, because opencap uses its own clock;
+- IIN1.4 NEED_TIME stays clear, because OpenTag uses its own clock;
 - IIN1.1–1.3 report class events available;
 - IIN2.3 reports an event buffer overflow.
 
@@ -163,7 +163,7 @@ reporting is off by default and on by config, with confirm timeout and retries.
 
 ## 5. Quality and timestamps (ADR-0006)
 
-### 5.1 DNP3 flags → opencap quality (master)
+### 5.1 DNP3 flags → OpenTag quality (master)
 
 Flag bits:
 - bits 0–4 are common to all point types: ONLINE, RESTART, COMM_LOST, REMOTE_FORCED,
@@ -171,7 +171,7 @@ Flag bits:
 - bit 5 is CHATTER_FILTER (binary), OVER_RANGE (analog) or ROLLOVER (counter);
 - bit 6 is REFERENCE_ERR (analog) or DISCONTINUITY (counter).
 
-| Flags | opencap quality | Why |
+| Flags | OpenTag quality | Why |
 |---|---|---|
 | COMM_LOST | `bad_comm` | the outstation lost its own source; the value is the last one it had |
 | RESTART (not updated since the outstation restarted) | `stale` | the "never read" case: OPC UA `Bad_WaitingForInitialData` |
@@ -195,9 +195,9 @@ this table, pinned by `test_flag_mapping`.
   device time unless the outstation reports IIN1.4 NEED_TIME or the CTO is g51v2. In those cases
   it uses the arrival time and counts `device_time_rejected` in diagnostics.
 
-### 5.3 opencap quality → DNP3 flags (outstation)
+### 5.3 OpenTag quality → DNP3 flags (outstation)
 
-| opencap | Flags sent | Value sent |
+| OpenTag | Flags sent | Value sent |
 |---|---|---|
 | `good` | ONLINE | current |
 | `bad_comm` | COMM_LOST (ONLINE clear) | last value |
@@ -206,8 +206,8 @@ this table, pinned by `test_flag_mapping`.
 | `bad_config` | ONLINE clear | 0 |
 | `bad_decode` | analog: ONLINE + REFERENCE_ERR; binary and counter: ONLINE clear | last value or 0 |
 
-This mapping is lossy in the round trip. A value that arrives at an opencap master with
-COMM_LOST becomes `bad_comm`, then leaves an opencap outstation as COMM_LOST again, but a
+This mapping is lossy in the round trip. A value that arrives at an OpenTag master with
+COMM_LOST becomes `bad_comm`, then leaves an OpenTag outstation as COMM_LOST again, but a
 forced flag is lost. §6 Q3 proposes keeping the raw flags.
 
 ## 6. Questions for the lead

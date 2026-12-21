@@ -1,6 +1,6 @@
 # 0008. Read-only toward PLCs until a write-safety RFC is approved
 
-- Status: Accepted, **amended 2026-11-29** (D-115): the owner decided that opencap will write to PLCs,
+- Status: Accepted, **amended 2026-11-29** (D-115): the owner decided that OpenTag will write to PLCs,
   with every write stored for audit, and only as RFC 0002 designs it. Until that feature ships,
   nothing writes. Everything in RFC 0002 §14 stays forbidden. **Amended again 2026-12-04** (D-420): the owner decided that the
   write path ships in the first release. It is compiled into every build and off by default (node switch, device switch, a grant
@@ -11,7 +11,7 @@
 - Deciders: owner (hard rule), technical lead
 
 ## Context
-opencap polls production plants. A write path is the only way opencap could move an
+OpenTag polls production plants. A write path is the only way OpenTag could move an
 actuator. KEPServerEX supports writes (OPC client writes, link tags, IoT Gateway writes);
 some users will expect it.
 
@@ -22,7 +22,7 @@ some users will expect it.
   CurrentRead`; Modbus server answers write function codes with exception 01; DNP3
   outstation rejects control operations; Sparkplug DCMD/NCMD only for `Node Control/Rebirth`).
 - Link tags and any "write-back" feature are out of scope.
-- Changing opencap's own state (config, alarm acknowledgement) is not a PLC write and is
+- Changing OpenTag's own state (config, alarm acknowledgement) is not a PLC write and is
   allowed through the authenticated API with audit.
 - Writes may be designed only through `docs/rfc/0002-write-safety.md` (board issue). The RFC
   must cover: off by default per node, per tag and per user; audit log; rate limits; value
@@ -30,7 +30,7 @@ some users will expect it.
   when merged **and** approved by the owner on the board issue.
 
 ## Consequences
-Sites that write setpoints through KEPServerEX keep that path outside opencap for now.
+Sites that write setpoints through KEPServerEX keep that path outside OpenTag for now.
 
 ## Alternatives considered
 Writes behind a config flag (too easy to enable by accident on a live plant).

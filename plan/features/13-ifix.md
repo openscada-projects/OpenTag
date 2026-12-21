@@ -17,9 +17,9 @@ keeps a per-project iFIX item file (`default_FIX.ini`) and starts scanning those
 asks for them, so that blocks read only once at start (outputs, alarm values) get an initial value
 (manual p. 231–232).
 
-## opencap today
+## OpenTag today
 - **The iFIX native (IGS) interface is not offered** (FR-8, ADR-0009 point 5: closed protocol).
-  iFIX is meant to reach opencap through the **OPC UA server**. In the compatibility matrix, the
+  iFIX is meant to reach OpenTag through the **OPC UA server**. In the compatibility matrix, the
   iFIX OPC UA client is marked *verify* for version support. The alternative is OPC DA through the
   planned Windows bridge (RFC 0004, #18). See `docs/architecture/scada-compatibility.md` and RFC
   0001 §4.2. IGS sites are named there as a primary audience.
@@ -60,7 +60,7 @@ asks for them, so that blocks read only once at start (outputs, alarm values) ge
   - The *verify* mark for iFIX in `scada-compatibility.md` is resolved (kept or removed, with the
     version).
 - **Acceptance:** An L2 test, owner-run (scada-compatibility.md "Test levels"): an iFIX node reads
-  a simulator device's tags through opencap, recorded in the recipe. L1 OPC UA tests (#29) cover
+  a simulator device's tags through OpenTag, recorded in the recipe. L1 OPC UA tests (#29) cover
   the server side in CI.
 
 ### IFIX-03 KEPServerEX-compatible item paths (manual p. 223)
@@ -90,8 +90,8 @@ asks for them, so that blocks read only once at start (outputs, alarm values) ge
 - **Requirements:**
   - `opencap scada ifix-convert <pdb.csv> [--config DIR]` reads an iFIX Database Manager CSV
     export. It rewrites blocks whose driver is `IGS` to the iFIX OPC UA driver and its address
-    syntax, and corrects letter case against opencap's tag list.
-  - It writes a report of blocks whose address matches no opencap tag, bit or array forms it
+    syntax, and corrects letter case against OpenTag's tag list.
+  - It writes a report of blocks whose address matches no OpenTag tag, bit or array forms it
     rewrote, and blocks it left unchanged. It never edits the input file.
 - **Acceptance:** Unit tests with a synthetic PDB export (no site data): every row converted or
   reported, and case corrected. The owner imports the result into a test iFIX node (L2).
@@ -131,9 +131,9 @@ asks for them, so that blocks read only once at start (outputs, alarm values) ge
 - **What:** Per-block conversions from raw 8- to 15-bit values, or from the 6400–32000 and
   0–32000 ranges, to the block's engineering range. The "BN" forms ignore the bits above the
   stated width.
-- **Decision:** Adapt: express each preset as an opencap `scale` (linear, raw and engineering
+- **Decision:** Adapt: express each preset as an OpenTag `scale` (linear, raw and engineering
   ranges, clamps), plus a new optional `scale.raw_mask` for the bit-width forms. Do the
-  conditioning **either** in opencap **or** in iFIX, never both (the recipe says which). This
+  conditioning **either** in OpenTag **or** in iFIX, never both (the recipe says which). This
   manual says on p. 222 that the IGS driver does not use the signal-conditioning field, yet lists
   the options on p. 224–231, so the recipe states plainly what applies over OPC UA.
 - **Status:** Not started
@@ -176,14 +176,14 @@ asks for them, so that blocks read only once at start (outputs, alarm values) ge
 ### IFIX-10 Write side of signal conditioning and output blocks (manual p. 225–232)
 - **What:** Each conditioning option has a write algorithm. Output blocks (AO, DO) write values to
   the device.
-- **Decision:** Out of scope: opencap is read-only towards PLCs (ADR-0008). Writes wait for RFC 0002
+- **Decision:** Out of scope: OpenTag is read-only towards PLCs (ADR-0008). Writes wait for RFC 0002
   (#19) and the owner's approval.
 - **Status:** Out of scope
 
 ### IFIX-11 Initial values at SCADA start (manual p. 231–232)
 - **What:** The server keeps a list of the items iFIX will use (`default_FIX.ini`, rebuilt by
   re-importing the PDB) and scans them before iFIX asks, so one-shot reads at startup get a value.
-- **Decision:** Adapt: no per-client item file is needed. opencap scans every configured, enabled
+- **Decision:** Adapt: no per-client item file is needed. OpenTag scans every configured, enabled
   tag from the moment the channel starts, whether or not a client is subscribed. Every read is
   served from the cache.
 - **Status:** Done
@@ -214,10 +214,10 @@ asks for them, so that blocks read only once at start (outputs, alarm values) ge
 - **iFIX version:** which iFIX versions do the owner's sites run, and does their OPC UA client
   driver support the needed security policies and arrays? (#17 verify)
 - **Where conditioning happens (IFIX-07):** should migrated sites move signal conditioning into
-  opencap's `scale` (one place for every consumer, MQTT included), or keep it in iFIX's OPC UA
+  OpenTag's `scale` (one place for every consumer, MQTT included), or keep it in iFIX's OPC UA
   driver (no change in iFIX)?
 - **Case handling (IFIX-03/04):** fixing case at migration time is proposed. Is a case-insensitive
-  NodeId lookup on the opencap side ever acceptable? It is not standard OPC UA and would cost
+  NodeId lookup on the OpenTag side ever acceptable? It is not standard OPC UA and would cost
   memory on 250k-node spaces.
 - **Converter (IFIX-04):** is a PDB converter worth building, or does the owner's iFIX tooling
   already re-point drivers in bulk?

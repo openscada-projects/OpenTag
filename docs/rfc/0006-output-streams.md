@@ -18,7 +18,7 @@
 
 ## Summary
 
-Today opencap has three fixed outputs: the per-device MQTT payload (SubDevice JSON or IoT Gateway JSON) through a
+Today OpenTag has three fixed outputs: the per-device MQTT payload (SubDevice JSON or IoT Gateway JSON) through a
 store-and-forward outbox, Sparkplug B, and the OPC UA server. A user who needs another shape, another topic layout,
 a second broker, a webhook or a CSV file has no way to get it. This RFC adds **output streams**:
 

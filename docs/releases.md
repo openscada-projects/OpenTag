@@ -1,6 +1,6 @@
 # Release notes
 
-Releases are published on [GitHub](https://github.com/openscada-projects/opencap/releases) with the Linux and Windows
+Releases are published on [GitHub](https://github.com/openscada-projects/OpenTag/releases) with the Linux and Windows
 archives, the desktop installers, the container image and `SHA256SUMS`. Versions follow [SemVer](https://semver.org/):
 an incompatible change to the config files, the MQTT payload or the admin API needs a new major version.
 Pre-releases (`1.1.0-rc.1`) are marked as such and are not `:latest`.

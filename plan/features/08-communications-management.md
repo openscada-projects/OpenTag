@@ -13,7 +13,7 @@ auto-dial the server dials the entries in priority order when data is needed, re
 that worked, hangs up when no client needs the channel, restricts client writes to the modem tags, and
 applies setting changes at the next disconnect (manual p. 139–143).
 
-## opencap today
+## OpenTag today
 - Nothing for modems: no `modem` transport in `src/opencap/drivers/_serial.py` (transports are `tcp`,
   `serial`, `rfc2217`, `unmapped`, D-033), no phonebook, no dialler, and no mention of modems in
   `docs/architecture/01-requirements.md` (FR-1…FR-13 or "Out of scope").
@@ -40,7 +40,7 @@ applies setting changes at the next disconnect (manual p. 139–143).
     `reports/import_summary.json`, leaving their devices disabled with a clear reason (useful even if
     modems are never supported).
   - If adopted: `params.transport: modem` with `modem: {port, init, connect_timeout_s: 60,
-    idle_close_s: 15}` on `modbus_rtu` and `ab_df1`; `opencap check` warns when start + data + parity +
+    idle_close_s: 15}` on `modbus_rtu` and `ab_df1`; `OpenTag check` warns when start + data + parity +
     stop bits exceed 10.
 - **Acceptance:** importer unit test with a synthetic modem channel; if adopted, a fake modem on a pty
   (`tests/helpers/pty_bridge.py`) answering AT commands with CONNECT, BUSY, NO CARRIER and NO DIALTONE.
@@ -64,7 +64,7 @@ applies setting changes at the next disconnect (manual p. 139–143).
   data from the channel, keeps using the last good entry (forgotten on restart), hangs up when no
   client references remain, takes its timing from the modem configuration, and applies changes to
   the auto-dial setting at the next disconnect.
-- **Decision:** Out of scope with COM-01 (D-593). Earlier: Defer — with COM-01. If adopted, adapt it to opencap's own schedule: opencap polls
+- **Decision:** Out of scope with COM-01 (D-593). Earlier: Defer — with COM-01. If adopted, adapt it to OpenTag's own schedule: OpenTag polls
   continuously rather than on client demand, so the dialler connects when a device on the channel is
   due and hangs up after `idle_close_s` without due requests; a config reload restarts the channel,
   which drops and re-dials the line.
@@ -83,7 +83,7 @@ applies setting changes at the next disconnect (manual p. 139–143).
   sets the line mode (call out, answer, both) and hangs up through another write; with auto-dial these
   writes are restricted.
 - **Decision:** Out of scope — every north interface is read-only (ADR-0008); operator actions on
-  opencap's own state go through the authenticated, audited API, and any write path from clients needs
+  OpenTag's own state go through the authenticated, audited API, and any write path from clients needs
   RFC 0002 write safety (#19). Incoming calls (answer mode) are not planned either.
 - **Status:** Out of scope
 

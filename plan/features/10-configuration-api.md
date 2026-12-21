@@ -16,7 +16,7 @@ Long actions (tag generation, project load/save, runtime reinitialisation) run a
 return a job to poll (p. 214–219). The section ends with the list of response codes and the device demand
 poll mechanism (p. 219–220).
 
-## opencap today
+## OpenTag today
 - **Python engine (reference):** a configuration REST API under `/api/v1`, merged in #63 (closes #75),
   decisions D-039 to D-044. Routes in `src/opencap/api/config_api.py`; the read-modify-write layer is
   `src/opencap/config/store.py` (`ConfigStore`); app wiring, open routes and error handlers in
@@ -25,7 +25,7 @@ poll mechanism (p. 219–220).
   `src/opencap/api/context.py`. Contract: `docs/architecture/03-deep-dive.md` §3.6.
   - Resources: `whoami`, `auth-info` (open), `status`; channels, devices and tags CRUD; `map…`
     (`devices_map.yaml`) and `overrides…` (`overrides.yaml`); `project` (export of the four files),
-    `project/import` (KEPServerEX `project.json` or an opencap export, dry run by default),
+    `project/import` (KEPServerEX `project.json` or an OpenTag export, dry run by default),
     `project/validate` (`opencap check` as JSON), `project/schema` (JSON Schemas of the models),
     `project/status`, `project/pending`, `project/revisions`; `audit`; `reload`; per device `status`,
     `values`, `plan`, `identity`, `POST read-once`.
@@ -107,7 +107,7 @@ poll mechanism (p. 219–220).
 ### API-04 Credential strength and failed-login lockout (manual p. 175, 207, 213–214)
 - **What:** password length rules for the Administrator and users, and a temporary account lockout after
   repeated wrong passwords.
-- **Decision:** Defer to #21: opencap uses random bearer tokens, not passwords, so the rules become a minimum
+- **Decision:** Defer to #21: OpenTag uses random bearer tokens, not passwords, so the rules become a minimum
   token length and throttling of failed attempts per client address. A per-account lockout is not adopted
   (an attacker could lock out the admin).
 - **Status:** Planned (#21)
@@ -155,7 +155,7 @@ poll mechanism (p. 219–220).
 - **What:** names with spaces or reserved characters must be percent-encoded; the server silently trims
   leading and trailing spaces, so the stored name can differ from the one sent.
 - **Decision:** Adapt: percent-decoding of path segments already works (device ids with spaces, README
-  examples). opencap never alters a name silently: a name with leading or trailing whitespace is refused.
+  examples). OpenTag never alters a name silently: a name with leading or trailing whitespace is refused.
 - **Status:** Not started
 - **Requirements:**
   - POST or PATCH/PUT with a channel, device or tag name that has leading or trailing whitespace gets 422
@@ -217,7 +217,7 @@ poll mechanism (p. 219–220).
 ### API-12 Event log retrieval (manual p. 179–181)
 - **What:** reading the server event log over REST, filtered by event type and time range, limited, sorted
   by a property and paged.
-- **Decision:** Defer: opencap has no event log yet (structured JSON logs go to journald or Docker); the
+- **Decision:** Defer: OpenTag has no event log yet (structured JSON logs go to journald or Docker); the
   event log is FR-10 and is planned in plan 12 and plan 15 (M5). When it exists, its route follows the
   filter and paging rules of API-17 and API-18.
 - **Status:** Not started
@@ -271,7 +271,7 @@ poll mechanism (p. 219–220).
   resource plus `revision` (D-039); a channel GET includes its device summaries, a device GET its tags,
   map entry and override. Type and property definitions come from the JSON Schemas at
   `GET /api/v1/project/schema` and from the OpenAPI document (#32), not from a `content` parameter.
-  Allow/enable conditions are not modelled: opencap's models have no conditional fields outside driver
+  Allow/enable conditions are not modelled: OpenTag's models have no conditional fields outside driver
   params (API-16).
 - **Status:** Done
 - **Requirements:**
@@ -285,7 +285,7 @@ poll mechanism (p. 219–220).
 ### API-16 Driver catalogue (manual p. 176–177, 198, 201, 203)
 - **What:** per-driver documentation endpoints for channel, device and model properties, which clients use to
   learn what a driver needs.
-- **Decision:** Adapt: a read-only catalogue of opencap drivers with their `params` schema, address syntax
+- **Decision:** Adapt: a read-only catalogue of OpenTag drivers with their `params` schema, address syntax
   examples and supported dtypes, generated from the drivers themselves (today `params` is an open object and
   the rules are in `docs/driver_params.md`; `/project/status` lists only driver names).
 - **Status:** Done in the Python engine (#129); Rust with API-35
@@ -367,7 +367,7 @@ poll mechanism (p. 219–220).
 - **What:** GET returns every property; PUT edits named properties and may report properties it did not
   apply (read-only, disallowed, restricted by a connected client, rounded); DELETE removes an object and its
   subtree but never several siblings at once; errors are JSON with a code and message.
-- **Decision:** Adapt: `PUT` replaces, `PATCH` merges (RFC 7386, `null` removes a key). opencap never applies
+- **Decision:** Adapt: `PUT` replaces, `PATCH` merges (RFC 7386, `null` removes a key). OpenTag never applies
   part of an edit: an unknown, read-only or invalid field is a 422 with its `loc`, and the response's
   `changes` lists exactly what changed. Deletes cascade to tags, the map entry and overrides, and the audit
   entry keeps what was removed (D-039). Changes take effect at reload, so there are no "client-restricted"
@@ -385,7 +385,7 @@ poll mechanism (p. 219–220).
 - **What:** worked examples for creating, updating (including rename, which moves the URL) and removing
   channels, devices and tags, with KEPServerEX's `common.*` and `servermain.*` property names.
 - **Decision:** Adapt: same operations on `/api/v1/channels`, `/api/v1/devices/{id}` and
-  `/api/v1/devices/{id}/tags[/{tag}]` with opencap's own field names (`name`, `driver`, `host`, `port`,
+  `/api/v1/devices/{id}/tags[/{tag}]` with OpenTag's own field names (`name`, `driver`, `host`, `port`,
   `scan_ms`, `timeout_ms`, `retries`, `address`, `dtype`, …). Every change is checked by the model, a staged
   loader run and the device's driver plan before it is written (D-039). The KEPServerEX names are mapped by
   the importer, not by the API (see API-34).
@@ -400,7 +400,7 @@ poll mechanism (p. 219–220).
 ### API-24 Tag groups (manual p. 203, 205–207)
 - **What:** tag groups as objects under a device, nestable, with their own tags, local and total tag counts,
   and create, rename and delete (deleting a group deletes its subtree).
-- **Decision:** Adapt: opencap stores a tag's group path in its dot-joined name (`LTI002.Pv`, `models.py`),
+- **Decision:** Adapt: OpenTag stores a tag's group path in its dot-joined name (`LTI002.Pv`, `models.py`),
   and the OPC UA address space shows the groups as folders (03 §3.5). The API exposes groups derived from
   those names; renaming or deleting a group is one atomic change over all its tags. Whether groups become
   real objects is decided by plan 06 and project file (#37).
@@ -490,7 +490,7 @@ poll mechanism (p. 219–220).
 - **What:** services that load a project file from a server path (with a password for encrypted files) and
   save the project to a path under the application data folder.
 - **Decision:** Adapt: load = `POST /api/v1/project/import` with the file as the JSON body (KEPServerEX
-  `project.json` or an opencap export), dry run by default, `?dry_run=false` with `If-Match` to write
+  `project.json` or an OpenTag export), dry run by default, `?dry_run=false` with `If-Match` to write
   (D-042); save = `GET /api/v1/project[?download=true]` to the client. Reading or writing arbitrary server
   paths is deliberately not offered. Encrypted and binary project formats are not read (FR-9). The staged
   import wizard is #33.
@@ -519,7 +519,7 @@ poll mechanism (p. 219–220).
 
 ### API-32 Response codes (manual p. 219)
 - **What:** the list of status codes the REST service may return.
-- **Decision:** Adapt: opencap answers 200, 201, 400 (reload failed), 401, 403, 404, 409 (name clash or
+- **Decision:** Adapt: OpenTag answers 200, 201, 400 (reload failed), 401, 403, 404, 409 (name clash or
   read-once not possible), 412, 413, 422 (validation), 428, 500 (partial multi-file write), 503 (storage
   read-only, no config dir, audit unwritable) and 507 (disk full). 202 and 429 come with jobs (API-28) and
   throttling (API-04); 207 is not used (API-21).
@@ -563,7 +563,7 @@ poll mechanism (p. 219–220).
 
 ### API-35 Configuration API in the Rust engine (RFC 0001 §7)
 - **What:** not a manual feature: the Rust engine must offer the same `/api/v1` so it can become the default.
-- **Decision:** Adopt (opencap contract): RFC 0001 §7 requires both engines to pass the same API tests,
+- **Decision:** Adopt (OpenTag contract): RFC 0001 §7 requires both engines to pass the same API tests,
   drift-tested against the OpenAPI document (#32), including 412 on stale revisions, plus the audit log
   (the User Manager row notes Rust has none yet).
 - **Status:** Not started

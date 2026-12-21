@@ -14,7 +14,7 @@ unusual clients. A general page holds the project title, description and tag cou
 ThingWorx page also covers store and forward, a fill-rate example and store-and-forward system
 tags (pp. 49–55), which are planned in [11-store-and-forward.md](11-store-and-forward.md).
 
-## opencap today
+## OpenTag today
 - **MQTT north** (both engines): SubDevice JSON per device with a SQLite outbox
   (`src/opencap/north/`, `engine/crates/opencap-north`; ADR-0011), byte-identical payloads.
 - **REST reads:** `GET /devices/{id}/values` on both engines, `GET /api/v1/devices/{id}/values`
@@ -62,7 +62,7 @@ tags (pp. 49–55), which are planned in [11-store-and-forward.md](11-store-and-
   site needs it.
 - **Status:** Planned (#18).
 - **Requirements:**
-  - Item IDs are opencap tag paths; the browse tree is channel / device / group.
+  - Item IDs are OpenTag tag paths; the browse tree is channel / device / group.
   - Every item reports read-only access rights; every write call fails with a bad-rights error
     and is counted; nothing reaches the engine (ADR-0008, RFC 0002 #19 governs any change).
   - Quality and timestamps follow the ADR-0006 mapping to DA quality bits.
@@ -120,7 +120,7 @@ tags (pp. 49–55), which are planned in [11-store-and-forward.md](11-store-and-
 - **Requirements** (when built):
   - Event-log entries (ADM-11) as simple events in error/warning/information categories.
   - FR-5 alarm conditions as condition events, with the alarm severity mapped into the AE range
-    by the alarms spec (#24), area = channel/device path; acknowledgement is an opencap state
+    by the alarms spec (#24), area = channel/device path; acknowledgement is an OpenTag state
     change only (ADR-0008).
   - Keys (proposed) `opcae.enabled`, `opcae.simple_events`, `opcae.max_events_per_callback` (100),
     `opcae.min_buffer_ms` (1000), `opcae.keepalive_ms` (1000), validated with range errors that
@@ -162,7 +162,7 @@ tags (pp. 49–55), which are planned in [11-store-and-forward.md](11-store-and-
 - **Decision:** Adapt — None, Basic256Sha256, Aes128_Sha256_RsaOaep and Aes256_Sha256_RsaPss,
   each Sign and SignAndEncrypt (03 §3.7); the deprecated policies are not offered. None and
   anonymous are refused on a non-loopback endpoint unless explicitly allowed. Username tokens come
-  from opencap users (ADM-13, #21); X.509 user tokens later. Certificates from the certificate
+  from OpenTag users (ADM-13, #21); X.509 user tokens later. Certificates from the certificate
   store (ADM-22).
 - **Status:** Done for Python (#74): policy list, certificate/key paths, `trusted_certs_dir`,
   `anonymous` (default off), `allow_insecure_remote`, one username/password from env vars.
@@ -243,7 +243,7 @@ tags (pp. 49–55), which are planned in [11-store-and-forward.md](11-store-and-
   runtime components are installed, with an application name and a client update interval
   (20–32000 ms, default 100).
 - **Decision:** Out of scope — proprietary and undocumented (ADR-0009 §5); AVEVA systems reach
-  opencap through OI Gateway over OPC UA (scada-compatibility.md).
+  OpenTag through OI Gateway over OPC UA (scada-compatibility.md).
 - **Status:** Out of scope
 
 ### IF-14 iFIX native interface and PDB settings (manual pp. 28, 44–46)
@@ -266,7 +266,7 @@ tags (pp. 49–55), which are planned in [11-store-and-forward.md](11-store-and-
   hardening lessons are taken into IF-17.
 - **Status:** Out of scope
 
-### IF-16 Migration recipes for clients of interfaces opencap does not offer (manual pp. 23–29)
+### IF-16 Migration recipes for clients of interfaces OpenTag does not offer (manual pp. 23–29)
 - **What:** Sites using DDE, SuiteLink/FastDDE, the iFIX native link, ThingWorx, OPC .NET or HDA
   need another way to reach the data.
 - **Decision:** Adapt — one recipe per SCADA under `docs/scada/<product>.md`
@@ -286,7 +286,7 @@ tags (pp. 49–55), which are planned in [11-store-and-forward.md](11-store-and-
 - **What:** The ThingWorx link shows the usual outbound pattern: a key, switches that relax
   certificate checks or disable encryption (marked "never in production"), a minimum publish
   interval, plain-text logs, and a proxy with none/basic/digest/NTLM authentication.
-- **Decision:** Adapt for opencap's own outbound agents (MQTT today, Sparkplug and REST client
+- **Decision:** Adapt for OpenTag's own outbound agents (MQTT today, Sparkplug and REST client
   later, FR-7; the agents themselves are planned in the IoT gateway file): certificate validation
   always on, no "trust all" switch, secrets only from env vars, proxy support for HTTP agents.
 - **Status:** Not started (MQTT TLS with `mqtt.tls` / `mqtt.ca_file` and password from

@@ -11,7 +11,7 @@
 ![Trusted clients](../../assets/features/opcua-trusted.png)
 
 
-opencap can serve its values to SCADA and other OPC UA clients. In `node.yaml`, `opcua_server` (off by default) serves the latest values, read-only, with KEPServerEX-style NodeIds, `ns=2;s=<channel>.<device>[.<group>].<tag>` (tag groups are folders; a [group object](../../configuration/index.md#tag-groups) gives its folder a Description and makes a group with no tags a folder too), (the per-device `_System` nodes are not served yet, see the gaps). An existing SCADA
+OpenTag can serve its values to SCADA and other OPC UA clients. In `node.yaml`, `opcua_server` (off by default) serves the latest values, read-only, with KEPServerEX-style NodeIds, `ns=2;s=<channel>.<device>[.<group>].<tag>` (tag groups are folders; a [group object](../../configuration/index.md#tag-groups) gives its folder a Description and makes a group with no tags a folder too), (the per-device `_System` nodes are not served yet, see the gaps). An existing SCADA
 client changes only its endpoint URL. Every write is answered `Bad_NotWritable`; method calls
 and node changes are refused. Scaled tags carry `EURange` and `EngineeringUnits` as properties (D-402), and a tag
 description is the node's `Description`. An array tag is an array variable (`ValueRank`, `ArrayDimensions`; one element or a slice with `IndexRange`, D-471); structures are not served (the tag types have none); what is and is not
@@ -100,7 +100,7 @@ blocks of its own, next to the configured tags, on the same connection and under
 demotion, a standby node sends nothing).
 
 - **The NodeId.** The text after `Channel.Device.` is the address as the driver reads it (`400005`, `N7:0`,
-  `Program:Main.Tank[3]`, `SINE(0,100,10000)`), unchanged, with an optional `@type`: an opencap dtype (`int16`, `float32`, ...) or a
+  `Program:Main.Tank[3]`, `SINE(0,100,10000)`), unchanged, with an optional `@type`: an OpenTag dtype (`int16`, `float32`, ...) or a
   KEPServerEX name (`Boolean`, `Char`, `Byte`, `Short`, `Word`, `Long`, `DWord`, `LLong`, `QWord`, `Float`, `Double`, `String`, `BCD`,
   `LBCD`, `Date`), in any case. A text after the last `@` that is not one of these is part of the address. Without `@type` the
   default is the one the address says: Modbus `0xxxxx` and `1xxxxx` are `bool`, `3xxxxx` and `4xxxxx` are `uint16` (`.b` a bit,

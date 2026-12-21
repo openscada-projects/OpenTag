@@ -24,7 +24,7 @@ version = "1.1.0"          # FirmVersion in the payload is "opencap-<version>", 
 edition = "2021"
 rust-version = "1.85"
 license = "Apache-2.0"
-repository = "https://github.com/openscada-projects/opencap"
+repository = "https://github.com/openscada-projects/OpenTag"
 authors = ["opencap contributors"]
 publish = false            # not published to crates.io; internal path dependencies
 

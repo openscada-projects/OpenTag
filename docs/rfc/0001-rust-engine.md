@@ -12,7 +12,7 @@
 
 ## Summary
 
-opencap replaces KEPServerEX with open-source software. The production engine moves from
+OpenTag replaces KEPServerEX with open-source software. The production engine moves from
 Python to Rust; the Python code stays the reference implementation, and its simulators and
 acceptance suites are the specification. This RFC describes the Rust engine's
 architecture, what we reuse and what we build (with licences), how SCADA systems connect,
@@ -395,7 +395,7 @@ cross-check of field layouts; we do not embed a JVM or Go runtime.
 | FUXA | MIT (verify) | web SCADA/HMI | a consumer of OPC UA/MQTT, not a server | Integration target |
 
 Conclusion: no existing gateway gives KEPServerEX semantics under a licence and footprint we
-can ship, so opencap builds the engine and reuses **libraries** (3.1–3.4), not a gateway.
+can ship, so OpenTag builds the engine and reuses **libraries** (3.1–3.4), not a gateway.
 
 ## 4. SCADA connectivity
 
@@ -514,7 +514,7 @@ harness (#7).
 
 Status: ✅ done, 🚧 in progress, 📋 planned. Python = reference engine, Rust = this engine.
 
-| KEPServerEX feature | opencap equivalent | Python | Rust | Milestone | Acceptance criteria |
+| KEPServerEX feature | OpenTag equivalent | Python | Rust | Milestone | Acceptance criteria |
 |---|---|---|---|---|---|
 | Modbus TCP/IP Ethernet | `modbus_tcp` | ✅ | ✅ (this PR) | M2 | Phase 1 suite green on both engines; vectors (#40) |
 | Allen-Bradley ControlLogix / Micro800 / model 23 | `ab_logix`, `ab_pccc` | ✅ | `ab_logix` ✅ (#43, D-076), `ab_pccc` 📋 #48 | M3 | Phase 2 acceptance and the AB simulator suites (`test_ab_logix_sim.py`, `test_ab_pccc_sim.py`) green with `OPENCAP_ENGINE=rust`; Micro800 batching probe identical (D-025); writes refused |

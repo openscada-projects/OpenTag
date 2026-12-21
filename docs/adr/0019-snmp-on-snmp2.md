@@ -8,7 +8,7 @@
 ## Context
 Network devices, UPSs, meters and many gateways expose their data through SNMP. The driver has to speak
 v1, v2c and v3 (v3 for the sites that forbid community strings), read with GET, GETNEXT and GETBULK, and
-list an agent's tree for tag generation. Like every opencap driver it must be unable to change a device.
+list an agent's tree for tag generation. Like every OpenTag driver it must be unable to change a device.
 SNMP also has a secret problem the other drivers have less of: a community string is a password sent
 in clear text, and v3 has a user and two passphrases.
 

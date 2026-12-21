@@ -5,7 +5,7 @@
 - Deciders: technical lead and the owner
 
 ## Context
-opencap needs IEC 104 in two roles:
+OpenTag needs IEC 104 in two roles:
 
 - as a **client** driver for RTUs and substations;
 - as a **server** for energy SCADA.

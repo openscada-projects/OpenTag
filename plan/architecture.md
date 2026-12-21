@@ -1,7 +1,7 @@
 # Architecture to follow
 
 How every feature in [`features/`](features/) is built. This file maps the KEPServerEX
-concepts in the manual onto opencap's architecture and states the rules a contribution
+concepts in the manual onto OpenTag's architecture and states the rules a contribution
 must follow. It does not replace the normative documents; it points at them:
 
 - [`docs/architecture/`](../docs/architecture/): requirements (FR-1 … FR-13), high-level
@@ -13,9 +13,9 @@ must follow. It does not replace the normative documents; it points at them:
 
 If this file and one of those disagree, **they win**; fix this file.
 
-## 1. KEPServerEX concepts → opencap components
+## 1. KEPServerEX concepts → OpenTag components
 
-| KEPServerEX (manual) | opencap | Where it is decided | Plan file |
+| KEPServerEX (manual) | OpenTag | Where it is decided | Plan file |
 |---|---|---|---|
 | Runtime service (polls devices, serves clients) | the `opencap-engine` process (Rust; the Python reference engine was removed, D-159) | ADR-0002, RFC 0001 | [01](features/01-runtime-and-process-modes.md) |
 | Process modes (service / interactive), service ports, application data folders | systemd unit / Windows service / container / desktop sidecar; node settings in `poller.yaml` (`node.yaml` in the project) | 02 §2.5, ADR-0013 | [01](features/01-runtime-and-process-modes.md) |
@@ -35,7 +35,7 @@ If this file and one of those disagree, **they win**; fix this file.
 | Event log, OPC diagnostics, communication diagnostics | Structured JSON logs, audit log JSONL, `/health`, Prometheus `/metrics`, an event-log view in the UI, comm diagnostics capture | FR-10, 02 §2.4 | [12](features/12-diagnostics.md), [15](features/15-event-log-messages.md) |
 | Quick Client (test client) | Device page with live values and read-once in the web UI; WebSocket live feed (#31) | ADR-0010, #31 | [14](features/14-ui-and-tools.md) |
 | Plug-ins (Advanced Tags, Alarms, DataLogger, IoT Gateway, Redundancy, …) | Processing and north plugins on the tag store and event bus. Not in this manual: each has its own spec issue (#23, #24, #25, #36, #20) | ADR-0005, ADR-0012, M5 | — |
-| Licensing and activation | None: opencap is Apache-2.0 | 01 "Out of scope" | — |
+| Licensing and activation | None: OpenTag is Apache-2.0 | 01 "Out of scope" | — |
 
 ## 2. Layers and data flow
 
@@ -72,7 +72,7 @@ flowchart LR
 
 1. **Read-only towards PLCs** ([ADR-0008](../docs/adr/0008-read-only-by-default.md)). No driver,
    north server or API route writes a PLC value. Manual features that write are `Out of scope`
-   or wait for the write-safety RFC (#19). Changing opencap's own state (config, enable a
+   or wait for the write-safety RFC (#19). Changing OpenTag's own state (config, enable a
    device, acknowledge an alarm) is not a PLC write: allowed through the authenticated API,
    always audited.
 2. **One request on the wire per channel** (D-015). Concurrency is per channel, never per device.

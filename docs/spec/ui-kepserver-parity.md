@@ -1,9 +1,9 @@
 # KEPServerEX-style desktop experience: parity audit and build order
 
-What it takes to give the opencap desktop app the working feel of KEPServerEX's Configuration tool
+What it takes to give the OpenTag desktop app the working feel of KEPServerEX's Configuration tool
 and OPC Quick Client, measured against the Rust engine as it is today. It builds on the screen
 specification in [`docs/ui/screens.md`](../ui/screens.md) (the 14 screens, their wireframes and
-rules) and on the feature plans [`plan/features/14-ui-and-tools.md`](https://github.com/openscada-projects/opencap/blob/main/plan/features/14-ui-and-tools.md)
+rules) and on the feature plans [`plan/features/14-ui-and-tools.md`](https://github.com/openscada-projects/OpenTag/blob/main/plan/features/14-ui-and-tools.md)
 (UI-01…20), 04 channels, 05 devices, 06 tags and 12 diagnostics. This page does not repeat them. It
 answers three questions: what exists in `engine/ui`, which routes each screen needs and the Rust
 engine really serves, and in what order to build.

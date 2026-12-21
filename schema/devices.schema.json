@@ -463,7 +463,7 @@
       "type": "object"
     }
   },
-  "$id": "https://github.com/openscada-projects/opencap/schema/devices.schema.json",
+  "$id": "https://github.com/openscada-projects/OpenTag/schema/devices.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Schema of the `channels` and `excluded` of config/project.json (the shape the config writer validates).",

@@ -1,6 +1,6 @@
 # DNP3 outstation
 
-opencap can serve its tags as a **DNP3 outstation** over TCP (IEEE 1815), so a utility SCADA master (Geo SCADA, VTScada,
+OpenTag can serve its tags as a **DNP3 outstation** over TCP (IEEE 1815), so a utility SCADA master (Geo SCADA, VTScada,
 zenon, or any other DNP3 master) can poll them with **quality flags and time stamps**. It is **read-only**: a master reads
 points, and every control, write, freeze, restart or file request is refused with the answer the standard gives for it and
 never reaches the tag store, a driver or a PLC (ADR-0008).
@@ -8,7 +8,7 @@ never reaches the tag store, a driver or a PLC (ADR-0008).
 It is off by default. It runs on the active node of a redundant pair only; a standby refuses connections, so a master that
 retries finds the other node.
 
-> **Field-untested.** Proven against opencap's own DNP3 master and against opendnp3 3.1.2 (the reference C++ stack, as a
+> **Field-untested.** Proven against OpenTag's own DNP3 master and against opendnp3 3.1.2 (the reference C++ stack, as a
 > master), not yet against Geo SCADA, VTScada or zenon. See [Check on site](#check-on-site).
 
 ## Configure
@@ -82,7 +82,7 @@ Static objects and their variations:
 | binary input | g1v1 (packed bits), g1v2 | g2v1, g2v2 (with time) for events |
 | analog input | g30v1 (32-bit), v2 (16-bit), v3, v4 (the same without flags), v5 (float), v6 (double) | events g32v1 to v8, with time in v3, v4, v7, v8 |
 | counter | g20v1 (32-bit), v2 (16-bit), v5, v6 (without flags) | events g22v1, v2, v5, v6 (with time in v5, v6) |
-| frozen counter | g21v1, v2, v5, v6 (with time), v9, v10 (without flags) | static only; opencap never freezes a counter, the tag holds the frozen value |
+| frozen counter | g21v1, v2, v5, v6 (with time), v9, v10 (without flags) | static only; OpenTag never freezes a counter, the tag holds the frozen value |
 
 A variation without a flags octet (g1v1, g20v5, g20v6, g21v9, g21v10, g30v3, g30v4) cannot say that a point is not good, so
 **a point that is not good is sent in the variation of the same type that has flags**; every response is self describing.
@@ -90,7 +90,7 @@ Analog values are rounded to whole numbers for integer variations; a count is cu
 
 ## Quality and time
 
-| opencap quality | Flags sent | Value sent |
+| OpenTag quality | Flags sent | Value sent |
 |---|---|---|
 | `good` | ONLINE | the value |
 | `bad_comm` | COMM_LOST (ONLINE clear) | the last value |
@@ -102,12 +102,12 @@ Analog values are rounded to whole numbers for integer variations; a count is cu
 | a value that cannot be reported (a string, NaN, a negative count) | ONLINE clear | 0 |
 | a value too large for the variation | the flags above and bit 5 (OVER_RANGE of an analog, ROLLOVER of a counter) | the largest the variation holds |
 
-This is the table of the design (`docs/spikes/dnp3.md`, section 5.3). It is lossy in a round trip: an opencap master reads
+This is the table of the design (`docs/spikes/dnp3.md`, section 5.3). It is lossy in a round trip: an OpenTag master reads
 `stale` with a value back as `bad_comm`.
 
 Static data carries no time. An **event carries the tag's source time** (the time of the value as the driver stamped it, in
 milliseconds since 1970 UTC), or the time it was noticed if the tag has none. The outstation never asks for time
-synchronisation (IIN1.4 stays clear) and never sets any clock: opencap uses the clock of the node it runs on. Keep it
+synchronisation (IIN1.4 stays clear) and never sets any clock: OpenTag uses the clock of the node it runs on. Keep it
 synchronised (NTP): a master that compares event times with its own sees any offset.
 
 ## Events
@@ -184,7 +184,7 @@ does not ask. What the outstation does, per connection (each master has its own 
   that on their own. A master that waits for a null unsolicited response before it does anything will not get one and
   must be told not to (most have a setting for it).
 
-**Not yet checked** against a second DNP3 stack or a commercial master: it is tested against opencap's own master driver over a
+**Not yet checked** against a second DNP3 stack or a commercial master: it is tested against OpenTag's own master driver over a
 socket (`tests/master.rs`) and by the session's own tests, not yet against opendnp3 or a product. Try it on a test bench first.
 
 ## Not supported
@@ -239,7 +239,7 @@ The counters start at zero when the server starts, and again at every reload tha
 opencap-engine check --config /etc/opencap          # the map is validated with the rest of node.yaml
 ```
 
-Read it with any DNP3 master. With opendnp3's example master, or with opencap's own DNP3 driver pointed at it (host and
+Read it with any DNP3 master. With opendnp3's example master, or with OpenTag's own DNP3 driver pointed at it (host and
 port, `master_address` as one of `master_addresses`, `outstation_address` as the outstation's):
 
 ```json
@@ -263,7 +263,7 @@ should do an integrity poll).
 - `engine/north/dnp3/tests/session.rs`: every request and its answer without a socket, and the unsolicited state machine (enable, send, confirm, missed confirm and retry, refusals).
 - `engine/north/dnp3/tests/server.rs`: raw frames over a real socket, including a refusal for **every** function code, a
   check that the tag store was not touched, link addressing, events from the change bus, two masters, limits.
-- `engine/north/dnp3/tests/master.rs`: read by opencap's own DNP3 master driver, including an unsolicited response it enables and confirms.
+- `engine/north/dnp3/tests/master.rs`: read by OpenTag's own DNP3 master driver, including an unsolicited response it enables and confirms.
 - `engine/north/dnp3/tests/opendnp3_master.rs`: read by **opendnp3 3.1.2 as the master**, built from source (CI job
   "dnp3 outstation against opendnp3"): integrity and event polls, ranges and variations, quality, a long response in
   fragments, every control refused with NOT_SUPPORTED, opendnp3's own start-up with the unsolicited requests refused.

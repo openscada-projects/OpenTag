@@ -22,4 +22,4 @@ Control:  opencap-engine.exe service start | stop | status      (or services.msc
 Remove:   uninstall-service.cmd   (the data in %ProgramData%\opencap stays)
 
 Documentation: docs/install.md and docs/deployment.md in the repository,
-https://github.com/openscada-projects/opencap
+https://github.com/openscada-projects/OpenTag

@@ -7,7 +7,7 @@
 *The SNMP device with live values in the web UI.*
 
 ![Browsing a SNMP device](../../assets/drivers/snmp-browse.png)
-*Browse tags: tick what you want and opencap writes the tag list for you.*
+*Browse tags: tick what you want and OpenTag writes the tag list for you.*
 
 
 Driver `snmp`: a read-only SNMP manager for network devices and anything else that has an SNMP agent
@@ -16,13 +16,13 @@ read the object after one with GETNEXT, and lists an agent's tree by walking it 
 from what the agent has. SNMP versions 1, 2c and 3 are supported.
 
 !!! warning "Field-untested"
-    The driver is tested against opencap's own simulator and against net-snmp's `snmpd`, an independent
+    The driver is tested against OpenTag's own simulator and against net-snmp's `snmpd`, an independent
     agent (v1, v2c and v3). It has not yet been checked against a real device. Compare one `read` with a
     value you know before relying on the numbers.
 
-opencap never writes an SNMP object: it sends GET, GETNEXT and GETBULK and nothing else. `SET` is not
+OpenTag never writes an SNMP object: it sends GET, GETNEXT and GETBULK and nothing else. `SET` is not
 available (a test fails if the driver's source names it). Traps and informs can be received, if you ask for it
-(see [Traps and informs](#traps-and-informs)); the one thing opencap sends for them is the acknowledgement of an
+(see [Traps and informs](#traps-and-informs)); the one thing OpenTag sends for them is the acknowledgement of an
 inform, which the protocol requires.
 
 ## A device
@@ -85,7 +85,7 @@ Two addresses belong to the notification listener and are not OIDs: `trap.last_o
 | TruthValue (INTEGER 1 or 2) | `bool`: 1 is true, 0 and 2 are false |
 | Opaque float and double | `float32`, `float64` |
 
-TimeTicks are hundredths of a second. Counters wrap; opencap reads the value and does not compute rates
+TimeTicks are hundredths of a second. Counters wrap; OpenTag reads the value and does not compute rates
 (use a derived tag).
 
 A noSuchObject, noSuchInstance or endOfMibView answer makes that tag alone `bad_config`; no answer at all
@@ -136,7 +136,7 @@ socket (a late answer to the old request is not mistaken for the next one).
 
 ## Traps and informs
 
-With `"traps": true` opencap also **listens** for the notifications an agent sends on its own: SNMPv1 traps, SNMPv2c
+With `"traps": true` OpenTag also **listens** for the notifications an agent sends on its own: SNMPv1 traps, SNMPv2c
 traps and informs. The tags stay polled as before; a notification only brings a value **earlier** than the next scan.
 Without `traps` nothing changes and no socket is opened.
 
@@ -146,15 +146,15 @@ Without `traps` nothing changes and no socket is opened.
 
 **What goes where.** A variable binding of a notification whose OID is the OID of one of the device's tags goes to that
 tag at once, decoded exactly as a GET reply would be (the same type conversion and the same quality, so a value that does
-not fit the tag's type is `bad_decode`). Its time stamp is the time opencap **received** the notification: a trap carries
+not fit the tag's type is `bad_decode`). Its time stamp is the time OpenTag **received** the notification: a trap carries
 `sysUpTime`, the agent's own clock in ticks since it started, which says nothing about the time of day, and no other time.
 A binding that no tag reads is counted and dropped. A v1 trap is first translated to the v2 form (RFC 3584): its
 `snmpTrapOID.0` is `snmpTraps.N` for the six generic traps and `enterprise.0.specific` for an enterprise-specific one, so a
 tag with address `1.3.6.1.6.3.1.1.4.1.0` (type `string`) shows what the last notification was.
 
 **Two special tags** need no OID: address `trap.last_oid` (type `string`, `snmpTrapOID.0` of the last notification from the
-device) and `trap.count` (an integer type, the notifications received from this device since opencap started listening for it;
-it restarts at 0 when opencap does). They are read-only like every tag, are delivered by the listener and never read from the
+device) and `trap.count` (an integer type, the notifications received from this device since OpenTag started listening for it;
+it restarts at 0 when OpenTag does). They are read-only like every tag, are delivered by the listener and never read from the
 agent, and are refused with a message when `traps` is off.
 
 **Informs** are acknowledged with a Response PDU, as RFC 3416 requires, once the notification has passed every check below.
@@ -172,13 +172,13 @@ whose community matches gets the notification.
   run as root. To use 162, either give the engine the capability (`setcap cap_net_bind_service=+ep` on the binary, or
   `AmbientCapabilities=CAP_NET_BIND_SERVICE` in its systemd unit) and set `trap_port` to 162, or leave 1162 and redirect
   162 to it (`nft add rule inet nat prerouting udp dport 162 redirect to :1162`), or in a container publish `162:1162/udp`.
-  Then point the agent's trap sink at the opencap host and that port: for net-snmp `trap2sink HOST:1162 COMMUNITY` (or
+  Then point the agent's trap sink at the OpenTag host and that port: for net-snmp `trap2sink HOST:1162 COMMUNITY` (or
   `informsink`) in `snmpd.conf`, on a switch the "SNMP trap host" with the UDP port, always with the community named by
   `trap_community_env`.
 - **Address.** `trap_bind` is by default the local address the operating system uses to reach the agent (not every
   interface). If the agent sends to another address of the host, set `trap_bind` to it, or to `0.0.0.0` for every
   interface. The address is in the log (`snmp.notifications`).
-- **Firewall.** Allow UDP to the port from the agents' addresses only; opencap checks the source address too, but a
+- **Firewall.** Allow UDP to the port from the agents' addresses only; OpenTag checks the source address too, but a
   source address can be forged, and the community is sent in clear text.
 - **Community.** The notification's community must equal `trap_community_env`'s variable, else `community_env`'s, else
   `public`. A different community, or none that matches the source address, is dropped.
@@ -202,7 +202,7 @@ notification is the newer value and replaces it.
 **Not supported:** SNMPv3 notifications (`traps` with `version` 3 is refused when the project is loaded, with the reason:
 receiving them needs the receiving side of the user-based security model, with the engine ids of informs, which this driver
 does not have), SNMP over TCP or TLS, forwarding or storing the notifications themselves, and a tag per notification type.
-Checked against opencap's simulator and against net-snmp's own `snmptrap` and `snmpinform`; not against a field device.
+Checked against OpenTag's simulator and against net-snmp's own `snmptrap` and `snmpinform`; not against a field device.
 
 ## Browsing and generating tags
 

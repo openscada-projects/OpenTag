@@ -14,8 +14,8 @@ before planning a migration; the matrix lists the minimum version as *to verify*
 
 ## OPC DA (older V7 installations)
 
-WinCC's classic OPC channel reads an OPC DA server. opencap has no DA server yet: see
-[RFC 0004](https://github.com/openscada-projects/opencap/blob/main/docs/rfc/0004-opc-da-bridge.md). Move such a project to the OPC UA channel, or keep KEPServerEX until the bridge
+WinCC's classic OPC channel reads an OPC DA server. OpenTag has no DA server yet: see
+[RFC 0004](https://github.com/openscada-projects/OpenTag/blob/main/docs/rfc/0004-opc-da-bridge.md). Move such a project to the OPC UA channel, or keep KEPServerEX until the bridge
 exists.
 
 ## Notes

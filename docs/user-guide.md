@@ -1,10 +1,10 @@
-# How to use opencap
+# How to use OpenTag
 
 This page takes you from an unpacked download to live PLC data on an MQTT broker. It is written for a first-time user.
 
-## 1. What opencap is
+## 1. What OpenTag is
 
-opencap is an open-source industrial data collector. It polls PLCs (programmable logic controllers) over their industrial protocols, publishes the values as JSON to an MQTT broker, and keeps them in a local SQLite outbox while the broker is unreachable, so nothing is lost in a short outage. opencap reads from PLCs; it never writes a value to one.
+OpenTag is an open-source industrial data collector. It polls PLCs (programmable logic controllers) over their industrial protocols, publishes the values as JSON to an MQTT broker, and keeps them in a local SQLite outbox while the broker is unreachable, so nothing is lost in a short outage. OpenTag reads from PLCs; it never writes a value to one.
 
 **Status: early release.** This is version 1.0.1. Try it on a test bench first: some drivers have not yet been checked against real equipment, and secure OPC UA is untested.
 
@@ -104,7 +104,7 @@ Each device in `project.json` has a `driver` name, and each tag has an `address`
 | Omron CS1, CJ1, CJ2 | `omron_fins` | `D100` | FINS over UDP or TCP. |
 | BACnet/IP | `bacnet_ip` | `AI:1`, `AV:3.PV` | Building controllers. Browse lists the device's objects. |
 | SNMP agent | `snmp` | `sysUpTime.0`, `1.3.6.1.2.1.2.2.1.10.2` | Read-only SNMP v1, v2c, v3; community and passwords come from environment variables. Browse walks the agent. |
-| Beckhoff TwinCAT | `ads` | `MAIN.nCounter`, `0x4020:100`, `%MW50` | Read-only ADS over TCP 48898; the PLC needs a route for opencap's AMS NetId. Browse lists the PLC's symbols. |
+| Beckhoff TwinCAT | `ads` | `MAIN.nCounter`, `0x4020:100`, `%MW50` | Read-only ADS over TCP 48898; the PLC needs a route for OpenTag's AMS NetId. Browse lists the PLC's symbols. |
 | EtherNet/IP device (drive, I/O block) | `enip` | `asm:100+2`, `attr:0x01/1/7`, `asm:100+12.3` | Read-only CIP explicit messaging over TCP 44818: assembly data and attributes by byte offset and bit. Not for Logix (use `ab_logix`). |
 | RTUs, substations (IEC 104) | `iec104` | `47.1001`, `47.1001.M_ME_NC_1`, `47.1003.SP` | Read-only controlling station over TCP 2404: the common address and the object address; browse lists what the station reports. Never sends a command. |
 | OPC UA server | `opcua_client` | `ns=2;s=Name` or `i=2259` | Polled reads of NodeIds. Security policy `None` is the tested path. |
@@ -274,7 +274,7 @@ If your broker needs a login, set `mqtt.username` in `node.yaml` and put the pas
 
 ## 4. What gets published to MQTT
 
-opencap publishes on these topics. `opencap` is the default topic prefix (`mqtt.topic_prefix`). Channel, device and instance names are lowercased, and any character outside `a-z 0-9 . _ -` becomes `_`, so `Plant A` becomes `plant_a`.
+OpenTag publishes on these topics. `opencap` is the default topic prefix (`mqtt.topic_prefix`). Channel, device and instance names are lowercased, and any character outside `a-z 0-9 . _ -` becomes `_`, so `Plant A` becomes `plant_a`.
 
 | Topic | Retained | Content |
 |---|---|---|
@@ -326,7 +326,7 @@ Two kinds of derived tag keep state over time:
 This test shows that data survives a broker outage. Run it with a device that is publishing.
 
 1. Start `run` with your config, and keep `mosquitto_sub -h 127.0.0.1 -t '#' -v` running.
-2. Stop the broker: `sudo systemctl stop mosquitto`. Wait 30 seconds. While the broker is down, opencap keeps the messages in its outbox, `data/saf.sqlite`.
+2. Stop the broker: `sudo systemctl stop mosquitto`. Wait 30 seconds. While the broker is down, OpenTag keeps the messages in its outbox, `data/saf.sqlite`.
 3. Start the broker again: `sudo systemctl start mosquitto`.
 4. The messages from the gap arrive at the subscriber after the reconnect. Duplicates are possible with QoS 1.
 
@@ -335,7 +335,7 @@ To see the queue while the broker is down, open the **Data Logger** page, **Stat
 ![Store and forward table](assets/features/outbox-running.png)
 *The Store and forward table of the Data Logger page.*
 
- An admin can pause, resume or purge an outbox there. If the outbox cannot be written (a bad directory, a full disk), opencap keeps running, `/health` says `degraded`, and the table says why; see [Northbound: store-and-forward](northbound/index.md#store-and-forward). `./opencap-engine check` warns when the outbox is too small for a 24 hour outage.
+ An admin can pause, resume or purge an outbox there. If the outbox cannot be written (a bad directory, a full disk), OpenTag keeps running, `/health` says `degraded`, and the table says why; see [Northbound: store-and-forward](northbound/index.md#store-and-forward). `./opencap-engine check` warns when the outbox is too small for a 24 hour outage.
 
 ## 6. Troubleshooting
 
@@ -368,8 +368,8 @@ Read the output before you post it anywhere public.
 ## 8. Limits of this version
 
 - **Early release (1.0.1).** No driver has been validated on field equipment yet; the [roadmap](roadmap.md) lists each driver's status. S7, MELSEC, FINS, DNP3, BACnet/IP, SNMP, IEC 104, ADS and OPC UA are simulator-tested only, so check them on a bench first.
-- **opencap reads, it does not write.** There is no way to write a value to a PLC. When writes arrive they will be off by default and every write will be recorded in an audit log.
-- **OPC UA client:** polled reads by default; subscriptions with `update_mode: subscribe`, tested against opencap's own server (policy `None`, and `Basic256Sha256` and the Aes policies with a user name) and against open62541, an independent server. Nothing is tested against a real PLC or a commercial server; secured sessions to your PLC are yours to try first on a test device.
+- **OpenTag reads, it does not write.** There is no way to write a value to a PLC. When writes arrive they will be off by default and every write will be recorded in an audit log.
+- **OPC UA client:** polled reads by default; subscriptions with `update_mode: subscribe`, tested against OpenTag's own server (policy `None`, and `Basic256Sha256` and the Aes policies with a user name) and against open62541, an independent server. Nothing is tested against a real PLC or a commercial server; secured sessions to your PLC are yours to try first on a test device.
 - **OPC UA server** (for SCADA clients) is off by default and read-only; see [OPC UA server](northbound/opcua-server/index.md).
 - **Serial lines:** give `modbus_rtu` and `ab_df1` devices `transport: tcp` (a serial-over-TCP gateway) or `transport: serial` (a local port) in their `params`. See [Serial lines](drivers/serial/index.md).
 - **Web UI:** you can add, edit and delete channels, devices and tags. A device's publish settings are part of the device. The project file is described in [Configuration](configuration/index.md).

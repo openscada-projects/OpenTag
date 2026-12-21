@@ -344,7 +344,7 @@ carries a hand-written expectation, and `tests/unit/test_fins_sim.py` checks tha
 files equal it.
 
 - `input`: `{"address", "dtype"?, "model"?}`.
-  - `dtype` is an opencap name, plus `bcd16`/`bcd32` for KEPServerEX BCD/LBCD. Without it, the
+  - `dtype` is an OpenTag name, plus `bcd16`/`bcd32` for KEPServerEX BCD/LBCD. Without it, the
     address's KEPServerEX default type applies.
   - `model` is `CS1`, `CJ1` or `CJ2` (default `CJ1`).
 - `expected` for an accepted address:

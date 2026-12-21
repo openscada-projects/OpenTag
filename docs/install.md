@@ -1,6 +1,6 @@
 # Install and run
 
-opencap is one program, `opencap-engine`. It needs:
+OpenTag is one program, `opencap-engine`. It needs:
 
 - **a config directory** with `project.json` and `node.yaml` ([Configuration](configuration/index.md));
   `opencap-engine init --config <dir>` writes a new one;
@@ -54,7 +54,7 @@ journalctl -u opencapd -f -o cat
 An upgrade keeps your config and secrets and restarts a running service. `apt remove` /
 `dnf remove` keep `/etc/opencap`, `/var/lib/opencap` (the outbox holds messages the broker has not
 acknowledged) and the user; `apt purge` deletes them. CI installs, upgrades, removes and purges both
-packages on every change to `deploy/linux/` ([linux-packages.yml](https://github.com/openscada-projects/opencap/blob/main/.github/workflows/linux-packages.yml));
+packages on every change to `deploy/linux/` ([linux-packages.yml](https://github.com/openscada-projects/OpenTag/blob/main/.github/workflows/linux-packages.yml));
 amd64 only so far, and neither package is signed.
 
 ## Linux: tarball

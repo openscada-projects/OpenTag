@@ -4,7 +4,7 @@
 *The `_System` node of the project tree lists every system tag with its value and quality.*
 
 
-Besides your own tags, opencap serves diagnostic values about itself, its channels and its devices. They appear in the web
+Besides your own tags, OpenTag serves diagnostic values about itself, its channels and its devices. They appear in the web
 UI under `_System`, in `GET /api/v1/system/tags` (and in a device's values with `?include_system=true`), in the OPC UA
 server next to the device's tags, and in the MQTT payload when a device sets `publish.include_system_tags: true`.
 Names starting with `_System` and `_Statistics` are reserved: a channel may not be called `_System`, and a device may not be
@@ -47,5 +47,5 @@ called `_System` or `_Statistics`.
 | `_AutoDemotionEnabled`, `_AutoDemotedFailureCount`, `_AutoDemotionIntervalMS` | demotion settings |
 | `_Statistics._SuccessfulReads`, `_FailedReads`, `_RequestsOk`, `_Timeouts`, `_ConnErrors`, `_BadConfig`, `_OtherErrors` | read counters |
 
-Counters named like KEPServerEX's (`_SuccessfulReads`, `_FailedReads`) are 32-bit and wrap; opencap's own counters are 64-bit.
+Counters named like KEPServerEX's (`_SuccessfulReads`, `_FailedReads`) are 32-bit and wrap; OpenTag's own counters are 64-bit.
 The same numbers are in `/metrics` and `/health` ([API reference](api/index.md)).

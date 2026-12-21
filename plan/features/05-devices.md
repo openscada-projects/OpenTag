@@ -14,7 +14,7 @@ serial devices; automatic tag database generation; the device time zone and cloc
 synchronisation; timeouts, attempts and an inter-request delay; and media-level redundancy as a
 plug-in (manual p. 86–95).
 
-## opencap today
+## OpenTag today
 - **Model:** `Device` in `src/opencap/config/models.py`: `id` = `<channel>/<device>`, `channel`,
   `name`, `driver`, `host`, `port`, `params` (station, unit id, CIP path, …, see
   `docs/driver_params.md`), `scan_ms` (1000), `min_scan_ms` (1000), `timeout_ms` (3000), `retries` (2),
@@ -88,7 +88,7 @@ plug-in (manual p. 86–95).
   - Driver `simulator` per #12 (ramp, sine, random, square, constant, memory registers, fault
     switches), read-only by construction.
   - Beyond #12: a device can be moved to the simulator for a test bench by an override (`driver:
-    simulator`, `params`), and `opencap check` warns when any device in the project uses `simulator`.
+    simulator`, `params`), and `OpenTag check` warns when any device in the project uses `simulator`.
 - **Acceptance:** #12's unit tests with a fake clock and its 50-device integration test; UI smoke
   test showing every quality.
 
@@ -273,7 +273,7 @@ plug-in (manual p. 86–95).
 ## Open questions
 - Import devices with data collection off as `enabled: false` (visible, editable) instead of
   excluding them (DEV-03)?
-- When KEPServerEX demotion is off, should opencap keep demotion on with defaults (today) or turn it
+- When KEPServerEX demotion is off, should OpenTag keep demotion on with defaults (today) or turn it
   off (DEV-10)? Demotion protects the other devices on a channel (D-015 known limit).
 - Should the config validator enforce KEPServerEX ranges (scan, timeout, demotion) or only warn?
 - For KEPServerEX "respect client rate" devices, keep using tag rates floored by `min_scan_ms` until

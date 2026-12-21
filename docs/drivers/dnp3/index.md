@@ -10,7 +10,7 @@
 A read-only **DNP3 master over TCP** (IEEE 1815), for RTUs, IEDs, relays and meters. It does what
 KEPServerEX's "DNP3 Client" driver does for reading.
 
-> **Field-untested.** Proven against opencap's simulated outstation and against opendnp3 3.1.2, not yet
+> **Field-untested.** Proven against OpenTag's simulated outstation and against opendnp3 3.1.2, not yet
 > against a real outstation. See [Check on site](#check-on-site).
 
 ```json
@@ -94,7 +94,7 @@ set), and the restart bit is never cleared.
 
 | key | type | default | meaning |
 |---|---|---|---|
-| `master_address` | int 0-65519 | 3 | data link address of opencap |
+| `master_address` | int 0-65519 | 3 | data link address of OpenTag |
 | `outstation_address` | int 0-65519 | 4 | data link address of the outstation |
 | `integrity_interval_s` | int | 3600 | seconds between integrity polls; 0: only at connect, restart and overflow |
 | `class1_events`, `class2_events`, `class3_events` | bool | true | the classes an event poll asks for; none: every scan reads class 0 (static data) instead |
@@ -154,7 +154,7 @@ The types of D-470: `int8` and `uint8` are integer types like the others (a valu
 
 ## Quality and time
 
-| outstation flags | opencap quality |
+| outstation flags | OpenTag quality |
 |---|---|
 | `COMM_LOST` | `bad_comm` |
 | `RESTART` (not updated since the outstation restarted), or not `ONLINE` | `stale` |
@@ -166,7 +166,7 @@ The types of D-470: `int8` and `uint8` are integer types like the others (a valu
 Static data is stamped with the time the reply arrived. An event is stamped with the **outstation's time**,
 unless `device_time` is `never`, or it is `auto` and the outstation reports NEED_TIME (IIN1.4) or marks its
 common time of occurrence unsynchronised: then the arrival time is used (counted as `device_time_rejected`).
-opencap does not set outstation clocks, so check them. A tag with an old event time does not go `stale` while
+OpenTag does not set outstation clocks, so check them. A tag with an old event time does not go `stale` while
 polls succeed: freshness is counted from the last successful read.
 
 ## Browse and generate tags
@@ -199,7 +199,7 @@ excluded.
 - One TCP connection per device. A gateway that serves several outstations behind one port and accepts one
   connection only cannot be read yet.
 - No octet strings, device attributes, data sets, files or time-and-interval objects.
-- The **DNP3 outstation** (serving opencap tags to a utility SCADA) is a separate north plugin, see
+- The **DNP3 outstation** (serving OpenTag tags to a utility SCADA) is a separate north plugin, see
   [DNP3 outstation](../../northbound/dnp3-outstation.md). Its codec is the same crate as this driver's.
 
 ## Test coverage

@@ -7,7 +7,7 @@
 Log groups of items, logged on a static interval or on data change with a deadband, into a database table through ODBC
 in a narrow or wide format, with the server's tags mapped to columns.
 
-## opencap
+## OpenTag
 Log groups in the project writing to destinations the node names: CSV files, SQLite, PostgreSQL or any ODBC data source,
 through a store-and-forward outbox. Read-only toward PLCs.
 

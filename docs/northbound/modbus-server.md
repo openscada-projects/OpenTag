@@ -1,6 +1,6 @@
 # Modbus TCP server
 
-opencap can serve its tags as a **Modbus TCP slave**, so a SCADA, HMI or PLC that speaks Modbus can read them. It is
+OpenTag can serve its tags as a **Modbus TCP slave**, so a SCADA, HMI or PLC that speaks Modbus can read them. It is
 **read-only**: reads (01, 02, 03, 04) are answered from the tag store, and every other function code, the writes 05, 06, 15,
 16, 22 and 23 included, is answered with exception 01 (illegal function). A client cannot reach a PLC through it (ADR-0008).
 

@@ -15,7 +15,7 @@ pending requests) when diagnostics are on; **modem tags** for dial-up channels; 
 **communication serialization tags** for channels in a virtual network (manual p. 109–138).
 Store-and-forward tags are in plan 11; diagnostics capture and the event log are in plan 12.
 
-## opencap today
+## OpenTag today
 - **CSV:** none yet. KEPServerEX-compatible tag CSV import/export is issue #10 (M1): `read_kep_csv` /
   `write_kep_csv` in `src/opencap/config/kep_csv.py`, `opencap tags export|import`.
 - **Health and counters exist, as API and metrics, not as tags:** device state `ok|offline|demoted`,
@@ -92,7 +92,7 @@ Store-and-forward tags are in plan 11; diagnostics capture and the event log are
   two/four-digit year, hour, 24 h hour, minute, second, PM flag).
 - **Decision:** Adapt — keep the KEPServerEX names (`_ProductName`, `_ProductVersion`, `_ProjectName`,
   `_ProjectTitle`, `_DateTime`, `_DateTimeLocal`, `_Date`, `_Time` and the `_Date_*`/`_Time_*` parts)
-  next to opencap's own (`_Version`, `_Instance`, `_StartTime`, `_ProjectRevision`, #22).
+  next to OpenTag's own (`_Version`, `_Instance`, `_StartTime`, `_ProjectRevision`, #22).
   `_FullProjectName` is not offered (it would expose host paths).
 - **Status:** Planned (#22)
 - **Requirements:**
@@ -119,7 +119,7 @@ Store-and-forward tags are in plan 11; diagnostics capture and the event log are
 
 ### SYS-06 Licensing tags (manual p. 113–115)
 - **What:** Lists of licensed, time-limited and expired features, and a legacy demo flag.
-- **Decision:** Out of scope — opencap has no licensing or activation (01 "Out of scope").
+- **Decision:** Out of scope — OpenTag has no licensing or activation (01 "Out of scope").
 - **Status:** Out of scope
 
 ### SYS-07 Channel-level system tags (manual p. 115–123)
@@ -130,7 +130,7 @@ Store-and-forward tags are in plan 11; diagnostics capture and the event log are
 - **Decision:** Adapt — read-only mirrors of the effective config under the KEPServerEX names
   (`_Description`, `_SharedConnection`, `_BaudRate`, `_DataBits`, `_Parity`, `_StopBits`, `_ComId`,
   `_FloatHandlingType`, `_InterDeviceDelayMS`, `_EncapsulationPort`, `_EncapsulationProtocol`) where the
-  setting exists in opencap; `_AvailableNetworkAdapters` and `_NetworkAdapter` are not offered (host
+  setting exists in OpenTag; `_AvailableNetworkAdapters` and `_NetworkAdapter` are not offered (host
   details); write duty cycle is out (CH-15 in plan 04).
 - **Status:** Planned (#22)
 - **Requirements:**
@@ -145,7 +145,7 @@ Store-and-forward tags are in plan 11; diagnostics capture and the event log are
   enabled, request timeout and attempts, connect timeout, inter-request delay, demotion settings,
   encapsulation IP/port/protocol).
 - **Decision:** Adapt — status tags with the KEPServerEX names and meaning, computed from device
-  health; settings as read-only mirrors (#22 adds opencap's `_State`, `_LastError`, `_LastGood`,
+  health; settings as read-only mirrors (#22 adds OpenTag's `_State`, `_LastError`, `_LastGood`,
   `_CycleMs`, `_Overruns`).
 - **Status:** Planned (#22)
 - **Requirements:**
@@ -156,7 +156,7 @@ Store-and-forward tags are in plan 11; diagnostics capture and the event log are
     `timeout_ms`), `_RequestAttempts` (= `retries` + 1, KEPServerEX counting), `_ConnectTimeout`,
     `_InterRequestDelay`, `_AutoDemotionEnabled` (`demote_after` > 0), `_AutoDemotedFailureCount` (=
     `demote_after`), `_AutoDemotionIntervalMS` (= `demote_for_ms`), `_ScanRateMs` (= `scan_ms`),
-    `_ScanMode` (opencap's mode name, a listed difference), `_Description` (DEV-02), `_Encapsulation*`
+    `_ScanMode` (OpenTag's mode name, a listed difference), `_Description` (DEV-02), `_Encapsulation*`
     for serial devices on `transport: tcp`.
   - `_Simulated` is true only for devices on the `simulator` driver (DEV-04).
   - Every value equals what `GET /api/v1/devices/{id}/status` and `/metrics` report at the same moment.
@@ -167,7 +167,7 @@ Store-and-forward tags are in plan 11; diagnostics capture and the event log are
 - **What:** Writing system tags to change a channel or device setting (line settings, device id,
   enable, timeouts, demotion, simulation), to trigger an action (demand poll, tag database creation,
   counter reset) or to change serialization settings.
-- **Decision:** Out of scope — every north interface is read-only (ADR-0008); opencap's own settings
+- **Decision:** Out of scope — every north interface is read-only (ADR-0008); OpenTag's own settings
   change only through the authenticated, audited API, and any write path needs RFC 0002 write safety
   (#19). Equivalents today: `PATCH /api/v1/devices/{id}` (enabled, host, timeouts, demotion, params),
   `POST /api/v1/devices/{id}/read-once` (demand poll), `opencap browse` (#11, tag generation).

@@ -7,7 +7,7 @@
 Conditions per tag (level limits, deviation, rate of change, digital), each with severity and message, grouped in areas;
 an event list that operators acknowledge; delivery to OPC AE clients.
 
-## opencap
+## OpenTag
 Conditions per tag in the project (`alarms`), a state machine with acknowledgement that survives restarts, the REST API,
 MQTT topics and an Alarms & Events page. Read-only toward PLCs: an acknowledgement is never written to a device. OPC AE
 is deferred (IF-05).

@@ -11,7 +11,7 @@ Status legend: **done** (on `main`), **flight** (an engineer PR is open or being
 Tiers order the work. Tier 1 is what the reference project (a real KEPServerEX export,
 never committed) uses; tier 2 is what most KEPServerEX installations use; tier 3 is on demand.
 
-| Tier | Protocol | KEPServerEX driver | opencap status |
+| Tier | Protocol | KEPServerEX driver | OpenTag status |
 |---|---|---|---|
 | 1 | Modbus TCP | Modbus TCP/IP Ethernet | done (Python) |
 | 1 | Modbus RTU/ASCII serial, RTU over TCP | Modbus Serial | done (Python, #62) |
@@ -82,7 +82,7 @@ in the Rust engine.
 ### FR-5 Alarms and events
 Limit (HiHi/Hi/Lo/LoLo), deviation, rate of change, digital/discrete conditions; severity,
 deadband, delay; states active/acknowledged/returned; acknowledge through the API (an
-opencap state change, not a PLC write); event history. Exposed through OPC UA Alarms &
+OpenTag state change, not a PLC write); event history. Exposed through OPC UA Alarms &
 Conditions and an MQTT alarm topic; OPC AE later through the Windows bridge.
 
 ### FR-6 Data logger and local historian
@@ -108,7 +108,7 @@ retention. Local historian: query API for trends in the UI.
 | DNP3 outstation | planned M5 |
 | IEC 60870-5-104 server | planned M5 |
 | OPC AE server (Windows) | planned after OPC DA |
-| SuiteLink, FastDDE, DDE, iFIX native interface | out: proprietary or obsolete; AVEVA and iFIX reach opencap through OPC UA or OPC DA (see [scada-compatibility.md](scada-compatibility.md)) |
+| SuiteLink, FastDDE, DDE, iFIX native interface | out: proprietary or obsolete; AVEVA and iFIX reach OpenTag through OPC UA or OPC DA (see [scada-compatibility.md](scada-compatibility.md)) |
 | ThingWorx native interface | out: proprietary PTC protocol; MQTT/REST instead |
 
 ### FR-9 Configuration

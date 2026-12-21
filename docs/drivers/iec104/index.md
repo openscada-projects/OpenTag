@@ -7,7 +7,7 @@
 *The IEC 60870-5-104 device with live values in the web UI.*
 
 ![Browsing a IEC 60870-5-104 device](../../assets/drivers/iec104-browse.png)
-*Browse tags: tick what you want and opencap writes the tag list for you.*
+*Browse tags: tick what you want and OpenTag writes the tag list for you.*
 
 
 Driver `iec104`: a read-only **controlling station** (client) for RTUs, substation gateways and protection relays that speak
@@ -16,12 +16,12 @@ information object the station reports, whether the station sends it spontaneous
 interrogation.
 
 !!! warning "Field-untested"
-    The driver is tested against opencap's own station simulator, against **lib60870-C 2.4.1** (a mature CS 104 server
+    The driver is tested against OpenTag's own station simulator, against **lib60870-C 2.4.1** (a mature CS 104 server
     written by someone else, run as a separate process in CI), and with frames captured from that server. **Nothing has
     run against a real RTU or relay.** Compare a value with the one the device shows before relying on the numbers. The
     KEPServerEX address syntax of the "IEC 60870-5-104 Client" driver has not been checked against a real export.
 
-opencap never controls anything. The only ASDUs it sends are the general interrogation (C_IC_NA_1), the counter
+OpenTag never controls anything. The only ASDUs it sends are the general interrogation (C_IC_NA_1), the counter
 interrogation (C_CI_NA_1, always with FRZ = 0: read, never freeze or reset) and the read command (C_RD_NA_1), besides the
 link frames STARTDT, STOPDT, TESTFR and the S frame that acknowledges. Single, double and regulating-step commands, set
 points, clock synchronisation, reset process and parameter commands cannot be built, and a test fails if the source names

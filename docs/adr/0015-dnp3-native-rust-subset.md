@@ -34,10 +34,10 @@
   the clearing of its own IIN1.7.
 - **Unsolicited responses are not built** (§2 of the spike asked for them behind a setting). ENABLE and DISABLE_UNSOLICITED
   are answered IIN2.0 and nothing is sent without a request; see D-544.
-- The test peers are opencap's own master driver and opendnp3 3.1.2 as a master (D-545).
+- The test peers are OpenTag's own master driver and opendnp3 3.1.2 as a master (D-545).
 
 ## Context
-opencap needs DNP3 twice:
+OpenTag needs DNP3 twice:
 
 - as a master driver (FR-1, KEPServerEX "DNP3 Client");
 - as an outstation northbound for utility SCADA.
@@ -75,7 +75,7 @@ A 385-line prototype master read static data, time-tagged events and flags from 
    - The Python harness simulator wraps dnp3py's application layer behind a link/transport front
      end of our own that carries the fault switches.
    - Decode vectors are captured from opendnp3.
-   - Step Function I/O `dnp3` is **not used in any role**, and its source is not read for opencap
+   - Step Function I/O `dnp3` is **not used in any role**, and its source is not read for OpenTag
      work.
 5. No GPL component is involved, so this needs no owner decision.
 

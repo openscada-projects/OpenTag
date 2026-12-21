@@ -15,7 +15,7 @@ device to organise the browse tree. The alias map gives short names to long `Cha
 paths, mainly for legacy and DDE-style clients, with an optional scan-rate override
 (manual p. 95–107). The event log (p. 107–108) is in plan 12.
 
-## opencap today
+## OpenTag today
 - **Model:** `Tag(name, address, dtype, scan_ms, scale, enabled, description)` and `Scale(type, raw_lo,
   raw_hi, eng_lo, eng_hi, clamp_lo, clamp_hi, negate, units)` in `src/opencap/config/models.py`; tag
   names are unique per device; groups are kept as dot-joined names (`Group.Sub.TAG`), flattened by the
@@ -67,7 +67,7 @@ paths, mainly for legacy and DDE-style clients, with an optional scan-rate overr
 ### TAG-03 Core data types (manual p. 97, 103)
 - **What:** The data type says how the device data is interpreted (one or two registers, signed or
   unsigned, float, string); "Default" lets the driver choose.
-- **Decision:** Adapt — opencap names (`int16`, `uint32`, `float32`, …); Default resolves to the
+- **Decision:** Adapt — OpenTag names (`int16`, `uint32`, `float32`, …); Default resolves to the
   device's default type at import; Char/Byte widen to 16 bits with a warning.
 - **Status:** Done
 - **Requirements:**
@@ -82,7 +82,7 @@ paths, mainly for legacy and DDE-style clients, with an optional scan-rate overr
 - **Status:** Done (D-470). `int8`, `uint8`, `bcd16`, `bcd32` and `date` are tag data types; each driver reads the
   ones its protocol has a form for and refuses the others when the tags are planned (the table is in
   `docs/drivers/index.md`). The Date of this page of the manual is an 8-byte OLE date on the wire of KEPServerEX's own
-  drivers; opencap's `date` is read from each protocol's own time type instead and is an instant in UTC.
+  drivers; OpenTag's `date` is read from each protocol's own time type instead and is an instant in UTC.
 - **Requirements:**
   - New `DType` values `int8`, `uint8`, `bcd16`, `bcd32`, `date` (additive schema change); decoders in
     each driver that supports them; invalid BCD nibbles → `bad_decode`.
@@ -174,7 +174,7 @@ paths, mainly for legacy and DDE-style clients, with an optional scan-rate overr
 ### TAG-12 Static (user-defined) tags (manual p. 104)
 - **What:** Tags defined in the server and browsable by clients; the usual way to configure data, and
   the only kind that can be scaled.
-- **Decision:** Adopt — every opencap tag is a static, configured tag.
+- **Decision:** Adopt — every OpenTag tag is a static, configured tag.
 - **Status:** Done
 - **Requirements:**
   - Every enabled tag appears in `GET /api/v1/devices/{id}/values` and in the MQTT payload (`Data`, or
@@ -257,8 +257,8 @@ paths, mainly for legacy and DDE-style clients, with an optional scan-rate overr
   aliases move from Defer to M3 with the OPC UA server.
 - Explicit groups (TAG-15): add a `group` field with a config migration, or keep dot-joined names and
   add group routes only? Answered by D-480: dot-joined names stay, group objects are added next to them, no migration.
-- Default per-tag rate: KEPServerEX uses 100 ms, opencap falls back to the device `scan_ms`
-  (1000 ms). Keep the opencap default?
+- Default per-tag rate: KEPServerEX uses 100 ms, OpenTag falls back to the device `scan_ms`
+  (1000 ms). Keep the OpenTag default?
 - ~~Should dynamic tags (TAG-13) exist at all, given they let any client add PLC load?~~ Yes, off by default (owner, 2026-12-17, D-593).
 
 ## Checklist rows

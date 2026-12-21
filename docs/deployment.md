@@ -1,6 +1,6 @@
-# Deploying opencap
+# Deploying OpenTag
 
-opencap is one long-running process: `opencap run`. It needs:
+OpenTag is one long-running process: `opencap run`. It needs:
 
 - **a config directory**: a project, `project.json` (channels, devices, tags, streams) and `node.yaml` (what
   differs per node). `opencap-engine init --config <dir>` writes both into an empty directory. The engine
@@ -14,12 +14,12 @@ opencap is one long-running process: `opencap run`. It needs:
   (`mqtt.password_env`, `api.token_env`). The template is
   [`deploy/opencap.env.example`](../deploy/opencap.env.example).
   **MQTT without its password:** if `mqtt.username` is set but the variable `mqtt.password_env` names is empty or unset, the broker would
-  refuse every connection, so opencap **queues nothing for MQTT** (the outbox stays empty instead of filling up) and logs
+  refuse every connection, so OpenTag **queues nothing for MQTT** (the outbox stays empty instead of filling up) and logs
   `mqtt_credentials_missing` once at start. Set the variable and restart. A broker with no `mqtt.username` (anonymous) is not affected.
 - **network access** to the PLCs, the MQTT broker and, if you use it, the admin API port.
 
-Pick one of the three ways below. Each restarts opencap when it fails, sends the JSON logs to
-the platform's log system, and stops it cleanly. On a clean stop opencap publishes `offline`
+Pick one of the three ways below. Each restarts OpenTag when it fails, sends the JSON logs to
+the platform's log system, and stops it cleanly. On a clean stop OpenTag publishes `offline`
 on its LWT topic and closes PLC connections.
 
 ## Docker
@@ -51,7 +51,7 @@ docker run -d --name opencap --restart unless-stopped \
 
 - **Admin API inside a container:** `api.bind: 127.0.0.1` (the default) is reachable only
   from inside the container. To publish the port, set `api.bind: 0.0.0.0` in `node.yaml`
-  **and** set `OPENCAP_API_TOKEN`. opencap refuses to bind a non-loopback address without a
+  **and** set `OPENCAP_API_TOKEN`. OpenTag refuses to bind a non-loopback address without a
   token. Publish the port only on the host's loopback or VPN address, as above.
 - **Editing the config in the web UI or the config API** needs a writable config mount owned
   by the container user: `sudo chown -R 10001:10001 config` and `-v "$PWD/config:/opencap/config"`
@@ -76,7 +76,7 @@ docker run -d --name opencap --restart unless-stopped \
   `opencap-engine`). The KEPServerEX importer (`import-kep`) is Python-only for now: run it where the
   Python tool is installed and mount the result.
 - **Reload** without a restart: `docker kill --signal HUP opencap`.
-- **Stop:** `docker stop` sends SIGTERM. opencap stops within a few seconds, well inside
+- **Stop:** `docker stop` sends SIGTERM. OpenTag stops within a few seconds, well inside
   Docker's default 10 s grace period.
 
 ## Linux: systemd
@@ -85,7 +85,7 @@ docker run -d --name opencap --restart unless-stopped \
 
 | Path | Content |
 |---|---|
-| `/opt/opencap/venv` | a virtualenv with opencap installed |
+| `/opt/opencap/venv` | a virtualenv with OpenTag installed |
 | `/etc/opencap/` | config files |
 | `/etc/opencap/opencap.env` | secrets (mode 0640, group `opencap`) |
 | `/var/lib/opencap/` | working directory; `data/saf.sqlite` lives here (`StateDirectory=`) |
@@ -93,7 +93,7 @@ docker run -d --name opencap --restart unless-stopped \
 ```bash
 sudo useradd --system --home-dir /var/lib/opencap --shell /usr/sbin/nologin opencap
 sudo python3.12 -m venv /opt/opencap/venv
-sudo /opt/opencap/venv/bin/pip install "opencap[modbus,ab,north] @ git+https://github.com/openscada-projects/opencap"
+sudo /opt/opencap/venv/bin/pip install "opencap[modbus,ab,north] @ git+https://github.com/openscada-projects/OpenTag"
 # sticky directory: opencap may replace its config files, never root's opencap.env
 sudo install -d -m 1775 -o root -g opencap /etc/opencap
 sudo install -m 0640 -o opencap -g opencap config/node.yaml config/project.json /etc/opencap/
@@ -120,7 +120,7 @@ sudo systemctl enable --now opencap
   serial drivers need the port: the comment at the end of the unit shows what to change.
 - **Config editing (web UI, config API):** the unit sets `ReadWritePaths=/etc/opencap`, and the
   commands above make the directory sticky (`1775`, `root:opencap`) with the config files owned
-  by `opencap`. opencap can then replace its config files atomically and keep `.bak` copies,
+  by `opencap`. OpenTag can then replace its config files atomically and keep `.bak` copies,
   but cannot replace or delete `opencap.env`, which stays root's. The audit log goes to
   `/var/lib/opencap/data/audit.jsonl`. For a read-only configuration, remove `ReadWritePaths=`
   from the unit and keep `/etc/opencap` and its files root-owned (`0755`/`0644`): the UI then
@@ -151,7 +151,7 @@ while ((Get-Date) -lt $deadline) {
 }
 ```
 
-A systemd unit that must start after opencap has its first values:
+A systemd unit that must start after OpenTag has its first values:
 
 ```ini
 [Service]
@@ -167,7 +167,7 @@ that is safe to paste into an issue: no addresses, host names or secrets. The sa
 
 ## Logs and log rotation
 
-opencap writes **one JSON object per line to stdout**: `timestamp` (ISO-8601 UTC), `level`
+OpenTag writes **one JSON object per line to stdout**: `timestamp` (ISO-8601 UTC), `level`
 (`debug`, `info`, `warning`, `error`), `event` and `instance`, plus fields. The Rust engine writes the same keys
 and spelling (D-107), so the filters below work on both. Every `warning` and `error` carries `reason`, a stable
 code (`timeout`, `refused`, `reset`, `address_rejected`, ...), next to the free-text `error`; `GET /devices/{id}`
@@ -257,5 +257,5 @@ each kind, before the cut-over:
   the web UI (`project.json.bak` is only the version before the last change), `node.yaml` the node's settings.
   `GET /api/v1/project?download=true` returns the same project over the API. A KEPServerEX re-import is a
   three-way merge into `project.json`: your edits win.
-- **Do not copy `saf.sqlite` while opencap runs** (SQLite WAL). Stop it first, or simply let
+- **Do not copy `saf.sqlite` while OpenTag runs** (SQLite WAL). Stop it first, or simply let
   it drain.

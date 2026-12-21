@@ -1,6 +1,6 @@
 # MQTT and payload
 
-opencap publishes one JSON message per device to an MQTT broker, plus retained status topics. Delivery is QoS 1 through a local outbox ([store-and-forward](#store-and-forward)). Broker settings are in [Configuration](../configuration/index.md#nodeyaml-this-node).
+OpenTag publishes one JSON message per device to an MQTT broker, plus retained status topics. Delivery is QoS 1 through a local outbox ([store-and-forward](#store-and-forward)). Broker settings are in [Configuration](../configuration/index.md#nodeyaml-this-node).
 
 | Topic | Retained | Content |
 |---|---|---|
@@ -30,7 +30,7 @@ becomes `_` (`Plant A` → `plant_a`).
 
 Every message is written to the outbox (`saf.path`, a SQLite file) first and deleted only after the broker's
 acknowledgement. If the broker is down, messages queue (up to `saf.max_bytes`; the oldest are dropped first, counted by
-`saf_dropped_total`) and are sent after the reconnect, oldest first. To test it, run opencap with a publishing device,
+`saf_dropped_total`) and are sent after the reconnect, oldest first. To test it, run OpenTag with a publishing device,
 stop the broker for 30 seconds, start it again, and watch the gap arrive.
 
 Every agent that sends data north has an outbox of its own, so one that is stuck never holds up another:
@@ -58,7 +58,7 @@ All of them need a restart.
 
 ### How fast it drains
 
-The outbox is drained in order, with a **sliding window**: opencap keeps up to `mqtt.max_inflight` QoS 1 messages sent
+The outbox is drained in order, with a **sliding window**: OpenTag keeps up to `mqtt.max_inflight` QoS 1 messages sent
 and not yet acknowledged (default 64, 1 to 1024) and sends the next one as soon as a slot frees up, without waiting for
 the rest of a batch. The broker's acknowledgements are matched to the rows in the order the messages were sent; a row is
 deleted only when it **and every row before it** has been acknowledged, so an acknowledgement that comes out of order
@@ -76,16 +76,16 @@ the next one starts again from the oldest row that was not deleted. Up to `max_i
 already received can therefore arrive a second time (QoS 1 is at least once); `mqtt_resent_total` counts the rows that
 were in flight when a session ended.
 
-opencap sets `TCP_NODELAY` on its connection to the broker, so its own small publishes are not held back by Nagle's
+OpenTag sets `TCP_NODELAY` on its connection to the broker, so its own small publishes are not held back by Nagle's
 algorithm while an earlier packet waits for the broker's delayed ACK. **Mosquitto** does not set it on its sockets by
 default: the last PUBACKs of a burst can then wait about 40 ms for the client's delayed ACK, which caps any client that
 waits for acknowledgements in windows to about 25 windows a second. Add `set_tcp_nodelay true` to `mosquitto.conf` (a
-global option; Mosquitto 2.0.18 accepts it) and that stall is gone for every client of the broker, opencap's or not.
+global option; Mosquitto 2.0.18 accepts it) and that stall is gone for every client of the broker, OpenTag's or not.
 
 ### When the outbox cannot be used
 
 If the outbox file cannot be opened (a directory that does not exist or is not writable, a corrupt file, a full disk),
-opencap does **not** stop. It keeps polling and serving the API, queues messages in memory (bounded by
+OpenTag does **not** stop. It keeps polling and serving the API, queues messages in memory (bounded by
 `saf.memory_max_messages`), tries again every 30 seconds, and moves them into the file, in order, when it opens. A
 corrupt file is moved aside (`<file>.corrupt-<time>`), never deleted. While it lasts, `/health` says `"status":
 "degraded"` with `saf_ok: false` and `saf_problem` (`unavailable` or `disk_low`), the event log has `saf.open_failed`
@@ -109,7 +109,7 @@ worst case). The running node's own figure is `outage_covered_s` in `GET /api/v1
 *A healthy outbox.*
 
 ![Store and forward degraded](../assets/features/outbox-degraded.png)
-*An outbox that cannot be written: opencap keeps running in memory and says why.*
+*An outbox that cannot be written: OpenTag keeps running in memory and says why.*
 
 
 - `GET /api/v1/outboxes` and `GET /api/v1/north/{agent}/outbox` (any token): `state` (`ok`, `paused`, `disk_low`,
@@ -147,7 +147,7 @@ has never had a good read publishes only its status topic.
 - **`subdevice_json`** (default): the message above.
 - **`iotgw_json`**: set `publish.format: iotgw_json` on a device for the [IoT Gateway JSON payload](payload-iotgw-json.md).
 - **Sparkplug B**: set `sparkplug.enabled: true` in `node.yaml` to publish an edge node (`group_id`, optional
-  `edge_node_id`, `primary_host_id`, and a `devices` map from opencap device id to Sparkplug device id; the default
+  `edge_node_id`, `primary_host_id`, and a `devices` map from OpenTag device id to Sparkplug device id; the default
   device id is `<channel>.<device>`). It uses its own connection to the same broker and its own outbox
   (`sparkplug.outbox`, else `<saf.dir>/sparkplug.sqlite`; `sparkplug.outbox_max_bytes`, 64 MiB by default). After an outage the held history is replayed after the births at
   `sparkplug.replay_rate` messages per second (0 to 100,000; 0 is unlimited; default 1000, a guess: use what your primary host can
@@ -156,7 +156,7 @@ has never had a good read publishes only its status topic.
 
 ## Servers for SCADA and HMI
 
-Besides MQTT, opencap serves its tag store to clients that connect to it. All of them are read-only (ADR-0008), off by default,
+Besides MQTT, OpenTag serves its tag store to clients that connect to it. All of them are read-only (ADR-0008), off by default,
 and run on the active node of a redundant pair.
 
 | Server | For | Page |

@@ -7,13 +7,13 @@ attribute** with the two read services of explicit messaging, Get_Attribute_Sing
 MicroLogix and PLC-5 use [`ab_pccc`](../ab-pccc/index.md).
 
 !!! warning "Field-untested"
-    The driver is tested against opencap's own simulator and against request frames built by a second encoder written from
+    The driver is tested against OpenTag's own simulator and against request frames built by a second encoder written from
     the specification (`tests/conformance/enip/make_vectors.py`). **No independent open-source EtherNet/IP stack was
     available to check against, and nothing has run against a real device.** The byte layout of a device's assemblies is in
     its manual or EDS file and is yours to get right: compare one `read` with a value you know before relying on the
     numbers.
 
-opencap never writes to a device: the codec can encode four requests, RegisterSession and UnregisterSession (the
+OpenTag never writes to a device: the codec can encode four requests, RegisterSession and UnregisterSession (the
 encapsulation session) and the CIP services Get_Attribute_Single (0x0E) and Get_Attributes_All (0x01) inside SendRRData.
 There is no Set_Attribute, no Reset, Start or Stop, no Multiple Service Packet (which can carry any service) and no
 connected messaging (Forward_Open), so **no I/O connection is opened and nothing cyclic is exchanged with the device**. A

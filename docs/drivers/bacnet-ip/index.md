@@ -7,7 +7,7 @@
 *The BACnet/IP device with live values in the web UI.*
 
 ![Browsing a BACnet/IP device](../../assets/drivers/bacnet-ip-browse.png)
-*Browse tags: tick what you want and opencap writes the tag list for you.*
+*Browse tags: tick what you want and OpenTag writes the tag list for you.*
 
 
 Driver `bacnet_ip`: a read-only client for BACnet/IP devices (building controllers, chillers, meters,
@@ -15,11 +15,11 @@ BACnet gateways). It reads analog, binary and multistate objects (and any other 
 changes of value (COV), and lists a device's objects so tags can be generated from them.
 
 !!! warning "Field-untested"
-    The driver is tested against opencap's own simulator and a second, independent BACnet stack. It has
+    The driver is tested against OpenTag's own simulator and a second, independent BACnet stack. It has
     not yet been checked against a real controller. Compare one `read` with a value you know before
     relying on the numbers.
 
-opencap never writes a BACnet property: it sends Who-Is, ReadProperty, ReadPropertyMultiple,
+OpenTag never writes a BACnet property: it sends Who-Is, ReadProperty, ReadPropertyMultiple,
 SubscribeCOV and a foreign device registration, and nothing else.
 
 ## A device
@@ -40,7 +40,7 @@ SubscribeCOV and a foreign device registration, and nothing else.
 ```
 
 `host` and `port` are the device's address (47808 is the standard BACnet port). `device_instance` is the
-number of its Device object; it is optional, and opencap checks it when you give it.
+number of its Device object; it is optional, and OpenTag checks it when you give it.
 
 ## Addresses
 
@@ -114,10 +114,10 @@ The ones you are most likely to need:
 
 - **A device behind a BACnet router** (an MS/TP trunk, another BACnet network): `host` is the router,
   `network` the network number, and `device_instance` or `mac` names the device.
-- **Another IP subnet behind a BBMD:** `bbmd` registers opencap as a foreign device. With
+- **Another IP subnet behind a BBMD:** `bbmd` registers OpenTag as a foreign device. With
   `"discover": true` the device is found with Who-Is through the BBMD, and `host` is not used.
 - **Finding a device by instance on the local subnet:** `"discover": true` with `host` set to the
-  subnet's broadcast address. opencap then listens on UDP 47808 (`port`), so nothing else on the machine
+  subnet's broadcast address. OpenTag then listens on UDP 47808 (`port`), so nothing else on the machine
   may hold it.
 - **Firewalls that expect port 47808:** `local_port: 47808`. Devices that name the same local port share
   one socket.
@@ -136,7 +136,7 @@ The ones you are most likely to need:
     under the channel's wire lock, between the scans of the device and never during one, so nothing of it
     overlaps a request of a scan on the socket.
   - The subscription is renewed at half `cov_lifetime`. The object is read anyway after `cov_poll`
-    seconds without news: an analog object changes smaller than its COV increment reach opencap this
+    seconds without news: an analog object changes smaller than its COV increment reach OpenTag this
     way, and a device that restarted and forgot the subscription is found by it (a binary or multistate
     object whose state differs from the last notification; an analog one is subscribed again at the next
     renewal, so after a restart its changes below the increment are the only ones that come late). The
@@ -186,6 +186,6 @@ channel are not converted (they are kept in the device's `source` for you to ent
 
 BACnet/IP over IPv4 only: no BACnet/SC, MS/TP (except through a router) or IPv6. Subscriptions ask for
 unconfirmed notifications (no switch for confirmed ones; a confirmed one a device sends is acknowledged), no
-COV increment is set by opencap (the object's own applies), no alarm and event services, no trend log reading,
-no segmented requests. Writing is not possible: the only frames opencap sends are the read, subscribe and
+COV increment is set by OpenTag (the object's own applies), no alarm and event services, no trend log reading,
+no segmented requests. Writing is not possible: the only frames OpenTag sends are the read, subscribe and
 Who-Is requests, a foreign device registration, SegmentACKs and the SimpleACK of a confirmed notification.

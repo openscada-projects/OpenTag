@@ -15,7 +15,7 @@ fill-rate example: bytes per stored update by data type, and offline time agains
 of `_ThingWorx` system tags shows datastore state, and three of them are writable controls. A
 separate Windows service provides the datastore to the components that need it (manual p. 232).
 
-## opencap today
+## OpenTag today
 - **Outbox-always** store-and-forward for the MQTT agent, in both engines (D-016, ADR-0011):
   every data and status message is written to a SQLite outbox (`saf.path`, default
   `data/saf.sqlite`; WAL, `synchronous=NORMAL`) before it is sent. The outbox drains in id order
@@ -145,7 +145,7 @@ separate Windows service provides the datastore to the components that need it (
 ### SAF-07 Ordered forwarding after a reconnect (manual p. 50, Active mode)
 - **What:** After a reconnect, stored updates go out in the order they arrived until the backlog
   is empty. Then data flows in real time again.
-- **Decision:** Adopt. This is opencap's only mode today (D-016).
+- **Decision:** Adopt. This is OpenTag's only mode today (D-016).
 - **Status:** Done
 - **Requirements:** The backlog drains strictly in id order, and messages that arrive during the
   drain queue behind it.
@@ -212,7 +212,7 @@ separate Windows service provides the datastore to the components that need it (
 - **What:** The manual's fill-rate example works out bytes per stored update by data type, adds
   them up over the project's tags and scan rates, and turns the result into offline minutes
   before data is lost.
-- **Decision:** Adapt: opencap stores whole device messages, not single property updates. The
+- **Decision:** Adapt: OpenTag stores whole device messages, not single property updates. The
   estimate is therefore messages per second × bytes per message, against `saf.max_bytes` (04
   §4.1). `opencap check` computes it, so nobody has to do the arithmetic by hand.
 - **Status:** Done (PR #402, Rust engine)
@@ -280,7 +280,7 @@ separate Windows service provides the datastore to the components that need it (
 ### SAF-16 Store-and-forward controls (manual p. 53–55)
 - **What:** Three writable tags control the store: `_StoreAndForwardEnabled` switches it on or
   off, `_DeleteStoredData` purges it, and `_ForwardMode` sets the forward mode.
-- **Decision:** Adapt: these change opencap's own state, not a PLC. They are therefore allowed,
+- **Decision:** Adapt: these change OpenTag's own state, not a PLC. They are therefore allowed,
   but as authenticated, audited admin API actions, never as writable tags: north servers stay
   read-only (ADR-0008). The enable/disable switch is not offered (SAF-01).
 - **Status:** Done (PR #402, Rust engine)
@@ -347,7 +347,7 @@ separate Windows service provides the datastore to the components that need it (
   message may be deleted beyond the configured cap when the disk is full, so new messages would be
   lost instead. One rule should be picked. **Answered (D-404):** both, as `saf.disk_policy`
   (`drop_oldest` default, `refuse`).
-- **Drop policy:** opencap drops the oldest data when full, and KEPServerEX drops the newest.
+- **Drop policy:** OpenTag drops the oldest data when full, and KEPServerEX drops the newest.
   Should `saf.full_policy: drop_oldest | drop_newest` be offered per agent, for consumers that
   need the oldest data (e.g. billing)?
 - **Outbox unavailable (SAF-04):** is a degraded mode with a memory queue right, or should the

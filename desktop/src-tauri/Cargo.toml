@@ -5,7 +5,7 @@ description = "opencap desktop: connection profiles and the engine's web UI in a
 edition = "2021"
 rust-version = "1.85"
 license = "Apache-2.0"
-repository = "https://github.com/openscada-projects/opencap"
+repository = "https://github.com/openscada-projects/OpenTag"
 authors = ["opencap contributors"]
 publish = false
 

@@ -1,4 +1,4 @@
-# opencap Rust engine (`engine/`)
+# OpenTag Rust engine (`engine/`)
 
 The production engine in Rust ([ADR-0002](../docs/adr/0002-rust-engine-python-reference.md)),
 designed in [RFC 0001](../docs/rfc/0001-rust-engine.md). It reads the **same config

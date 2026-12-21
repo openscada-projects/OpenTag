@@ -9,7 +9,7 @@
 (function () {
   "use strict";
   var REFRESH_MS = 2000;
-  var DOCS = "https://openscada-projects.github.io/opencap/northbound/";
+  var DOCS = "https://openscada-projects.github.io/OpenTag/northbound/";
   // the servers in the order of the page: id (the plugin kind and the route), documentation page
   var SERVERS = [
     { id: "modbus", doc: "modbus-server/" },

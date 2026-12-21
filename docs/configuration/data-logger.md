@@ -1,6 +1,6 @@
 # Data logger (SQL and CSV)
 
-opencap can log tag values to **CSV files**, a **SQLite** file, **PostgreSQL** or any database with an **ODBC** driver (SQL
+OpenTag can log tag values to **CSV files**, a **SQLite** file, **PostgreSQL** or any database with an **ODBC** driver (SQL
 Server, MySQL, Oracle, ...), on an interval, on change or when a condition on tags holds, and only while a start condition
 holds if you say so. It is the counterpart of the KEPServerEX DataLogger plug-in.
 
@@ -67,7 +67,7 @@ Then reload.
 
 A table is created when it is missing (`"create_table": false` to require an existing one). A database user needs
 `SELECT`, `INSERT` and `UPDATE` on the logger's own table `opencap_logger_state`, `INSERT` on the logged tables, and
-`CREATE` if opencap should make them.
+`CREATE` if OpenTag should make them.
 
 Example query on a narrow table:
 

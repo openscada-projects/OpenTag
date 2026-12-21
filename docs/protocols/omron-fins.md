@@ -1,12 +1,12 @@
 # Omron FINS protocol notes (CS/CJ series, FINS/UDP and FINS/TCP)
 
-These notes cover the read subset opencap's FINS driver needs
-([#54](https://github.com/openscada-projects/opencap/issues/54), Rust-first per ADR-0002). They are
+These notes cover the read subset OpenTag's FINS driver needs
+([#54](https://github.com/openscada-projects/OpenTag/issues/54), Rust-first per ADR-0002). They are
 also what the test simulator `tests/helpers/fins_sim.py` implements
-([#13](https://github.com/openscada-projects/opencap/issues/13)). The address vectors are in
+([#13](https://github.com/openscada-projects/OpenTag/issues/13)). The address vectors are in
 [`tests/conformance/omron_fins/`](../../tests/conformance/omron_fins/).
 
-opencap is read-only (ADR-0008). The driver frames only three commands: MEMORY AREA READ (0101),
+OpenTag is read-only (ADR-0008). The driver frames only three commands: MEMORY AREA READ (0101),
 MULTIPLE MEMORY AREA READ (0104) and CPU UNIT DATA READ (0501). It never frames a write, fill,
 transfer, run/stop, clock, access-right or forced set/reset command.
 
@@ -35,7 +35,7 @@ commissioned (ADR-0014 §5).
 | Addressing | the client picks its own source node (SA1); the unit maps nodes to IP addresses | the unit assigns the client node during a handshake |
 | Retries | done by the client (the core); replies are matched by SID | TCP delivers; a request can still time out |
 | Max FINS frame | 12 to 2,012 bytes (header + command + data) [W421 7-2] | the same FINS frame, carried in the TCP payload |
-| KEPServerEX | **supported** (UDP only) [PTC p.4] | **not supported**: opencap adds it in #54 |
+| KEPServerEX | **supported** (UDP only) [PTC p.4] | **not supported**: OpenTag adds it in #54 |
 
 ### 1.1 FINS header (10 bytes, every frame) [W342 3-3-3, W421 7-2]
 
@@ -202,7 +202,7 @@ the bit field `00`.
 
 C-mode (C200H and others) and CV-mode CPUs use different codes. For example, in CV mode CIO and
 AR words are `80`, timer PV is `81`, the EM banks are `90`–`97` and DR is `9C` [W342 5-2-2].
-KEPServerEX supports those CPUs as other models. opencap's first driver covers CS1, CJ1 and CJ2
+KEPServerEX supports those CPUs as other models. OpenTag's first driver covers CS1, CJ1 and CJ2
 and refuses any other model when the config is loaded.
 
 ### 3.1 Value encoding
@@ -305,7 +305,7 @@ accept that spelling.
 | `<address>[cols]`, `<address>[rows][cols]` | array (not Boolean or String) | |
 
 The data types are Boolean, Short, Word, Long, DWord, Float, BCD, LBCD and String. They map to
-opencap's `bool`, `int16`, `uint16`, `int32`, `uint32`, `float32`, `bcd16`, `bcd32` and `string`.
+OpenTag's `bool`, `int16`, `uint16`, `int32`, `uint32`, `float32`, `bcd16`, `bcd32` and `string`.
 KEPServerEX has no 64-bit types for this driver. A 32-bit type needs two words in range, so a
 DWord can start at D32766 but not at D32767. Leading zeros are accepted (`D00100` is `D100`).
 

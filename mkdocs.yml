@@ -6,13 +6,13 @@
 # documents stay in the repository but are kept out of the build by exclude_docs below.
 # Links to repository files outside docs/ go to GitHub (scripts/mkdocs_hooks.py).
 
-site_name: opencap
+site_name: OpenTag
 site_description: "Open-source industrial connectivity server: poll PLCs, publish to MQTT, serve OPC UA. Install, configure, run and troubleshoot."
-site_url: https://openscada-projects.github.io/opencap/
-repo_url: https://github.com/openscada-projects/opencap
-repo_name: openscada-projects/opencap
+site_url: https://openscada-projects.github.io/OpenTag/
+repo_url: https://github.com/openscada-projects/OpenTag
+repo_name: openscada-projects/OpenTag
 edit_uri: edit/main/docs/
-copyright: Copyright the opencap contributors. Apache License 2.0.
+copyright: Copyright the OpenTag contributors. Apache License 2.0.
 
 theme:
   name: material
