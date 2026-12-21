@@ -4,9 +4,9 @@
     "sparkplug": {
       "enabled": true,
       "group_id": "Plant A",
-      "edge_node_id": "opencap-1",
+      "edge_node_id": "opentag-1",
       "primary_host_id": "ignition-primary",
-      "client_id": "opencap-spb",
+      "client_id": "opentag-spb",
       "devices": {
         "Plant A/PLC1": "Line 1.PLC1",
         "Plant A/PLC2": "Line 2.PLC2"

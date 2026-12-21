@@ -5,11 +5,11 @@
 - Deciders: technical lead
 
 ## Amendments on acceptance (2026-12-03, D-320 to D-325)
-- Built: the codec crate (`engine/crates/opencap-dnp3`) and the master driver (`engine/drivers/dnp3`), after the
+- Built: the codec crate (`engine/crates/opentag-dnp3`) and the master driver (`engine/drivers/dnp3`), after the
   library check ADR-0018 asks for was repeated (D-320). The **outstation north plugin is a later step**.
 - §2: ENABLE_UNSOLICITED is sent only when the device setting `unsolicited` is on (default off). DISABLE is never sent.
 - §4: the Python test peers (yadnp3, dnp3py) and the Python simulator are not used: ADR-0018 ended new Python code.
-  The peers are a Rust outstation in `opencap-testkit` and opendnp3 3.1.2 built from source in CI (D-321). The
+  The peers are a Rust outstation in `opentag-testkit` and opendnp3 3.1.2 built from source in CI (D-321). The
   second, unrelated implementation is a recorded gap.
 
 ## Amendment (2026-12-10, D-495, D-496): events on the push path
@@ -29,7 +29,7 @@
 
 ## Amendment (2026-12-16, D-540 to D-545): the outstation is built
 - The outstation north plugin exists (`engine/north/dnp3`, [docs](../northbound/dnp3-outstation.md)), on the same codec crate
-  (`engine/crates/opencap-dnp3`, which gained the request parser and the response encoder). It is **read-only** as §2 says:
+  (`engine/crates/opentag-dnp3`, which gained the request parser and the response encoder). It is **read-only** as §2 says:
   controls are echoed with `NOT_SUPPORTED`, writes and the other functions are IIN2.0 or IIN2.1, the one write it accepts is
   the clearing of its own IIN1.7.
 - **Unsolicited responses are not built** (§2 of the spike asked for them behind a setting). ENABLE and DISABLE_UNSOLICITED

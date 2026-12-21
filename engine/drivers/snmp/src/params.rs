@@ -8,8 +8,8 @@
 
 use serde_json::{Map, Value as Json};
 
-use opencap_core::config::Device;
-use opencap_core::pyfmt::py_repr_json;
+use opentag_core::config::Device;
+use opentag_core::pyfmt::py_repr_json;
 
 use crate::names;
 

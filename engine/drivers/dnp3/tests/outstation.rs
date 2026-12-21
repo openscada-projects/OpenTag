@@ -7,12 +7,12 @@ use std::time::Duration;
 use chrono::{DateTime, TimeZone, Utc};
 use serde_json::{json, Value as Json};
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{BlockRef, BrowseRequest, Driver, DriverError, ReadResult};
-use opencap_core::value::{now_utc, Quality, TagValue, Value};
-use opencap_driver_dnp3::DnpDriver;
-use opencap_testkit::dnp3::{Type, COMM_LOST, ONLINE, OVER_RANGE, REMOTE_FORCED, RESTART};
-use opencap_testkit::Dnp3Outstation;
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{BlockRef, BrowseRequest, Driver, DriverError, ReadResult};
+use opentag_core::value::{now_utc, Quality, TagValue, Value};
+use opentag_driver_dnp3::DnpDriver;
+use opentag_testkit::dnp3::{Type, COMM_LOST, ONLINE, OVER_RANGE, REMOTE_FORCED, RESTART};
+use opentag_testkit::Dnp3Outstation;
 
 const T0_MS: u64 = 1_767_323_045_678; // 2026-01-02 03:04:05.678 UTC
 
@@ -586,9 +586,9 @@ async fn a_point_that_appears_later_leaves_bad_config() {
 /// D-470: 8-bit integers fit or are a decode error, a date reads only a point's time, BCD has no DNP3 form.
 #[test]
 fn the_dtypes_of_d470_are_read_or_refused_when_planning() {
-    use opencap_dnp3::response::PointValue;
-    use opencap_driver_dnp3::parse_address;
-    use opencap_driver_dnp3::station::convert;
+    use opentag_dnp3::response::PointValue;
+    use opentag_driver_dnp3::parse_address;
+    use opentag_driver_dnp3::station::convert;
     assert_eq!(convert(PointValue::Int(-128), DType::Int8), Some(Value::Int(-128)));
     assert_eq!(convert(PointValue::Int(255), DType::Uint8), Some(Value::Int(255)));
     assert_eq!(convert(PointValue::Int(128), DType::Int8), None);

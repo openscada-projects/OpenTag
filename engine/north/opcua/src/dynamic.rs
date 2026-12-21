@@ -3,7 +3,7 @@
 //! A client that reads or monitors `ns=2;s=Channel.Device.<address>[@type]`, a NodeId that is not in the address space, of a
 //! device whose `dynamic_tags.enabled` is on, gets a value: [`IndexedTags`](crate::translate::IndexedTags) asks
 //! [`DynamicNodes::ensure`] before it hands the request to the stack's node manager. `ensure` asks the engine to hold the
-//! address ([`opencap_core::dynamic::DynamicTags::acquire`]: the driver's planner is the validator, the device's cap is the
+//! address ([`opentag_core::dynamic::DynamicTags::acquire`]: the driver's planner is the validator, the device's cap is the
 //! bound) and puts a variable in the address space; the stack then finds the node and serves it as it serves any other.
 //!
 //! - **Not browsable.** The variable has no reference to a folder: `Browse` does not list it and `TranslateBrowsePaths` never
@@ -31,10 +31,10 @@ use opcua::server::{MonitoredItemHandle, SubscriptionCache};
 use opcua::types::{DataTypeId, NodeId, QualifiedName, StatusCode};
 use tracing::{info, warn};
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::dynamic::{slot_name, split_spec, DynamicTags, Refusal, SpecError, SLOT_PREFIX};
-use opencap_core::store::TagStoreReader;
-use opencap_core::value::{Quality, TagValue};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::dynamic::{slot_name, split_spec, DynamicTags, Refusal, SpecError, SLOT_PREFIX};
+use opentag_core::store::TagStoreReader;
+use opentag_core::value::{Quality, TagValue};
 
 use crate::manager::TagNodeManager;
 use crate::status::OpcUaStatus;

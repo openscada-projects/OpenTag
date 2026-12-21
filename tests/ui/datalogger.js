@@ -1,5 +1,5 @@
 // Browser test of the Data Logger page (docs/spec/data-logger.md), against a real engine with simulator devices only:
-//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/datalogger.js <opencap-engine binary> [screenshot-dir]
+//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/datalogger.js <opentag-engine binary> [screenshot-dir]
 // Log groups running and logging into a SQLite and a CSV destination, the table mapping of a narrow and a wide group, the
 // status of the destinations with the backlog of one that cannot be written to, the group editor (client refusal, the
 // engine's refusal, save, new wide group with its column names, delete), a viewer, and the pseudo language. Fails on any
@@ -33,7 +33,7 @@ function project() {
 }
 
 async function main() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencap-ui-logger-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opentag-ui-logger-"));
   fs.mkdirSync(path.join(dir, "cfg"));
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   fs.writeFileSync(path.join(dir, "blocker"), "a file where the directory of a database should be");

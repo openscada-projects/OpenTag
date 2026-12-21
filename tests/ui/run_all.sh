@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs every browser test of tests/ui against a real engine (D-416): the one place that lists them and says which simulator each needs.
 #
-#   tests/ui/run_all.sh <bin-dir> <out-dir>      # <bin-dir>: cargo's target/<profile> with opencap-engine and examples/*_sim
+#   tests/ui/run_all.sh <bin-dir> <out-dir>      # <bin-dir>: cargo's target/<profile> with opentag-engine and examples/*_sim
 #
 # Each test starts its own engine (and simulator) on free ports, runs once in English and once in the pseudo language where it
 # supports one, and fails on any assertion, console error or Content-Security-Policy violation. <out-dir>/<test>.log is its output,
@@ -11,7 +11,7 @@ set -u
 bin="$(cd "${1:?usage: run_all.sh <bin-dir> <out-dir>}" && pwd)"
 out="$(mkdir -p "${2:?usage: run_all.sh <bin-dir> <out-dir>}" && cd "$2" && pwd)"
 here="$(cd "$(dirname "$0")" && pwd)"
-engine="$bin/opencap-engine"
+engine="$bin/opentag-engine"
 [ -x "$engine" ] || { echo "no $engine" >&2; exit 2; }
 export UI_TRACE_DIR="$out/traces"
 

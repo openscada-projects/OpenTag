@@ -3,7 +3,7 @@
 Two parts are built in parallel: the **`ab_logix` driver I/O** and a **CIP test simulator**.
 The core (`ChannelWorker`), the north side and the runtime do not change: `ab_logix` plugs in
 behind the `Driver` interface exactly like `modbus_tcp`. Phase 1 rules still apply: tz-aware
-UTC timestamps, ephemeral ports in tests, metrics only from `opencap.metrics`, read-only.
+UTC timestamps, ephemeral ports in tests, metrics only from `opentag.metrics`, read-only.
 
 ## Facts established before the build
 - pycomm3 1.2.16 `LogixDriver.read(*tags)` sends a CIP **Multiple Service Packet** (0x0A)
@@ -19,7 +19,7 @@ UTC timestamps, ephemeral ports in tests, metrics only from `opencap.metrics`, r
   serve pycomm3. libplctag has no Python 3.14 wheel. Hence our own simulator.
 - pycomm3 accepts `"host:port/slot"` paths.
 
-## 1. Driver I/O (`src/opencap/drivers/ab_logix.py`)
+## 1. Driver I/O (`src/opentag/drivers/ab_logix.py`)
 `AbLogixDriver` (`is_async = False`): every pycomm3 call runs through `self._run_sync()` on
 the channel's single-thread executor.
 ```python

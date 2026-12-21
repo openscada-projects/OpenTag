@@ -255,7 +255,7 @@ mod tests {
 
     use super::*;
     use crate::address::parse_ads_address;
-    use opencap_core::config::Device;
+    use opentag_core::config::Device;
 
     fn params(extra: serde_json::Value) -> AdsParams {
         let mut d = Device::new("S/D", "S", "D", "ads", "192.0.2.10", 48898, vec![]);

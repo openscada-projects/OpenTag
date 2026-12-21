@@ -1,6 +1,6 @@
 [package]
-name = "opencap-driver-s7"
-description = "opencap engine driver (read-only): Siemens S7-300/400/1200/1500 over ISO-on-TCP, native S7comm read subset (setup communication, read var, SZL read)"
+name = "opentag-driver-s7"
+description = "opentag engine driver (read-only): Siemens S7-300/400/1200/1500 over ISO-on-TCP, native S7comm read subset (setup communication, read var, SZL read)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,7 +10,7 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
-opencap-core.workspace = true
+opentag-core.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 regex.workspace = true

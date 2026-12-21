@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# One-command opencap demo: two simulated devices -> the real poller -> a local MQTT broker.
+# One-command opentag demo: two simulated devices -> the real poller -> a local MQTT broker.
 #
-#   demo/run_demo.sh            # needs: opencap-engine on PATH (a release archive, or cargo build) and mosquitto
+#   demo/run_demo.sh            # needs: opentag-engine on PATH (a release archive, or cargo build) and mosquitto
 #
-# Starts a throwaway Mosquitto on 127.0.0.1:1883 if nothing listens there, runs `opencap-engine run` on
+# Starts a throwaway Mosquitto on 127.0.0.1:1883 if nothing listens there, runs `opentag-engine run` on
 # demo/config (no PLC needed: the `simulator` driver computes values), and prints what to watch.
 # Ctrl+C stops everything it started. Read-only by design: nothing here writes to any device.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-command -v opencap-engine >/dev/null || { echo "opencap-engine not on PATH: unpack a release archive, or run 'cargo build --release --manifest-path engine/Cargo.toml -p opencap-engine' and add engine/target/release to PATH" >&2; exit 1; }
+command -v opentag-engine >/dev/null || { echo "opentag-engine not on PATH: unpack a release archive, or run 'cargo build --release --manifest-path engine/Cargo.toml -p opentag-engine' and add engine/target/release to PATH" >&2; exit 1; }
 started=()
 cleanup() { for pid in "${started[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; done; }
 trap cleanup EXIT INT TERM
@@ -22,17 +22,17 @@ if ! (exec 3<>/dev/tcp/127.0.0.1/1883) 2>/dev/null; then
   echo "started a local MQTT broker on 127.0.0.1:1883"
 fi
 
-export OPENCAP_API_TOKEN="${OPENCAP_API_TOKEN:-demo-token}"
+export OPENTAG_API_TOKEN="${OPENTAG_API_TOKEN:-demo-token}"
 mkdir -p data
 cat <<MSG
 
-opencap demo is starting. In other terminals:
-  mosquitto_sub -h 127.0.0.1 -t 'opencap/#' -v                 # every message, one SubDevice JSON per device
+opentag demo is starting. In other terminals:
+  mosquitto_sub -h 127.0.0.1 -t 'opentag/#' -v                 # every message, one SubDevice JSON per device
   curl -s localhost:8080/health                                # status, MQTT link, queue depth
-  curl -s -H "Authorization: Bearer $OPENCAP_API_TOKEN" localhost:8080/api/v1/devices
-  open http://127.0.0.1:8080/ui/                               # the web UI (token: $OPENCAP_API_TOKEN)
+  curl -s -H "Authorization: Bearer $OPENTAG_API_TOKEN" localhost:8080/api/v1/devices
+  open http://127.0.0.1:8080/ui/                               # the web UI (token: $OPENTAG_API_TOKEN)
 Try it: stop the broker for a minute (pkill mosquitto), watch saf_queue climb in /health, restart it,
 and see the whole backlog arrive in order. Ctrl+C here to stop.
 
 MSG
-opencap-engine run --config config
+opentag-engine run --config config

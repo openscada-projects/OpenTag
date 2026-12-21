@@ -3,7 +3,7 @@
 //! loopback port, with a configuration written to a temporary directory; the objects under 1.3.6.1.4.1.54321 come from a
 //! `pass` script, so their types and values are known.
 //!
-//! Without `snmpd` on the machine the tests print that they are skipped and pass, unless `OPENCAP_REQUIRE_SNMPD` is set:
+//! Without `snmpd` on the machine the tests print that they are skipped and pass, unless `OPENTAG_REQUIRE_SNMPD` is set:
 //! `.github/workflows/snmp-peer.yml` installs net-snmp and sets it, so the peer is never silently missing in CI.
 
 use std::collections::HashMap;
@@ -13,10 +13,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{BrowseRequest, Driver, DriverError};
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_driver_snmp::{EnvFn, SnmpDriver};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{BrowseRequest, Driver, DriverError};
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_driver_snmp::{EnvFn, SnmpDriver};
 use serde_json::json;
 
 const COMMUNITY: &str = "peer-community";
@@ -98,15 +98,15 @@ impl Peer {
     fn start() -> Option<Peer> {
         let Some(snmpd) = find("snmpd") else {
             assert!(
-                std::env::var_os("OPENCAP_REQUIRE_SNMPD").is_none(),
-                "OPENCAP_REQUIRE_SNMPD is set and snmpd is not installed"
+                std::env::var_os("OPENTAG_REQUIRE_SNMPD").is_none(),
+                "OPENTAG_REQUIRE_SNMPD is set and snmpd is not installed"
             );
             eprintln!("skipped: net-snmp's snmpd is not installed");
             return None;
         };
         static N: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "opencap-snmpd-{}-{}",
+            "opentag-snmpd-{}-{}",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
         ));
@@ -416,12 +416,12 @@ async fn browse_of_snmpd_names_the_system_group_and_the_pass_objects() {
 /// the Response is one a real manager would accept. The poll side is `snmpd`; localhost only.
 #[tokio::test(flavor = "multi_thread")]
 async fn net_snmp_traps_and_informs_reach_the_tags() {
-    use opencap_core::driver::{SubscribeGroup, SubscribeRequest};
-    use opencap_core::push::PushQueue;
+    use opentag_core::driver::{SubscribeGroup, SubscribeRequest};
+    use opentag_core::push::PushQueue;
     let (Some(trap_tool), Some(inform_tool)) = (find("snmptrap"), find("snmpinform")) else {
         assert!(
-            std::env::var_os("OPENCAP_REQUIRE_SNMPD").is_none(),
-            "OPENCAP_REQUIRE_SNMPD is set and snmptrap/snmpinform are not installed (apt package snmp)"
+            std::env::var_os("OPENTAG_REQUIRE_SNMPD").is_none(),
+            "OPENTAG_REQUIRE_SNMPD is set and snmptrap/snmpinform are not installed (apt package snmp)"
         );
         eprintln!("skipped: net-snmp's snmptrap and snmpinform are not installed");
         return;

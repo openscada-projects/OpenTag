@@ -2,11 +2,11 @@
 //! byte order, an invalid digit as `bad_decode`, and a read from a Modbus slave over a real socket. The dtypes that
 //! have no Modbus address (`int8`, `uint8`, `date`) are refused by the planner with a reason.
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::Driver;
-use opencap_core::value::{Quality, Value};
-use opencap_driver_modbus_tcp::{decode_block, parse_address, ModbusBlock, ModbusParams, ModbusTcpDriver, Reply};
-use opencap_testkit::ModbusSlave;
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::Driver;
+use opentag_core::value::{Quality, Value};
+use opentag_driver_modbus_tcp::{decode_block, parse_address, ModbusBlock, ModbusParams, ModbusTcpDriver, Reply};
+use opentag_testkit::ModbusSlave;
 use serde_json::{json, Value as Json};
 
 fn decode(address: &str, dtype: DType, data: &[u16], params: Json) -> Result<Value, String> {

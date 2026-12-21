@@ -1,4 +1,4 @@
-//! The ADS date and time types against code that was not written for opencap (D-509).
+//! The ADS date and time types against code that was not written for opentag (D-509).
 //!
 //! Until D-509 the epoch, unit and width of DT, DATE, TIME, TOD, LDT, LDATE and LTIME rested on the driver's reading of
 //! Beckhoff's documentation, checked only by simulators written from the same reading. Here two independent
@@ -18,22 +18,22 @@
 //! Beckhoff documentation cited in D-509 and on a real TwinCAT controller, which has not been looked at.
 //!
 //! Without Node, the installed `ads-client` or Python with pyads the peer tests print that they are skipped and pass,
-//! unless `OPENCAP_REQUIRE_ADS_PEER` is set (`.github/workflows/ads-peer.yml` installs both and sets it).
-//! `OPENCAP_ADS_NODE` names the Node executable, `OPENCAP_ADS_NODE_MODULES` the directory `npm ci` filled
-//! (default `tests/peer_node/node_modules`), `OPENCAP_ADS_PYTHON` the interpreter with pyads.
+//! unless `OPENTAG_REQUIRE_ADS_PEER` is set (`.github/workflows/ads-peer.yml` installs both and sets it).
+//! `OPENTAG_ADS_NODE` names the Node executable, `OPENTAG_ADS_NODE_MODULES` the directory `npm ci` filled
+//! (default `tests/peer_node/node_modules`), `OPENTAG_ADS_PYTHON` the interpreter with pyads.
 
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use opencap_core::device_time::DeviceZone;
-use opencap_core::value::Value;
-use opencap_driver_ads::symbols::{adst, base_from_name};
-use opencap_driver_ads::value::{date_of, date_units, decode, raw_of_base};
+use opentag_core::device_time::DeviceZone;
+use opentag_core::value::Value;
+use opentag_driver_ads::symbols::{adst, base_from_name};
+use opentag_driver_ads::value::{date_of, date_units, decode, raw_of_base};
 use serde_json::{json, Value as Json};
 
 fn required() -> bool {
-    std::env::var_os("OPENCAP_REQUIRE_ADS_PEER").is_some()
+    std::env::var_os("OPENTAG_REQUIRE_ADS_PEER").is_some()
 }
 
 fn run_with_stdin(mut cmd: Command, input: &Json) -> Result<Json, String> {
@@ -54,8 +54,8 @@ fn run_with_stdin(mut cmd: Command, input: &Json) -> Result<Json, String> {
 /// The jobs through `peer_node/convert.mjs`; `None` (skipped) when Node or the installed ads-client is missing.
 fn ads_client(jobs: &Json) -> Option<Vec<Json>> {
     let here = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/peer_node");
-    let modules = std::env::var_os("OPENCAP_ADS_NODE_MODULES").map_or_else(|| here.join("node_modules"), PathBuf::from);
-    let node = std::env::var("OPENCAP_ADS_NODE").unwrap_or_else(|_| "node".into());
+    let modules = std::env::var_os("OPENTAG_ADS_NODE_MODULES").map_or_else(|| here.join("node_modules"), PathBuf::from);
+    let node = std::env::var("OPENTAG_ADS_NODE").unwrap_or_else(|_| "node".into());
     let mut cmd = Command::new(&node);
     cmd.arg(here.join("convert.mjs")).arg(&modules);
     let have = modules.join("ads-client/package.json").exists()
@@ -68,7 +68,7 @@ fn ads_client(jobs: &Json) -> Option<Vec<Json>> {
     if !have {
         assert!(
             !required(),
-            "OPENCAP_REQUIRE_ADS_PEER is set but Node with ads-client is not available at {modules:?}"
+            "OPENTAG_REQUIRE_ADS_PEER is set but Node with ads-client is not available at {modules:?}"
         );
         eprintln!("skipped: no Node with ads-client 2.2.0 (cd tests/peer_node && npm ci)");
         return None;
@@ -78,7 +78,7 @@ fn ads_client(jobs: &Json) -> Option<Vec<Json>> {
 }
 
 fn pyads(samples: &Json) -> Option<Json> {
-    let mut candidates: Vec<String> = std::env::var("OPENCAP_ADS_PYTHON").into_iter().collect();
+    let mut candidates: Vec<String> = std::env::var("OPENTAG_ADS_PYTHON").into_iter().collect();
     candidates.extend(["python3".to_string(), "python".to_string()]);
     let python = candidates.into_iter().find(|p| {
         Command::new(p)
@@ -89,7 +89,7 @@ fn pyads(samples: &Json) -> Option<Json> {
             .is_ok_and(|s| s.success())
     });
     let Some(python) = python else {
-        assert!(!required(), "OPENCAP_REQUIRE_ADS_PEER is set but Python with pyads is not available");
+        assert!(!required(), "OPENTAG_REQUIRE_ADS_PEER is set but Python with pyads is not available");
         eprintln!("skipped: no Python with pyads (pip install pyads==3.6.0)");
         return None;
     };

@@ -1,5 +1,5 @@
 [package]
-name = "opencap-datalogger"
+name = "opentag-datalogger"
 description = "Data logger (docs/spec/data-logger.md): log groups to CSV, SQLite and PostgreSQL through a store-and-forward outbox; reads the tag store only"
 version.workspace = true
 edition.workspace = true
@@ -15,12 +15,12 @@ publish.workspace = true
 # reports "built without ODBC" while its rows wait in the outbox.
 odbc = ["dep:odbc-api"]
 
-# Read-only toward PLCs (ADR-0008): no driver crate, no `opencap-plctag-sys`, no `writes` feature, directly or not.
+# Read-only toward PLCs (ADR-0008): no driver crate, no `opentag-plctag-sys`, no `writes` feature, directly or not.
 # `tests/no_write_path.rs` walks `cargo metadata` and fails otherwise.
 [dependencies]
-opencap-core.workspace = true
-opencap-north.workspace = true
-opencap-streams.workspace = true
+opentag-core.workspace = true
+opentag-north.workspace = true
+opentag-streams.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 odbc-api = { workspace = true, optional = true }

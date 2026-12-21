@@ -16,8 +16,8 @@ use std::sync::OnceLock;
 
 use regex::{Captures, Regex};
 
-use opencap_core::config::DType;
-use opencap_core::pyfmt::py_repr_str;
+use opentag_core::config::DType;
+use opentag_core::pyfmt::py_repr_str;
 
 use crate::params::S7Params;
 

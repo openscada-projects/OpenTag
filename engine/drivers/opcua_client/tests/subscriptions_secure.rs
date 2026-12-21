@@ -1,4 +1,4 @@
-//! Subscriptions (`update_mode: subscribe`, D-461) over secured sessions against opencap's own OPC UA server
+//! Subscriptions (`update_mode: subscribe`, D-461) over secured sessions against opentag's own OPC UA server
 //! (D-503): Basic256Sha256 and the two Aes policies with SignAndEncrypt, a user name and password, the
 //! certificate trust flow of both ends, a wrong password, the renewal of the secure channel's token while a
 //! subscription is live, a link that is cut or goes silent, and a server that restarts.
@@ -16,19 +16,19 @@ use chrono::{DateTime, Utc};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use opencap_core::config::{DType, Device, OpcUaServerCfg, OpcUaUserCfg, Tag};
-use opencap_core::health::{HealthStatus, State};
-use opencap_core::store::{DeviceWriter, TagStore};
-use opencap_core::value::{mono, now_utc, Quality, TagValue, Value};
-use opencap_driver_opcua_client::{keys, EnvFn};
-use opencap_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
-use opencap_north_opcua::{trust, OpcUaNorth};
+use opentag_core::config::{DType, Device, OpcUaServerCfg, OpcUaUserCfg, Tag};
+use opentag_core::health::{HealthStatus, State};
+use opentag_core::store::{DeviceWriter, TagStore};
+use opentag_core::value::{mono, now_utc, Quality, TagValue, Value};
+use opentag_driver_opcua_client::{keys, EnvFn};
+use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north_opcua::{trust, OpcUaNorth};
 
 use common::*;
 
 const USER: &str = "operator";
 const PASSWORD: &str = "pa55-Word-Test";
-const CLIENT_URI: &str = "urn:opencap:test:subscriber";
+const CLIENT_URI: &str = "urn:opentag:test:subscriber";
 
 /// The two certificates and their keys, made once: key generation is slow in a debug build.
 struct Certs {
@@ -79,7 +79,7 @@ struct Server {
     shutdown: CancellationToken,
     task: tokio::task::JoinHandle<Result<(), String>>,
     writer: DeviceWriter,
-    status: opencap_north_opcua::OpcUaStatus,
+    status: opentag_north_opcua::OpcUaStatus,
 }
 
 const NAMES: [&str; 2] = ["Pv", "Count"];
@@ -128,7 +128,7 @@ async fn start(
     writer.update(initial.iter().map(|(n, tv)| (n.as_str(), tv)));
     let cfg = OpcUaServerCfg {
         enabled: true,
-        endpoint: format!("opc.tcp://127.0.0.1:{}/opencap", named_port.unwrap_or(port)),
+        endpoint: format!("opc.tcp://127.0.0.1:{}/opentag", named_port.unwrap_or(port)),
         anonymous: false,
         users: vec![OpcUaUserCfg { username_env: "UA_TEST_USER".into(), password_env: "UA_TEST_PASSWORD".into() }],
         security_policies: policies.iter().map(|p| p.to_string()).collect(),
@@ -205,7 +205,7 @@ fn device(port: u16, pki: &ClientPki, policy: &str, mode: &str, params: serde_js
     d.min_scan_ms = 1;
     d.demote_for_ms = 500; // a device that failed three times is tried again after this
     let base = json!({
-        "endpoint": format!("opc.tcp://127.0.0.1:{port}/opencap"),
+        "endpoint": format!("opc.tcp://127.0.0.1:{port}/opentag"),
         "pki_dir": pki.dir.to_string_lossy(),
         "update_mode": "subscribe",
         "publishing_interval_ms": 50,

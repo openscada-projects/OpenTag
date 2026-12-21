@@ -16,14 +16,14 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
 
 ## OpenTag today
 - **Model:** `channels[]` in `config/devices.json` (`Channel`: `name`, `enabled`, `devices`) in
-  `src/opencap/config/models.py`; the driver is chosen per device (`Device.driver`), not per channel.
+  `src/opentag/config/models.py`; the driver is chosen per device (`Device.driver`), not per channel.
   `overrides.yaml` `channels: {"<name>": {enabled: false}}` disables a channel by hand.
-- **Runtime:** one `ChannelWorker` per channel (`src/opencap/core/channel_worker.py`) with a FIFO
+- **Runtime:** one `ChannelWorker` per channel (`src/opentag/core/channel_worker.py`) with a FIFO
   wire lock, so one request is on the wire per channel and channels run in parallel (D-015). The
-  Rust engine ports the same rules (`engine/crates/opencap-core/src/worker.rs`, RFC 0001 §2.4, #64).
+  Rust engine ports the same rules (`engine/crates/opentag-core/src/worker.rs`, RFC 0001 §2.4, #64).
 - **Serial lines:** `params.transport` = `tcp` (serial-over-TCP gateway), `serial` (local port),
   `rfc2217` (DF1 only) or `unmapped`; line settings `baudrate`/`bytesize`/`parity`/`stopbits`;
-  devices on one line share one connection and a per-line lock (D-033, `src/opencap/drivers/_serial.py`);
+  devices on one line share one connection and a per-line lock (D-033, `src/opentag/drivers/_serial.py`);
   KEPServerEX COM ports are mapped in `overrides.yaml` `serial_ports` (D-037). Drivers `modbus_rtu`
   and `ab_df1` merged in #62; Rust ports are #47 and #53. Follow-ups (line-setting mismatch checks,
   shared-line behaviour) are #68.
@@ -62,7 +62,7 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
 - **Requirements:**
   - `Channel.description: str | null` (additive schema change, ADR-0003); `schema/devices.schema.json`
     regenerated and the Rust serde model updated.
-  - `opencap import-kep` copies the channel's description property.
+  - `opentag import-kep` copies the channel's description property.
   - `PATCH /api/v1/channels/{channel}` accepts `description` (today only `name` and `enabled`);
     `GET /api/v1/channels` returns `description` and `drivers` (sorted distinct driver names).
 - **Acceptance:** importer unit test with a synthetic project; config conformance fixture in
@@ -88,9 +88,9 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
 - **Status:** Done
 - **Requirements:**
   - `modbus_tcp` and `modbus_rtu` (Python) and `modbus_tcp` (Rust) honour `params.nonnormal_float`,
-    default `zero`; `opencap import-kep` fills it from the channel property and reports unknown codes.
+    default `zero`; `opentag import-kep` fills it from the channel property and reports unknown codes.
   - With `unmodified`, a NaN or infinite value is never written as a JSON number: SubDevice JSON lists
-    the tag under `BadTags` (`src/opencap/north/payload.py`).
+    the tag under `BadTags` (`src/opentag/north/payload.py`).
   - Every new driver that decodes IEEE-754 from raw bytes (`s7`, `melsec_mc`, FINS, …) takes the same
     param as part of its ADR-0004 §5 acceptance.
 - **Acceptance:** `tests/unit/test_modbus_decode.py` and the Rust decoder tests today; decode
@@ -104,11 +104,11 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
 - **Requirements:**
   - `Channel.inter_device_delay_ms: int = 0` (0–60000); the wire lock holds the line idle for that
     time when the next request is for a different device than the previous one.
-  - `opencap check` adds the delay to its cycle-time estimate.
+  - `opentag check` adds the delay to its cycle-time estimate.
   - Importer maps the KEPServerEX channel property where present.
 - **Acceptance:** worker unit test with a fake clock (`tests/unit/test_channel_worker.py`);
   simulator test recording request timestamps for two devices on one channel; same test with
-  `OPENCAP_ENGINE=rust`.
+  `OPENTAG_ENGINE=rust`.
 
 ### CH-06 Network adapter / interface selection (manual p. 78, 83–84, 139)
 - **What:** Ethernet drivers (and serial drivers in encapsulation mode) can be bound to one network
@@ -120,7 +120,7 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
 - **Requirements:**
   - Optional `params.bind_address` (IPv4/IPv6 literal) on every TCP/UDP driver; the driver binds its
     socket to it before connecting.
-  - `opencap check` reports a `bind_address` that is not assigned on the host as an error.
+  - `opentag check` reports a `bind_address` that is not assigned on the host as an error.
   - The importer does not copy adapter names (they are host-specific); it reports them in
     `reports/import_summary.json`.
 - **Acceptance:** simulator test bound to a second loopback address, asserting the
@@ -137,10 +137,10 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
   - `params.transport` is one of `tcp`, `serial`, `rfc2217` (DF1 only), `unmapped`; line params
     `baudrate`, `bytesize`, `parity`, `stopbits` are validated; a bad mapping is a config error.
   - For DF1 devices the importer copies COM id and line settings from the channel; an unmapped COM port keeps the
-    device disabled with a warning, and `opencap check` shows it `(disabled)`.
+    device disabled with a warning, and `opentag check` shows it `(disabled)`.
   - Devices on one port or gateway share one open connection; the last one leaving closes it.
 - **Acceptance:** `tests/unit/test_serial_config.py`, `tests/unit/test_kep_import_df1.py`,
-  `tests/integration/test_serial_acceptance.py`. Rust: the same suites with `OPENCAP_ENGINE=rust`
+  `tests/integration/test_serial_acceptance.py`. Rust: the same suites with `OPENTAG_ENGINE=rust`
   when #47 and #53 land.
 
 ### CH-08 Shared serial line: setting checks and "shared" indicator (manual p. 76, 79)
@@ -205,7 +205,7 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
 - **Decision:** Adopt — import them straight into `transport: tcp` instead of `unmapped`.
 - **Status:** Not started
 - **Requirements:**
-  - `opencap import-kep` maps a channel whose physical medium is Ethernet encapsulation to
+  - `opentag import-kep` maps a channel whose physical medium is Ethernet encapsulation to
     `transport: tcp`, `host`/`port` from the encapsulation properties (device-level IP wins over
     channel-level), with no `serial_ports` entry needed.
   - A UDP terminal server is reported in `reports/import_summary.json` and the device stays disabled
@@ -236,7 +236,7 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
     `priority` a pending `read-once` gets the next turn.
   - Metrics `serialization_turns_total{channel}`, `serialization_owned_seconds_total{channel}`;
     tags per SYS-13 in plan 07.
-  - `opencap check` estimates the group's cycle as the sum of its channels.
+  - `opentag check` estimates the group's cycle as the sum of its channels.
 - **Acceptance:** simulator test with three channels in one group: request intervals never overlap,
   turns follow the configured count; a muted device delays the others until demoted; both engines.
 
@@ -256,7 +256,7 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
 - **Requirements:**
   - Optional driver method `discover(options) -> list[DeviceCandidate]` (ADR-0004), using only
     identity/list services; a driver without it answers "not supported".
-  - `opencap discover --driver <name> --range 192.0.2.0/28 [--timeout-ms N]` and
+  - `opentag discover --driver <name> --range 192.0.2.0/28 [--timeout-ms N]` and
     `POST /api/v1/channels/{channel}/discover` (admin, audited) return candidates; adding them uses the
     existing `POST /api/v1/channels/{channel}/devices`.
   - Discovery never runs automatically and is rate-limited per channel.

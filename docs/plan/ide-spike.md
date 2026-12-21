@@ -11,7 +11,7 @@ One page, the stream editor's **Shape → JavaScript** tab, with the editor swit
 version, snippets, tag-name completion from a tag list, a live preview pane, light/dark. The page is served with the **exact CSP
 of the engine's UI** (`ui.rs`) so the CSP findings below are measured, not guessed. The engine's
 `POST /api/v1/streams/{id}/preview` does not exist yet: the spike mocks it in `serve.js` with node's `vm` (syntax errors with
-line and column, a run on sample values, the payload and the log). The script API (`opencap-script.d.ts`: `tags`, `tag()`,
+line and column, a run on sample values, the payload and the log). The script API (`opentag-script.d.ts`: `tags`, `tag()`,
 `trigger`, `emit()`, `skip()`, `log()`) is a draft of mine for the spike; the real one is the core worker's (RFC 0003).
 
 ## Numbers
@@ -27,7 +27,7 @@ line and column, a run on sample values, the payload and the log). The script AP
 
 Monaco is built from the editor core and the JavaScript/TypeScript language service only (no other languages, no CSS, HTML or JSON
 services): the full `editor.main` would be several MB larger. Binary size delta: `include_bytes!` stores files as they are, so
-Monaco adds about **11.9 MB** to `opencap-engine`, CodeMirror about **0.5 MB**. Embedding Monaco's files already gzipped and
+Monaco adds about **11.9 MB** to `opentag-engine`, CodeMirror about **0.5 MB**. Embedding Monaco's files already gzipped and
 serving them with `Content-Encoding: gzip` (every browser accepts it) brings Monaco to about **2.9 MB**, and both are lazy:
 no byte is sent until the editor opens.
 

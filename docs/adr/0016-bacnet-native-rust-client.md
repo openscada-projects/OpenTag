@@ -52,12 +52,12 @@ No permissive and maintained crate covers the read subset within the engine's to
 4. **Quality.** Spike §5 maps `StatusFlags` and `Reliability` to the five qualities; this is the
    mapping table ADR-0006 asks for. `source_ts` is the arrival time.
 5. **Test peers (amended, D-301).** The repository is Rust only (ADR-0018, D-159), so no Python simulator is written.
-   The simulator is Rust, in `opencap-testkit`. The independent peers are rusty-bacnet's server (MIT, test only, in a
+   The simulator is Rust, in `opentag-testkit`. The independent peers are rusty-bacnet's server (MIT, test only, in a
    workspace of its own because it needs Rust 1.95) in CI, and bacpypes3 0.1.0, whose encoders produced the committed
    frame vectors (`tests/conformance/bacnet_ip/frames/`). bacnet-stack is not linked.
 
 ## Consequences
-- The codec is `engine/crates/opencap-bacnet` (no I/O, no dependency), the driver `engine/drivers/bacnet_ip`.
+- The codec is `engine/crates/opentag-bacnet` (no I/O, no dependency), the driver `engine/drivers/bacnet_ip`.
 - The engine keeps its MSRV and adds no C toolchain.
 - We own segmentation and COV renewal. Both are tested against two peers.
 - KEPServerEX's object type and property spellings beyond AnalogInput and AnalogValue still

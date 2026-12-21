@@ -641,7 +641,7 @@ mod tests {
     use opcua::server::address_space::{ObjectBuilder, VariableBuilder};
     use opcua::types::{DataTypeId, NodeClass, ObjectId, ReferenceTypeId};
 
-    use opencap_core::config::{DType, Device, Scale, Tag, TagGroup};
+    use opentag_core::config::{DType, Device, Scale, Tag, TagGroup};
 
     use crate::address::plan_device;
     use crate::server::add_device_nodes;
@@ -975,7 +975,7 @@ mod tests {
         assert_eq!(found(&sp, &tree, Some(&index), &folder, &e).len(), 2);
     }
 
-    /// The numbers of the index at 100,000 children, in memory and in time: `cargo test --release -p opencap-north-opcua
+    /// The numbers of the index at 100,000 children, in memory and in time: `cargo test --release -p opentag-north-opcua
     /// --lib index_of_100k -- --ignored --nocapture`.
     #[test]
     #[ignore]

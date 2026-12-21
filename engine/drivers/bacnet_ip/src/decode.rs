@@ -1,9 +1,9 @@
 //! BACnet values to tag values, and StatusFlags / Reliability / error codes to qualities (spike §5, the mapping
 //! table ADR-0006 asks for).
 
-use opencap_bacnet::names::{self, error_class, error_code, property, reliability};
-use opencap_bacnet::{units, BacValue};
-use opencap_core::value::{Quality, Value};
+use opentag_bacnet::names::{self, error_class, error_code, property, reliability};
+use opentag_bacnet::{units, BacValue};
+use opentag_core::value::{Quality, Value};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Flags {
@@ -192,7 +192,7 @@ pub fn convert(
 
 #[cfg(test)]
 mod tests {
-    use opencap_bacnet::{BitString, ObjectId};
+    use opentag_bacnet::{BitString, ObjectId};
 
     use super::*;
 

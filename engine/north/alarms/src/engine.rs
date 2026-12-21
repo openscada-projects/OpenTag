@@ -15,10 +15,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use tracing::{error, warn};
 
-use opencap_core::config::{Device, PayloadCfg};
-use opencap_core::store::{Change, ChangeBatch, TagStoreReader};
-use opencap_north::plugin::{NorthContext, NorthError, NorthPlugin};
-use opencap_north::publisher::Sink;
+use opentag_core::config::{Device, PayloadCfg};
+use opentag_core::store::{Change, ChangeBatch, TagStoreReader};
+use opentag_north::plugin::{NorthContext, NorthError, NorthPlugin};
+use opentag_north::publisher::Sink;
 
 use crate::payload::{topic, Envelope};
 use crate::record::Record;

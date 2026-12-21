@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{params, params_from_iter, types::Value as Sql, Connection, Row};
 use serde_json::Value as Json;
 
-use opencap_core::config::alarms::ConditionKind;
+use opentag_core::config::alarms::ConditionKind;
 
 use crate::machine::{AlarmState, Event};
 use crate::record::{HistoryRow, Record};

@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 
 use tracing::{debug, info, warn};
 
-use opencap_core::driver::{Driver, DriverError, SubscribeRequest, Subscribed};
-use opencap_core::push::PushSink;
+use opentag_core::driver::{Driver, DriverError, SubscribeRequest, Subscribed};
+use opentag_core::push::PushSink;
 
 use crate::codec::{Answer, Refusal, Request};
 use crate::conn::{ConnError, Receiver};

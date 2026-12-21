@@ -147,7 +147,7 @@ on a tag that has a range (without one the stack answers `BadDeadbandFilterInval
 # node.yaml
 opcua_server:
   enabled: true
-  endpoint: opc.tcp://127.0.0.1:4840/opencap   # the default; loopback only
+  endpoint: opc.tcp://127.0.0.1:4840/opentag   # the default; loopback only
   anonymous: true                         # for a local test only
 ```
 

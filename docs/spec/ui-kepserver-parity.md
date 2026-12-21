@@ -21,10 +21,10 @@ second UI. The KEPServerEX experience is built in `engine/ui`:
   the code). A new screen adds keys under its own prefix.
 - Read-only toward PLCs (ADR-0008): no control writes a value. Quick Client has no value input.
 - Any new file under `engine/ui/` must be added to the `FILES` table in
-  `engine/crates/opencap-api/src/ui.rs` (a Rust test fails otherwise), and so the bundle stays one
+  `engine/crates/opentag-api/src/ui.rs` (a Rust test fails otherwise), and so the bundle stays one
   executable.
 
-**Two copies of the bundle.** `engine/ui/` and the Python engine's `src/opencap/api/ui/` are
+**Two copies of the bundle.** `engine/ui/` and the Python engine's `src/opentag/api/ui/` are
 byte-identical today. From step (a) on, `engine/ui/` is the only copy that is edited: the Python
 engine is frozen (ADR-0018) and the Python UI tests (`tests/unit/test_ui.py`, the browser smoke test)
 keep checking its old copy. The i18n discipline those tests enforce (no text outside the table, no
@@ -33,7 +33,7 @@ enforces it for the copy that matters.
 
 ## How this audit was made
 
-The engine was built from `main` (`opencap-engine`, `engine: rust`) and run on the quickstart
+The engine was built from `main` (`opentag-engine`, `engine: rust`) and run on the quickstart
 `config-sim` (two simulator devices, `Water Plant/Tank1` and `Water Plant/Pump1`, no token). Every
 route the UI code calls (`grep` of `call(` in `engine/ui/app.js`) and every route in
 `api/openapi.json` was requested. Results:
@@ -135,6 +135,6 @@ two that most improve them, and neither blocks them.
 
 ## Open questions for the lead
 
-1. **Two bundle copies.** Confirm `engine/ui/` as the only edited copy, with `src/opencap/api/ui/`
+1. **Two bundle copies.** Confirm `engine/ui/` as the only edited copy, with `src/opentag/api/ui/`
    left as the frozen Python engine's (this page assumes so).
 2. **Step (c).** Waiting for the configuration write routes (G7) before starting it, as agreed.

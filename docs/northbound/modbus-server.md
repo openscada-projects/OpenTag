@@ -66,7 +66,7 @@ A frame with a protocol id other than 0 or an impossible length closes the conne
 ## Check it
 
 ```bash
-opencap-engine check --config /etc/opencap          # the map is validated with the rest of node.yaml
+opentag-engine check --config /etc/opentag          # the map is validated with the rest of node.yaml
 ```
 
 Read it with any Modbus client; `modpoll` from the command line, for example:

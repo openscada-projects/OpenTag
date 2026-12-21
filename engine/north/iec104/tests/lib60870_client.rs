@@ -2,7 +2,7 @@
 //!
 //! lib60870 is GPL-3.0. It is used here only as an independent test peer: `tests/lib60870_client/build.sh` clones and builds
 //! it in CI into a throwaway executable (`client.c` is ours, it only calls lib60870's API), and this test starts that
-//! executable as a **separate process** and talks to it over TCP. Nothing of lib60870 is linked into opencap, copied into
+//! executable as a **separate process** and talks to it over TCP. Nothing of lib60870 is linked into opentag, copied into
 //! the repository or shipped (owner decision, `docs/adr/0017-iec104-native-rust-subset.md`).
 //!
 //! The master starts data transfer, interrogates (station and counters), reads one object, sends **ten commands** (single,
@@ -12,8 +12,8 @@
 //! spontaneous values with CP56Time2a and quality bits; the server's counters (ten commands refused) and the tag store
 //! (not touched by any command).
 //!
-//! `OPENCAP_IEC104_CLIENT` names the executable. Without it the test prints that it is skipped and passes, unless
-//! `OPENCAP_REQUIRE_IEC104_PEER` is set: `.github/workflows/iec104-peer.yml` builds the client and sets both, so a missing
+//! `OPENTAG_IEC104_CLIENT` names the executable. Without it the test prints that it is skipped and passes, unless
+//! `OPENTAG_REQUIRE_IEC104_PEER` is set: `.github/workflows/iec104-peer.yml` builds the client and sets both, so a missing
 //! client fails there instead of skipping.
 
 mod rig;
@@ -24,7 +24,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
-use opencap_core::value::{Quality, Value};
+use opentag_core::value::{Quality, Value};
 use rig::*;
 
 /// 2026-06-15 12:30:01.500 UTC, which is `rig::t0()`.
@@ -44,14 +44,14 @@ impl Drop for Master {
 }
 
 fn required() -> bool {
-    std::env::var_os("OPENCAP_REQUIRE_IEC104_PEER").is_some()
+    std::env::var_os("OPENTAG_REQUIRE_IEC104_PEER").is_some()
 }
 
 fn start(port: u16, wait_ms: u32) -> Option<Master> {
-    let Some(exe) = std::env::var_os("OPENCAP_IEC104_CLIENT").filter(|p| std::path::Path::new(p).is_file()) else {
-        assert!(!required(), "OPENCAP_REQUIRE_IEC104_PEER is set but OPENCAP_IEC104_CLIENT names no executable");
+    let Some(exe) = std::env::var_os("OPENTAG_IEC104_CLIENT").filter(|p| std::path::Path::new(p).is_file()) else {
+        assert!(!required(), "OPENTAG_REQUIRE_IEC104_PEER is set but OPENTAG_IEC104_CLIENT names no executable");
         eprintln!(
-            "skipped: no lib60870 client (tests/lib60870_client/build.sh <dir>, then OPENCAP_IEC104_CLIENT=<dir>/iec104-client)"
+            "skipped: no lib60870 client (tests/lib60870_client/build.sh <dir>, then OPENTAG_IEC104_CLIENT=<dir>/iec104-client)"
         );
         return None;
     };

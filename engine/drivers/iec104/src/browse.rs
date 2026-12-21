@@ -1,8 +1,8 @@
 //! Browse: the information objects the station reported in its general interrogation, grouped by common address, so
 //! that tags can be generated from them. Pure over the [`Station`].
 
-use opencap_core::driver::{BrowseNode, BrowseRequest, BrowseResult, BrowseSink, BROWSE_MAX_DEPTH};
-use opencap_iec104::asdu::{self, Family};
+use opentag_core::driver::{BrowseNode, BrowseRequest, BrowseResult, BrowseSink, BROWSE_MAX_DEPTH};
+use opentag_iec104::asdu::{self, Family};
 
 use crate::station::{quality_of, Point, PointValue, Station};
 

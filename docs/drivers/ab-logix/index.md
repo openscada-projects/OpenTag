@@ -14,7 +14,7 @@
 | `connection_size` | int \| null | null | `controllogix_ethernet.DEVICE_CONNECTION_SIZE_BYTES` (wire estimate; also the Forward Open size: above 511 B a Large Forward Open is tried first) |
 
 **Browse and tag generation.** The driver uploads the controller's tag list when it connects (read services only). The web UI
-(device > **Browse tags**), `opencap-engine browse "<channel>/<device>"` and `GET /api/v1/devices/{id}/browse` list it as
+(device > **Browse tags**), `opentag-engine browse "<channel>/<device>"` and `GET /api/v1/devices/{id}/browse` list it as
 programs, tags, structure members and array elements (arrays show their first 1000 elements); the chosen tags are added with
 `tags:generate`. Tags with External Access "None" are left out. A BOOL, SINT, INT, DINT, LINT (and their unsigned forms), REAL, LREAL and a Logix
 STRING are offered; other CIP types are listed but not selectable (D-240).

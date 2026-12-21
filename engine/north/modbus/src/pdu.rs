@@ -3,9 +3,9 @@
 //! Functions answered: 01 read coils, 02 read discrete inputs, 03 read holding registers, 04 read input registers.
 //! Everything else, the writes 05, 06, 15, 16, 22 and 23 included, is exception 01.
 
-use opencap_core::config::modbus_server::{ModbusTable, OnBadQuality};
-use opencap_core::store::TagStoreReader;
-use opencap_core::value::TagValue;
+use opentag_core::config::modbus_server::{ModbusTable, OnBadQuality};
+use opentag_core::store::TagStoreReader;
+use opentag_core::value::TagValue;
 
 use crate::map::{encode, encode_bit, overlapping, Tables};
 
@@ -173,8 +173,8 @@ fn pack_bits(bits: &[bool]) -> Vec<u8> {
 mod tests {
     use std::collections::HashMap;
 
-    use opencap_core::config::modbus_server::{ModbusType, WordOrder};
-    use opencap_core::value::{now_utc, Quality, Value};
+    use opentag_core::config::modbus_server::{ModbusType, WordOrder};
+    use opentag_core::value::{now_utc, Quality, Value};
 
     use super::*;
     use crate::map::Resolved;

@@ -1,3 +1,3 @@
 [
-  {"name": "STAMP", "address": "OpencapStamp", "dtype": "date"}
+  {"name": "STAMP", "address": "OpenTagStamp", "dtype": "date"}
 ]

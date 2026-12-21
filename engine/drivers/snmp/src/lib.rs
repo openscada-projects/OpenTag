@@ -35,12 +35,12 @@ use async_trait::async_trait;
 use serde_json::{Map, Value as Json};
 use tracing::{debug, info, warn};
 
-use opencap_core::config::{Device, Tag};
-use opencap_core::driver::{
+use opentag_core::config::{Device, Tag};
+use opentag_core::driver::{
     Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult, SubscribeRequest, Subscribed,
 };
-use opencap_core::push::PushSink;
-use opencap_core::value::{now_utc, Quality, TagValue};
+use opentag_core::push::PushSink;
+use opentag_core::value::{now_utc, Quality, TagValue};
 
 pub use address::{parse_snmp_address, AddressError, Reason, SnmpAddress};
 pub use params::{SnmpParams, Version};

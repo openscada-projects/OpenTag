@@ -8,10 +8,10 @@ use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use opencap_core::config::{DType, Tag};
-use opencap_core::driver::{Block, BlockRef, Plan};
-use opencap_core::dtypes::bcd_decode;
-use opencap_core::value::Value;
+use opentag_core::config::{DType, Tag};
+use opentag_core::driver::{Block, BlockRef, Plan};
+use opentag_core::dtypes::bcd_decode;
+use opentag_core::value::Value;
 
 use crate::address::{device_spec, format_number, parse_address, words_per_dtype, AddrKey, Kind, McAddress};
 use crate::params::{McParams, MAX_WORDS};
@@ -95,7 +95,7 @@ pub fn plan_blocks(parsed: &[(String, McAddress)], p: &McParams) -> (Vec<McBlock
                 name.clone(),
                 format!(
                     "melsec address {} ({}): needs {} words in one request, more than max_words={} (MC 3E limit {MAX_WORDS})",
-                    opencap_core::pyfmt::py_repr_str(&a.text),
+                    opentag_core::pyfmt::py_repr_str(&a.text),
                     a.dtype.as_str(),
                     a.words,
                     p.max_words

@@ -1,6 +1,6 @@
 // Browser test of the dynamic tags setting of a device (TAG-13, D-650, docs/northbound/opcua-server/index.md), against a real engine
 // with simulator devices only:
-//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/dynamic_tags.js <opencap-engine binary> [screenshot-dir]
+//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/dynamic_tags.js <opentag-engine binary> [screenshot-dir]
 // The Edit device dialog has the setting "Dynamic tags (OPC UA)" with Max and Idle seconds: it is off by default (the dialog opens
 // with the box clear and no fields), a device that never had the setting keeps `dynamic_tags` out of project.json whatever else
 // is saved, ticking it with a Max and an Idle value saves them (the engine's own answer shows them), the setting survives a
@@ -22,7 +22,7 @@ function project() {
 }
 
 async function main() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencap-ui-dynamic-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opentag-ui-dynamic-"));
   fs.mkdirSync(path.join(dir, "cfg"));
   const file = path.join(dir, "cfg/project.json");
   fs.writeFileSync(file, JSON.stringify(project()));
@@ -30,7 +30,7 @@ async function main() {
   const uaPort = await w.freePort();
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
     `instance: ui-dynamic\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-dynamic}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADMIN}\n` +
-    `opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:${uaPort}/opencap\n  anonymous: true\n  dynamic_tags_anonymous: true\n`);
+    `opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:${uaPort}/opentag\n  anonymous: true\n  dynamic_tags_anonymous: true\n`);
   w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, env: Object.assign({}, process.env, { UI_ADMIN: ADMIN }) }, "engine");
   const base = `http://127.0.0.1:${port}`;
   const api = async (method, p, body) => (await http(port, method, p, ADMIN, body)).json;

@@ -1,4 +1,4 @@
-/* opencap web UI: the tag browse, auto-generate, multiple-tag-generation and address-help dialogs of a device (UI-07,
+/* opentag web UI: the tag browse, auto-generate, multiple-tag-generation and address-help dialogs of a device (UI-07,
  * UI-09, UI-10; D-241). A mixin of the project tree page (`treeView` in app.js), in its own file so the page file stays
  * readable. It talks only to /api/v1: GET|POST /devices/{id}/browse lists what the device offers and
  * POST /devices/{id}/tags:generate adds tags (a dry run first). Nothing here writes a PLC: browsing reads and lists.
@@ -6,8 +6,8 @@
  */
 (function () {
   "use strict";
-  window.opencapMixins = window.opencapMixins || {};
-  window.opencapMixins.browse = function (ui) {
+  window.opentagMixins = window.opentagMixins || {};
+  window.opentagMixins.browse = function (ui) {
     var call = ui.call, tr = ui.tr, encId = ui.encId, changed = ui.changed;
     var SCAN_DEPTH = 8, SCAN_LIMIT = 20000, SHOWN_ROWS = 400, TREE_ROWS = 1500;
 

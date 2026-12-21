@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the opendnp3 test outstation (test peer only, never shipped or linked into opencap).
+# Build the opendnp3 test outstation (test peer only, never shipped or linked into opentag).
 #
 #   build.sh <work dir>        -> <work dir>/dnp3-peer
 #

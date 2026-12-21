@@ -4,7 +4,7 @@ name: ADS peer
 # and ads-rs as a second implementation (oracle). pyads comes from PyPI into a virtual environment and runs as a separate
 # process started by the tests; ads-client 2.2.0 (MIT, npm, installed from the lock file in tests/peer_node) is the
 # independent encoder and decoder of the date and time types (tests/dates.rs, D-509). The tests fail (instead of skipping)
-# when one of them is missing because OPENCAP_REQUIRE_ADS_PEER is set. It runs only when the ADS code, the testkit
+# when one of them is missing because OPENTAG_REQUIRE_ADS_PEER is set. It runs only when the ADS code, the testkit
 # device, the driver interface or this workflow change (docs/ci.md).
 
 on:
@@ -12,16 +12,16 @@ on:
     branches: [main]
     paths:
       - "engine/drivers/ads/**"
-      - "engine/crates/opencap-testkit/src/ads.rs"
-      - "engine/crates/opencap-core/src/driver.rs"
+      - "engine/crates/opentag-testkit/src/ads.rs"
+      - "engine/crates/opentag-core/src/driver.rs"
       - "engine/deny.toml"
       - "tests/conformance/ads/**"
       - ".github/workflows/ads-peer.yml"
   pull_request:
     paths:
       - "engine/drivers/ads/**"
-      - "engine/crates/opencap-testkit/src/ads.rs"
-      - "engine/crates/opencap-core/src/driver.rs"
+      - "engine/crates/opentag-testkit/src/ads.rs"
+      - "engine/crates/opentag-core/src/driver.rs"
       - "engine/deny.toml"
       - "tests/conformance/ads/**"
       - ".github/workflows/ads-peer.yml"
@@ -37,7 +37,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  OPENCAP_REQUIRE_ADS_PEER: "1"
+  OPENTAG_REQUIRE_ADS_PEER: "1"
 
 jobs:
   peer:
@@ -53,12 +53,12 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/adsvenv"
           "$RUNNER_TEMP/adsvenv/bin/pip" install --disable-pip-version-check pyads==3.6.0
-          echo "OPENCAP_ADS_PYTHON=$RUNNER_TEMP/adsvenv/bin/python" >> "$GITHUB_ENV"
+          echo "OPENTAG_ADS_PYTHON=$RUNNER_TEMP/adsvenv/bin/python" >> "$GITHUB_ENV"
       - name: Install ads-client (the date and time types, D-509)
         run: |
           node --version
           (cd drivers/ads/tests/peer_node && npm ci --ignore-scripts --no-audit --no-fund)
-          echo "OPENCAP_ADS_NODE_MODULES=$GITHUB_WORKSPACE/engine/drivers/ads/tests/peer_node/node_modules" >> "$GITHUB_ENV"
+          echo "OPENTAG_ADS_NODE_MODULES=$GITHUB_WORKSPACE/engine/drivers/ads/tests/peer_node/node_modules" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-18
         with:
           toolchain: stable
@@ -66,4 +66,4 @@ jobs:
         with:
           workspaces: engine
       - name: Test against pyads and ads-rs
-        run: cargo test --locked -p opencap-driver-ads --test peer --test oracle --test vectors --test read_only --test dates
+        run: cargo test --locked -p opentag-driver-ads --test peer --test oracle --test vectors --test read_only --test dates

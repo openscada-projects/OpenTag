@@ -12,11 +12,11 @@
 
 use indexmap::IndexMap;
 
-use opencap_core::config::arrays::element_count;
-use opencap_core::config::DType;
-use opencap_core::dtypes::{bcd_decode, date_value, from_unix_millis};
-use opencap_core::pyfmt::py_float_repr;
-use opencap_core::value::Value;
+use opentag_core::config::arrays::element_count;
+use opentag_core::config::DType;
+use opentag_core::dtypes::{bcd_decode, date_value, from_unix_millis};
+use opentag_core::pyfmt::py_float_repr;
+use opentag_core::value::Value;
 
 use crate::plan::LogixBlock;
 

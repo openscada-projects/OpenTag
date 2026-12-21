@@ -20,7 +20,7 @@ separate Windows service provides the datastore to the components that need it (
   every data and status message is written to a SQLite outbox (`saf.path`, default
   `data/saf.sqlite`; WAL, `synchronous=NORMAL`) before it is sent. The outbox drains in id order
   in windows of 32, and a row is deleted only after the broker's PUBACK. Python:
-  `src/opencap/north/saf.py`. Rust: `engine/crates/opencap-north` (#64), same schema. A file
+  `src/opentag/north/saf.py`. Rust: `engine/crates/opentag-north` (#64), same schema. A file
   written by one engine drains in the other (`tests/integration/test_rust_engine_outbox.py`).
 - Size cap `saf.max_bytes` (default 2 GiB, counting topic + payload bytes). Over the cap, the
   **oldest** rows are dropped and counted in `saf_dropped_total`. Lowering the cap trims at the
@@ -50,8 +50,8 @@ separate Windows service provides the datastore to the components that need it (
   - A message committed to the outbox survives `kill -9`. After a power loss, at most the last
     ~1 s of messages may be lost (WAL, `synchronous=NORMAL`).
 - **Acceptance:** `tests/unit/test_saf.py`. `tests/integration/test_phase1_acceptance.py`
-  (network cut with no loss and order kept, 10 minutes with `OPENCAP_OUTAGE_S=600`) passes with
-  `OPENCAP_ENGINE=python` and `rust`. Mosquitto restart test #8.
+  (network cut with no loss and order kept, 10 minutes with `OPENTAG_OUTAGE_S=600`) passes with
+  `OPENTAG_ENGINE=python` and `rust`. Mosquitto restart test #8.
 
 ### SAF-02 Outbox location setting (manual p. 50)
 - **What:** Choose the directory where the datastore lives. When the setting changes, the old
@@ -75,7 +75,7 @@ separate Windows service provides the datastore to the components that need it (
   only those that cannot work.
 - **Status:** Done (PR #402, Rust engine)
 - **Requirements:**
-  - `opencap check` and the engine's startup report an **error** when the outbox's directory
+  - `opentag check` and the engine's startup report an **error** when the outbox's directory
     cannot be created, or is not writable by the service user.
   - They report a **warning** when the outbox is on a network filesystem (Linux: `nfs`, `cifs`,
     `smb3`, `sshfs`, `fuse.*` from `/proc/self/mounts`; Windows: UNC path or mapped network
@@ -84,7 +84,7 @@ separate Windows service provides the datastore to the components that need it (
     `GET /api/v1/project/pending` names the old path and its message count.
 - **Acceptance:** Unit tests with fake mount tables and a read-only temp directory. A
   conformance fixture of the warning text, run by both engines.
-- **Implemented:** `opencap-north/src/saf_check.rs` (D-403): errors for a directory that cannot be created or written, warnings for network file systems, RAM disks and UNC paths; reported by `opencap check`, `GET /api/v1/project/validate` and the engine start (`saf.location_invalid`). **Not done:** Windows mapped drives and removable media (they need a system call; `unsafe_code` is forbidden), the old path and count in `GET /api/v1/project/pending`, a shared conformance fixture (one engine only now, ADR-0018; unit tests pin the texts).
+- **Implemented:** `opentag-north/src/saf_check.rs` (D-403): errors for a directory that cannot be created or written, warnings for network file systems, RAM disks and UNC paths; reported by `opentag check`, `GET /api/v1/project/validate` and the engine start (`saf.location_invalid`). **Not done:** Windows mapped drives and removable media (they need a system call; `unsafe_code` is forbidden), the old path and count in `GET /api/v1/project/pending`, a shared conformance fixture (one engine only now, ADR-0018; unit tests pin the texts).
 
 
 ### SAF-04 Outbox cannot be opened (manual p. 50)
@@ -105,7 +105,7 @@ separate Windows service provides the datastore to the components that need it (
     and `saf_ok` returns to true.
 - **Acceptance:** Integration test with an unwritable directory that later becomes writable: no
   message lost below the memory cap, order kept, events and gauge as specified. Both engines.
-- **Implemented:** D-404. `open_or_degraded` for every durable agent; memory queue `saf.memory_max_messages` (10,000), retry every 30 s, `saf.open_failed`, `saf.recovered`, `saf.corrupt` (file moved aside), `/health` `status: degraded`, `saf_ok`, `saf_problem`, `saf_problem_agents`, gauge `saf_available{agent}`. Tested through the real engine (`opencap-engine/tests/outbox_e2e.rs`: a file where the directory should be, then fixed).
+- **Implemented:** D-404. `open_or_degraded` for every durable agent; memory queue `saf.memory_max_messages` (10,000), retry every 30 s, `saf.open_failed`, `saf.recovered`, `saf.corrupt` (file moved aside), `/health` `status: degraded`, `saf_ok`, `saf_problem`, `saf_problem_agents`, gauge `saf_available{agent}`. Tested through the real engine (`opentag-engine/tests/outbox_e2e.rs`: a file where the directory should be, then fixed).
 
 
 ### SAF-05 Size cap and what gets dropped (manual p. 49–51)
@@ -214,10 +214,10 @@ separate Windows service provides the datastore to the components that need it (
   before data is lost.
 - **Decision:** Adapt: OpenTag stores whole device messages, not single property updates. The
   estimate is therefore messages per second × bytes per message, against `saf.max_bytes` (04
-  §4.1). `opencap check` computes it, so nobody has to do the arithmetic by hand.
+  §4.1). `opentag check` computes it, so nobody has to do the arithmetic by hand.
 - **Status:** Done (PR #402, Rust engine)
 - **Requirements:**
-  - `opencap check` (and `GET /api/v1/project/validate`) prints, for each durable agent, the
+  - `opentag check` (and `GET /api/v1/project/validate`) prints, for each durable agent, the
     estimated messages/s from publish modes, intervals and heartbeats; the mean message bytes
     from a payload built with placeholder values for each device's tags; the resulting bytes/s;
     and "outage covered" as a duration for the configured `max_bytes`.
@@ -225,7 +225,7 @@ separate Windows service provides the datastore to the components that need it (
     interval rate as the ceiling).
 - **Acceptance:** Conformance vectors (config → estimate) in `tests/conformance/check/`, checked
   by both engines' `check` output parity test.
-- **Implemented:** D-406. `check.outage_hours`, a table and warnings in `opencap check`, `outboxes` and `warnings` in `GET /api/v1/project/validate`. MQTT and Sparkplug only; sizes are constants; on-change is sized for its worst case. **Not done:** the logger, and `tests/conformance/check/` vectors.
+- **Implemented:** D-406. `check.outage_hours`, a table and warnings in `opentag check`, `outboxes` and `warnings` in `GET /api/v1/project/validate`. MQTT and Sparkplug only; sizes are constants; on-change is sized for its worst case. **Not done:** the logger, and `tests/conformance/check/` vectors.
 
 
 ### SAF-13 Backlog count and drops (manual p. 51, 53–55)
@@ -304,7 +304,7 @@ separate Windows service provides the datastore to the components that need it (
   max_bytes, up_to_id, queued; at most once a minute) and `saf_not_wal` (journal_mode) are emitted
   as JSON log lines. The new events of SAF-03/04/06 (`saf.open_failed`, `saf.disk_low`, and
   LOG-36's `saf.write_failed` and `saf.corrupt`) follow the same rules.
-- **Acceptance:** The Rust outbox (`opencap-north/src/saf.rs`) emits the same event names
+- **Acceptance:** The Rust outbox (`opentag-north/src/saf.rs`) emits the same event names
   (RFC 0001 §2.9). Add `structlog.testing.capture_logs` tests for the three events: none pin
   them yet.
 
@@ -375,7 +375,7 @@ separate Windows service provides the datastore to the components that need it (
 | SAF-09 | Survive restarts | Adopt | Done | D-016 | M1 |
 | SAF-10 | Survive upgrades and the engine cut-over | Adapt | Done | #64 | M2 |
 | SAF-11 | Changing store-and-forward settings | Adapt | Done | #63 | M1 |
-| SAF-12 | Sizing estimate in `opencap check` | Adapt | Done | #121, D-406, #402 | — |
+| SAF-12 | Sizing estimate in `opentag check` | Adapt | Done | #121, D-406, #402 | — |
 | SAF-13 | Backlog count and drops | Adapt | Done | #63, #64 | M1 |
 | SAF-14 | Backlog bytes, age and capacity | Adapt | Done | #143, #402 | — |
 | SAF-15 | Status as system tags | Adapt | Done | #22, #56, D-407, #402 | M5 |

@@ -3,13 +3,13 @@
 ![The driver page of the New Channel wizard](../assets/guide/08-wizard-driver.png)
 *In the web UI wizard you pick the driver; picking one fills in its usual port and shows its own settings.*
 
-![opencap-engine drivers](../assets/guide/t-drivers.png)
-*`opencap-engine drivers` lists the drivers in your build.*
+![opentag-engine drivers](../assets/guide/t-drivers.png)
+*`opentag-engine drivers` lists the drivers in your build.*
 
 See the [roadmap](../roadmap.md) for the status of each driver and the drivers that are planned.
 
 Each device in `project.json` names a `driver`; each tag's `address` is written in that driver's
-syntax. `opencap-engine drivers` prints the drivers your build includes.
+syntax. `opentag-engine drivers` prints the drivers your build includes.
 
 | Driver | Protocol | Typical devices | Page |
 |---|---|---|---|
@@ -96,7 +96,7 @@ the whole tag; scaling applies to each element.
 | every other driver | no | the project does not load when a tag of the device has `array`; the error names the tag |
 
 `GET /api/v1/drivers` says the same per driver (`arrays`), and the tag dialog of the UI offers the Array field only
-where it is true. `opencap-engine check` counts a device's array tags and the values they hold.
+where it is true. `opentag-engine check` counts a device's array tags and the values they hold.
 
 What takes an array tag: the API, the MQTT payloads and the UI show the list; the OPC UA server serves an array
 variable (`ValueRank`, `ArrayDimensions`, one element or a slice by `IndexRange`); Sparkplug publishes the array
@@ -115,6 +115,6 @@ Modbus TCP, Modbus RTU and the Allen-Bradley drivers are the best exercised. S7,
 and OPC UA have been tested against simulators and still need a check against real equipment: compare
 one `read` with a value you know from the PLC before relying on the numbers.
 
-[`opencap-engine field-check`](../commissioning/field-check.md) does that comparison as a fixed sequence of steps and
+[`opentag-engine field-check`](../commissioning/field-check.md) does that comparison as a fixed sequence of steps and
 writes a report; [Field validation](field-validation.md) lists which driver has been checked against which real device
 (none yet).

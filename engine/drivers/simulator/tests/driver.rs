@@ -5,10 +5,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, TimeZone, Utc};
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{Driver, DriverError};
-use opencap_core::value::{Quality, Value};
-use opencap_driver_simulator::SimulatorDriver;
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{Driver, DriverError};
+use opentag_core::value::{Quality, Value};
+use opentag_driver_simulator::SimulatorDriver;
 use serde_json::{json, Value as Json};
 
 fn device(params: Json) -> Device {
@@ -34,7 +34,7 @@ fn tags(list: &[(&str, &str, DType)]) -> Vec<Tag> {
 async fn read_all(
     drv: &mut SimulatorDriver,
     tags: &[Tag],
-) -> Result<std::collections::HashMap<String, opencap_core::value::TagValue>, DriverError> {
+) -> Result<std::collections::HashMap<String, opentag_core::value::TagValue>, DriverError> {
     let refs: Vec<&Tag> = tags.iter().collect();
     let plan = drv.plan(&refs);
     assert!(plan.invalid.is_empty(), "{:?}", plan.invalid);

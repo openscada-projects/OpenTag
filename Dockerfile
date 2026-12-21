@@ -1,15 +1,15 @@
-# opencap container image: the Rust engine, one static-ish binary (ADR-0018).
+# opentag container image: the Rust engine, one static-ish binary (ADR-0018).
 #
-#   docker build -t opencap .
-#   docker run -d --name opencap --restart unless-stopped \
-#     -v "$PWD/config:/opencap/config:ro" -v opencap-data:/opencap/data \
-#     --env-file opencap.env -p 127.0.0.1:8080:8080 opencap
+#   docker build -t opentag .
+#   docker run -d --name opentag --restart unless-stopped \
+#     -v "$PWD/config:/opentag/config:ro" -v opentag-data:/opentag/data \
+#     --env-file opentag.env -p 127.0.0.1:8080:8080 opentag
 #
-# The image runs `opencap-engine run` by default; any other subcommand works too:
-#   docker run --rm -v "$PWD/config:/opencap/config:ro" opencap check
+# The image runs `opentag-engine run` by default; any other subcommand works too:
+#   docker run --rm -v "$PWD/config:/opentag/config:ro" opentag check
 #
 # Drivers are the engine's Cargo features (all by default); a smaller engine:
-#   docker build --build-arg FEATURES="--no-default-features --features driver-modbus-tcp" -t opencap .
+#   docker build --build-arg FEATURES="--no-default-features --features driver-modbus-tcp" -t opentag .
 # See docs/deployment.md (volumes, secrets, logs, API binding).
 
 # The build image's tag is not pinned by digest yet: resolve it with `docker buildx imagetools
@@ -53,13 +53,13 @@ RUN case "$TARGETARCH" in \
       *) echo "unsupported TARGETARCH '$TARGETARCH'" >&2; exit 1 ;; \
     esac \
  && rustup target add "$triple" \
- && cargo build --release --locked --manifest-path engine/Cargo.toml -p opencap-engine ${FEATURES} --target "$triple" \
- && mkdir /out && cp "engine/target/$triple/release/opencap-engine" /out/
+ && cargo build --release --locked --manifest-path engine/Cargo.toml -p opentag-engine ${FEATURES} --target "$triple" \
+ && mkdir /out && cp "engine/target/$triple/release/opentag-engine" /out/
 
 # --- runtime ----------------------------------------------------------------------------------
 FROM ${RUNTIME_IMAGE}
 
-LABEL org.opencontainers.image.title="opencap" \
+LABEL org.opencontainers.image.title="opentag" \
       org.opencontainers.image.description="Open-source, read-only PLC connectivity server: polls PLCs and publishes to MQTT" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.source="https://github.com/openscada-projects/OpenTag"
@@ -73,27 +73,27 @@ RUN apt-get update \
  && if [ -n "$ODBC" ]; then apt-get install -y --no-install-recommends unixodbc $ODBC_DRIVERS; fi \
  && rm -rf /var/lib/apt/lists/*
 
-RUN groupadd --system --gid 10001 opencap \
- && useradd --system --uid 10001 --gid opencap --home-dir /opencap --no-create-home \
-            --shell /usr/sbin/nologin opencap
+RUN groupadd --system --gid 10001 opentag \
+ && useradd --system --uid 10001 --gid opentag --home-dir /opentag --no-create-home \
+            --shell /usr/sbin/nologin opentag
 
-COPY --from=build /out/opencap-engine /usr/local/bin/opencap-engine
-COPY LICENSE NOTICE /usr/share/doc/opencap/
+COPY --from=build /out/opentag-engine /usr/local/bin/opentag-engine
+COPY LICENSE NOTICE /usr/share/doc/opentag/
 
 # Relative paths in node.yaml (saf.path: data/saf.sqlite) resolve from here.
-WORKDIR /opencap
-RUN mkdir -p config data reports && chown -R opencap:opencap /opencap
-USER opencap
+WORKDIR /opentag
+RUN mkdir -p config data reports && chown -R opentag:opentag /opentag
+USER opentag
 
-VOLUME ["/opencap/config", "/opencap/data"]
+VOLUME ["/opentag/config", "/opentag/data"]
 EXPOSE 8080
 
 # Liveness only: /health/live answers while the process runs. Needs api.bind 0.0.0.0 or 127.0.0.1
-# inside the container and api.port 8080 (set OPENCAP_HEALTH_URL otherwise).
-ENV OPENCAP_HEALTH_URL=http://127.0.0.1:8080/health/live
+# inside the container and api.port 8080 (set OPENTAG_HEALTH_URL otherwise).
+ENV OPENTAG_HEALTH_URL=http://127.0.0.1:8080/health/live
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD ["opencap-engine", "healthcheck"]
+  CMD ["opentag-engine", "healthcheck"]
 
 STOPSIGNAL SIGTERM
-ENTRYPOINT ["opencap-engine"]
-CMD ["run", "--config", "/opencap/config"]
+ENTRYPOINT ["opentag-engine"]
+CMD ["run", "--config", "/opentag/config"]

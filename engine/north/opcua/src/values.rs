@@ -3,8 +3,8 @@
 use chrono::{DateTime as ChronoDateTime, Utc};
 use opcua::types::{Array, DataTypeId, DataValue, DateTime, StatusCode, Variant, VariantTypeId};
 
-use opencap_core::config::{DType, Tag};
-use opencap_core::value::{Quality, TagValue, Value};
+use opentag_core::config::{DType, Tag};
+use opentag_core::value::{Quality, TagValue, Value};
 
 /// OPC UA built-in type of a tag's variable. Scaled values are always Double.
 pub fn data_type_id(tag: &Tag) -> DataTypeId {
@@ -99,7 +99,7 @@ pub fn coerce(t: DataTypeId, v: &Value) -> Result<Variant, String> {
         DataTypeId::Byte => int!(u8, "Byte"),
         // a date tag's value is ISO 8601 text (D-470)
         DataTypeId::DateTime => match v {
-            Value::Str(s) => opencap_core::dtypes::parse_date(s)
+            Value::Str(s) => opentag_core::dtypes::parse_date(s)
                 .map(|t| Variant::from(DateTime::from(t)))
                 .ok_or_else(|| "not an ISO 8601 date and time".to_string()),
             _ => Err("not a date".into()),
@@ -159,7 +159,7 @@ fn array_variant(t: DataTypeId, dims: &[u32], flat: Vec<Variant>) -> Result<Vari
 
 /// The never-read value of an array variable: the declared shape, every element the type's default.
 pub fn default_array(t: DataTypeId, dims: &[u32]) -> Variant {
-    let n = usize::try_from(opencap_core::config::arrays::element_count(dims)).unwrap_or(0);
+    let n = usize::try_from(opentag_core::config::arrays::element_count(dims)).unwrap_or(0);
     array_variant(t, dims, vec![default_variant(t); n]).unwrap_or_else(|_| default_variant(t))
 }
 

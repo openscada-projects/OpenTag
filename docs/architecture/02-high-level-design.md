@@ -2,7 +2,7 @@
 
 ## 2.1 Components
 
-One engine process per node (`opencapd`), plus optional sidecar processes. The diagram is
+One engine process per node (`opentagd`), plus optional sidecar processes. The diagram is
 the target; the Python reference implements the left half today (config, registry, channel
 workers, Modbus/AB/PCCC drivers, cache, MQTT north with outbox, admin API, metrics).
 
@@ -14,7 +14,7 @@ flowchart LR
     CLI[CLI]
   end
 
-  subgraph engine[opencapd engine process]
+  subgraph engine[opentagd engine process]
     API[Admin + config API<br/>HTTP/JSON + WebSocket<br/>auth, audit log]
     CFG[Config manager<br/>project store, schema validation,<br/>revisions, diff reload]
     REG[Address space<br/>tag registry, ids, block plans]
@@ -62,16 +62,16 @@ flowchart LR
 
 | Component | Responsibility | Python today | Rust target |
 |---|---|---|---|
-| Config manager | Load, validate (shared JSON Schema), layer, diff, atomically persist, keep revisions | `config/loader.py`, `kep_import.py` | `opencap-core::config` |
-| Address space / registry | Canonical tag paths, internal ids, rate groups, block plans | `core/registry.py` | `opencap-core` (registry) |
-| Scheduler + channel workers | Rate groups, one request on the wire per channel, retries, backoff, demotion, stale | `core/scheduler.py`, `core/channel_worker.py` | `opencap-core` (scheduler, `ChannelWorker`) |
-| Drivers | Protocol: pure `plan()`, one-attempt `read()`, `connect/close/identity/browse` | `drivers/*.py` | `engine/drivers/<name>` crates behind `driver-<name>` features, listed by the `opencap-drivers` registry (#67) + out-of-process plugins (#49) |
-| Tag store | Current value, quality and timestamps of every tag; snapshots | `core/cache.py` (`ValueCache`) | `opencap-core` cache (global lock today); single-writer-per-device store of [ADR-0005](../adr/0005-north-plugins-tag-store-event-bus.md) in #41 |
+| Config manager | Load, validate (shared JSON Schema), layer, diff, atomically persist, keep revisions | `config/loader.py`, `kep_import.py` | `opentag-core::config` |
+| Address space / registry | Canonical tag paths, internal ids, rate groups, block plans | `core/registry.py` | `opentag-core` (registry) |
+| Scheduler + channel workers | Rate groups, one request on the wire per channel, retries, backoff, demotion, stale | `core/scheduler.py`, `core/channel_worker.py` | `opentag-core` (scheduler, `ChannelWorker`) |
+| Drivers | Protocol: pure `plan()`, one-attempt `read()`, `connect/close/identity/browse` | `drivers/*.py` | `engine/drivers/<name>` crates behind `driver-<name>` features, listed by the `opentag-drivers` registry (#67) + out-of-process plugins (#49) |
+| Tag store | Current value, quality and timestamps of every tag; snapshots | `core/cache.py` (`ValueCache`) | `opentag-core` cache (global lock today); single-writer-per-device store of [ADR-0005](../adr/0005-north-plugins-tag-store-event-bus.md) in #41 |
 | Change-event bus | Device-batch change events to every consumer; south never blocks on north | `on_cycle` callback | `on_cycle` today; bounded broadcast with conflation in #41 |
-| Processing | Derived tags, alarms, system tags | — | `opencap-processing` (new crate, #55/#56) |
-| North plugins | Publish/serve values to SCADA and IT systems | `north/` (MQTT) | `opencap-north` (MQTT, outbox, publisher); one crate per new north plugin |
+| Processing | Derived tags, alarms, system tags | — | `opentag-processing` (new crate, #55/#56) |
+| North plugins | Publish/serve values to SCADA and IT systems | `north/` (MQTT) | `opentag-north` (MQTT, outbox, publisher); one crate per new north plugin |
 | Outbox | Durable queue per agent that must not lose data | `north/saf.py` | same SQLite semantics (D-016, [ADR-0011](../adr/0011-store-and-forward-outbox-per-agent.md)) |
-| Admin + config API | Status, values, demand read, reload, config CRUD, auth, audit | `api/server.py` (+ `web-ui` PR) | `opencap-api` (axum; same routes and auth) |
+| Admin + config API | Status, values, demand read, reload, config CRUD, auth, audit | `api/server.py` (+ `web-ui` PR) | `opentag-api` (axum; same routes and auth) |
 | Web UI | Configuration, Quick Client, diagnostics | `web-ui` PR | same bundle, served by the engine |
 | Desktop app | Web UI in a native shell, local engine as sidecar, connect to remote nodes | — | `desktop/` (Tauri 2, [ADR-0010](../adr/0010-one-ui-web-and-tauri.md)) |
 | Plugin host | Run drivers that are not Rust (Python reference drivers) or must stay out of process (GPL, unstable C libraries) | — | gRPC protocol ([ADR-0004](../adr/0004-driver-contract-and-plugin-model.md)) |
@@ -125,11 +125,11 @@ sequenceDiagram
 
 | Contract | Where it is defined | Consumers | Versioning |
 |---|---|---|---|
-| Driver contract (plan/connect/read/close/identity/browse, error taxonomy) | Python: `src/opencap/drivers/base.py`; Rust: driver trait crate (RFC 0001); [03 §3.3](03-deep-dive.md#33-driver-contract) | core, plugin host | trait/ABC changes need an ADR |
+| Driver contract (plan/connect/read/close/identity/browse, error taxonomy) | Python: `src/opentag/drivers/base.py`; Rust: driver trait crate (RFC 0001); [03 §3.3](03-deep-dive.md#33-driver-contract) | core, plugin host | trait/ABC changes need an ADR |
 | North plugin contract | [03 §3.5](03-deep-dive.md#35-north-plugin-contract) | all north plugins | ADR |
 | Config schema (project, node settings) | JSON Schema in `schema/`, generated from the Pydantic models, consumed by Rust ([ADR-0003](../adr/0003-shared-config-schema.md)) | importer, loader, config API, UI forms, Rust engine | `version` field; additive changes are minor; breaking changes bump `version` and ship a migration |
 | Admin + config REST API | OpenAPI document committed in `api/openapi.json` (issue on the board), drift-tested | UI, desktop, CLI, both engines | `/api/v1/…` prefix once the config API lands; additive only within v1 |
-| Plugin protocol (out-of-process drivers/north) | `proto/opencap/plugin/v1/*.proto` (gRPC) | engine, plugin host, isolated plugins | package version `v1`, `v2`, … |
+| Plugin protocol (out-of-process drivers/north) | `proto/opentag/plugin/v1/*.proto` (gRPC) | engine, plugin host, isolated plugins | package version `v1`, `v2`, … |
 | Payload formats (SubDevice JSON, IoT Gateway JSON, Sparkplug B) | `docs/spec/payload-*.md` (SubDevice JSON today in the `north/payload.py` docstring) | MQTT consumers | format name + version in config |
 | External tag path | `Channel.Device[.Group…].Tag`, KEPServerEX-compatible; OPC UA `ns=<idx>;s=<path>` ([ADR-0009](../adr/0009-scada-connectivity-strategy.md)) | every north server, UI, API | fixed |
 | Quality and timestamps | [ADR-0006](../adr/0006-quality-and-timestamps.md) mapping table | every north server | ADR |
@@ -151,9 +151,9 @@ sequenceDiagram
 
 | View | Shape |
 |---|---|
-| Edge box (Linux) | `opencapd` as a systemd service, MQTT/Sparkplug to a central broker over VPN, OPC UA for a local HMI |
-| Windows server next to SCADA | `opencapd` as a Windows service, OPC UA (and OPC DA bridge) to the SCADA on the same host |
+| Edge box (Linux) | `opentagd` as a systemd service, MQTT/Sparkplug to a central broker over VPN, OPC UA for a local HMI |
+| Windows server next to SCADA | `opentagd` as a Windows service, OPC UA (and OPC DA bridge) to the SCADA on the same host |
 | Container | Docker image (multi-arch), config and data volumes |
-| Desktop all-in-one | Tauri app bundling `opencapd` as a sidecar: configure, test with the Quick Client, deploy the project to a node |
+| Desktop all-in-one | Tauri app bundling `opentagd` as a sidecar: configure, test with the Quick Client, deploy the project to a node |
 | Redundant pair | Two nodes, one active; standby does not poll ([ADR-0012](../adr/0012-redundancy-warm-standby.md)) |
 | Large site | Several nodes, each owning a disjoint set of channels; the desktop app manages them all |

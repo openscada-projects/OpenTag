@@ -2,7 +2,7 @@
 .SYNOPSIS
   The portable zip: the engine, LICENSE, NOTICE, an example config and the service scripts (RT-09).
 .EXAMPLE
-  pwsh deploy/windows/package-portable.ps1 -Version 0.1.0 -EngineExe engine/target/release/opencap-engine.exe -OutDir out
+  pwsh deploy/windows/package-portable.ps1 -Version 0.1.0 -EngineExe engine/target/release/opentag-engine.exe -OutDir out
 #>
 param(
     [Parameter(Mandatory)] [string] $Version,
@@ -11,11 +11,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
-$name = "opencap-engine-$Version-windows-x86_64"
-$stage = Join-Path ([IO.Path]::GetTempPath()) ("opencap-zip-" + [guid]::NewGuid().ToString('N'))
+$name = "opentag-engine-$Version-windows-x86_64"
+$stage = Join-Path ([IO.Path]::GetTempPath()) ("opentag-zip-" + [guid]::NewGuid().ToString('N'))
 $dir = Join-Path $stage $name
 New-Item -ItemType Directory -Force $dir | Out-Null
-Copy-Item $EngineExe (Join-Path $dir 'opencap-engine.exe')
+Copy-Item $EngineExe (Join-Path $dir 'opentag-engine.exe')
 Copy-Item (Join-Path $root 'LICENSE'), (Join-Path $root 'NOTICE') $dir
 Copy-Item -Recurse (Join-Path $root 'demo\config') (Join-Path $dir 'example-config')
 Copy-Item (Join-Path $PSScriptRoot 'portable\*') $dir

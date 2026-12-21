@@ -46,7 +46,7 @@ jobs:
           workspaces: engine
       - name: Build the engine
         working-directory: engine
-        run: cargo build --locked -p opencap-engine
+        run: cargo build --locked -p opentag-engine
       - name: "Run the scenarios (as root, a tmpfs is mounted for the full-disk case)"
         run: |
           sudo systemctl stop mosquitto || true

@@ -428,7 +428,7 @@ mod tests {
     }
 
     /// The cost of arming a second look for every item of a full update: `cargo test --release -p
-    /// opencap-north-opcua --lib arming_cost -- --ignored --nocapture`.
+    /// opentag-north-opcua --lib arming_cost -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn arming_cost_for_250k_items() {

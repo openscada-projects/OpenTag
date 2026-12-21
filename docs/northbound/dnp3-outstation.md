@@ -236,7 +236,7 @@ The counters start at zero when the server starts, and again at every reload tha
 ## Check it
 
 ```bash
-opencap-engine check --config /etc/opencap          # the map is validated with the rest of node.yaml
+opentag-engine check --config /etc/opentag          # the map is validated with the rest of node.yaml
 ```
 
 Read it with any DNP3 master. With opendnp3's example master, or with OpenTag's own DNP3 driver pointed at it (host and
@@ -253,12 +253,12 @@ Before relying on it: the link addresses and port the master uses; that every wa
 master expects (many masters ask for the outstation's default variation and need analog values as 32-bit integers or
 floats, set with `variation`); that the master confirms events (a master that does not will see them again at every poll);
 whether the master should use unsolicited reporting (`unsolicited: true`: enable it only when the master asks, and check that it confirms with UNS set) or poll (leave it off: it keeps what the master does with IIN2.0 for the unsolicited functions it sends at start-up); the clocks of the node and the master
-(event times are the node's); behaviour after a cable pull and after `opencap-engine` restarts (a master gets IIN1.7 and
+(event times are the node's); behaviour after a cable pull and after `opentag-engine` restarts (a master gets IIN1.7 and
 should do an integrity poll).
 
 ## Tests
 
-- `engine/crates/opencap-dnp3`: the codec, with hex worked out from the layouts of IEEE 1815 and a bit-by-bit CRC
+- `engine/crates/opentag-dnp3`: the codec, with hex worked out from the layouts of IEEE 1815 and a bit-by-bit CRC
   (`tests/outstation.rs`).
 - `engine/north/dnp3/tests/session.rs`: every request and its answer without a socket, and the unsolicited state machine (enable, send, confirm, missed confirm and retry, refusals).
 - `engine/north/dnp3/tests/server.rs`: raw frames over a real socket, including a refusal for **every** function code, a

@@ -7,7 +7,7 @@
 [workspace]
 
 [package]
-name = "opencap-peer-bacnet"
+name = "opentag-peer-bacnet"
 version = "0.0.0"
 edition = "2021"
 rust-version = "1.95"
@@ -21,8 +21,8 @@ bacnet-objects = "=0.15.0"
 bacnet-server = "=0.15.0"
 bacnet-transport = "=0.15.0"
 bacnet-types = "=0.15.0"
-opencap-bacnet = { path = "../../crates/opencap-bacnet" }
-opencap-core = { path = "../../crates/opencap-core" }
-opencap-driver-bacnet-ip = { path = "../../drivers/bacnet_ip" }
+opentag-bacnet = { path = "../../crates/opentag-bacnet" }
+opentag-core = { path = "../../crates/opentag-core" }
+opentag-driver-bacnet-ip = { path = "../../drivers/bacnet_ip" }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

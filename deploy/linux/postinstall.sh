@@ -3,29 +3,29 @@
 # Creates the service account, the directories and a first config; never overwrites what is there.
 set -e
 
-getent group opencap >/dev/null 2>&1 || groupadd --system opencap
-if ! getent passwd opencap >/dev/null 2>&1; then
-    useradd --system --gid opencap --home-dir /var/lib/opencap --no-create-home --shell /usr/sbin/nologin opencap
+getent group opentag >/dev/null 2>&1 || groupadd --system opentag
+if ! getent passwd opentag >/dev/null 2>&1; then
+    useradd --system --gid opentag --home-dir /var/lib/opentag --no-create-home --shell /usr/sbin/nologin opentag
 fi
 
-# /etc/opencap is sticky (1775 root:opencap): the engine replaces its config files but not opencap.env.
-install -d -m 1775 -o root -g opencap /etc/opencap
-if [ ! -e /etc/opencap/project.json ] && [ ! -e /etc/opencap/node.yaml ]; then
-    /usr/bin/opencap-engine init --config /etc/opencap >/dev/null
-    chown opencap:opencap /etc/opencap/project.json /etc/opencap/node.yaml
-    chmod 0664 /etc/opencap/project.json /etc/opencap/node.yaml
+# /etc/opentag is sticky (1775 root:opentag): the engine replaces its config files but not opentag.env.
+install -d -m 1775 -o root -g opentag /etc/opentag
+if [ ! -e /etc/opentag/project.json ] && [ ! -e /etc/opentag/node.yaml ]; then
+    /usr/bin/opentag-engine init --config /etc/opentag >/dev/null
+    chown opentag:opentag /etc/opentag/project.json /etc/opentag/node.yaml
+    chmod 0664 /etc/opentag/project.json /etc/opentag/node.yaml
 fi
-if [ ! -e /etc/opencap/opencap.env ]; then
-    install -m 0640 -o root -g opencap /usr/share/opencap/opencap.env.example /etc/opencap/opencap.env
+if [ ! -e /etc/opentag/opentag.env ]; then
+    install -m 0640 -o root -g opentag /usr/share/opentag/opentag.env.example /etc/opentag/opentag.env
 fi
 # the outbox lives here (store-and-forward); systemd's StateDirectory= also creates it on start
-install -d -m 0750 -o opencap -g opencap /var/lib/opencap
+install -d -m 0750 -o opentag -g opentag /var/lib/opentag
 
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
     # an upgrade restarts a running service; a first install never starts one (it needs a broker and a token first)
-    if systemctl is-active --quiet opencapd.service; then
-        systemctl restart opencapd.service || true
+    if systemctl is-active --quiet opentagd.service; then
+        systemctl restart opentagd.service || true
     fi
 fi
 exit 0

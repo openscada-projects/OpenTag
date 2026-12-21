@@ -4,10 +4,10 @@
 
 use std::path::Path;
 
-use opencap_core::value::Value;
-use opencap_driver_enip::address::{parse_enip_address, StringKind, Target};
-use opencap_driver_enip::codec::{self, Request};
-use opencap_driver_enip::value::decode;
+use opentag_core::value::Value;
+use opentag_driver_enip::address::{parse_enip_address, StringKind, Target};
+use opentag_driver_enip::codec::{self, Request};
+use opentag_driver_enip::value::decode;
 use serde_json::{json, Value as Json};
 
 fn check(area: &str, file: &str, least: usize, run: impl Fn(&Json) -> Json) {
@@ -46,7 +46,7 @@ fn address(input: &Json) -> Json {
     match parse_enip_address(input["address"].as_str().expect("address")) {
         Err(e) => json!({"error": e.reason.as_str()}),
         Ok(a) => {
-            // the text opencap writes reads back as the same address
+            // the text opentag writes reads back as the same address
             assert_eq!(parse_enip_address(&a.text()).expect("round trip"), a);
             let mut out =
                 json!({"text": a.text(), "offset": a.offset, "bit": a.bit, "text_kind": kind_text(a.text_kind)});

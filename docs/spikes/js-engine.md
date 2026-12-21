@@ -69,7 +69,7 @@ Boa 0.22 has a loop-iteration budget, a recursion limit and a stack limit, but *
 - Boa: MIT or Unlicense; about 175 crates in the dependency tree (the ICU4X family among them, Unicode licence).
 - rquickjs 0.15: MIT; the QuickJS C sources are bundled by `rquickjs-sys` (MIT). Build dependency: a C compiler (`cc` crate); the CI runners had one on all three platforms, and the engine already needs one for the bundled SQLite (`rusqlite`). 12 crates in the dependency tree.
 - ADR-0018 order is "a Rust crate before FFI". This is the case where the rule's own exception applies: the pure-Rust option cannot enforce the limits RFC 0006 section 12 requires (CPU, wall, memory), so it fails the security threshold, not only the speed threshold.
-- Licences follow the crate metadata (MIT or Unlicense for Boa, MIT for rquickjs); the spike is a workspace of its own and is not run through the engine's `cargo deny` gate, so adopting either crate in the engine goes through that gate in the same PR (ADR-0007). rquickjs adds `unsafe` through FFI; the wrapper crate is used only inside one module (`opencap-streams::js`), with the limits set before any script runs.
+- Licences follow the crate metadata (MIT or Unlicense for Boa, MIT for rquickjs); the spike is a workspace of its own and is not run through the engine's `cargo deny` gate, so adopting either crate in the engine goes through that gate in the same PR (ADR-0007). rquickjs adds `unsafe` through FFI; the wrapper crate is used only inside one module (`opentag-streams::js`), with the limits set before any script runs.
 
 ## Recommendation
 
@@ -77,4 +77,4 @@ Use **rquickjs (QuickJS)** for stream scripts and derived tags (decision D-210).
 
 Keep the engine behind a small internal trait (`compile`, `call(state, input) -> output`, limits) so that Boa can replace it when it gains an interrupt and a memory cap: re-run this spike (the workflow stays in the repo until P3 starts) against each Boa release.
 
-Conditions for adopting it: (1) the hardening prelude and the limits are part of the engine wrapper and are tested by the limit tests above, which move from the spike into `opencap-streams` tests; (2) one OS thread pool for scripts, never the tokio runtime threads; (3) a script can hold no reference into the engine's state after a call fails (a fresh context after any limit error).
+Conditions for adopting it: (1) the hardening prelude and the limits are part of the engine wrapper and are tested by the limit tests above, which move from the spike into `opentag-streams` tests; (2) one OS thread pool for scripts, never the tokio runtime threads; (3) a script can hold no reference into the engine's state after a call fails (a fresh context after any limit error).

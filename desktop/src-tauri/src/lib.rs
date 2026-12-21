@@ -1,4 +1,4 @@
-//! opencap desktop (ADR-0010, #27): a Tauri 2 shell around the engine's own web UI.
+//! opentag desktop (ADR-0010, #27): a Tauri 2 shell around the engine's own web UI.
 //!
 //! The launcher window (local `launcher/` page) manages connection profiles and shows each
 //! engine's health. "Open" shows the engine's web UI (`<base>/ui/`) in a native window:
@@ -13,7 +13,7 @@
 //!   when the app starts" are the user's own switches (`settings`, `autostart`, `tray`). They
 //!   are Rust-side only: no new Tauri permission, and engine windows still get no IPC.
 //!
-//! opencap is read-only towards PLCs; the desktop app adds nothing that could write one.
+//! opentag is read-only towards PLCs; the desktop app adds nothing that could write one.
 
 pub mod autostart;
 pub mod engine;
@@ -64,7 +64,7 @@ pub fn injection_script(origin: &str, token: Option<&str>) -> String {
         .unwrap_or_else(|| "null".into());
     format!(
         "(function () {{ try {{ if (window.location.origin === {origin}) {{ var t = {token}; \
-         if (t) {{ window.sessionStorage.setItem(\"opencap.token\", t); }} }} }} catch (e) {{}} }})();"
+         if (t) {{ window.sessionStorage.setItem(\"opentag.token\", t); }} }} }} catch (e) {{}} }})();"
     )
 }
 
@@ -169,7 +169,7 @@ pub(crate) fn open_profile(app: &tauri::AppHandle, id: &str) -> Result<(), Strin
     let origin = ui.origin().ascii_serialization();
     let allowed = origin.clone();
     WebviewWindowBuilder::new(app, label, WebviewUrl::External(ui))
-        .title(format!("{} · opencap", profile.name))
+        .title(format!("{} · opentag", profile.name))
         .inner_size(1280.0, 860.0)
         .min_inner_size(360.0, 480.0)
         .initialization_script(injection_script(&origin, token.as_deref()))
@@ -272,24 +272,24 @@ fn startup_actions(app: tauri::AppHandle, minimized: bool) {
     tauri::async_runtime::spawn_blocking(move || {
         if settings.start_engine_on_launch && app.state::<LocalEngine>().status().available {
             if let Err(e) = start_bundled(&app) {
-                eprintln!("opencap desktop: could not start the bundled engine: {e}");
+                eprintln!("opentag desktop: could not start the bundled engine: {e}");
             }
         }
         if settings.open_last_on_launch && !minimized {
             if let Some(id) = &settings.last_profile {
                 if let Err(e) = open_profile(&app, id) {
-                    eprintln!("opencap desktop: could not open the engine opened last: {e}");
+                    eprintln!("opentag desktop: could not open the engine opened last: {e}");
                 }
             }
         }
     });
 }
 
-/// `opencap-desktop --check-bundled-engine [report-file]`: the installer smoke test (#58). Uses
+/// `opentag-desktop --check-bundled-engine [report-file]`: the installer smoke test (#58). Uses
 /// the engine next to the installed app, a temporary config directory and an in-memory token;
 /// touches neither the user's profiles nor the keychain.
 pub fn check_bundled_engine(report: Option<&str>) -> i32 {
-    let tmp = std::env::temp_dir().join(format!("opencap-desktop-check-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("opentag-desktop-check-{}", std::process::id()));
     let local = LocalEngine::new(sidecar::Layout::new(tmp.clone()), sidecar::engine_binary());
     let result = local.start(|_, _| None).and_then(|st| {
         let url = st.base_url.clone().unwrap_or_default();
@@ -342,7 +342,7 @@ pub fn run() {
             let tray_ok = match tray::build(app.handle()) {
                 Ok(()) => true,
                 Err(e) => {
-                    eprintln!("opencap desktop: no tray icon: {e}");
+                    eprintln!("opentag desktop: no tray icon: {e}");
                     false
                 }
             };
@@ -386,7 +386,7 @@ pub fn run() {
             set_autostart
         ])
         .build(tauri::generate_context!())
-        .expect("error while building opencap desktop")
+        .expect("error while building opentag desktop")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 // never leave the bundled engine running without the app that manages it

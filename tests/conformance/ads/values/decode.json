@@ -1,7 +1,7 @@
 {
  "format": 1,
  "area": "ads/values",
- "description": "ADS values to opencap values and quality.",
+ "description": "ADS values to opentag values and quality.",
  "generated_by": "written by hand from Beckhoff's ADS documentation (the ADS data types (ADST_*) and index groups 0x4020 %M, 0xF020 %I, 0xF030 %Q; IEC 61131-3 names are not case sensitive) and TwinCAT's symbol path syntax",
  "vectors": [
  {"id":"bool-true","description":"a BOOL that is set","input":{"source":"type:33","hex":"01","dtype":"bool"},"expected":{"value":true}},

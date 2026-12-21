@@ -1,0 +1,28 @@
+[package]
+name = "opentag-conformance"
+description = "opentag engine test harness: loads the shared conformance vectors (tests/conformance) and runs per-area adapters"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+# Test support only: nothing links this crate into the engine binary.
+[dependencies]
+opentag-core.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+opentag-north.workspace = true
+opentag-driver-modbus-tcp.workspace = true
+opentag-driver-ab-logix.workspace = true
+opentag-driver-melsec-mc.workspace = true
+opentag-driver-s7.workspace = true
+opentag-driver-ab-pccc.workspace = true
+opentag-driver-ab-df1.workspace = true
+chrono.workspace = true
+
+[lints]
+workspace = true

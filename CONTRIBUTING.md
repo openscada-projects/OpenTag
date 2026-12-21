@@ -43,7 +43,7 @@ git clone https://github.com/openscada-projects/OpenTag && cd OpenTag/engine
 cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked                       # must stay green
-cargo run -p opencap-engine -- run --config ../demo/config      # two simulated devices
+cargo run -p opentag-engine -- run --config ../demo/config      # two simulated devices
 ```
 
 Pull requests run [CI](.github/workflows/rust-engine.yml): format, clippy, tests, `cargo-deny`, and the Windows build and
@@ -55,10 +55,10 @@ Test conventions:
   to test exhaustively.
 - **Free ports only.** Bind port 0. Several test runs may share a machine.
 - **No sleeps as synchronization.** Wait for a condition with a timeout.
-- **The web UI** is checked by `engine/crates/opencap-api/tests/ui_strings.rs` (every string comes from the string
+- **The web UI** is checked by `engine/crates/opentag-api/tests/ui_strings.rs` (every string comes from the string
   table, no PLC-write wording) and by running it against a real engine, for example with Playwright.
 - **Frozen contract files:** `api/openapi.json` and `schema/*.json` are edited by hand with the code; the drift tests in
-  `opencap-api/tests/openapi_drift.rs` and `opencap-core/tests/schema_drift.rs` fail when they disagree.
+  `opentag-api/tests/openapi_drift.rs` and `opentag-core/tests/schema_drift.rs` fail when they disagree.
 
 ## Engineering protocol
 
@@ -165,7 +165,7 @@ A new driver is accepted when it has:
 - read-only guards, with a test that write services are refused or can never be built;
 - a page in the user docs (`docs/drivers/<name>/index.md`) with its parameters, address syntax and limits.
 
-### 1. The `Driver` trait (`engine/crates/opencap-core/src/driver.rs`)
+### 1. The `Driver` trait (`engine/crates/opentag-core/src/driver.rs`)
 
 ```rust
 impl Driver for MyDriver {
@@ -179,7 +179,7 @@ impl Driver for MyDriver {
 ```
 
 - **`plan()` is pure.** It parses every address and merges tags into blocks within the protocol's limits. A tag it cannot
-  read goes to `Plan.invalid` with a reason: it becomes `bad_config` and is never sent. `opencap-engine check` runs
+  read goes to `Plan.invalid` with a reason: it becomes `bad_config` and is never sent. `opentag-engine check` runs
   `plan()` without opening a socket.
 - **`read()` makes exactly one attempt** within `device.timeout_ms` and returns a value for every tag of the block: `good`
   with the raw value (the core applies scaling), or `bad_decode` for a per-tag decoding failure. No retries in the driver.
@@ -189,9 +189,9 @@ impl Driver for MyDriver {
 
 ### 2. Register it
 
-- Add the crate to the workspace (`engine/Cargo.toml`), a feature to `opencap-drivers` and `opencap-engine`, and one entry
-  to `DRIVERS` in `engine/crates/opencap-drivers/src/lib.rs`.
-- Add the name to `KNOWN_DRIVERS` in `engine/crates/opencap-core/src/config/models.rs`, to the `driver` enum of
+- Add the crate to the workspace (`engine/Cargo.toml`), a feature to `opentag-drivers` and `opentag-engine`, and one entry
+  to `DRIVERS` in `engine/crates/opentag-drivers/src/lib.rs`.
+- Add the name to `KNOWN_DRIVERS` in `engine/crates/opentag-core/src/config/models.rs`, to the `driver` enum of
   `schema/devices.schema.json` if it lists one, and update the drift tests' expectations if they fail.
 - Document the driver's `params` in `docs/drivers/<name>/index.md` and add it to `mkdocs.yml` and `docs/drivers/index.md`.
 
@@ -223,16 +223,16 @@ conflicts, and keep every entry when you resolve them:
 
 | File | Typical change |
 |---|---|
-| `engine/crates/opencap-drivers/src/lib.rs` | one entry in `DRIVERS` |
-| `engine/crates/opencap-core/src/config/models.rs` | `KNOWN_DRIVERS`, new optional fields |
-| `engine/crates/opencap-engine/src/main.rs` | one new subcommand |
-| `engine/crates/opencap-api/src/lib.rs`, `config_api.rs` | one route (and its entry in `api/openapi.json`) |
+| `engine/crates/opentag-drivers/src/lib.rs` | one entry in `DRIVERS` |
+| `engine/crates/opentag-core/src/config/models.rs` | `KNOWN_DRIVERS`, new optional fields |
+| `engine/crates/opentag-engine/src/main.rs` | one new subcommand |
+| `engine/crates/opentag-api/src/lib.rs`, `config_api.rs` | one route (and its entry in `api/openapi.json`) |
 | `docs/decisions.md` | new `D-NNN` entries at the end; if two PRs take the same number, the one merged second renumbers |
 | `engine/Cargo.toml` | one workspace member |
 
 ## Reporting bugs
 
-Open an issue with the OpenTag version (`opencap-engine --version`), the OS, the driver, and a log excerpt
+Open an issue with the OpenTag version (`opentag-engine --version`), the OS, the driver, and a log excerpt
 (`log_level: DEBUG` if relevant). **Redact first:** replace real IP addresses with
 `192.0.2.x`, and real channel, device and tag names with invented ones. Never attach a
 KEPServerEX project export. Security problems go through [SECURITY.md](SECURITY.md), not

@@ -25,7 +25,7 @@
 //! **What a notification becomes.** A v1 trap is translated to the v2 form of RFC 3584 section 3.1 ([`v1_to_v2`]).
 //! Each variable binding whose OID equals the OID of a tag of the device is decoded as a GET reply would be (`value::decode`),
 //! and goes to the sink with the time it was received: a trap carries `sysUpTime`, the agent's own clock in ticks since
-//! it started, which says nothing about wall time (opencap does not know when the agent started), and no other time. A
+//! it started, which says nothing about wall time (opentag does not know when the agent started), and no other time. A
 //! binding that no tag reads is counted and dropped.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -42,10 +42,10 @@ use tokio::net::UdpSocket;
 use tokio::sync::Notify;
 use tracing::{debug, info, warn};
 
-use opencap_core::config::Tag;
-use opencap_core::metrics::METRICS;
-use opencap_core::push::{PushSink, PushUpdate};
-use opencap_core::value::TagValue;
+use opentag_core::config::Tag;
+use opentag_core::metrics::METRICS;
+use opentag_core::push::{PushSink, PushUpdate};
+use opentag_core::value::TagValue;
 
 use crate::address::parse_snmp_address;
 use crate::conn::{arcs_of, raw_of};
@@ -88,7 +88,7 @@ const PDU_TRAP_V2: u8 = 0xa7;
 pub enum Special {
     /// `trap.last_oid`: `snmpTrapOID.0` of the last notification received from the device, as dotted text.
     LastOid,
-    /// `trap.count`: the notifications received from the device since opencap started listening for it.
+    /// `trap.count`: the notifications received from the device since opentag started listening for it.
     Count,
 }
 
@@ -746,7 +746,7 @@ async fn run(listener: Arc<Listener>, socket: UdpSocket) {
             }
             None
         } else {
-            listener.handle(src, &buf[..n], opencap_core::value::now_utc(), Instant::now())
+            listener.handle(src, &buf[..n], opentag_core::value::now_utc(), Instant::now())
         };
         if let Some(response) = ack {
             if acknowledge(&socket, src, &response).await {
@@ -847,7 +847,7 @@ impl Drop for Lease {
 }
 
 /// The local address the operating system uses to reach `peer`: where an agent's notifications would be sent to, if the
-/// agent is configured with the address opencap is known by. (Nothing is sent: connecting a UDP socket only picks a route.)
+/// agent is configured with the address opentag is known by. (Nothing is sent: connecting a UDP socket only picks a route.)
 pub fn auto_bind(peer: IpAddr) -> IpAddr {
     let unspecified: SocketAddr = match peer {
         IpAddr::V4(_) => (std::net::Ipv4Addr::UNSPECIFIED, 0).into(),
@@ -993,10 +993,10 @@ mod tests {
     #[test]
     fn garbage_is_dropped_without_a_panic() {
         // every prefix and a thousand single-byte mutations of a valid v2c trap, and short random buffers
-        let valid = opencap_testkit::snmp::notify::v2c_trap(
+        let valid = opentag_testkit::snmp::notify::v2c_trap(
             "public",
             1,
-            &[("1.3.6.1.4.1.54321.1.0", opencap_testkit::SimValue::Integer(7))],
+            &[("1.3.6.1.4.1.54321.1.0", opentag_testkit::SimValue::Integer(7))],
             "1.3.6.1.4.1.54321.0.1",
             100,
         );

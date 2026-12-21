@@ -7,7 +7,7 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use opencap_core::value::Value;
+use opentag_core::value::Value;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_plugin_stops_without_an_error_when_it_is_told_to_even_while_values_arrive() {

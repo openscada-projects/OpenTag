@@ -1,25 +1,25 @@
-opencap engine, portable Windows package
+opentag engine, portable Windows package
 ========================================
 
 Run in a terminal (no installation, stops with Ctrl+C):
 
-    opencap-engine.exe run --config example-config
+    opentag-engine.exe run --config example-config
 
 Install as a Windows service (elevated prompt, from this folder; extract the zip to a permanent
-place first, the service keeps using this opencap-engine.exe):
+place first, the service keeps using this opentag-engine.exe):
 
     install-service.cmd
 
-  - the service is called opencap-engine, starts with Windows, restarts after a failure and runs
+  - the service is called opentag-engine, starts with Windows, restarts after a failure and runs
     as NT AUTHORITY\LocalService (--account NetworkService | LocalSystem | DOMAIN\user)
-  - config:  %ProgramData%\opencap\config   (a starter project is created if there is none)
-  - data:    %ProgramData%\opencap\data     (store-and-forward outbox, alarms)
-  - logs:    %ProgramData%\opencap\logs\opencap-engine.log, and the Application event log
-  - secrets: %ProgramData%\opencap\opencap.env  (KEY=VALUE lines, for example OPENCAP_API_TOKEN=...)
+  - config:  %ProgramData%\opentag\config   (a starter project is created if there is none)
+  - data:    %ProgramData%\opentag\data     (store-and-forward outbox, alarms)
+  - logs:    %ProgramData%\opentag\logs\opentag-engine.log, and the Application event log
+  - secrets: %ProgramData%\opentag\opentag.env  (KEY=VALUE lines, for example OPENTAG_API_TOKEN=...)
   - web UI and API: http://127.0.0.1:8080/
 
-Control:  opencap-engine.exe service start | stop | status      (or services.msc, sc.exe)
-Remove:   uninstall-service.cmd   (the data in %ProgramData%\opencap stays)
+Control:  opentag-engine.exe service start | stop | status      (or services.msc, sc.exe)
+Remove:   uninstall-service.cmd   (the data in %ProgramData%\opentag stays)
 
 Documentation: docs/install.md and docs/deployment.md in the repository,
 https://github.com/openscada-projects/OpenTag

@@ -1,11 +1,11 @@
 //! Allen-Bradley SLC 500 / MicroLogix / PLC-5 data tables over EtherNet/IP (driver `ab_pccc`),
 //! read through libplctag 2.7.2 (C, MPL-2.0, vendored and linked statically, D-121).
 //!
-//! The address parser, planner and decoder are the shared `opencap-driver-ab-pccc` crate (the
+//! The address parser, planner and decoder are the shared `opentag-driver-ab-pccc` crate (the
 //! same vectors as DF1). One block is one libplctag tag handle (name `N7:0`, `elem_count` =
 //! the block's element count), read with `plc_tag_read` and decoded from its raw bytes.
 //!
-//! Read-only (ADR-0008): the FFI crate `opencap-plctag-sys` declares read functions only (no
+//! Read-only (ADR-0008): the FFI crate `opentag-plctag-sys` declares read functions only (no
 //! `plc_tag_write`, no `plc_tag_set_*`), and `tests/read_only.rs` there fails if one appears.
 //! libplctag's own write code is compiled in but no Rust code can reach it.
 //!
@@ -22,12 +22,12 @@ use async_trait::async_trait;
 use serde_json::{Map, Value as Json};
 use tracing::debug;
 
-use opencap_core::config::{Device, Tag};
-use opencap_core::driver::{Block, Driver, DriverError, Plan, ReadResult};
-use opencap_core::value::{now_utc, Quality, TagValue};
-use opencap_driver_ab_pccc::values::{as_sequence, pccc_values};
-use opencap_driver_ab_pccc::{decode_block, plan_pccc, PcccBlock, PcccParams};
-use opencap_plctag_sys as ffi;
+use opentag_core::config::{Device, Tag};
+use opentag_core::driver::{Block, Driver, DriverError, Plan, ReadResult};
+use opentag_core::value::{now_utc, Quality, TagValue};
+use opentag_driver_ab_pccc::values::{as_sequence, pccc_values};
+use opentag_driver_ab_pccc::{decode_block, plan_pccc, PcccBlock, PcccParams};
+use opentag_plctag_sys as ffi;
 
 pub const DEFAULT_PORT: i64 = 44818;
 
@@ -65,7 +65,7 @@ impl AbPcccEipDriver {
             Some(other) => {
                 return Err(format!(
                     "ab_pccc param plc={}: must be slc500, micrologix or plc5",
-                    opencap_core::pyfmt::py_repr_json(other)
+                    opentag_core::pyfmt::py_repr_json(other)
                 ))
             }
         };
@@ -225,7 +225,7 @@ impl Driver for AbPcccEipDriver {
 
 /// Load-time check (#440): `file_check` is accepted but has no effect on EtherNet/IP, because libplctag does not
 /// expose the processor file directory. Only an explicit `true` warns, so existing configs (and `false`) stay quiet.
-pub fn file_check_warning(device: &opencap_core::config::Device) -> Option<String> {
+pub fn file_check_warning(device: &opentag_core::config::Device) -> Option<String> {
     let explicit = matches!(device.params.get("file_check"), Some(v) if !v.is_null());
     if !explicit || !PcccParams::from_map(&device.params, &device.id).ok()?.file_check {
         return None;

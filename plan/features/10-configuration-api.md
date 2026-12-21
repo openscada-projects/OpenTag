@@ -18,15 +18,15 @@ poll mechanism (p. 219–220).
 
 ## OpenTag today
 - **Python engine (reference):** a configuration REST API under `/api/v1`, merged in #63 (closes #75),
-  decisions D-039 to D-044. Routes in `src/opencap/api/config_api.py`; the read-modify-write layer is
-  `src/opencap/config/store.py` (`ConfigStore`); app wiring, open routes and error handlers in
-  `src/opencap/api/server.py`; tokens and roles in `src/opencap/api/auth.py`; auth-before-body and body
-  caps in `src/opencap/api/guard.py`; audit log in `src/opencap/api/audit.py`; pending-reload tracking in
-  `src/opencap/api/context.py`. Contract: `docs/architecture/03-deep-dive.md` §3.6.
+  decisions D-039 to D-044. Routes in `src/opentag/api/config_api.py`; the read-modify-write layer is
+  `src/opentag/config/store.py` (`ConfigStore`); app wiring, open routes and error handlers in
+  `src/opentag/api/server.py`; tokens and roles in `src/opentag/api/auth.py`; auth-before-body and body
+  caps in `src/opentag/api/guard.py`; audit log in `src/opentag/api/audit.py`; pending-reload tracking in
+  `src/opentag/api/context.py`. Contract: `docs/architecture/03-deep-dive.md` §3.6.
   - Resources: `whoami`, `auth-info` (open), `status`; channels, devices and tags CRUD; `map…`
     (`devices_map.yaml`) and `overrides…` (`overrides.yaml`); `project` (export of the four files),
     `project/import` (KEPServerEX `project.json` or an OpenTag export, dry run by default),
-    `project/validate` (`opencap check` as JSON), `project/schema` (JSON Schemas of the models),
+    `project/validate` (`opentag check` as JSON), `project/schema` (JSON Schemas of the models),
     `project/status`, `project/pending`, `project/revisions`; `audit`; `reload`; per device `status`,
     `values`, `plan`, `identity`, `POST read-once`.
   - Reads (lists included) return `revision` in the body and as `ETag`. Every write needs `If-Match`:
@@ -42,7 +42,7 @@ poll mechanism (p. 219–220).
   - Verified by `tests/unit/test_config_api.py` (roles on every endpoint, open mode, If-Match, validation,
     conflicts, lifecycle, import, audit, read-only storage, audit-failure rollback) and
     `tests/unit/test_config_store.py`.
-- **Rust engine:** `engine/crates/opencap-api/src/lib.rs` has only the legacy unversioned runtime routes
+- **Rust engine:** `engine/crates/opentag-api/src/lib.rs` has only the legacy unversioned runtime routes
   (`/health`, `/metrics`, `/channels`, `/devices/{id}`, `/devices/{id}/values`, `POST …/read-once`,
   `POST /reload`) with the same named tokens, roles, read-only open mode, auth before body and body cap
   (#84, closes #82; D-062). No `/api/v1` config API, no audit log; `api.audit_log` and `api.cors_origins`
@@ -184,7 +184,7 @@ poll mechanism (p. 219–220).
   talk to before they hold a token. `/health` already exposes `version`, so nothing new is disclosed.
 - **Status:** Not started
 - **Requirements:**
-  - `GET /api/v1/about` answers 200 without a token on both engines with `product` (`opencap`), `version`,
+  - `GET /api/v1/about` answers 200 without a token on both engines with `product` (`opentag`), `version`,
     `version_major`, `version_minor`, `version_patch`, `engine` (`python` or `rust`), `api_versions`
     (`["v1"]`) and the config schema version.
   - The route is in the open-path list of both guards and in the OpenAPI document.
@@ -572,7 +572,7 @@ poll mechanism (p. 219–220).
     bodies (apart from documented differences in `docs/decisions.md`) and roles.
   - Writes are atomic with `.bak`, audited inside the lock, and keep YAML comments, as in Python (D-041).
 - **Acceptance:** `tests/unit/test_config_api.py` made engine-agnostic (or mirrored in
-  `tests/integration/`) and run with `OPENCAP_ENGINE=rust` (ADR-0014 §3, #42); OpenAPI drift test.
+  `tests/integration/`) and run with `OPENTAG_ENGINE=rust` (ADR-0014 §3, #42); OpenAPI drift test.
 
 ## Open questions
 - Do any sites run scripts or tools against the KEPServerEX Configuration API? That decides API-34 (shim or

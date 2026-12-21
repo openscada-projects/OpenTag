@@ -12,11 +12,11 @@ use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{Driver, DriverError};
-use opencap_core::value::{Quality, Value};
-use opencap_driver_ab_df1::frame::{encode_frame, Check, Df1Message, EventKind, FrameDecoder, DLE_ACK, DLE_NAK};
-use opencap_driver_ab_df1::AbDf1Driver;
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{Driver, DriverError};
+use opentag_core::value::{Quality, Value};
+use opentag_driver_ab_df1::frame::{encode_frame, Check, Df1Message, EventKind, FrameDecoder, DLE_ACK, DLE_NAK};
+use opentag_driver_ab_df1::AbDf1Driver;
 
 #[derive(Default)]
 struct Faults {
@@ -233,7 +233,7 @@ fn tags() -> Vec<Tag> {
 async fn read_all(
     d: &mut AbDf1Driver,
     tags: &[Tag],
-) -> Vec<Result<HashMap<String, opencap_core::value::TagValue>, DriverError>> {
+) -> Vec<Result<HashMap<String, opentag_core::value::TagValue>, DriverError>> {
     let refs: Vec<&Tag> = tags.iter().collect();
     let plan = d.plan(&refs);
     let mut out = vec![];
@@ -370,7 +370,7 @@ async fn connect_refused_is_connection_lost() {
 
 #[tokio::test]
 async fn only_read_commands_can_be_sent() {
-    use opencap_driver_ab_df1::link::{Df1Link, LinkError};
+    use opentag_driver_ab_df1::link::{Df1Link, LinkError};
     let (a, _b) = tokio::io::duplex(1024);
     let mut link = Df1Link::new(Box::new(a), Check::Crc, true);
     // CMD 0x0F FNC 0xAA = protected typed logical write: refused before it reaches the wire

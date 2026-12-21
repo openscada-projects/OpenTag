@@ -11,13 +11,13 @@ Last brought up to date with `main` on 2026-12-17.
 !!! warning "Early release (1.0.1)"
     Every driver below is tested against simulators and, where one exists, an independent implementation of the protocol.
     **No driver has been validated on field equipment yet.** Compare one `read` with a value you know from the PLC before you
-    rely on the numbers. [`opencap-engine field-check`](commissioning/field-check.md) is the tool for that first run, and
+    rely on the numbers. [`opentag-engine field-check`](commissioning/field-check.md) is the tool for that first run, and
     [Field validation](drivers/field-validation.md) records the results.
 
 ## Drivers that are built
 
 Every driver reads. Writes exist for `modbus_tcp`, `modbus_rtu`, `ab_logix`, `melsec_mc` and `simulator` only, and are off by default ([PLC writes](configuration/writes.md)). Every driver is part of the Rust engine and listed by
-`opencap-engine drivers`.
+`opentag-engine drivers`.
 
 | Driver | Protocol | Typical devices | Browse tags | Status |
 |---|---|---|:-:|---|
@@ -47,7 +47,7 @@ That is **16 drivers**: 15 for real protocols and the simulator.
 | EtherNet/IP generic (CIP explicit and assembly) | assembly instances and CIP attributes of non-Logix devices: drives, I/O blocks | ✅ built: the `enip` driver (D-519); field check open |
 | OPC UA client subscriptions | the existing `opcua_client` driver with subscriptions instead of polled reads | ✅ built: `update_mode: subscribe` (D-461); field check open |
 | OPC DA client (Windows) | classic OPC DA servers through COM, so DA-only data sources can migrate | 📋 |
-| Field validation of the existing drivers | one real device per driver, starting with S7, MELSEC, FINS and OPC UA; the tool is [`opencap-engine field-check`](commissioning/field-check.md), the results go to [Field validation](drivers/field-validation.md) | 📋 |
+| Field validation of the existing drivers | one real device per driver, starting with S7, MELSEC, FINS and OPC UA; the tool is [`opentag-engine field-check`](commissioning/field-check.md), the results go to [Field validation](drivers/field-validation.md) | 📋 |
 
 ## Features
 

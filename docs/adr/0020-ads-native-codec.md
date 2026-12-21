@@ -67,7 +67,7 @@ client.
 ## Consequences
 - The engine gains no runtime dependency; `ads` (and its `zerocopy`, `crossbeam-channel`, `itertools`, `byteorder`,
   `thiserror` tree) is a development dependency of the driver crate. A feature `driver-ads` (default on).
-- The peer tests skip with a message where Python with pyads is missing unless `OPENCAP_REQUIRE_ADS_PEER` is set, which
+- The peer tests skip with a message where Python with pyads is missing unless `OPENTAG_REQUIRE_ADS_PEER` is set, which
   `.github/workflows/ads-peer.yml` sets after `pip install pyads==3.6.0`.
 - If a crate with an async, read-only-by-construction client appears, `conn.rs` and `codec.rs` are the only files to replace.
 

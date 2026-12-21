@@ -10,7 +10,7 @@ with an unusable address are reported once as `bad_config` and never sent on the
 (PLAN §5.1 "Do not retry `bad_config` tags every cycle").
 
 ### D-002 Driver modules keep `plan()` pure and import protocol libraries lazily
-`opencap check` builds block plans for every device without opening sockets, and works
+`opentag check` builds block plans for every device without opening sockets, and works
 even when a protocol library (pycomm3, snap7…) is not installed.
 
 ### D-003 Development interpreter is Python 3.14
@@ -85,7 +85,7 @@ as well.
   types, scan rates, IP/port and unit id match it for every device.
 - **The 2 OPC UA devices are kept** although their channels ("Test", "Test_OPC1") look like
   test channels. PLAN §1/§5 need them for the `opcua_client` driver. Their credentials are
-  never copied; the importer writes env var names `OPENCAP_OPCUA_<CHANNEL>_USER` /
+  never copied; the importer writes env var names `OPENTAG_OPCUA_<CHANNEL>_USER` /
   `_PASSWORD` instead.
 - `retries` = KEPServer retry attempts − 1, because Kepware counts the first request (3 → 2).
 - Data types: Char → int16 and Byte → uint16, each with a warning. BCD, LBCD and Date tags are
@@ -111,8 +111,8 @@ SEWAGE_LAST_DAY vs SEWAGE_PREVIOUS_DAY_TOTALIZER) come out as suspect.
 ### D-012 Config layering
 Publish settings, lowest priority first: devices.json → `devices_map.yaml` `defaults` →
 `overrides.yaml` `publish` → the device's `devices_map.yaml` entry. Default topic:
-`opencap/<slug(channel)>/<slug(device)>/data`, lowercase, MQTT-safe (e.g.
-`opencap/site_001/8_pump/data`); the `opencap` level is `mqtt.topic_prefix` (D-028). `devices_map.yaml` is never rewritten by an import. New devices are
+`opentag/<slug(channel)>/<slug(device)>/data`, lowercase, MQTT-safe (e.g.
+`opentag/site_001/8_pump/data`); the `opentag` level is `mqtt.topic_prefix` (D-028). `devices_map.yaml` is never rewritten by an import. New devices are
 appended as `stub: true`, or written to `devices_map.stubs.yaml` when appending is not safe.
 **Amended by D-041:** the config API and the web UI edit entries of `devices_map.yaml` in
 place when an operator changes them, keeping comments and key order (falling back to a
@@ -191,7 +191,7 @@ topic + payload bytes (not file size), and the oldest rows are dropped first
   The deadband is absolute and compared with the last published, rounded value.
 - Status messages (retained) are sent at start, on a state change (checked every 1 s) and
   every 60 s. `stop()` publishes `offline` (retained) before a clean disconnect. The
-  last-will topic is `opencap/poller/<slug(instance)>/status` (prefix configurable, D-028).
+  last-will topic is `opentag/poller/<slug(instance)>/status` (prefix configurable, D-028).
 - aiomqtt's `publish(qos=1)` returns only on a real PUBACK (paho fires `on_publish` for
   QoS > 0 only from its PUBACK handler). A lost connection does not wake a waiting publish,
   so the link watches `client.messages` to detect a disconnect and opens a new client per
@@ -291,7 +291,7 @@ Packet. Stock pycomm3 works against it unmodified.
   2 probes in a row with no usable answer, batching stays off without probing. A batched read
   that later fails as a whole switches batching off at runtime (`auto` only). In simulation
   a 402-tag pass took 11 requests batched vs 402 without; at the acceptance level 9 vs ~420
-  requests in 3.5 s. **Untested on real Micro800 firmware**: check `opencap identity`.
+  requests in 3.5 s. **Untested on real Micro800 firmware**: check `opentag identity`.
 - **Tag existence:** the tag list is uploaded once per driver instance and reused on
   reconnects (`init_tags=False`), keyed by controller name, product code, serial and
   revision. Names not in it are `bad_config` and never sent. Tags are always addressed by
@@ -307,7 +307,7 @@ Packet. Stock pycomm3 works against it unmodified.
 - **Known limits:** a program download that changes a tag's type with the same controller
   identity is not detected until restart or reload; tags added in the PLC stay `bad_config`
   until the driver is recreated; one unparseable UDT template fails pycomm3's whole upload.
-- `opencap check` estimates Micro800 cost **without** batching (upper bound). With batching
+- `opentag check` estimates Micro800 cost **without** batching (upper bound). With batching
   accepted the real request count is far lower.
 
 ### D-026 PCCC simulator for SLC/MicroLogix tests
@@ -347,7 +347,7 @@ picks by catalog prefix. Stock pycomm3 `SLCDriver` works against it unmodified.
   parser. The directory is trusted only if it starts with O0, I1, S2 and the last element of
   the highest N/F/L/B file reads while the next one fails with an address error; otherwise
   the check is skipped and the PLC's own errors decide. **The directory layouts come from
-  pycomm3 and are marked untested there: check `opencap identity` (`file_directory`, `files`)
+  pycomm3 and are marked untested there: check `opentag identity` (`file_directory`, `files`)
   on a real PLC.**
 - **Errors:** STS 0x10, 0x50, and 0xF0 with EXT 01–07/09/0A/11/12/13/17 → `BlockConfigError`;
   other STS/EXT, STS 0x60, and CIP errors → `CommError`; CIP 0x01, encapsulation error, reset
@@ -364,8 +364,8 @@ picks by catalog prefix. Stock pycomm3 `SLCDriver` works against it unmodified.
 ## Open-source project setup
 
 ### D-028 Configurable MQTT topic prefix (`mqtt.topic_prefix`)
-Every derived topic used to start with a hard-coded `opencap/`. `poller.yaml`
-`mqtt.topic_prefix` (default `"opencap"`, so existing deployments are unchanged) now sets
+Every derived topic used to start with a hard-coded `opentag/`. `poller.yaml`
+`mqtt.topic_prefix` (default `"opentag"`, so existing deployments are unchanged) now sets
 the first level(s) of the default data topic `<prefix>/<channel>/<device>/data` (applied
 by the loader), the device status topic `<prefix>/<channel>/<device>/status`, and the LWT
 and online topic `<prefix>/poller/<instance>/status`.
@@ -376,7 +376,7 @@ and online topic `<prefix>/poller/<instance>/status`.
 - An explicit `publish.topic` (`devices_map.yaml` or `overrides.yaml`) is used as is; the
   prefix does not apply to it.
 - `default_topic()`, `status_topic()`, `lwt_topic()` and `Publisher` take the prefix as an
-  optional argument that defaults to `opencap`, so existing callers keep working.
+  optional argument that defaults to `opentag`, so existing callers keep working.
 - **Reload:** a changed prefix moves the data and status topics at the next reload (the
   loader and the publisher are rebuilt). The MQTT link, and with it the LWT topic and
   every other `mqtt` setting, is built once at start, so those change only at restart.
@@ -386,7 +386,7 @@ and online topic `<prefix>/poller/<instance>/status`.
 ### D-029 CI runs on Python 3.12 and 3.13
 D-003: development was on 3.14 only. CI (`.github/workflows/ci.yml`) now runs
 `pytest -m "not acceptance"` on 3.12 and 3.13 for every push and pull request, and
-`pytest -m acceptance` on both nightly and on manual dispatch (`OPENCAP_OUTAGE_S` is an
+`pytest -m acceptance` on both nightly and on manual dispatch (`OPENTAG_OUTAGE_S` is an
 input, default 8 s). Running the suite on 3.12.3 and 3.13 exposed no incompatibility; no
 code change was needed. A third job builds the wheel, installs it in a clean virtualenv,
 builds the container image, and smoke-tests it (`--help`, `import-kep` of the sample
@@ -396,10 +396,10 @@ reads the SPDX `license = "Apache-2.0"` expression and `license-files` (PEP 639)
 ### D-030 Packaging: container image, systemd, logs
 - **Image:** `python:3.12-slim` (D-017: 3.12 accepts a CA without keyUsage), a
   two-stage build (wheels, then a runtime image with no build tools). `tzdata` is
-  installed for `payload.timezone`. It runs as the non-root user `opencap` (uid 10001)
-  from `/opencap`, so the default `saf.path` `data/saf.sqlite` lands in the
-  `/opencap/data` volume; config is a second, read-only volume. Entrypoint `opencap`,
-  default command `run --config /opencap/config`. `EXTRAS` (build arg) selects drivers.
+  installed for `payload.timezone`. It runs as the non-root user `opentag` (uid 10001)
+  from `/opentag`, so the default `saf.path` `data/saf.sqlite` lands in the
+  `/opentag/data` volume; config is a second, read-only volume. Entrypoint `opentag`,
+  default command `run --config /opentag/config`. `EXTRAS` (build arg) selects drivers.
   The health check probes `/health`, which is liveness only (it answers while the process
   runs).
 - **API in a container:** the default `api.bind: 127.0.0.1` is not reachable through a
@@ -413,15 +413,15 @@ reads the SPDX `license = "Apache-2.0"` expression and `license-files` (PEP 639)
 
 ### D-031 Windows: no SIGHUP, selector event loop, WinSW
 - `Poller.run_forever()` referenced `signal.SIGHUP`, which does not exist on Windows, so
-  `opencap run` failed there with an `AttributeError` before it started. The signal table
+  `opentag run` failed there with an `AttributeError` before it started. The signal table
   now includes SIGHUP only where it exists. On Windows, reload is `POST /reload`.
 - aiomqtt (paho) needs `loop.add_reader`, which the default Windows `ProactorEventLoop`
-  lacks. `opencap run` passes `asyncio.run(..., loop_factory=event_loop_factory())`:
+  lacks. `opentag run` passes `asyncio.run(..., loop_factory=event_loop_factory())`:
   `SelectorEventLoop` on Windows, the default loop elsewhere.
-- The service wrapper is WinSW v2 (`deploy/windows/opencap-service.xml`). It runs
-  `python.exe -m opencap run` (one process, so WinSW's Ctrl+C on stop reaches OpenTag;
+- The service wrapper is WinSW v2 (`deploy/windows/opentag-service.xml`). It runs
+  `python.exe -m opentag run` (one process, so WinSW's Ctrl+C on stop reaches OpenTag;
   asyncio turns it into a cancellation, and `run_forever()` then calls `stop()`; asyncio
-  then re-raises `KeyboardInterrupt`, which `opencap run` turns into a clean exit 0). It
+  then re-raises `KeyboardInterrupt`, which `opentag run` turns into a clean exit 0). It
   restarts on failure and rolls logs by size. That stop path was checked on Linux with
   `add_signal_handler` disabled, as on Windows: `poller_stopped` and every channel closed.
 - **Not tested on real Windows yet.** Both fixes are covered by unit tests on Linux; the
@@ -430,11 +430,11 @@ reads the SPDX `license = "Apache-2.0"` expression and `license-files` (PEP 639)
 ### D-082 Windows CI: what running on windows-latest found (#35)
 CI now runs the fast suite (and the acceptance suite nightly) on windows-latest with Python
 3.12, plus a WinSW service smoke test (`deploy/windows/service_smoke.py`). D-031's fixes hold:
-the shipped `opencap-service.xml` installs, starts, answers `/health` with MQTT connected, and on
+the shipped `opentag-service.xml` installs, starts, answers `/health` with MQTT connected, and on
 `stop` WinSW's Ctrl+C gives `poller_stopped` and exit code 0 in about half a second.
 - **Expected:** the tests would run unchanged. **Found:** they ran on asyncio's default Windows
   loop (proactor), where aiomqtt cannot work, so every MQTT test hung to its timeout.
-  `tests/conftest.py` now selects the selector loop on Windows, as `opencap run` does. That loop
+  `tests/conftest.py` now selects the selector loop on Windows, as `opentag run` does. That loop
   cannot start asyncio subprocesses on Windows, so test helpers start child processes with
   `subprocess` in a worker thread (`run_process` in `tests/helpers/engine.py`).
 - **Platform differences, not product bugs**, handled in the tests: no POSIX mode bits, SIGKILL
@@ -450,7 +450,7 @@ the shipped `opencap-service.xml` installs, starts, answers `/health` with MQTT 
   quantised to that tick (a fast cycle reads 0 ms): #199 measures durations with `perf_counter`.
 - **WinSW 2.12 quirks:** `stop` can return before the service enters "stop pending", and
   `status` prints `Started` for anything but Stopped, so the smoke test polls `status`. Logs are
-  named after the executable (`opencap-service.out.log`), not the service id.
+  named after the executable (`opentag-service.out.log`), not the service id.
 
 ## Rust engine
 
@@ -458,7 +458,7 @@ the shipped `opencap-service.xml` installs, starts, answers `/health` with MQTT 
 RFC 0001 (`docs/rfc/0001-rust-engine.md`) adds `engine/`: Modbus TCP, MQTT with the outbox,
 the admin API and `run`/`check`/`read`/`identity`, ported rule by rule from the Python engine.
 - **Proven identical:** the Phase 1 acceptance suite passes against the Rust binary with the
-  same simulators, broker and assertions (`OPENCAP_ENGINE=rust`, adapter in
+  same simulators, broker and assertions (`OPENTAG_ENGINE=rust`, adapter in
   `tests/helpers/engine.py`; also with a 60 s outage: 930 messages produced during the cut,
   0 lost). 229 golden payload cases generated by Python are byte-identical
   (`tests/helpers/payload_golden.py`). `check -v` (every block, warnings) and `read` print the
@@ -481,7 +481,7 @@ the admin API and `run`/`check`/`read`/`identity`, ported rule by rule from the 
   and event loop per connection. rumqttc reports the same error for an invalid topic and for
   a closed event loop; the link drops a row only if the topic is invalid, otherwise it treats
   the error as a lost connection and keeps the row.
-- **Test-only hook:** `OPENCAP_PUBLISH_TAP=<file>` makes the engine append every message
+- **Test-only hook:** `OPENTAG_PUBLISH_TAP=<file>` makes the engine append every message
   handed to the MQTT link to that file (JSON lines) before it enters the outbox; the
   conformance adapter uses it where the Python test spied on `link.publish`.
 
@@ -559,9 +559,9 @@ word signedness each fails the tests (mutation-checked). **Still to do:** compar
   device's station and error check. Raw KEPServer serial/DF1 values are kept in `source.kep_serial` / `kep_df1`.
 - `overrides.yaml` gets `serial_ports: {COMnnn: "host:port" | "tcp://…" | "rfc2217://…" | "/dev/…"}`. The loader
   maps every unmapped serial device whose `params.com_port` matches (case-insensitive); per-device overrides win.
-  A device that stays unmapped is **disabled with a warning** (not polled, not published; `opencap check` shows
+  A device that stays unmapped is **disabled with a warning** (not polled, not published; `opentag check` shows
   it `(disabled)` with its block plan); a bad mapping or an unsupported transport is a config error.
-- `opencap read` now prints the device's last error on stderr when tags are not good (it printed only
+- `opentag read` now prints the device's last error on stderr when tags are not good (it printed only
   `bad_comm`; this helps every driver).
 - **Unverified KEPServer keys (no real DF1 export here):** serial settings are read from
   `servermain.CHANNEL_SERIAL_COMMUNICATIONS_{COM_ID,BAUD_RATE,DATA_BITS,PARITY,STOP_BITS}` (with a suffix match as
@@ -592,12 +592,12 @@ project-wide Rust floor (adds MPL-2.0 and Unicode-DFS-2016); `engine/deny.toml` 
 **Not verified here:** the cargo-deny job has not run locally (no network for installing it); it runs in CI.
 
 ### D-060 Config JSON Schema exported from the Pydantic models (#2)
-`python -m opencap.config.schema --out schema/` writes `schema/{devices,poller,devices_map,overrides}.schema.json`
+`python -m opentag.config.schema --out schema/` writes `schema/{devices,poller,devices_map,overrides}.schema.json`
 (JSON Schema 2020-12, sorted keys, `$id`, top-level `version`; the `$id` base is the repo URL, not a hosted
 endpoint). A drift test regenerates and compares. Conformance fixtures in `tests/conformance/config/` are
 `{"document", "data"}` envelopes (invalid ones add `expected_error` and `semantic`, true when only Pydantic's
 validators, not the schema, can reject it) so the Rust engine can load them without knowing the file naming.
-`jsonschema` (MIT) is a dev dependency only. The CLI is not wired into `opencap.__main__` yet (issue scope).
+`jsonschema` (MIT) is a dev dependency only. The CLI is not wired into `opentag.__main__` yet (issue scope).
 
 ### D-061 Rust engine follow-ups from the #64 review (#66)
 - **Unknown `driver` is a config error** in Rust as in Python (`DriverName` literal). `KNOWN_DRIVERS` now lists all eight
@@ -624,14 +624,14 @@ validators, not the schema, can reject it) so the Rust engine can load them with
   repositories to resolve tags to SHAs, and a SHA written from memory would be unsafe. Left on the issue as a follow-up.
 - **RFC 0001:** direct-dependency table completed with licence links at the lock-file versions (checked against the
   crate sources); OPC DA bridge order made consistent with §8 (R5); "0600 token file" marked planned.
-- **Harness:** `rust_binary()` prefers `OPENCAP_ENGINE_BIN` and warns when it falls back to `target/{release,debug}`.
+- **Harness:** `rust_binary()` prefers `OPENTAG_ENGINE_BIN` and warns when it falls back to `target/{release,debug}`.
 
 ## Configuration API and web UI
 
 ### D-039 Configuration API: the 03 §3.6 contract, and where it differs
 - **Paths** follow [03 §3.6](architecture/03-deep-dive.md): `/api/v1/channels`, `/channels/{ch}/devices`,
   `/devices/{id}`, `/devices/{id}/tags[/{tag}]`, `/project` (the four files), `/project/import`,
-  `/project/validate` (= `opencap check`), `/project/revisions`. Added because the v1 file layout has
+  `/project/validate` (= `opentag check`), `/project/revisions`. Added because the v1 file layout has
   them: `/map[/defaults|/devices/{id}]` (`devices_map.yaml`) and `/overrides/devices/{id}`,
   `/overrides/channels/{ch}` (`overrides.yaml`); `/project/status`, `/project/pending`,
   `/project/schema`, `/whoami`, `/status` (dashboard in one call), `/auth-info` (open: does the API
@@ -670,7 +670,7 @@ validators, not the schema, can reject it) so the Rust engine can load them with
   and never opens one (Micro800s have few CIP connections). Asking can cost a request on the wire
   (Modbus FC43), so the answer is cached for 5 minutes and `?refresh=true` is admin-only: `ChannelWorker.identity()` and
   `Poller.device_plan()/device_identity()` are new, additive. `core/plan_report.py` is the JSON form
-  of `opencap check`; `check.py` is unchanged.
+  of `opentag check`; `check.py` is unchanged.
 
 ### D-040 Named tokens and roles (extends D-019)
 - `poller.yaml` `api.tokens: [{name, role, token_env}]`; the secret stays in the env var. A listed
@@ -709,10 +709,10 @@ validators, not the schema, can reject it) so the Rust engine can load them with
   the change is rolled back (503): there are no unaudited changes.
 - **Read-only or full storage** gives 503 (507 for a full disk) with the path, never a bare 500.
   `GET /api/v1/project/status` and `/whoami` report `writable` (`access()` plus the read-only mount
-  flag), and the UI turns editing off when it is false. `deploy/opencap.service` sets
-  `ReadWritePaths=/etc/opencap`; `docs/deployment.md` makes the directory sticky (1775,
+  flag), and the UI turns editing off when it is false. `deploy/opentag.service` sets
+  `ReadWritePaths=/etc/opentag`; `docs/deployment.md` makes the directory sticky (1775,
   root:OpenTag) with OpenTag owning only the config files, so OpenTag can replace them but not
-  `opencap.env`, and explains how to keep the config read-only (and the Docker mount for editing).
+  `opentag.env`, and explains how to keep the config read-only (and the Docker mount for editing).
   The sticky-bit layout follows POSIX semantics; it was not exercised on a real systemd host.
 - **Comments are kept** with ruamel.yaml's round-trip mode: the change is made on the plain data the
   loader reads and synced into the existing document (new keys appended, renamed keys keep their
@@ -728,7 +728,7 @@ validators, not the schema, can reject it) so the Rust engine can load them with
   export (`GET /api/v1/project`). **Dry run is the default**; `?dry_run=false` writes and needs
   `If-Match` (the UI sends the dry run's revision, so the diff seen is the change applied). The body
   must be `application/json`, at most 64 MiB.
-- KEPServerEX import = `opencap import-kep` minus the reports: `devices.json` replaced, stub entries
+- KEPServerEX import = `opentag import-kep` minus the reports: `devices.json` replaced, stub entries
   appended below the existing `devices_map.yaml` text with the CLI's own helpers (never a rewrite),
   or written to `devices_map.stubs.yaml` when appending is not safe; `overrides.yaml` template
   written if missing. The summary and problems are in the response instead of `reports/`. **Deviation:** the API passes
@@ -747,10 +747,10 @@ server-side login (it sends the token with each request). Rotates to `.1` at 16 
 `GET /api/v1/audit` reads both, and `/project/revisions` lists the revisions it recorded.
 
 ### D-044 Web UI: a static bundle on the public API, Alpine.js CSP build
-- Per [ADR-0010](adr/0010-one-ui-web-and-tauri.md): `src/opencap/api/ui/` (`index.html`, `app.js`,
+- Per [ADR-0010](adr/0010-one-ui-web-and-tauri.md): `src/opentag/api/ui/` (`index.html`, `app.js`,
   `app.css`) is served as static files under `/ui/` and calls only `/api/v1` (a unit test checks
   every call site). No build step. Hash routes (`#/device/<id>`, `#/edit/<id>`, …) so the same files
-  work from any origin and inside the Tauri shell; `window.OPENCAP_API_BASE` points it at a remote node.
+  work from any origin and inside the Tauri shell; `window.OPENTAG_API_BASE` points it at a remote node.
 - **Alpine.js 3.17.5, CSP build** (`@alpinejs/csp`, MIT), vendored as
   `ui/vendor/alpine-csp-3.17.5.min.js` with `alpine-LICENSE.md` (from the alpinejs/alpine repo at
   tag v3.17.5; the npm package ships none) and listed in `NOTICE`; sha256
@@ -761,7 +761,7 @@ server-side login (it sends the token with each request). Rotates to `.1` at 16 
   ADR-0010 rules out.
 - **Login:** the token is checked with `GET /api/v1/whoami`, kept in the tab's `sessionStorage`
   (gone when the tab closes; nothing is stored server-side) and sent as `Authorization: Bearer` with
-  `X-Opencap-Client: ui`. A 401 sends the UI back to the login page. Writes send `If-Match` with the
+  `X-OpenTag-Client: ui`. A 401 sends the UI back to the login page. Writes send `If-Match` with the
   revision of the data on screen; a 412 tells the operator to load the page again.
 - Textareas for params, overrides and publish defaults take JSON (the API's format), not YAML.
 - Editing controls need the admin role **and** a writable config directory (`whoami` reports
@@ -773,7 +773,7 @@ server-side login (it sends the token with each request). Rotates to `.1` at 16 
 - **Amended by #126 (string tables):** every visible string comes from `ui/i18n/<lang>.json`
   (`en.json` only; `languages.json` lists the tables), looked up with `t('key', {name: value})` in
   templates and `tr()` in app.js. The language is the tab's choice (`sessionStorage`
-  `opencap.lang`), else the first of `navigator.languages` with a table (exact, then without the
+  `opentag.lang`), else the first of `navigator.languages` with a table (exact, then without the
   region), else English; missing keys fall back to English. The CSP build refuses `x-html`, so
   text with markup uses a small `x-rich` directive that builds only `code`, `strong`, `em` and
   same-site `a` elements and fills values into text nodes. The tables are files of the bundle, so
@@ -783,7 +783,7 @@ server-side login (it sends the token with each request). Rotates to `.1` at 16 
 
 ## Rust engine: API parity with #63
 
-### D-062 Named tokens, read-only open mode and auth before the body in `opencap-api` (#82)
+### D-062 Named tokens, read-only open mode and auth before the body in `opentag-api` (#82)
 - **Config:** `api.tokens`, `api.audit_log` and `api.cors_origins` load in Rust (`ApiToken`, `Role`), with the
   same checks and messages as `ApiCfg` (non-empty `name`/`token_env`, "default" reserved, duplicate names). A
   `poller.yaml` written for the Python engine with named tokens is no longer refused by `deny_unknown_fields`.
@@ -815,9 +815,9 @@ server-side login (it sends the token with each request). Rotates to `.1` at 16 
 - **Host names (lead's note on #84):** open mode answers exactly Python's `LOOPBACK_HOSTS` (`127.0.0.1`,
   `localhost`, `::1`); other 127/8 names are refused, as in Python. The start-up bind check still accepts any
   loopback address, as Python's `_is_loopback` does.
-- **Dependency:** `http-body-util` 0.1 (MIT) becomes a direct dependency of `opencap-api` to read the body frame by
+- **Dependency:** `http-body-util` 0.1 (MIT) becomes a direct dependency of `opentag-api` to read the body frame by
   frame under the cap and to drain it. It was already in the lock file through axum; `tower-http` was not added.
-- **Tests:** `opencap-api` unit tests (roles, open mode, rebinding, 401 before the body, 413 by length and by
+- **Tests:** `opentag-api` unit tests (roles, open mode, rebinding, 401 before the body, 413 by length and by
   chunks, start-up errors); `tests/integration/test_rust_engine_api.py` runs the open-mode, rebinding, role,
   401-before-body and 413 checks against both engines: Python through ASGI with `tests/helpers/fake_poller.py`,
   Rust as the binary. The reload test now gives the engine a token.
@@ -825,13 +825,13 @@ server-side login (it sends the token with each request). Rotates to `.1` at 16 
 ### D-063 Rust config models: the shared fixtures and a cross-language comparison (#39)
 - **Hand-written, not generated:** the serde types stay hand-written (`typify` output would need the same
   validators, messages and `IndexMap` ordering added by hand). Drift is caught by data instead:
-  `tests/conformance/config/compare.py` runs the Rust dumper (`opencap-core` example `config_dump`) and the
+  `tests/conformance/config/compare.py` runs the Rust dumper (`opentag-core` example `config_dump`) and the
   Python models over every fixture. A valid fixture must give the same document with every default filled in
   (`model_dump(mode="json")` against serde) and, for `devices`, the same resolved channels and warnings from
   `load_config`; an invalid one must be refused by both. A field missing on one side shows as "only in
   Python/Rust" for every model that appears in a valid fixture. A mutation check (one Rust default changed)
   fails it. CI runs it in the `conformance` job.
-- **Rust test over the fixtures:** `engine/crates/opencap-core/tests/config_conformance.rs` loads every valid
+- **Rust test over the fixtures:** `engine/crates/opentag-core/tests/config_conformance.rs` loads every valid
   fixture and refuses every invalid one with the fixture's `expected_error`. serde words one error
   differently: pydantic's "Extra inputs are not permitted" is serde's "unknown field".
 - **Errors name the field:** serde errors now carry the location in pydantic's spelling
@@ -847,7 +847,7 @@ server-side login (it sends the token with each request). Rotates to `.1` at 16 
 - **Committed and generated:** `api/openapi.json` comes from `scripts/gen_openapi.py` (FastAPI's `app.openapi()`
   on an app built with no poller, no sockets, `sort_keys` JSON). The running server still has `openapi_url=None`
   (D-019). `tests/unit/test_openapi_contract.py` fails with the regeneration command when the file drifts.
-- **Response models** live in `src/opencap/api/schemas.py` and are attached with `response_model=` plus
+- **Response models** live in `src/opentag/api/schemas.py` and are attached with `response_model=` plus
   `response_model_exclude_unset=True`, so what the handlers return is unchanged. Handlers that return
   `JSONResponse` (to set `ETag`) bypass validation, so the models only describe them; the contract test is what
   checks them. Models allow extra keys (additive v1).
@@ -882,7 +882,7 @@ server-side login (it sends the token with each request). Rotates to `.1` at 16 
 
 ### D-067 Live values over WebSocket, `GET /api/v1/ws` (#31)
 
-- **Contract:** protocol `opencap.v1`, JSON text frames. OpenAPI 3.1 has no WebSocket operations, so
+- **Contract:** protocol `opentag.v1`, JSON text frames. OpenAPI 3.1 has no WebSocket operations, so
   `api/openapi.json` documents the upgrade as `GET /api/v1/ws` (101, 400, 401, 403, 503) with an `x-websocket` block
   whose `client_messages` / `server_messages` point to the `Ws*` schemas in `components.schemas`. The contract
   test validates real messages against them. Additive: `info.version` 1.1.0.
@@ -895,8 +895,8 @@ server-side login (it sends the token with each request). Rotates to `.1` at 16 
   `error` answers a message the server could not use, without closing. `version` is the value cache's change
   counter of the device (`Poller.live_version()`): it grows within a connection, so a client can drop a stale batch.
 - **Auth in the handshake**, with the REST tokens and roles (subscribing is a read: viewers may). Browsers cannot set
-  `Authorization` on a WebSocket, so they offer the subprotocol `opencap.bearer.<base64url(token)>` next to
-  `opencap.v1` (the pattern Kubernetes uses); the server selects `opencap.v1` and never echoes the token. Not a query
+  `Authorization` on a WebSocket, so they offer the subprotocol `opentag.bearer.<base64url(token)>` next to
+  `opentag.v1` (the pattern Kubernetes uses); the server selects `opentag.v1` and never echoes the token. Not a query
   parameter: URLs end up in access logs, proxies and browser history. A refusal is an HTTP 400/401/403/503 before the
   upgrade (uvicorn's `websocket.http.response` extension), so no socket is opened.
 - **Origin check (security):** CORS does not apply to WebSockets. In open mode (no token, loopback only) any web page
@@ -938,13 +938,13 @@ server-side login (it sends the token with each request). Rotates to `.1` at 16 
   #42, can reuse `tests/unit/test_live_api.py`'s message checks).
 
 ### D-069 Engine-agnostic acceptance suites and the Rust port gap (#42)
-Builds on #64's harness (`engine_factory`, `OPENCAP_ENGINE_BIN`, names kept). ADR-0014 §3:
+Builds on #64's harness (`engine_factory`, `OPENTAG_ENGINE_BIN`, names kept). ADR-0014 §3:
 an acceptance suite reaches an engine only through its config directory, API, CLI, log and
 the wire.
 - **Which suites run on Rust is decided by the binary, not a list in the tests.** Suites
-  name the PLC drivers they poll (`@pytest.mark.drivers("ab_pccc")`); `opencap-engine drivers`
+  name the PLC drivers they poll (`@pytest.mark.drivers("ab_pccc")`); `opentag-engine drivers`
   prints the schema's `KNOWN_DRIVERS` in three lists: `implemented` (compiled in,
-  `opencap_drivers::compiled_in()`), `not_compiled_in` (a driver crate exists but its Cargo
+  `opentag_drivers::compiled_in()`), `not_compiled_in` (a driver crate exists but its Cargo
   feature is off, #100) and `not_implemented` (no crate yet). `tests/conftest.py` skips a suite
   as `driver not ported: <names>`, or `driver not compiled in: <names>`, when one is missing.
   Porting a driver turns its suite on with no test change. This subcommand has no Python
@@ -959,7 +959,7 @@ the wire.
   no suite disappears through a module-level `importorskip` before it can be listed.
 - **Phase 2 converted; Phase 3 written.** Phase 2 now reads topics from `engine.loaded`
   instead of the Python registry, runs `identity` through `engine.cli()` (the Python CLI or
-  `opencap-engine identity`), and checks `device.stats` through `engine.log_events()` (structlog
+  `opentag-engine identity`), and checks `device.stats` through `engine.log_events()` (structlog
   capture in the Python adapter; JSON lines on the binary's stdout, where tracing's `message`
   is structlog's `event`). It needed no `is_python` guard. There was no Phase 3 acceptance
   suite (only driver-level tests), so `test_phase3_acceptance.py` is new: 12 SLC/MicroLogix
@@ -1005,7 +1005,7 @@ the wire.
   ticks that they will confirm those SubDeviceIds. The environment variables to set for credentials that were not
   copied get their own box. Leaving the page does not lose the review: the staged id is kept in the tab's
   `sessionStorage`, and the wizard reopens it (until it expires). Mapping KEPServerEX COM ports to local serial
-  ports (plan UI-14, step 3) is not part of #33; it is a follow-up. Every visible string of the wizard is in `src/opencap/api/ui/i18n/en.json` (`import.*`, #235).
+  ports (plan UI-14, step 3) is not part of #33; it is a follow-up. Every visible string of the wizard is in `src/opentag/api/ui/i18n/en.json` (`import.*`, #235).
 - **Privacy test:** `tests/unit/test_import_wizard.py` puts unique markers in every username, password and endpoint
   user-info field of a synthetic export, then searches every response, every structlog event and logging record,
   every file under the test directory while the import is staged and after it is applied, and the system temp dir.
@@ -1040,7 +1040,7 @@ the wire.
 - **identity():** SZL 0x001C (module type, serial, AS and module name), 0x0011 (order code,
   firmware) and 0x0424 (run/stop), plus the requested and negotiated PDU, rack, slot, connection
   type and byte order. A refused SZL is reported as `<name>_error`; identity never raises.
-- `opencap.logsetup` keeps the `snap7` logger at WARNING (it logs every connect at INFO).
+- `opentag.logsetup` keeps the `snap7` logger at WARNING (it logs every connect at INFO).
 
 ### D-049 S7 addresses: Kepware syntax, widths, byte order
 Source: Kepware "Siemens TCP/IP Ethernet" help, *Standard S7-300/400/1200/1500 Item Syntax* and
@@ -1079,7 +1079,7 @@ documents the Link Type options PC (applications, the default), OP and PG, but n
 in `project.json`; every S7 device in the sample export says 3. **Assumed:** the value is the
 TSAP connection-type byte, 1 = PG, 2 = OP, 3 = PC (S7 basic), and null means 3 (Kepware's
 default; snap7's own default would be PG). `link_type` also accepts `"PG"`, `"OP"`, `"PC"` for
-hand edits. **Confirm on site** with `opencap identity`; a CPU that refuses the connection type
+hand edits. **Confirm on site** with `opentag identity`; a CPU that refuses the connection type
 closes the connection during the COTP handshake (seen as `connect failed`), and `link_type: 1`
 (PG) is the fallback to try. The simulator checks rack/slot and records the connection type.
 
@@ -1091,7 +1091,7 @@ closes the connection during the COTP handshake (seen as `connect failed`), and 
   they use `params.max_pdu`, KEPServer's setting (960 in the sample export). The CPU decides the
   PDU at connect: S7-300/400 usually negotiate 240 or 480, S7-1500 960. When it negotiates less,
   `read()` splits a block into ⌈bytes / (PDU − 18)⌉ requests and logs `s7.pdu_negotiated` once at
-  INFO with the advice to set `max_pdu` to the negotiated value. Until then `opencap check`
+  INFO with the advice to set `max_pdu` to the negotiated value. Until then `opentag check`
   under-counts requests for that device, and the worker's per-read safety net still counts the
   block as one request (a split block on a CPU that answers each part near the timeout can hit it).
 - python-snap7's server always negotiates at most 480; the simulator negotiates up to its
@@ -1233,7 +1233,7 @@ on and off, a 960-word block whose replies arrive split across TCP writes, a dev
 PLC's D range). Every value published is checked against the simulators' own encoders; the
 missing DB and the out-of-range D block are `bad_config` in `BadTags` and asked for once; values
 follow the PLC; powering one S7 and one MELSEC PLC off demotes only that device, and it resumes;
-`opencap identity` reports the CPU (SZL, negotiated PDU) and the MELSEC CPU model; every device
+`opentag identity` reports the CPU (SZL, negotiated PDU) and the MELSEC CPU model; every device
 logs `device.stats`; no simulator sees a write.
 
 **Still to do on real hardware**
@@ -1241,7 +1241,7 @@ logs `device.stats`; no simulator sees a write.
   `max_pdu` per CPU; counters BCD and timers S5TIME (D-049); what a CPU returns for a missing DB,
   an optimized DB, PUT/GET disabled and an oversize read (D-048, D-051).
 - MELSEC: values match KEPServer (in particular `D0000002` float32 with `first_word_low`);
-  `opencap identity` confirms model 5 is a Q-family CPU and `plc_type: Q` works (D-054); which end
+  `opentag identity` confirms model 5 is a Q-family CPU and `plc_type: Q` works (D-054); which end
   codes a real CPU returns for a missing or too-short device (D-056); TCP or UDP and the
   network/PC numbers in use on site.
 
@@ -1255,14 +1255,14 @@ inside the driver and `read()` hands out what the server pushed:
   password from the environment variables NAMED in params), creates **one subscription per
   device** and **one monitored item per distinct NodeId** (all rate groups; tags at the same
   NodeId share it), then **reads those nodes once**, so the first `read()` (and
-  `opencap read`) has values without waiting for the first publish. Publishing interval =
+  `opentag read`) has values without waiting for the first publish. Publishing interval =
   `publishing_interval_ms`, else the fastest rate group; sampling interval =
   `sampling_interval_ms`, else the tag's own rate; queue size 1, discard oldest; keep-alive
   requested about every 5 s, lifetime count 4 × the keep-alive count. The server's revised
-  values are used (`opencap identity` shows them).
+  values are used (`opentag identity` shows them).
 - **read(block)** sends nothing: it returns the latest sample of each tag. `source_ts` = the
   server's SourceTimestamp (ServerTimestamp when absent; the worker's clock when both are).
-  `OpcUaBlock.wire_requests()` is 0, so `opencap check` shows 0 requests per cycle for OPC UA.
+  `OpcUaBlock.wire_requests()` is 0, so `opentag check` shows 0 requests per cycle for OPC UA.
 - **Core change (additive): staleness by read time.** A monitored item reports only changes, so
   a constant value keeps an old SourceTimestamp, and the core's "stale after 3 × rate with no
   good read" (measured from `source_ts`) would flag it, also when the server's clock is
@@ -1312,7 +1312,7 @@ inside the driver and `read()` hands out what the server pushed:
   unverified (D-010).
 - **Tested against asyncua's own server only** (D-047), including Basic256Sha256 Sign and
   SignAndEncrypt and user name/password. Not yet against the project's two real OPC UA
-  servers: run `opencap identity` and `opencap read` on site. asyncua 2.1's server does not
+  servers: run `opentag identity` and `opentag read` on site. asyncua 2.1's server does not
   notify live monitored items when a node is deleted (its callback coroutine is never
   awaited); the driver's handling of that status is tested by setting it on a node.
 - **Read-only guard (#74):** right after the asyncua `Client` is built, its `write`,
@@ -1331,7 +1331,7 @@ For SCADA/HMI clients that read KEPServer today (`north/opcua_server.py`, `polle
 - **Address space, KEPServer style:** `Objects/<channel>/<device>/<group>/.../<tag>`, NodeId
   `ns=2;s=<channel>.<device>.<group>.<tag>`, BrowseNames in ns 2. A tag name's dots are its
   tag-group path, as in KEPServer, so an existing client only changes the endpoint URL. The
-  namespace (`namespace_uri`, default `urn:opencap`) is registered first and gets index 2;
+  namespace (`namespace_uri`, default `urn:opentag`) is registered first and gets index 2;
   set `namespace_uri: KEPServerEX` for clients that address the namespace by URI. Disabled
   devices and tags are not exposed (the publisher's set). **Check one real SCADA tag path on
   site.**
@@ -1386,7 +1386,7 @@ into a shelf in a temp dir (~3 s); later servers load it in milliseconds. `stop(
 asyncua's once-a-second clock task first (private attribute, guarded), which saves 1 s per stop.
 
 ### D-065 Worker overlap flake is a test artefact (#78)
-- **Conclusion: test artefact, not a D-015 violation.** The `Probe` in `engine/crates/opencap-core/tests/worker.rs`
+- **Conclusion: test artefact, not a D-015 violation.** The `Probe` in `engine/crates/opentag-core/tests/worker.rs`
   counted a request as in flight until a manual `exit()`. `ChannelWorker::stop()` aborts the device tasks one by one,
   so a request future dropped mid-flight (also the safety-net timeout path) never called `exit()`, and a sibling
   device still polling saw 2. The real wire lock is a `tokio::sync::Mutex` guard held across the driver call and is
@@ -1394,11 +1394,11 @@ asyncua's once-a-second clock task first (private attribute, guarded), which sav
 - **Fix:** `Probe::enter()` returns a drop guard. `probe_detects_overlap_and_is_drop_safe` is the mutation check:
   two overlapping requests still report `max == 2`, and an abandoned request releases its count.
 - **Timing flake:** the panicking-`on_cycle` test waits on the call counter with a 10 s deadline instead of a fixed 300 ms sleep.
-- **Verification:** 100 consecutive `cargo test -p opencap-core --test worker` runs with 8 busy loops on 4 cores: 0 failures
+- **Verification:** 100 consecutive `cargo test -p opentag-core --test worker` runs with 8 busy loops on 4 cores: 0 failures
   (was ~4/25). Command: start `sh -c 'while :; do :; done'` x8, then loop the test.
 
 ### D-066 Tag store and change-event bus as built (#41)
-`engine/crates/opencap-core/src/store.rs` replaces the Rust `ValueCache` with ADR-0005's tag store. Every Python cache
+`engine/crates/opentag-core/src/store.rs` replaces the Rust `ValueCache` with ADR-0005's tag store. Every Python cache
 rule is kept; `tests/unit/test_cache.py` is ported case by case. Where the store goes beyond what a reader of
 ADR-0005 / 03 §3.2 would expect:
 - **One writer, enforced.** `register()` returns the device's only valid `DeviceWriter`. Registering the device again
@@ -1457,13 +1457,13 @@ ADR-0005 / 03 §3.2 would expect:
   from first guesses: a count of 0 is a normal completion; a missing EM bank is `1101`; SRES
   bit 7 is the fatal and bit 6 the non-fatal CPU error flag.
 
-### D-070 Modbus RTU in the Rust engine: tokio-modbus RTU over an `opencap-serial` line (#47)
-- **Layout.** `engine/drivers/modbus_rtu` (`opencap-driver-modbus-rtu`, feature `driver-modbus-rtu`) is its own
-  crate (#67) and reuses `opencap-driver-modbus-tcp` for everything above the wire: params, parser, planner,
+### D-070 Modbus RTU in the Rust engine: tokio-modbus RTU over an `opentag-serial` line (#47)
+- **Layout.** `engine/drivers/modbus_rtu` (`opentag-driver-modbus-rtu`, feature `driver-modbus-rtu`) is its own
+  crate (#67) and reuses `opentag-driver-modbus-tcp` for everything above the wire: params, parser, planner,
   decoder, exception mapping, identity objects (`plan_tags`, `values_from_reply`, `identity_from_objects` were
   pulled out of `ModbusTcpDriver`, behaviour unchanged). A test checks that RTU plans equal TCP plans on random
   tags, so the Modbus conformance vectors (#3, #40) cover both transports. Line handling that DF1 (#53) will
-  share lives in `engine/crates/opencap-serial`: `SerialSettings` and `endpoint_for` with Python's checks and
+  share lives in `engine/crates/opentag-serial`: `SerialSettings` and `endpoint_for` with Python's checks and
   messages, the shared-line pool, `LocalEcho`, and the TCP / local serial streams.
 - **Wire.** tokio-modbus' RTU client (`rtu` feature) over a TCP stream (RTU over TCP) or a `tokio-serial` port.
   Only FC01-04 and FC43/14 are sent: the source scan and a test that a block with FC 5/6/15/16/22/23 is refused
@@ -1548,14 +1548,14 @@ reader of the KEPServerEX manual would expect:
 - **`waiting` names device ids** (`<channel>/<device>`) on an open route, as the issue asks. Device ids come from the
   config, so the API port stays on the loopback or VPN address (already the rule).
 - **`/api/v1/about` is open and carries no site data**; the full support summary is `GET /api/v1/support` (viewer
-  role) and `opencap info`, which share one builder. It lists the OS name and architecture, the toolchain and library
+  role) and `opentag info`, which share one builder. It lists the OS name and architecture, the toolchain and library
   versions, the driver names, the enabled north interfaces and the config revision, and no IP address, host name,
-  path, user name or environment variable name. `opencap info` falls back to the build facts when the config cannot
-  be loaded. `version` is the package version (`0.1.0`), not `FIRM_VERSION` (`opencap-0.1.0`).
+  path, user name or environment variable name. `opentag info` falls back to the build facts when the config cannot
+  be loaded. `version` is the package version (`0.1.0`), not `FIRM_VERSION` (`opentag-0.1.0`).
 - `info.version` of the OpenAPI contract moved to 1.3.0 (additive).
 
 ### D-073 KEPServerEX tag CSV import and export (#10)
-`src/opencap/config/kep_csv.py` reads and writes a device's tags as KEPServerEX's tag CSV. Header, in this order:
+`src/opentag/config/kep_csv.py` reads and writes a device's tags as KEPServerEX's tag CSV. Header, in this order:
 `Tag Name,Address,Data Type,Respect Data Type,Client Access,Scan Rate,Scaling,Raw Low,Raw High,Scaled Low,Scaled High,
 Scaled Data Type,Clamp Low,Clamp High,Eng Units,Description,Negate Value` (written on one line, CRLF, UTF-8 without a
 BOM; read tolerates a BOM, any column order and case, extra and missing optional columns). The spelling is from the
@@ -1575,7 +1575,7 @@ reader would expect:
   types, tag groups as separate rows) are written with fixed values, ignored, or rejected (arrays) respectively.
 - **Scan Rate** empty or 0 means the device's rate (`scan_ms` None), unlike KEPServerEX's own default of 100 ms in an
   export, so a re-export of an imported file keeps the "device rate" meaning.
-- **CLI:** `opencap tags export <device-id> out.csv` and `OpenTag tags import in.csv --driver <name> --out tags.json
+- **CLI:** `opentag tags export <device-id> out.csv` and `OpenTag tags import in.csv --driver <name> --out tags.json
   [--default-type <dtype>]`. Wiring the JSON into a project waits for project v2 (ADR-0013).
 
 ### D-074 Reserved system-tag names in config validation (#128)
@@ -1624,16 +1624,16 @@ reader would expect:
 - **Known differences from the pycomm3 driver:** a whole-structure read is `bad_decode` unless it
   is a Logix STRING (`dtype: string`); address a member. `keyswitch` is not in `identity`.
   Fragmented reads of one element are exercised against the simulator only with small connection
-  sizes. Untested on real controllers, like the Python driver (D-025): check `opencap identity`.
+  sizes. Untested on real controllers, like the Python driver (D-025): check `opentag identity`.
 - **Side fix found by the parity test:** `py_float_repr` now breaks exact ties to even like
   CPython (a float32 widened to f64, e.g. 819.40802001953125, printed one digit apart).
 
-### D-077 Automatic tag generation: `Driver.browse()` and `opencap browse` for ab_logix (#11)
+### D-077 Automatic tag generation: `Driver.browse()` and `opentag browse` for ab_logix (#11)
 - **Contract:** `async Driver.browse(*, expand_arrays=False) -> BrowseResult(tags, skipped)` on a connected
   driver, not the `-> list[Tag]` of the issue: the CLI must report what was skipped and why, and a second
   return channel is clearer than a side attribute. The default raises `NotImplementedError("browse not
   supported")`. Read and list services only (ADR-0008); every generated tag must plan cleanly
-  (`opencap browse` exits 3 if one does not, a bug).
+  (`opentag browse` exits 3 if one does not, a bug).
 - **ab_logix** maps the tag list pycomm3 uploaded at connect (D-025), so browse sends **no request of its
   own**: the simulator test checks the request count does not move and that only Get Attributes, Read Tag
   (fragmented), Multiple Service Packet and the tag-list upload were ever served.
@@ -1672,7 +1672,7 @@ reader would expect:
   address, the address is the peer's (behind a reverse proxy it is the proxy's), and it is what an operator needs to
   find a failing client. It is not logged for accepted requests.
 - **API start.** The API socket is bound by OpenTag before uvicorn takes it, so a taken port, a bad address or open
-  mode on a non-loopback bind is reported as `api.bind_failed` and `opencap run` exits with status 1 after stopping what
+  mode on a non-loopback bind is reported as `api.bind_failed` and `opentag run` exits with status 1 after stopping what
   had started. Python had no start line before; Rust logs `api_started` (`bind`, `port`).
 - **Legacy name.** Rust keeps `api_started` for now: existing INFO names are frozen until LOG-R1's rename question is
   decided (#134). Python emits only the dotted `api.started`, so until then the engines differ in this one name.
@@ -1685,12 +1685,12 @@ reader would expect:
 - **Secrets test.** `tests/unit/test_api_events.py` and `tests/integration/test_api_events_runtime.py` run the API with
   known token and broker-password values and fail if any captured event or audit line contains them.
 ### D-080 melsec_mc in the Rust engine: a native MC 3E binary client, read commands only (#45)
-- **Decision:** `engine/drivers/melsec_mc` (`opencap-driver-melsec-mc`, feature `driver-melsec-mc`)
+- **Decision:** `engine/drivers/melsec_mc` (`opentag-driver-melsec-mc`, feature `driver-melsec-mc`)
   ports the Python driver (D-053 to D-057) with its own client instead of pymcprotocol (no Rust
   crate exists; the framing is a 15-byte header plus a device spec). The address parser, planner,
   decoder, params validation and error texts are the Python ones; conformance areas
   `melsec_mc/plan`, `decode`, `frame` and `reply` (1,048 vectors generated from Python, request
-  bytes taken from pymcprotocol itself) pass in `opencap-conformance`.
+  bytes taken from pymcprotocol itself) pass in `opentag-conformance`.
 - **Whole frames (D-053):** a TCP reply is read as the 9-byte header and then exactly the bytes it
   announces; the reply must carry exactly the words asked for, else `Comm` and the socket is
   dropped. A reply split across segments reads correctly (unit test and the simulator's
@@ -1715,7 +1715,7 @@ reader would expect:
   string spellings some drivers still tolerate in hand-written YAML are not accepted on an API write. A `PATCH` that
   leaves such a value in place therefore gets a 422 until it is corrected.
 - **Only API writes are checked** (device create, update, and channel create with devices). Loading files from disk,
-  `opencap check` and import are unchanged, so existing configs keep loading. The 422 `loc` of a bad param is now
+  `opentag check` and import are unchanged, so existing configs keep loading. The 422 `loc` of a bad param is now
   `["params", "<key>"]` instead of `["params"]`; the message no longer comes from the driver constructor.
   This tightens request validation inside `/api/v1`, which `api/README.md` calls a v2 matter; the issue asks for it
   and the project is pre-release, so the contract moved to 1.4.0 (additive routes and parameters).
@@ -1761,7 +1761,7 @@ produced once the outbox drains, then every frozen message must reach the subscr
   test's own user (`--user uid:gid`): as root, its entrypoint chowns the bind-mounted data
   directory to uid 1883, and the test could no longer manage its own temp directory (first CI run).
 - **CI:** the Linux acceptance jobs (`acceptance-pr`, nightly `acceptance`, the Rust engine's
-  acceptance) run it through Docker and set `OPENCAP_REQUIRE_MOSQUITTO`, so a missing broker
+  acceptance) run it through Docker and set `OPENTAG_REQUIRE_MOSQUITTO`, so a missing broker
   fails the job instead of skipping the test. Windows skips it with a reason (no binary, and the
   runner's Docker runs Windows containers).
 - **Not covered: a broker crash.** Mosquitto writes its persistence file on a clean shutdown and
@@ -1777,12 +1777,12 @@ produced once the outbox drains, then every frozen message must reach the subscr
   D-074, a channel or device name that is empty, has surrounding whitespace, or contains `"`, `.` or
   `/`; a device named like a REST sub-resource (`tags`, `values`, `plan`, `identity`, `status`,
   `read-once`); and a tag whose dot segment is empty, padded or contains `"`. For a v1
-  `devices.json` each is a loader warning (so `opencap check` shows it) and an API write that would
+  `devices.json` each is a loader warning (so `opentag check` shows it) and an API write that would
   add one gets a 422 with the `loc` of the name; a name already on disk never blocks an unrelated
   write. `payload.timezone` must be a tz-database name (or one of the three fixed-offset fallbacks
   of `north.payload`), else the model is refused naming `payload.timezone`. Names with `%`, `#`,
   `?`, `&` and `+` round-trip through their percent-encoded path (pinned by a test).
-- **Rust half:** `name_rule_problems` and `PayloadCfg::validate` in `opencap-core` give the same texts
+- **Rust half:** `name_rule_problems` and `PayloadCfg::validate` in `opentag-core` give the same texts
   and the same warnings (compared by `compare.py` on `valid/devices_bad_names.json`); the zone names
   both engines accept or refuse are in `tests/conformance/timezones/zones.json`.
 - **Not done yet:** the v2 error severity (waits for #37), the importer reporting these names, and
@@ -1790,13 +1790,13 @@ produced once the outbox drains, then every frozen message must reach the subscr
 - **Why:** PRJ-13, API-07, LOG-21.
 
 ### D-085 s7 in the Rust engine: a native S7comm read subset, read PDUs only (#44)
-- **Decision:** `engine/drivers/s7` (`opencap-driver-s7`, feature `driver-s7`) ports the Python driver
+- **Decision:** `engine/drivers/s7` (`opentag-driver-s7`, feature `driver-s7`) ports the Python driver
   (D-048 to D-052) with its own client instead of python-snap7 (LGPL snap7 cannot be linked statically,
   ADR-0007; no Rust crate with a usable licence). TPKT and COTP connect with rack/slot/link-type TSAPs,
   setup communication (PDU negotiation), read var, SZL read for `identity` (0x001C, 0x0011, 0x0424, with
   follow-up fragments). Address parser, planner, decoder, params validation and error texts are the Python
   ones. Conformance areas `s7/plan`, `decode`, `frame` and `reply` (python-snap7 builds the frame bytes and
-  parses the replies) pass in `opencap-conformance`; one request/reply is also checked against the S7comm
+  parses the replies) pass in `opentag-conformance`; one request/reply is also checked against the S7comm
   field layout, independently of snap7 (`proto.rs` unit test), as the #60 review asked.
 - **Read-only:** `proto.rs` builds only setup communication, read var and the SZL read; `check_read_only`
   runs before every send. Tests refuse write var (0x05), download/upload (0x1A-0x1F), PLC control (0x28),
@@ -1819,7 +1819,7 @@ produced once the outbox drains, then every frozen message must reach the subscr
 - **Licence:** no new dependency; `deny.toml` unchanged.
 
 ### D-086 The Rust engine as a service: sd_notify by hand, a native Windows service (#57)
-- **Linux:** `deploy/opencapd.service` is `opencap.service` with `Type=notify`. The engine sends
+- **Linux:** `deploy/opentagd.service` is `opentag.service` with `Type=notify`. The engine sends
   `READY=1` once the config has loaded, the poller has started and the API listens; `RELOADING=1`
   and `READY=1` around a SIGHUP reload; `STOPPING=1` on SIGTERM. It speaks the sd_notify protocol
   itself (one datagram to `$NOTIFY_SOCKET`, path or abstract name, `src/sdnotify.rs`) rather than
@@ -1827,9 +1827,9 @@ produced once the outbox drains, then every frozen message must reach the subscr
   real binary with a socket the test owns (`test_rust_engine_sdnotify.py`), and the unit with
   `systemd-analyze verify`.
 - **Windows:** a native service through `windows-service` (MIT OR Apache-2.0), not WinSW:
-  `opencap-engine service install|uninstall|run`. Stop and shutdown reach the same stop future
+  `opentag-engine service install|uninstall|run`. Stop and shutdown reach the same stop future
   as SIGTERM, so the shutdown path is the one the acceptance suites exercise. Recovery:
-  restart after 5 s, 5 s, 30 s, also on a non-zero exit. `%ProgramData%\opencap` is the working
+  restart after 5 s, 5 s, 30 s, also on a non-zero exit. `%ProgramData%\opentag` is the working
   directory; logs go to a file there, because a service has no console.
 - **Event log:** written with Windows' own `eventcreate.exe`, which registers the source on
   first use (at install) with its message file, in which ids 1–1000 show the text as written;
@@ -1839,7 +1839,7 @@ produced once the outbox drains, then every frozen message must reach the subscr
   over to this service (#58 left that to this issue's follow-up).
 
 ### D-092 Out-of-process plugin protocol v1 and the Python driver host as built (#49)
-`proto/opencap/plugin/v1/driver.proto`, `engine/crates/opencap-plugin`, `src/opencap/plugin_host.py`. Where they go
+`proto/opentag/plugin/v1/driver.proto`, `engine/crates/opentag-plugin`, `src/opentag/plugin_host.py`. Where they go
 beyond ADR-0004 §3 / 03 §3.3:
 - **Opt-in per device: `plugin: python`** (devices.json or overrides.yaml; `plugins.python` in poller.yaml says how to
   start the host). Expected: the engine picks the host for drivers it lacks. Why: routing stays explicit and
@@ -1872,7 +1872,7 @@ beyond ADR-0004 §3 / 03 §3.3:
 - **Codegen:** Rust compiles the `.proto` with protox in `build.rs` (no `protoc` on build machines); tonic is pinned
   at 0.14.5 for the workspace's Rust 1.85. Python stubs are committed (grpcio-tools 1.85.4), with a drift test; the
   `plugin` extra needs protobuf >= 7.35.1 and grpcio >= 1.85.4, the stubs' gencode versions.
-- **Harness:** `opencap-engine drivers` reports `"plugins": ["python"]`, and `@pytest.mark.drivers(..., plugin="python")`
+- **Harness:** `opentag-engine drivers` reports `"plugins": ["python"]`, and `@pytest.mark.drivers(..., plugin="python")`
   lets an engine-agnostic suite run on the Rust engine through the host (Phase 3 does).
 
 ### D-088 OPC UA server hardening (#28)
@@ -1936,7 +1936,7 @@ Builds on D-046; the L1 suite (#29, `tests/scada/`) checks it with Eclipse Milo,
   test); the Rust server (#50) is the target for larger plants.
 
 ### D-089 Project v2, part 1: what moves into `project.json`, and when the layering runs (#37)
-- **Split:** #37 ships in two PRs. Part 1 is the v2 layout, the loader, `opencap config migrate` and
+- **Split:** #37 ships in two PRs. Part 1 is the v2 layout, the loader, `opentag config migrate` and
   `import-kep --format v2`. Part 2 is the `ProjectStore` protocol, the v2 store (revision counter,
   `.revisions/`) and the v1 compatibility routes.
 - **`project.json`** is a `DevicesFile` with `"version": 2` and `revision`. It holds the devices as v1 layering
@@ -1971,7 +1971,7 @@ Builds on D-046; the L1 suite (#29, `tests/scada/`) checks it with Eclipse Milo,
   steps, and the shared config fixtures for the `project` and `node` documents.
 
 ### D-091 Omron FINS driver, Rust-first (#54)
-- **Layout.** `engine/drivers/omron_fins` (`opencap-driver-omron-fins`, feature `driver-omron-fins`, a default). There
+- **Layout.** `engine/drivers/omron_fins` (`opentag-driver-omron-fins`, feature `driver-omron-fins`, a default). There
   is no Python FINS driver (ADR-0002 §4): `omron_fins` is added to `DriverName` and `KNOWN_DRIVERS`, and the Python
   engine reports it "not implemented yet". Written from docs/protocols/omron-fins.md and accepted against
   `tests/helpers/fins_sim.py`; the address parser passes every `omron_fins/addresses` vector (111).
@@ -2012,7 +2012,7 @@ Builds on D-046; the L1 suite (#29, `tests/scada/`) checks it with Eclipse Milo,
   static/table mode, and whether a real CPU answers a multi-read item error like the simulator.
 
 ### D-095 System tags cost what changed, not O(devices²) (#238)
-- **Counters:** `opencap.metrics` keeps plain per-device totals beside the Prometheus counters.
+- **Counters:** `opentag.metrics` keeps plain per-device totals beside the Prometheus counters.
   Code counts through `count_request`, `count_failed_read`, `count_overrun`, `count_published`
   and `count_saf_dropped`, never `.inc()` on those metrics (a test scans the source). The system
   tags read the totals. `REGISTRY.get_sample_value` collected the whole registry on every call,
@@ -2073,11 +2073,11 @@ Spec: `docs/spec/payload-sparkplug.md`. Code: `engine/north/sparkplug`. Vectors:
 - **Licence gate:** `scripts/check_licenses.py` learned the `3-Clause BSD License` spelling of protobuf's metadata.
 - **Quality from the shared table.** `quality.rs` follows `tests/conformance/quality/map.json`, and `tests/vectors.rs`
   checks it. A stale tag that was never read has Quality 0x00, not 0x44. The Python reference calls
-  `opencap.core.quality.to_sparkplug`.
+  `opentag.core.quality.to_sparkplug`.
 - **The edge node (spec §8).**
   - It has its own MQTT connection, because Sparkplug needs its own Will (NDEATH with a new bdSeq on every CONNECT)
     and its own subscriptions. The broker settings come from `mqtt`, through the new shared
-    `opencap_north::mqtt::client_options`.
+    `opentag_north::mqtt::client_options`.
   - A STATE `online: false` ends the session (NDEATH, disconnect, a new CONNECT after 2 s), as the spec requires for
     a primary host that lost this server.
   - Data held while the session has no births goes to the node's own outbox as historical DDATA. It is replayed
@@ -2094,16 +2094,16 @@ Spec: `docs/spec/payload-sparkplug.md`. Code: `engine/north/sparkplug`. Vectors:
 
 ### D-093 Readiness, about and support information in the Rust engine (#194)
 The Rust half of D-075: `/health/ready`, `/health/live`, `GET /api/v1/about` (open), `GET /api/v1/support` (viewer),
-`initial_scan_complete` / `initial_scan_ms` in `/health`, and `opencap-engine info [--json]`. Same rules as D-075 (ready =
+`initial_scan_complete` / `initial_scan_ms` in `/health`, and `opentag-engine info [--json]`. Same rules as D-075 (ready =
 north side started and every enabled, polled device has finished one poll cycle or is demoted; sticky; latched from the
 worker's `on_cycle` hook, as in Python). Where the Rust answers differ on purpose:
 - **`about`** is identical to Python's except `engine: "rust"` (dual-engine test); `config_schema_version` is
-  `opencap_core::config::SCHEMA_VERSION`, kept equal to Python's `SCHEMA_VERSION` by that test.
+  `opentag_core::config::SCHEMA_VERSION`, kept equal to Python's `SCHEMA_VERSION` by that test.
 - **`support`/`info`**: `toolchain` is `{"rust": <rustc version at build time>}`; `drivers` lists the compiled-in drivers
   with `library: null` ("built in"; there is no separate protocol library to version); `north_interfaces` lists what
   this engine runs (`mqtt`, `api`), so `opcua_server` is absent even when enabled in the config until the Rust OPC UA
   server exists (#46); `os` uses Python's `platform.system()` names (Linux, Windows, Darwin) and `arch` Rust's.
-- **`config_revision`** is computed exactly as Python's `ConfigStore.revision()` (`opencap_core::config::config_revision`,
+- **`config_revision`** is computed exactly as Python's `ConfigStore.revision()` (`opentag_core::config::config_revision`,
   SHA-256 via `ring`, already in the tree); a unit test pins it to the Python value for the same directory.
 
 ### D-096 Serial follow-ups from #62 (#68)
@@ -2139,7 +2139,7 @@ worker's `on_cycle` hook, as in Python). Where the Rust answers differ on purpos
   multi-drop timeout rule. That belongs in its loader and driver, not in this PR.
 
 ### D-100 System tags in Rust, part 1: the pure evaluator and the health fields (#56)
-- `opencap_core::system_tags` is the Rust *state -> system tags* function of `docs/spec/system-tags.md`,
+- `opentag_core::system_tags` is the Rust *state -> system tags* function of `docs/spec/system-tags.md`,
   split by level (`node_tags`, `north_tags`, `channel_tags`, `device_tags`) so the runtime task can
   recompute one device and its channel on a device event and leave the rest to the once-a-second tick
   (D-095). The state is a typed struct (serde) in the shape of `tests/conformance/system_tags/README.md`;
@@ -2148,11 +2148,11 @@ worker's `on_cycle` hook, as in Python). Where the Rust answers differ on purpos
   `record_failure` now takes the UTC time. `DeviceStatus` gains `consecutive_failures`, `error_since`
   and `last_connect_failed` (set by each real connect attempt; a connect skipped for backoff does not
   count). `_Error` is `consecutive_failures > 0` (spec section 9).
-- All `snapshot` and `device_sequence` vectors pass through `crates/opencap-conformance/tests/system_tags.rs`.
+- All `snapshot` and `device_sequence` vectors pass through `crates/opentag-conformance/tests/system_tags.rs`.
   The tag store task, the counters, the payload flag and the API follow in part 2.
 
 ### D-101 System tags in Rust, part 2: counters, task, store, API (#56)
-- **Counters (D-095).** `opencap_core::metrics::DeviceCounts` holds one device's series of `poll_requests_total`,
+- **Counters (D-095).** `opentag_core::metrics::DeviceCounts` holds one device's series of `poll_requests_total`,
   `poll_failed_reads_total` (new) and `poll_overrun_total`, resolved once; each series is itself an atomic, so a
   system-tag recompute reads `get()` on a few atomics and never gathers the registry. The worker holds its
   device's `Arc<DeviceCounts>`. Byte counters (`_RxBytes`, `_TxBytes`) stay absent until a driver counts bytes (#130).
@@ -2200,7 +2200,7 @@ worker's `on_cycle` hook, as in Python). Where the Rust answers differ on purpos
   directory need Python test edits, which ADR-0018 rules out; the loader tests in `tests/project_v2.rs` replace them.
 
 ### D-102 Rust simulator driver (#124)
-- `engine/drivers/simulator` (`opencap-driver-simulator`, feature `driver-simulator`) follows `docs/driver_params.md`
+- `engine/drivers/simulator` (`opentag-driver-simulator`, feature `driver-simulator`) follows `docs/driver_params.md`
   ("simulator") and D-071. It runs every vector of `tests/conformance/simulator/vectors.json` (84 valid, 41 invalid;
   invalid addresses must fail with the Python message's reason). The vectors hold doubles to the last digit, so the
   crate's tests parse them with serde_json's `float_roundtrip` (a dev-dependency only; the engine's parsing is unchanged).
@@ -2211,7 +2211,7 @@ worker's `on_cycle` hook, as in Python). Where the Rust answers differ on purpos
 - The issue's last criterion (`tests/integration/test_simulator_poller.py` switched to the Rust binary) is not done
   here: ADR-0018 forbids touching Python tests. The Rust behaviour is covered by `tests/driver.rs` and the vectors.
 
-### D-120 DF1 serial is native Rust on opencap-serial; libplctag has no DF1 (#53)
+### D-120 DF1 serial is native Rust on opentag-serial; libplctag has no DF1 (#53)
 Status: accepted (ADR-0018 OSS-first rule, step d). PCCC address parsing, planning and decoding are shared
 Rust code, checked by the existing vectors.
 
@@ -2222,7 +2222,7 @@ Rust code, checked by the existing vectors.
   used by its Modbus RTU support. No other open-source DF1 library was evaluated: none is known to us with a
   full-duplex link layer and a licence that passes ADR-0007.
 - **Decision:** write DF1 natively. It is small (framing, receiver, one transaction loop, about 700 lines) and
-  sits on `opencap-serial` (tcp serial gateway and local port, shared lines).
+  sits on `opentag-serial` (tcp serial gateway and local port, shared lines).
 - **Shape:** `drivers/ab_pccc` is the shared PCCC library (address parser, planner, decoder, STS tables), ported
   from `ab_pccc.py` and run against `tests/conformance/ab_pccc` (plan 110 vectors, decode 50). The EtherNet/IP
   PCCC driver (libplctag, task 1b) will reuse it. `drivers/ab_df1` is the DF1 driver, run against the four
@@ -2254,16 +2254,16 @@ Status: accepted (ADR-0018 order: Rust crate, then C/C++ through FFI, then nativ
   crates are described as Logix or generic CIP clients; they were not examined for PCCC support.
 - **libplctag 2.7.2 chosen** (C, MPL-2.0 OR LGPL-2+, used under MPL-2.0, code unmodified (four comment lines edited, see `engine/vendor/libplctag/VENDORED.md`), linked statically; 15 years of
   field use; covers PCCC for SLC 500, MicroLogix and PLC-5 over EtherNet/IP). Vendored in `engine/vendor/libplctag`
-  and compiled by `cargo build` through the `cc` crate (`crates/opencap-plctag-sys/build.rs`): no system package,
+  and compiled by `cargo build` through the `cc` crate (`crates/opentag-plctag-sys/build.rs`): no system package,
   the Windows platform files are selected by target. `omron_device_tag.c` and `handle_system.c` are not built (they
   are not in upstream's CMake source lists). Dependency on a hand-written FFI allow-list instead of bindgen: 17
   declarations, auditable, and no libclang in CI or on Windows.
-- **Read-only (ADR-0008).** `opencap-plctag-sys` declares only read functions (no `plc_tag_write`, no
+- **Read-only (ADR-0008).** `opentag-plctag-sys` declares only read functions (no `plc_tag_write`, no
   `plc_tag_set_*` except the debug level). `tests/read_only.rs` fails if the crate declares a function outside the
-  allow-list, or if any engine source (`opencap-plctag-sys/src`, `drivers/*/src`) mentions `plc_tag_write`,
+  allow-list, or if any engine source (`opentag-plctag-sys/src`, `drivers/*/src`) mentions `plc_tag_write`,
   `plc_tag_set_*`, `plc_tag_lock` or `plc_tag_abort`. libplctag's own write code is compiled in but unreachable from
   Rust. The safe wrapper (`safe::Tag`) can only create, read and drop.
-- **Tests, against libplctag's own simulator.** `crates/opencap-ab-server` builds `ab_server` (SLC 500 mode) from the
+- **Tests, against libplctag's own simulator.** `crates/opentag-ab-server` builds `ab_server` (SLC 500 mode) from the
   vendored sources with `cargo build`; `tests/pccc_eip.rs` starts it and reads N (int16, uint16 view), F (float32,
   float64 view), L and B (bits) values, a missing file (`PLCTAG_ERR_REMOTE_ERR` -> BlockConfig), a gateway that
   disappears (comm timeout, never a wrong value), a refused connect, a restart with reconnect, and a 300-round soak.
@@ -2280,7 +2280,7 @@ Status: accepted (ADR-0018 order: Rust crate, then C/C++ through FFI, then nativ
 - **`api.request_refused`.** The API guard logs each 401, 403 and 413 it answers before a handler runs, with the Python
   fields (`method`, `path`, `status`, `who`, `client`, `via`): WARNING for 401 and 403, INFO for 413; `who` is the token
   name, `anonymous` in open mode, `unknown` without a valid token; `client` is the peer address (`unknown` when the
-  transport gives none); `via` is `ui` when the request carries `X-Opencap-Client: ui`, else `api`. At most one line per
+  transport gives none); `via` is `ui` when the request carries `X-OpenTag-Client: ui`, else `api`. At most one line per
   client address and status each second; the next line carries `suppressed`. Never the token, query string or body.
 - **`api.bind_failed`.** Every way the API cannot start (token settings, open mode on a non-loopback bind, a port out of
   range, `in_use`, `permission_denied`, `address_unavailable`, `bad_address`, `io`) logs one ERROR line with `bind`, `port`,
@@ -2289,34 +2289,34 @@ Status: accepted (ADR-0018 order: Rust crate, then C/C++ through FFI, then nativ
 - **Correlation.** `config_reloaded` carries `revision`, and `who` and `via` when `POST /reload` caused it;
   `poller_started` carries `engine`, `instance` and `revision`.
 - **Still to come:** `config.write_failed` and `config.change_rejected` come with the Rust config API (#140).
-- Tests: `crates/opencap-api/tests/refusal_events.rs` (fields, levels, no secret, the limiter on an injected clock, bind
+- Tests: `crates/opentag-api/tests/refusal_events.rs` (fields, levels, no secret, the limiter on an injected clock, bind
   reasons), `events.rs` unit tests, and `run_exits_1_when_the_api_cannot_start` in the engine.
 
 ### D-105 Device time zone and the last of #112 in the Rust engine (DEV-13)
 - Of #112, the naming rules (PRJ-13, with the v2 errors from D-104), the reserved device names and the
   `payload.timezone` check (LOG-21, shared `zones.json`) were already in the Rust models. What was missing is DEV-13:
   `params.device_timezone` is validated when the device is loaded (an IANA name or a fixed offset `+05:30`, `-0800`,
-  `+02`, at most 14:00; the error names the key) and `opencap_core::device_time::DeviceZone::local_to_utc` turns a device's
+  `+02`, at most 14:00; the error names the key) and `opentag_core::device_time::DeviceZone::local_to_utc` turns a device's
   local time into the UTC `source_ts`. No driver calls it yet (ADR-0006: timestamps stay UTC).
 - **DST rule.** A local time in the gap of a spring-forward does not exist: it is read with the offset in force before the
   jump (02:30 in New York on 2026-03-08 is 07:30Z). A time in the overlap of a fall-back happens twice: the first
   occurrence (the DST one) is taken and the helper reports `Fold::Ambiguous`. 30-minute jumps (Lord Howe) follow the same rule.
 - The 30 vectors are in `tests/conformance/timezones/device_time/convert.json` (derived by hand, not from the code) and run
-  by `opencap-conformance`. Python does not implement `device_timezone` (frozen), so there is no shared invalid fixture:
+  by `opentag-conformance`. Python does not implement `device_timezone` (frozen), so there is no shared invalid fixture:
   the Python models would accept the key as any `params` value. The API 422 rule, the percent-encoding round trip and
   `import-kep` reporting are Python code and are not ported.
 
 ### D-110 Rust-only container image and release workflow (#273, v0.1 package 6)
-- **Image.** The `Dockerfile` builds `opencap-engine` (`cargo build --release --locked`, all driver features unless
+- **Image.** The `Dockerfile` builds `opentag-engine` (`cargo build --release --locked`, all driver features unless
   `--build-arg FEATURES=...` says otherwise) and runs it on `debian:bookworm-slim` with `ca-certificates` (rustls reads the
-  system store), as uid 10001, `ENTRYPOINT ["opencap-engine"]`, `CMD ["run", "--config", "/opencap/config"]`, so
-  `docker run ... opencap check` still works. The engine has no libudev or OpenSSL dependency. Neither base tag is pinned by
+  system store), as uid 10001, `ENTRYPOINT ["opentag-engine"]`, `CMD ["run", "--config", "/opentag/config"]`, so
+  `docker run ... opentag check` still works. The engine has no libudev or OpenSSL dependency. Neither base tag is pinned by
   digest yet (no registry access from the change that wrote it); pinning is a PR of its own with the release dry run as its check.
-- **HEALTHCHECK.** `opencap-engine healthcheck` does one HTTP/1.0 GET of `$OPENCAP_HEALTH_URL` (default
+- **HEALTHCHECK.** `opentag-engine healthcheck` does one HTTP/1.0 GET of `$OPENTAG_HEALTH_URL` (default
   `http://127.0.0.1:8080/health/live`) with 4 s timeouts and exits 0 only for a 200; no curl or Python in the image.
 - **Release.** The version is `[workspace.package] version` of `engine/Cargo.toml` and the tag must be `v<version>`; SemVer
   suffixes (`-rc.1`) make a pre-release. The gate is `rust-engine.yml` (now also `workflow_call`), not the Python CI. The wheel,
-  the sdist and the PyPI job are gone; new `binaries` jobs attach `opencap-engine-<v>-linux-x86_64.tar.gz` and
+  the sdist and the PyPI job are gone; new `binaries` jobs attach `opentag-engine-<v>-linux-x86_64.tar.gz` and
   `…-windows-x86_64.zip` (binary, licence, notice, example config) with provenance attestations. The desktop installers and
   the SBOMs are unchanged.
 - **Kept for now.** The CI job `wheel and container image` keeps its name and its wheel steps (the Python package is still in
@@ -2324,7 +2324,7 @@ Status: accepted (ADR-0018 order: Rust crate, then C/C++ through FFI, then nativ
   (v0.1 plan, "Deleting Python"). `import-kep` (the KEPServerEX importer) is Python-only and not in the image.
 
 ### D-123 OPC UA server: async-opcua, read-only, KEPServerEX-style address space (#50)
-Status: accepted (ADR-0018 order: Rust crate first). Crate `north/opcua` (`opencap-north-opcua`), plugin kind `opcua`.
+Status: accepted (ADR-0018 order: Rust crate first). Crate `north/opcua` (`opentag-north-opcua`), plugin kind `opcua`.
 
 - **Rust crates searched** (crates.io): `async-opcua` 0.19.0 (MPL-2.0; first published January 2025, 362k downloads, 133k
   in the last 90 days, last release July 2026; the successor of `opcua`/locka99) and the older `opcua` 0.12. async-opcua
@@ -2357,8 +2357,8 @@ Status: accepted (ADR-0018 order: Rust crate first). Crate `north/opcua` (`openc
   `allow_insecure_remote` check, session and monitored-item counters as metrics, `BrowseNext` limit
   (`max_references_per_browse`), and the OPC UA **client** driver (#46).
 ### D-108 IoT Gateway JSON in the Rust engine (#170, the Rust half of D-072)
-- `opencap_north::payload_iotgw::build_iotgw` writes the standard template byte for byte as Python does; the shared
-  vectors `tests/conformance/payload/iotgw/` pass in `opencap-conformance` (`payload_iotgw`). The MQTT plugin picks the
+- `opentag_north::payload_iotgw::build_iotgw` writes the standard template byte for byte as Python does; the shared
+  vectors `tests/conformance/payload/iotgw/` pass in `opentag-conformance` (`payload_iotgw`). The MQTT plugin picks the
   body by `publish.format` per device; topic, schedule, retain flag, the outbox and the status message do not depend
   on it, and `payload.timezone` and `bad_tags_field` do not apply. `PublishCfg.format` was already in the Rust model.
 - `publisher::tests::iotgw_format_publishes_the_standard_template` checks the route end to end with a fake sink.
@@ -2389,7 +2389,7 @@ Status: accepted (ADR-0018: an existing native driver is replaced only if the OS
 
 ### D-109 The web UI and the runtime half of `/api/v1` in the Rust engine (#140, first slice)
 - **The UI.** `engine/ui/` is a copy of the Python engine's UI bundle (ADR-0010), compiled into the binary
-  (`include_bytes!`, one list in `opencap-api/src/ui.rs`; a test fails when a file in `engine/ui/` is not listed). It is
+  (`include_bytes!`, one list in `opentag-api/src/ui.rs`; a test fails when a file in `engine/ui/` is not listed). It is
   served at `/ui/…` with the Python security headers (CSP without inline script, `nosniff`, `DENY`), `/` and `/ui` redirect
   with 307, and it is open like in Python. After Python is deleted `engine/ui/` is the only copy.
 - **Runtime routes.** `/api/v1/auth-info` (open), `whoami`, `status`, `project/pending`, `reload`, and for a device
@@ -2404,7 +2404,7 @@ Status: accepted (ADR-0018: an existing native driver is replaced only if the OS
 - **Format.** `timestamp` (UTC, microseconds, `Z`), `level` (`debug`, `info`, `warning`, `error`), `event` (was `message`),
   `instance` (`poller.yaml`), then the event's fields; no `target`. This is plan 15's open question 4: the Rust engine
   changes, Python stays as it is, and the `jq` filters in `docs/deployment.md` match both. Event names are unchanged.
-- **Reason codes.** `opencap_core::reasons`: the closed lists of LOG-R6 (device communication, config writes, outbox) plus
+- **Reason codes.** `opentag_core::reasons`: the closed lists of LOG-R6 (device communication, config writes, outbox) plus
   `unsupported` (driver not built or not implemented) and `internal` (a bug, not a device fault) in the device list. A
   warning or error that names no `reason` gets the default of its event (a table, then the words of its `error` text,
   else `internal`), so driver crates need no edits; free text written under `reason` moves to `detail`. A device's
@@ -2507,7 +2507,7 @@ Status: accepted.
   when its driver exists.
 
 ### D-111 The configuration API's reads in the Rust engine (#140, second slice)
-- `opencap_core::config::reader::ConfigReader` builds the resources of `ConfigStore` from the files, with the same shapes:
+- `opentag_core::config::reader::ConfigReader` builds the resources of `ConfigStore` from the files, with the same shapes:
   `channels`, `channels/{c}`, `devices` (and `?channel=`), `devices/{id}`, `devices/{id}/tags[/{tag}]`, `map`, `map/devices/{id}`,
   `overrides`, `overrides/channels/{c}`, `overrides/devices/{id}`, `project` (the files' texts, `?download=true`),
   `project/status`. The list routes take `q`, `sort`, `order`, `limit`, `offset` (natural sort, 422 with `loc` for a field the
@@ -2523,7 +2523,7 @@ Status: accepted.
 
 ## D-140: the KEPServerEX-style desktop experience is built in `engine/ui`, in five steps (2026-11-28)
 
-**Decision.** The desktop app stays the Tauri shell around the engine's web UI (ADR-0010: one UI). The KEPServerEX Configuration and Quick Client experience is built in `engine/ui` (plain HTML/CSS/JS, vendored Alpine CSP, no framework, no build step), in this order: (a) project tree with a read-only properties panel, (b) Quick Client live values, (c) device and tag editors, (d) diagnostics and event log, (e) desktop launcher polish. `engine/ui/` is the only edited copy of the bundle; the Python engine's `src/opencap/api/ui/` stays as it is.
+**Decision.** The desktop app stays the Tauri shell around the engine's web UI (ADR-0010: one UI). The KEPServerEX Configuration and Quick Client experience is built in `engine/ui` (plain HTML/CSS/JS, vendored Alpine CSP, no framework, no build step), in this order: (a) project tree with a read-only properties panel, (b) Quick Client live values, (c) device and tag editors, (d) diagnostics and event log, (e) desktop launcher polish. `engine/ui/` is the only edited copy of the bundle; the Python engine's `src/opentag/api/ui/` stays as it is.
 
 **Why.** An audit of the Rust engine on the quickstart `config-sim` shows that only the dashboard, the device status and values, Read once and the Quick Client's REST fallback work today; the configuration pages call routes that answer 404 or 501 (#140). Steps (a) and (b) therefore use only routes that exist, and (c) waits for the configuration write routes, which the core worker owns. The routes each step needs and the gaps are in `docs/spec/ui-kepserver-parity.md`; the screens themselves are in `docs/ui/screens.md`.
 
@@ -2533,13 +2533,13 @@ Status: accepted.
 
 **Decision.** `#/tree` (nav entry "Project", also the default route and the page after login) shows Channels > Devices > Tags, plus the `_System` tags, in a tree pane with a read-only properties panel for the selected node. It is built only on `GET /api/v1/status`, `GET /api/v1/devices/{id}/status` and `/values`, and `GET /api/v1/system/tags` (D-140's audit: the routes the Rust engine serves). A property that needs a route that is not there yet (tag address, data type, scan rate, scaling) is replaced by one line saying it appears when the configuration API lands (#140), never by an error. The selection lives in the hash (`#/tree/ch/<channel>`, `dev/<channel>/<device>`, `tag/<channel>/<device>/<tag>`, `sys/<path>`), so it can be linked and survives a reload; the tree is keyboard-operable (arrow keys, Home/End) and draws at most 500 tag rows per device, the filter narrowing the rest.
 
-**Also.** `engine/ui/` is the only edited copy of the bundle. `engine/crates/opencap-api/tests/ui_strings.rs` ports the Python UI discipline tests to it: no text outside `i18n/en.json`, every key the code uses is in the table and none is left over, no loop variable hides `t` or `rich`, and nothing offers to write to a PLC (ADR-0008).
+**Also.** `engine/ui/` is the only edited copy of the bundle. `engine/crates/opentag-api/tests/ui_strings.rs` ports the Python UI discipline tests to it: no text outside `i18n/en.json`, every key the code uses is in the table and none is left over, no loop variable hides `t` or `rich`, and nothing offers to write to a PLC (ADR-0008).
 
 **Rejected.** A second tree implementation in the desktop launcher (ADR-0010: one UI); expanding every device on load (a 250k-tag project would fetch all values at once: only expanded devices are read, at most 25 per 2 s tick, and the filter loads at most 60).
 
 ## D-143: desktop launcher: tray, start at login, start-up behaviour; no new Tauri capability (2026-11-28)
 
-**Decision.** The desktop app gets a tray icon (menu: show, open the engine opened last, start and stop the bundled engine, quit), a "keep running in the tray when the window is closed" switch, start at login (`opencap-desktop --minimized`), and two start-up switches (start the bundled engine, open the engine opened last). All of them are the user's, in the launcher's Preferences, and off on a new install, so nothing about how the app behaves changes until someone turns one on. They are kept in `settings.json` next to `profiles.json` (switches and a profile id, no secret). Start at login is a `.desktop` file in `~/.config/autostart/` on Linux and a per-user `Run` value (via `reg.exe`) on Windows, written by the app itself rather than by a plugin.
+**Decision.** The desktop app gets a tray icon (menu: show, open the engine opened last, start and stop the bundled engine, quit), a "keep running in the tray when the window is closed" switch, start at login (`opentag-desktop --minimized`), and two start-up switches (start the bundled engine, open the engine opened last). All of them are the user's, in the launcher's Preferences, and off on a new install, so nothing about how the app behaves changes until someone turns one on. They are kept in `settings.json` next to `profiles.json` (switches and a profile id, no secret). Start at login is a `.desktop` file in `~/.config/autostart/` on Linux and a per-user `Run` value (via `reg.exe`) on Windows, written by the app itself rather than by a plugin.
 
 **Why no plugin and no capability.** `tauri-plugin-autostart` would add a dependency tree and a permission for what is a file or a registry value; `desktop/README.md`'s security model (launcher window only, `core:default`, engine windows without IPC) stays exactly as it was. The tray is built and handled in Rust. The only new dependencies are the four crates `tauri`'s `image-png` feature pulls in for the tray icon (`image`, `byteorder-lite`, `moxcms`, `pxfm`), all permissive and inside the desktop `deny.toml` allow-list.
 
@@ -2549,10 +2549,10 @@ Status: accepted.
 
 ### D-112 Quick Client live feed over WebSocket (#164)
 
-- **Where.** `GET /api/v1/ws`, protocol `opencap.v1`, in `opencap-api/src/live.rs`: the Rust port of `src/opencap/api/live.py`. axum's
+- **Where.** `GET /api/v1/ws`, protocol `opentag.v1`, in `opentag-api/src/live.rs`: the Rust port of `src/opentag/api/live.py`. axum's
   `ws` feature only (tungstenite, sha1 and friends come with it; `tokio-tungstenite` is a dev-dependency for the tests).
 - **Auth.** The REST API's tokens and roles, checked before the upgrade. A browser cannot set `Authorization` on a WebSocket, so the
-  token may also come as the subprotocol `opencap.bearer.<base64url>` next to `opencap.v1`. The guard lets this one path through and
+  token may also come as the subprotocol `opentag.bearer.<base64url>` next to `opentag.v1`. The guard lets this one path through and
   the handler authenticates; open mode answers loopback `Host`s only, as for REST. A browser `Origin` must be the API's own host or in
   `api.cors_origins` (403 otherwise); no `Origin` (a script) passes.
 - **Messages.** `subscribe` replaces the previous subscription; the server answers `subscribed`, then a `snapshot` per device, then
@@ -2599,8 +2599,8 @@ Status: accepted.
 ## D-118: the audit log, the atomic writer and the `If-Match` check, first slice of the configuration writes (G7, #140)
 
 **Decision.** Three pieces the write routes stand on, with no write route switched on yet (they still answer 501):
-- `opencap_core::config::audit::AuditLog`: JSON lines, append-only, fsynced, in the Python engine's shape (`ts`, `who`, `role`, `via`, `action`, `target`, then `revision`, `files`, `changes`, `detail`), rotating to `<name>.1` at 16 MiB, read newest first with `action` (prefix), `who` and `target` filters. The file is `api.audit_log` of `poller.yaml` (default `data/audit.jsonl`, relative to the working directory; empty keeps none). `GET /api/v1/audit` and `GET /api/v1/project/revisions` read it. A change is recorded only after it is on disk and a record that cannot be written fails the change. The same file will hold the PLC write audit (RFC 0002).
-- `opencap_core::config::writer::write_files`: every new text goes to a temporary file, each old file is kept as `<name>.bak`, the new one is renamed over it; if a step fails the files already replaced are put back and no temporary file is left.
+- `opentag_core::config::audit::AuditLog`: JSON lines, append-only, fsynced, in the Python engine's shape (`ts`, `who`, `role`, `via`, `action`, `target`, then `revision`, `files`, `changes`, `detail`), rotating to `<name>.1` at 16 MiB, read newest first with `action` (prefix), `who` and `target` filters. The file is `api.audit_log` of `poller.yaml` (default `data/audit.jsonl`, relative to the working directory; empty keeps none). `GET /api/v1/audit` and `GET /api/v1/project/revisions` read it. A change is recorded only after it is on disk and a record that cannot be written fails the change. The same file will hold the PLC write audit (RFC 0002).
+- `opentag_core::config::writer::write_files`: every new text goes to a temporary file, each old file is kept as `<name>.bak`, the new one is renamed over it; if a step fails the files already replaced are put back and no temporary file is left.
 - `check_if_match`: 428 without `If-Match`, 412 when it is not the current revision (quotes and `W/` accepted, `*` refused).
 
 **Not done (next slices of G7).** The write routes themselves (channels, devices, tags, map, overrides, import), `GET /project/validate`, `POST /devices/test`, and the 403 for a viewer's write beyond what the guard already does (it refuses non-GET without the admin role).
@@ -2609,7 +2609,7 @@ Status: accepted.
 
 ## D-116: `GET /api/v1/events`, the event log in memory (G6, #136)
 
-**Decision.** The log formatter hands every line it writes (after flood control) to a ring of the last 5000 lines (`opencap_core::eventlog`). `GET /api/v1/events` (viewer) reads it newest first. Query: `since` (RFC 3339, normalised to the log's UTC text), `severity` (the lowest level: `debug`, `info`, `warning`, `error`), `source` (an event name or its dotted prefix, or a device id), `limit` (default 100, at most 1000) and `before` (cursor). Each item is the log line's own fields plus `seq`, `severity` (= `level`) and `source` (the event's first dotted part); `next_before` is the cursor for the next page, null on the last. A bad value answers 422. `EngineView::events` has an empty default, so engines without a log ring answer an empty list.
+**Decision.** The log formatter hands every line it writes (after flood control) to a ring of the last 5000 lines (`opentag_core::eventlog`). `GET /api/v1/events` (viewer) reads it newest first. Query: `since` (RFC 3339, normalised to the log's UTC text), `severity` (the lowest level: `debug`, `info`, `warning`, `error`), `source` (an event name or its dotted prefix, or a device id), `limit` (default 100, at most 1000) and `before` (cursor). Each item is the log line's own fields plus `seq`, `severity` (= `level`) and `source` (the event's first dotted part); `next_before` is the cursor for the next page, null on the last. A bad value answers 422. `EngineView::events` has an empty default, so engines without a log ring answer an empty list.
 
 **Why.** The UI bottom pane needs the same events the log shows, with reason codes and the flood control already applied, and no second event model. A ring needs no file access and no new store.
 
@@ -2625,8 +2625,8 @@ Status: accepted.
 
 ### D-113 Device plan and identity routes in the Rust engine (#140, G3)
 
-- `GET /api/v1/devices/{id}/plan` is `opencap.core.plan_report.device_plan_json(…, verbose)` of the running config
-  (`opencap_core::registry::device_plan_json`): counts, rate groups, `block_plan`, `invalid`, `est_cycle_ms`, `load` at
+- `GET /api/v1/devices/{id}/plan` is `opentag.core.plan_report.device_plan_json(…, verbose)` of the running config
+  (`opentag_core::registry::device_plan_json`): counts, rate groups, `block_plan`, `invalid`, `est_cycle_ms`, `load` at
   `check.est_rtt_ms`. A device that is not polled answers 404.
 - `GET /api/v1/devices/{id}/identity` asks the driver **over the device's open connection**, under the channel's wire lock and
   the safety timeout, and never opens one: not connected answers `{"connected": false, "identity": {}}`. A connected answer is cached for
@@ -2650,7 +2650,7 @@ Status: accepted.
 
 ## D-119: channel writes, the first write routes of the configuration API (G7, #140)
 
-**Decision.** `POST /api/v1/channels`, `PATCH /api/v1/channels/{c}` and `DELETE /api/v1/channels/{c}` work (admin token; the guard already refuses a viewer's write). `opencap_core::config::writes::ConfigWriter` runs one change under a lock: `If-Match` (428 without, 412 when stale), the change on `devices.json`, validation by loading the result as the engine would (a probe copy of the directory; 422 with the loader's message), the atomic write with `.bak` (D-118), then the audit line (action `channel.create`, `channel.update`, `channel.delete`; revision, files, changes). If the audit line cannot be written the old file is put back and the answer is 503: an unaudited change is not made. The answer is the Python engine's write result (`ok`, `action`, `target`, `revision`, `files`, `changes`, `truncated`, `warnings`, `data`) with the new `ETag`; a create answers 201. `devices.json` is written as Python writes it: indent 2, one tag per line.
+**Decision.** `POST /api/v1/channels`, `PATCH /api/v1/channels/{c}` and `DELETE /api/v1/channels/{c}` work (admin token; the guard already refuses a viewer's write). `opentag_core::config::writes::ConfigWriter` runs one change under a lock: `If-Match` (428 without, 412 when stale), the change on `devices.json`, validation by loading the result as the engine would (a probe copy of the directory; 422 with the loader's message), the atomic write with `.bak` (D-118), then the audit line (action `channel.create`, `channel.update`, `channel.delete`; revision, files, changes). If the audit line cannot be written the old file is put back and the answer is 503: an unaudited change is not made. The answer is the Python engine's write result (`ok`, `action`, `target`, `revision`, `files`, `changes`, `truncated`, `warnings`, `data`) with the new `ETag`; a create answers 201. `devices.json` is written as Python writes it: indent 2, one tag per line.
 
 **Not done.** A channel rename and deleting a channel whose devices have entries in `devices_map.yaml` or `overrides.yaml` (both need the comment-preserving YAML edit; they answer 409 saying so); project v2 (409); `?apply=true`; `pending_reload` in the answer (read `GET /api/v1/project/pending`); `changes` is one entry with the whole old and new value, not the per-field diff; device, tag, map, override and import writes (501); `project/validate` and `devices/test`.
 
@@ -2674,7 +2674,7 @@ Status: accepted.
 
 ## D-161: `GET /api/v1/project/validate` and `POST /api/v1/devices/test` (G7, #140)
 
-**Decision.** `GET /api/v1/project/validate[?site=&verbose=true]` (viewer) answers the `opencap check` numbers as JSON, in the shape of the Python engine's `plan_report`: per channel and device the enabled tags, bad-config tags, rate groups, blocks, wire requests, estimated cycle and load (at `check.est_rtt_ms`), per channel the totals and an overload flag, the driver counts and the config warnings; `verbose` adds each device's block plan and invalid tags. A config that does not load, or an unknown `site`, answers 200 with `{"ok": false, "error", "errors"}`. `POST /api/v1/devices/test` (admin, like every POST) takes a device in the `devices.json` shape, plans it, connects and reads it once in a throw-away worker, at most four times its `timeout_ms` (2 to 30 s), and answers what it saw: `ok`, `stage` (`plan` or `read`), the values with quality, `elapsed_ms`, or the error. An unreachable host is a report with `ok: false`, not an HTTP error; a body that is not a device is a 422. Both go through `EngineView` hooks (`validate`, `test_device`); the test is read-only toward the PLC (ADR-0008), is not written to the audit log (it changes nothing) and logs `device.test_requested` with the caller.
+**Decision.** `GET /api/v1/project/validate[?site=&verbose=true]` (viewer) answers the `opentag check` numbers as JSON, in the shape of the Python engine's `plan_report`: per channel and device the enabled tags, bad-config tags, rate groups, blocks, wire requests, estimated cycle and load (at `check.est_rtt_ms`), per channel the totals and an overload flag, the driver counts and the config warnings; `verbose` adds each device's block plan and invalid tags. A config that does not load, or an unknown `site`, answers 200 with `{"ok": false, "error", "errors"}`. `POST /api/v1/devices/test` (admin, like every POST) takes a device in the `devices.json` shape, plans it, connects and reads it once in a throw-away worker, at most four times its `timeout_ms` (2 to 30 s), and answers what it saw: `ok`, `stage` (`plan` or `read`), the values with quality, `elapsed_ms`, or the error. An unreachable host is a report with `ok: false`, not an HTTP error; a body that is not a device is a 422. Both go through `EngineView` hooks (`validate`, `test_device`); the test is read-only toward the PLC (ADR-0008), is not written to the audit log (it changes nothing) and logs `device.test_requested` with the caller.
 
 **Why.** The editor's Check button and the device wizard's Test connection need these before anything is written.
 
@@ -2684,7 +2684,7 @@ Status: accepted.
 
 ## D-162: the read-only guard tests name RFC 0002 and wait for the `writes` feature (D-115)
 
-**Decision.** No behaviour changes and no write is enabled. The guard tests keep failing on any write wording or write call: `ui_strings` (`the_ui_never_offers_a_plc_write`) and the libplctag FFI guard (`opencap-plctag-sys/tests/read_only.rs`) now say in their comments that ADR-0008 was amended by D-115, that writes will exist only behind a separate `writes` cargo feature (RFC 0002 §10), and what they will need then: the UI's write strings move under one `writes.` key prefix and the test skips exactly those keys; the write functions live in one module compiled with the feature, the FFI test skips that module, and a build without the feature must pass both unchanged (§12). New: `opencap-core/tests/no_write_in_driver_trait.rs` fails if the `Driver` trait gains a method that looks like a write, or if a `Writer` trait or a `writes` feature appears in the core before it is built on purpose.
+**Decision.** No behaviour changes and no write is enabled. The guard tests keep failing on any write wording or write call: `ui_strings` (`the_ui_never_offers_a_plc_write`) and the libplctag FFI guard (`opentag-plctag-sys/tests/read_only.rs`) now say in their comments that ADR-0008 was amended by D-115, that writes will exist only behind a separate `writes` cargo feature (RFC 0002 §10), and what they will need then: the UI's write strings move under one `writes.` key prefix and the test skips exactly those keys; the write functions live in one module compiled with the feature, the FFI test skips that module, and a build without the feature must pass both unchanged (§12). New: `opentag-core/tests/no_write_in_driver_trait.rs` fails if the `Driver` trait gains a method that looks like a write, or if a `Writer` trait or a `writes` feature appears in the core before it is built on purpose.
 
 **Why.** RFC 0002 §12 asks for a test that the `Writer` capability does not exist in a build without the feature; the tests should also say why they exist now that the rule behind them changed.
 
@@ -2704,7 +2704,7 @@ Status: accepted.
 
 ## D-152: the pending-reload banner takes a missing `disk_valid` as valid (2026-11-29)
 
-**Decision.** `GET /api/v1/project/pending` on the Rust engine answers `{available, revision, pending_reload}` without `disk_valid`, `channels` or `error`. The shell banner read that as "the config on disk does not load: ." and hid the Reload button. Now only an explicit `disk_valid: false` is an error; without change details the banner says "The project on disk changed since the engine loaded it. Reload to apply it." and offers Reload now (`POST /api/v1/reload`, which the Rust engine serves). Found while checking the channel dialog against a real engine (D-119): create, disable, a stale `If-Match` (412, refreshed), delete and the audit lines (`channel.create/update/delete`, `ops admin · ui`) all behaved as designed. That run used a local build with `whoami.config_writable` forced to true, because the engine still reports false there (`opencap-api/src/lib.rs`); until it reports true the UI keeps the write items off.
+**Decision.** `GET /api/v1/project/pending` on the Rust engine answers `{available, revision, pending_reload}` without `disk_valid`, `channels` or `error`. The shell banner read that as "the config on disk does not load: ." and hid the Reload button. Now only an explicit `disk_valid: false` is an error; without change details the banner says "The project on disk changed since the engine loaded it. Reload to apply it." and offers Reload now (`POST /api/v1/reload`, which the Rust engine serves). Found while checking the channel dialog against a real engine (D-119): create, disable, a stale `If-Match` (412, refreshed), delete and the audit lines (`channel.create/update/delete`, `ops admin · ui`) all behaved as designed. That run used a local build with `whoami.config_writable` forced to true, because the engine still reports false there (`opentag-api/src/lib.rs`); until it reports true the UI keeps the write items off.
 
 ## D-153: New, Edit, Delete and Test connection for devices in the Configuration window, gated (2026-11-29)
 
@@ -2716,7 +2716,7 @@ Status: accepted.
 
 ## D-166: the audit log is hash-chained and rotates without loss (RFC 0002 §11, step 1 of the writes build order)
 
-**Decision.** Every audit line carries `seq` (1, 2, ...) and `prev`, the SHA-256 (hex) of the previous line's bytes without the newline; the first line has the all-zero `prev`. A log that started before this change continues the chain: the first chained line's `prev` is the hash of the last old line, and old lines stay valid. `opencap-engine audit-verify [--config DIR | --file PATH]` and `AuditLog::verify` walk every file from the oldest line and report the first break (a changed, removed or inserted line, a `seq` gap, an unchained line after chained ones); exit code 0 or 1. `AuditLog::head` gives `(seq, hash)` of the last line to keep elsewhere, because the chain cannot show that the **last** line was removed or edited.
+**Decision.** Every audit line carries `seq` (1, 2, ...) and `prev`, the SHA-256 (hex) of the previous line's bytes without the newline; the first line has the all-zero `prev`. A log that started before this change continues the chain: the first chained line's `prev` is the hash of the last old line, and old lines stay valid. `opentag-engine audit-verify [--config DIR | --file PATH]` and `AuditLog::verify` walk every file from the oldest line and report the first break (a changed, removed or inserted line, a `seq` gap, an unchained line after chained ones); exit code 0 or 1. `AuditLog::head` gives `(seq, hash)` of the last line to keep elsewhere, because the chain cannot show that the **last** line was removed or edited.
 
 Rotation at 16 MiB renames the file to `<name>.<UTC time>` (never over an existing file; a suffix is added on a clash) instead of over `<name>.1`, which dropped the older data. A rotated file is deleted only by `AuditLog::prune`, and only when its newest line is older than `retention_days` (default 365, `AuditLog::with_limits`); the current file and a file whose time cannot be read are never deleted. Reads (`GET /api/v1/audit`, `project/revisions`) cover the current file, the rotated ones and a pre-chain `<name>.1`, newest first. The extra `seq` and `prev` fields appear in the API's audit entries; nothing else in the answers changes.
 
@@ -2736,9 +2736,9 @@ Rotation at 16 MiB renames the file to `<name>.<UTC time>` (never over an existi
 
 ## D-169: `service install` says why the event log source could not be created, and is safe to repeat (Windows CI)
 
-**Symptom.** The Windows service smoke test (`opencap-engine.exe service install`) failed once with `register the event log source: ERROR: Access is denied.` and passed on other runs of the same job. The message did not say who was asking, what was already registered, or which command had run.
+**Symptom.** The Windows service smoke test (`opentag-engine.exe service install`) failed once with `register the event log source: ERROR: Access is denied.` and passed on other runs of the same job. The message did not say who was asking, what was already registered, or which command had run.
 
-**What is known, and not.** `eventcreate.exe` creates the source `opencap-engine` under Application (#57); it needs an elevated process, and it writes under `HKLM\SYSTEM\CurrentControlSet\Services\EventLog\Application`. The hosted runner's session is elevated and the same step passed on other runs, so a standing lack of rights is unlikely; the two causes this change can tell apart are a session that was not elevated this time, and a source key that is in a state `eventcreate` cannot write (already present, or being deleted by the event log service). This cannot be reproduced off Windows, so the change makes the next failure name its cause instead of guessing: no retry is added.
+**What is known, and not.** `eventcreate.exe` creates the source `opentag-engine` under Application (#57); it needs an elevated process, and it writes under `HKLM\SYSTEM\CurrentControlSet\Services\EventLog\Application`. The hosted runner's session is elevated and the same step passed on other runs, so a standing lack of rights is unlikely; the two causes this change can tell apart are a session that was not elevated this time, and a source key that is in a state `eventcreate` cannot write (already present, or being deleted by the event log service). This cannot be reproduced off Windows, so the change makes the next failure name its cause instead of guessing: no retry is added.
 
 **Decision.** `eventlog::register` first looks the source key up (`reg query`); if it exists, the "installed" event is best effort (a note on stderr if it fails) and the install goes on, so installing twice, or after a half-finished install, works. If the key is absent and `eventcreate` fails, the error is the command line, its exit code, stderr and stdout, then whether the process is elevated (from the mandatory-label SID in `whoami /groups`: High or System yes, Medium or Low no, with the label's line) and whether the source key exists after all. `unregister` does nothing when the key is not there. Every command failure of this module carries the command line, exit code and both outputs. The text handling is in `svcdiag.rs` and tested on every platform; the Windows glue was compile- and clippy-checked for `x86_64-pc-windows-gnu`. The CI job prints `whoami /groups` and the source key before the smoke test, and the key and `sc query` after a failure.
 
@@ -2746,11 +2746,11 @@ Rotation at 16 MiB renames the file to `<name>.<UTC time>` (never over an existi
 
 ## D-156: CI no longer needs the Python package (python-removal step 2)
 
-**Context.** The owner decided to delete the Python engine and drivers and to stop porting the Python tests (relayed by the lead, 2026-11-30). Main must stay green, so the workflows stop depending on `src/opencap` before anything is deleted.
+**Context.** The owner decided to delete the Python engine and drivers and to stop porting the Python tests (relayed by the lead, 2026-11-30). Main must stay green, so the workflows stop depending on `src/opentag` before anything is deleted.
 
 **Decision.**
-- `rust-engine.yml`: the `conformance` job (pytest against the Python reference: golden payloads, CLI parity, outbox, API, Sparkplug, per-driver `test_rust_engine_*`, and the config model compare) and the `acceptance-rust` job (`pytest -m acceptance` with `OPENCAP_ENGINE=rust`, and the Python driver host tests) are removed. What stays: fmt, clippy, `cargo test --locked` (which includes the conformance vectors the Rust crates read), systemd verification, cargo-deny, and the Windows job. The `outage_s` input goes with them. Path filters no longer list `src/**`, `pyproject.toml`.
-- The Windows service smoke test (`deploy/windows/engine_service_smoke.py`, which used the Python simulator and broker) becomes `engine/crates/opencap-engine/tests/windows_service.rs`: the same install, SCM-registration, start, `/health`, stop (exit code 0, `poller_stopped`, event log entries), uninstall flow, against a simulator device and no broker. It runs only on Windows with `OPENCAP_SERVICE_SMOKE=1`, which the CI job sets, so a developer's `cargo test` never touches the service manager.
+- `rust-engine.yml`: the `conformance` job (pytest against the Python reference: golden payloads, CLI parity, outbox, API, Sparkplug, per-driver `test_rust_engine_*`, and the config model compare) and the `acceptance-rust` job (`pytest -m acceptance` with `OPENTAG_ENGINE=rust`, and the Python driver host tests) are removed. What stays: fmt, clippy, `cargo test --locked` (which includes the conformance vectors the Rust crates read), systemd verification, cargo-deny, and the Windows job. The `outage_s` input goes with them. Path filters no longer list `src/**`, `pyproject.toml`.
+- The Windows service smoke test (`deploy/windows/engine_service_smoke.py`, which used the Python simulator and broker) becomes `engine/crates/opentag-engine/tests/windows_service.rs`: the same install, SCM-registration, start, `/health`, stop (exit code 0, `poller_stopped`, event log entries), uninstall flow, against a simulator device and no broker. It runs only on Windows with `OPENTAG_SERVICE_SMOKE=1`, which the CI job sets, so a developer's `cargo test` never touches the service manager.
 - `ci.yml` keeps only what no other workflow covers: the check that every action is pinned by commit SHA (job `action pins`, was part of `changed paths, action pins`). The Python test, wheel/image, Windows and acceptance jobs are removed.
 - `licenses.yml`: the Python licence gate is removed; the Rust and desktop `cargo-deny` jobs stay.
 - `bench.yml` (Python load generator and Python engine) and `scada-l1.yml` (a pytest harness built on the Python package and its simulators, plus the asyncua client, which is dropped) are deleted. The Milo and open62541 clients stay in `tests/scada/` for a Rust harness later; the Rust OPC UA server has its own tests and a bench in `engine/north/opcua/tests`.
@@ -2761,11 +2761,11 @@ Rotation at 16 MiB renames the file to `<name>.<UTC time>` (never over an existi
 
 ## D-157: `api/openapi.json` and `schema/*.json` are frozen files with Rust drift tests (python-removal step 2)
 
-**Context.** Both were generated by Python (`scripts/gen_openapi.py` from FastAPI, `python -m opencap.config.schema` from the pydantic models), which goes away with `src/opencap` (D-156).
+**Context.** Both were generated by Python (`scripts/gen_openapi.py` from FastAPI, `python -m opentag.config.schema` from the pydantic models), which goes away with `src/opentag` (D-156).
 
 **Decision.** They stay as committed files, edited by hand together with the Rust routes and models, and Rust tests keep them honest instead of a generator:
-- `opencap-api/tests/openapi_drift.rs` reads the router's `.route("...")` paths from the crate's own source. A served route missing from the contract fails; a documented path that is neither served nor in the explicit `NOT_YET` list fails; a `NOT_YET` path that becomes served fails (the list can only shrink). A route that only answers 501 counts as not served.
-- `opencap-core/tests/schema_drift.rs` loads each valid conformance fixture with the Rust model, writes it out and checks the result against the committed schema (no key the schema lacks, every required key present). It was checked to fail when a schema property is removed.
+- `opentag-api/tests/openapi_drift.rs` reads the router's `.route("...")` paths from the crate's own source. A served route missing from the contract fails; a documented path that is neither served nor in the explicit `NOT_YET` list fails; a `NOT_YET` path that becomes served fails (the list can only shrink). A route that only answers 501 counts as not served.
+- `opentag-core/tests/schema_drift.rs` loads each valid conformance fixture with the Rust model, writes it out and checks the result against the committed schema (no key the schema lacks, every required key present). It was checked to fail when a schema property is removed.
 - The three routes the Rust engine serves and the contract lacked (`GET /api/v1/events`, `GET /api/v1/system/tags`, `POST /api/v1/devices/test`) are added to `api/openapi.json` (version 1.6.0, additive); their response bodies are described loosely.
 
 **Not done.** The contract still documents the routes in `NOT_YET` (drivers, project import and schema, tag by name, the live WebSocket, `map/defaults`); they are the v0.1 blockers listed in `docs/plan/python-removal.md`. The Python drift tests (`test_openapi_contract`, `test_config_schema`) are no longer run by CI and are deleted in step 3; `test_openapi_contract` would fail locally now that the file has the three new routes.
@@ -2791,21 +2791,21 @@ The files are written by serialising the document (`serde_yaml_ng`), so **commen
 
 **Context.** The owner decided to delete the Python engine and drivers ("i allow", relayed by the lead, 2026-11-30); CI no longer needs the package (D-156) and the contract files are frozen with Rust drift tests (D-157).
 
-**Decision.** Deleted: `src/opencap/` (engine, API, drivers, north, plugin host stubs), `pyproject.toml`, `licenses/` (the Python licence allow-list), `bench/` (Python load generator), `tests/helpers`, `tests/integration`, `tests/unit`, `tests/conftest.py`, the pytest harness and asyncua client of `tests/scada`, the Python reference, loader and generators of `tests/conformance` (`vectors.py`, `reference.py`, `compare.py`, `test_system_tag_vectors.py`, `scripts/gen_conformance*.py`, `scripts/conformance_system_tags/`), `scripts/gen_openapi.py`, `scripts/check_licenses.py`, `plan/build_checklist.py` (the checklist is edited by hand), the Python spike prototypes under `spikes/`, and the Python service files `deploy/opencap.service`, `deploy/windows/service_smoke.py` (WinSW), `engine_service_smoke.py` and `opencap-service.xml`.
+**Decision.** Deleted: `src/opentag/` (engine, API, drivers, north, plugin host stubs), `pyproject.toml`, `licenses/` (the Python licence allow-list), `bench/` (Python load generator), `tests/helpers`, `tests/integration`, `tests/unit`, `tests/conftest.py`, the pytest harness and asyncua client of `tests/scada`, the Python reference, loader and generators of `tests/conformance` (`vectors.py`, `reference.py`, `compare.py`, `test_system_tag_vectors.py`, `scripts/gen_conformance*.py`, `scripts/conformance_system_tags/`), `scripts/gen_openapi.py`, `scripts/check_licenses.py`, `plan/build_checklist.py` (the checklist is edited by hand), the Python spike prototypes under `spikes/`, and the Python service files `deploy/opentag.service`, `deploy/windows/service_smoke.py` (WinSW), `engine_service_smoke.py` and `opentag-service.xml`.
 
-Kept: `tests/conformance/**` data and READMEs (frozen data read by the Rust tests), `tests/fixtures/` (the KEPServerEX sample project and tag CSV, for the Rust importer), the Milo and open62541 client sources in `tests/scada/`, `tests/ui/browser_smoke.js`, `scripts/mkdocs_hooks.py` and `docs/requirements.txt` (the docs toolchain, build time only), `proto/third_party/sparkplug_b.proto` (used by the Rust Sparkplug crate), and `proto/opencap/plugin` with the `opencap-plugin` crate until step 3b removes them.
+Kept: `tests/conformance/**` data and READMEs (frozen data read by the Rust tests), `tests/fixtures/` (the KEPServerEX sample project and tag CSV, for the Rust importer), the Milo and open62541 client sources in `tests/scada/`, `tests/ui/browser_smoke.js`, `scripts/mkdocs_hooks.py` and `docs/requirements.txt` (the docs toolchain, build time only), `proto/third_party/sparkplug_b.proto` (used by the Rust Sparkplug crate), and `proto/opentag/plugin` with the `opentag-plugin` crate until step 3b removes them.
 
 `CONTRIBUTING.md` is rewritten for the Rust engine (setup, CI table, how to add a driver against the `Driver` trait); the pull-request template and `plan/README.md` lose their Python steps; READMEs of `tests/conformance` and `tests/scada` say their Python parts are gone.
 
-**Not done here.** Step 3b removes the `opencap-plugin` crate, `proto/opencap/plugin` and the `plugins`/`plugin` config; the remaining Python mentions in the dev docs (`docs/adr`, `docs/architecture`, `docs/decisions.md` history, `ROADMAP.md`) are history and are not rewritten.
+**Not done here.** Step 3b removes the `opentag-plugin` crate, `proto/opentag/plugin` and the `plugins`/`plugin` config; the remaining Python mentions in the dev docs (`docs/adr`, `docs/architecture`, `docs/decisions.md` history, `ROADMAP.md`) are history and are not rewritten.
 
 
 
-## D-170: the plugin host is removed: the `opencap-plugin` crate, `proto/opencap/plugin`, `plugins` and `plugin:` config (python-removal step 3b)
+## D-170: the plugin host is removed: the `opentag-plugin` crate, `proto/opentag/plugin`, `plugins` and `plugin:` config (python-removal step 3b)
 
 **Context.** The Python driver host (#49) was the only user of the out-of-process plugin protocol, and the Python engine it hosted drivers from is deleted (D-159).
 
-**Decision.** Removed: the `opencap-plugin` crate (client, supervisor, `PluginDriver`, `PluginRegistry`), `proto/opencap/plugin/v1/driver.proto`, the plugin hooks in `Poller` (`Poller::new` no longer takes a registry) and in the `check`, `read` and `identity` commands, the `plugins` section of `poller.yaml` and the `plugin` field of a device and of a device override (Rust models, `schema/*.json`), the `plugins` key of `opencap-engine drivers`, and the plugin host section of `docs/deployment.md`. `Cargo.lock` drops about 160 lines of dependencies only the plugin crate used.
+**Decision.** Removed: the `opentag-plugin` crate (client, supervisor, `PluginDriver`, `PluginRegistry`), `proto/opentag/plugin/v1/driver.proto`, the plugin hooks in `Poller` (`Poller::new` no longer takes a registry) and in the `check`, `read` and `identity` commands, the `plugins` section of `poller.yaml` and the `plugin` field of a device and of a device override (Rust models, `schema/*.json`), the `plugins` key of `opentag-engine drivers`, and the plugin host section of `docs/deployment.md`. `Cargo.lock` drops about 160 lines of dependencies only the plugin crate used.
 
 **Effect on configs.** Both keys are now unknown, and unknown keys are errors (`deny_unknown_fields`): a config that still says `plugins:` or `plugin: python` is refused at load with "unknown field". Fixtures: `valid/devices_plugin_python.json` and `valid/poller_plugins.json` are deleted, `invalid/devices_unknown_plugin.json` and `invalid/poller_plugins_empty_command.json` become `invalid/devices_plugin_field_removed.json` and `invalid/poller_plugins_removed.json` (expecting the unknown-field error), and `plugin: python` is dropped from the valid overrides fixture. The `drivers` output no longer lists plugin hosts.
 
@@ -2817,7 +2817,7 @@ Kept: `tests/conformance/**` data and READMEs (frozen data read by the Rust test
 
 **Checked** with Playwright against a running engine (main build, admin token, copy of the quickstart config): create, the 422 for a reserved name (`_System.X`), the 409 for a duplicate and for a bulk request that contains an existing name (nothing written), edit with scaling on and off, a no-change save, a stale 412 followed by a retry that keeps the other change, bulk create with the local line checks, the group prefill, delete, the audit lines (`tag.create`, `tag.update`, `tag.delete`), and that a reload applies the new tags and they read `good`.
 
-**Finding.** The engine does not parse a tag's address when saving (the simulator accepted `not an address`): the tag shows `bad_config` after the reload and `opencap-engine check` names it. The dialog says so, and the user docs no longer claim that addresses are checked per driver on write. Per-driver address validation at write time is core's to add.
+**Finding.** The engine does not parse a tag's address when saving (the simulator accepted `not an address`): the tag shows `bad_config` after the reload and `opentag-engine check` names it. The dialog says so, and the user docs no longer claim that addresses are checked per driver on write. Per-driver address validation at write time is core's to add.
 
 ## D-158: Test connection sends a whole device and says what the engine found (real-engine check of `POST /api/v1/devices/test`)
 
@@ -2831,7 +2831,7 @@ Kept: `tests/conformance/**` data and READMEs (frozen data read by the Rust test
 
 **Context.** Merging `main` into long-lived branches left the markers of an unresolved README conflict in the file, and the merge reached `main` (fixed in #336) because no check looked at documentation.
 
-**Decision.** `opencap-core/tests/no_conflict_markers.rs` walks the repository (not `.git`, `target`, `node_modules`) and fails on any text file with a line that starts with seven `<` or seven `>` and a space. It runs in the normal Rust test job, so every PR is checked, documentation included. The detector is itself tested, and the file builds the markers at run time so it does not contain one.
+**Decision.** `opentag-core/tests/no_conflict_markers.rs` walks the repository (not `.git`, `target`, `node_modules`) and fails on any text file with a line that starts with seven `<` or seven `>` and a space. It runs in the normal Rust test job, so every PR is checked, documentation included. The detector is itself tested, and the file builds the markers at run time so it does not contain one.
 
 `.gitattributes` also sets `docs/decisions.md merge=union`: the log is append-only, so when two branches both append, git keeps both sides instead of stopping on a conflict (the numbers still have to be distinct; check them after a merge).
 
@@ -2844,7 +2844,7 @@ Kept: `tests/conformance/**` data and READMEs (frozen data read by the Rust test
 
 ## D-174: the event log source is registered with `reg add`, not by the first `eventcreate` (Windows CI, follows D-169)
 
-**Context.** `windows_service_installs_runs_stops_cleanly_and_uninstalls` failed on Windows with `eventcreate /SO opencap-engine /ID 1 ...: ERROR: Access is denied.` The D-169 diagnostics showed the process elevated (High mandatory label) and the source key present after the failure. So it was not a rights problem: `eventcreate` on an unknown source creates the key and then writes the event in one command, and the failure left the key behind. The old code treated "the key does not exist yet" as the signal to call `eventcreate`, so any failure of the combined step failed `service install`.
+**Context.** `windows_service_installs_runs_stops_cleanly_and_uninstalls` failed on Windows with `eventcreate /SO opentag-engine /ID 1 ...: ERROR: Access is denied.` The D-169 diagnostics showed the process elevated (High mandatory label) and the source key present after the failure. So it was not a rights problem: `eventcreate` on an unknown source creates the key and then writes the event in one command, and the failure left the key behind. The old code treated "the key does not exist yet" as the signal to call `eventcreate`, so any failure of the combined step failed `service install`.
 
 **Decision.** `service install` creates the source itself with `reg add` (`EventMessageFile` = `%SystemRoot%\System32\EventCreate.exe`, `TypesSupported` = 7: the values `eventcreate` writes), only when the key is missing, and a failure there is the install error with the full output, the integrity level and the key state. Events are written with Windows PowerShell's `Write-EventLog` (the text through an environment variable): the first CI run showed that `eventcreate` refuses a source it did not register itself ("Source parameter is used to identify custom applications/scripts only"). The "installed" event is best effort: a failure is printed and does not fail the install. `service uninstall` deletes the key (unchanged; a missing key is fine). The smoke test runs `service uninstall` before `service install`, so a key left by an earlier run cannot decide the result, and the existing guard cleans up afterwards. No retry.
 
@@ -2852,7 +2852,7 @@ Kept: `tests/conformance/**` data and READMEs (frozen data read by the Rust test
 
 ## D-180: stale Python references removed after the Python deletion (cleanup)
 
-Fixed where a user or a build would trip over them: `config/poller.yaml` loses the `plugins:` block (D-170 makes the key an error); `demo/run_demo.sh` and `demo/README.md` run `opencap-engine` instead of the Python package; `NOTICE` names the vendored Alpine files at `engine/ui/vendor/`; the env-file example makes a token with `openssl`; the loader's "devices.json not found" message no longer tells the user to run an importer the Rust engine does not have; the stale `docs/getting-started`, `docs/how-it-works` and `docs/contributing` pages (README includes, excluded from the site) are deleted, and with them `mkdocs-include-markdown-plugin` goes from `docs/requirements.txt` (the strict build was checked in a clean venv without it); `plan/architecture.md` states the Rust-only rules. History (ADRs, RFCs, decision log entries, the architecture write-up) keeps its Python wording on purpose.
+Fixed where a user or a build would trip over them: `config/poller.yaml` loses the `plugins:` block (D-170 makes the key an error); `demo/run_demo.sh` and `demo/README.md` run `opentag-engine` instead of the Python package; `NOTICE` names the vendored Alpine files at `engine/ui/vendor/`; the env-file example makes a token with `openssl`; the loader's "devices.json not found" message no longer tells the user to run an importer the Rust engine does not have; the stale `docs/getting-started`, `docs/how-it-works` and `docs/contributing` pages (README includes, excluded from the site) are deleted, and with them `mkdocs-include-markdown-plugin` goes from `docs/requirements.txt` (the strict build was checked in a clean venv without it); `plan/architecture.md` states the Rust-only rules. History (ADRs, RFCs, decision log entries, the architecture write-up) keeps its Python wording on purpose.
 
 ## D-173: tag writes run the device's driver planner before they store anything (UI tag-dialog live test)
 
@@ -2871,12 +2871,12 @@ Seen on a live engine: a Modbus tag `hello` and `999999`, a Modbus `string` with
 
 ## D-176: `GET /api/v1/drivers`, `/drivers/{name}` and `/project/schema` (Rust gap 1)
 
-**Decision.** The three routes of the contract are served (viewer). The driver catalogue is the file `engine/crates/opencap-drivers/catalogue.json`, embedded in the crate: per driver the transport, `supports_identity`, `supports_browse`, the JSON Schema of `Device.params`, the dtypes and address examples. It was generated once from the Python driver classes (`catalogue.py`, now deleted), with an `omron_fins` entry written from `docs/drivers/omron-fins/index.md`, and is edited by hand with a driver's params from now on. Tests check that every `KNOWN_DRIVERS` name has exactly one entry and nothing else does. The list and the entry show only drivers compiled into the build (`compiled_in`); the API reaches them through `EngineView::drivers`, so the API crate does not depend on the drivers. `/project/schema` is built from the frozen `schema/project`, `devices_map` and `overrides` files (each schema carries the document's `$defs`, so its `$ref`s resolve), so it cannot drift from what the loader accepts (`schema_drift`).
+**Decision.** The three routes of the contract are served (viewer). The driver catalogue is the file `engine/crates/opentag-drivers/catalogue.json`, embedded in the crate: per driver the transport, `supports_identity`, `supports_browse`, the JSON Schema of `Device.params`, the dtypes and address examples. It was generated once from the Python driver classes (`catalogue.py`, now deleted), with an `omron_fins` entry written from `docs/drivers/omron-fins/index.md`, and is edited by hand with a driver's params from now on. Tests check that every `KNOWN_DRIVERS` name has exactly one entry and nothing else does. The list and the entry show only drivers compiled into the build (`compiled_in`); the API reaches them through `EngineView::drivers`, so the API crate does not depend on the drivers. `/project/schema` is built from the frozen `schema/project`, `devices_map` and `overrides` files (each schema carries the document's `$defs`, so its `$ref`s resolve), so it cannot drift from what the loader accepts (`schema_drift`).
 
 **Not done.** Python also checked a device's `params` against the driver's schema on a device write (422 under `params`); the Rust device writes still only load the result. That check can use this catalogue and is a separate change.
 ## D-175: write grants are schema and validation only (RFC 0002 §4, step 3 of the writes build order)
 
-**Decision.** The tag `write` block and the device `writes` block of a project v2, and the node's `writes` section (`node.yaml` / `poller.yaml`), are part of the configuration models, the frozen schemas (`schema/project.schema.json`, `node`, `poller`) and the conformance fixtures (`tests/conformance/config/`). They are validated at load (`opencap-core::config::grants`): roles, interfaces, `min`/`max` for numbers, `max_length` or `allowed` for strings, `allowed` matching the dtype, `max_step` positive, `max_per_minute` 1–600, `two_person` only for interfaces that can confirm, interlocks as `TAG == value` / `!=` joined with `&&` on other tags of the same device, an enabled tag, a driver in `WRITE_DRIVERS` (`modbus_tcp`, `ab_logix`, `simulator`: the steps that add the `Writer` implementations keep this list in step), a scale that can be inverted, and `writes.identity` (an object or `"none"`) when a device enables writes. The node section refuses `audit_retention_days` under 365 and a maintenance window over 8 hours. A **v1 project refuses every grant** (`DevicesFile::validate`), so neither an import nor the v1 config API can create one (§14.2); grants are edited in `project.json` by file, as the design note says.
+**Decision.** The tag `write` block and the device `writes` block of a project v2, and the node's `writes` section (`node.yaml` / `poller.yaml`), are part of the configuration models, the frozen schemas (`schema/project.schema.json`, `node`, `poller`) and the conformance fixtures (`tests/conformance/config/`). They are validated at load (`opentag-core::config::grants`): roles, interfaces, `min`/`max` for numbers, `max_length` or `allowed` for strings, `allowed` matching the dtype, `max_step` positive, `max_per_minute` 1–600, `two_person` only for interfaces that can confirm, interlocks as `TAG == value` / `!=` joined with `&&` on other tags of the same device, an enabled tag, a driver in `WRITE_DRIVERS` (`modbus_tcp`, `ab_logix`, `simulator`: the steps that add the `Writer` implementations keep this list in step), a scale that can be inverted, and `writes.identity` (an object or `"none"`) when a device enables writes. The node section refuses `audit_retention_days` under 365 and a maintenance window over 8 hours. A **v1 project refuses every grant** (`DevicesFile::validate`), so neither an import nor the v1 config API can create one (§14.2); grants are edited in `project.json` by file, as the design note says.
 
 **No effect on the engine.** There is no write path in this build. Each grant adds one load warning ("this build has no write feature; the write grant is ignored"), plus one when the node does not list its interface. A node with `writes.enabled` and a grant whose interface the node does not list does not load. The `writes` key of a node file is left out when serialized while it is the default, so files and API answers of nodes that never use it do not change.
 
@@ -2884,7 +2884,7 @@ Seen on a live engine: a Modbus tag `hello` and `999999`, a Modbus `string` with
 
 ## D-190: the write pipeline, the confirmation state machine and the REST routes, behind the `writes` feature (RFC 0002, step 4 of the writes build order)
 
-**Decision.** `opencap-core::writes` (compiled only with the cargo feature `writes`, which is in no `default` and not in the release build) holds the one pipeline every write goes through: `Writer` (a capability separate from `Driver`, reached through `Driver::as_writer`, `cfg`-gated), `WriteFrame` (its only constructor is `pub(crate)`, so a driver can send only a value the pipeline approved), `validate` (RFC 0002 §5: exact type, range refused never clamped, inverse scaling with the raw range, allowed set), `interlock` (`TAG == v && X != w` on good values no older than 2 × their scan), `limits` (sliding minute per tag, device, principal, node; suspension), and `WriteService` (checks in the order of the design note §4, preview and token, two-person approval, kill switch, maintenance windows, audit before and after the wire, read-back). The REST routes are in `opencap-api::writes_api` (also feature-gated), the poller is the `WriteHost` (`opencap-engine::runtime`), and the simulator driver is the only `Writer` yet (it stores the value and gives it back; `params.fail_writes` and `params.no_answer_writes` make it fail for tests). Modbus TCP and Logix writers are steps 5 and 6; `WRITE_DRIVERS` stays as step 3 set it.
+**Decision.** `opentag-core::writes` (compiled only with the cargo feature `writes`, which is in no `default` and not in the release build) holds the one pipeline every write goes through: `Writer` (a capability separate from `Driver`, reached through `Driver::as_writer`, `cfg`-gated), `WriteFrame` (its only constructor is `pub(crate)`, so a driver can send only a value the pipeline approved), `validate` (RFC 0002 §5: exact type, range refused never clamped, inverse scaling with the raw range, allowed set), `interlock` (`TAG == v && X != w` on good values no older than 2 × their scan), `limits` (sliding minute per tag, device, principal, node; suspension), and `WriteService` (checks in the order of the design note §4, preview and token, two-person approval, kill switch, maintenance windows, audit before and after the wire, read-back). The REST routes are in `opentag-api::writes_api` (also feature-gated), the poller is the `WriteHost` (`opentag-engine::runtime`), and the simulator driver is the only `Writer` yet (it stores the value and gives it back; `params.fail_writes` and `params.no_answer_writes` make it fail for tests). Modbus TCP and Logix writers are steps 5 and 6; `WRITE_DRIVERS` stays as step 3 set it.
 
 **Deviations from the design note, and why.**
 - The routes are `POST /api/v1/writes/request` (answers the preview, `202 pending`, or the outcome), `/{id}/confirm`, `/{id}/approve`, `/{id}/cancel`, `GET /api/v1/writes[?state=]`, `GET /api/v1/writes/{id}`, `GET /api/v1/writes/status`, `POST /api/v1/writes/off`, `POST /api/v1/writes/maintenance[/close]`, not the `devices/{id}/tags/{tag}/write` shape of the note's §7: one request id for every confirmation mode keeps the state machine in one place, and the lead asked for routes under `/api/v1/writes`. There is still no route that turns writes on.
@@ -2895,15 +2895,15 @@ Seen on a live engine: a Modbus tag `hello` and `999999`, a Modbus `string` with
 - The shared `AuditLog` instance: the hash chain has one head, so the engine builds one `Arc<AuditLog>` and gives it to the configuration API and the write service (`ApiOptions.audit_log`). Two instances on one file would break the chain.
 - `operator` tokens may POST to `/api/v1/writes/*` in a build with the feature (the guard asks `Auth::principal_for` with the path); every other POST stays admin only. Without the feature the guard is byte for byte what it was (a test checks an operator is refused and an admin gets 404).
 - A maintenance window is held in memory: a restart closes it (the safe direction). The kill switch is the file `writes.disabled` in the config directory, checked with a `stat` on every request.
-- No `opencap writes on|off|status` CLI yet; deleting the file is the way back on, and the audit shows the switch (`write.killswitch`). The CLI and the UI come with step 7.
+- No `opentag writes on|off|status` CLI yet; deleting the file is the way back on, and the audit shows the switch (`write.killswitch`). The CLI and the UI come with step 7.
 
-**Tests.** `opencap-core/tests/writes_pipeline.rs` (22 tests: every layer alone gives its reason and **zero frames**, all 2^6 combinations of six layers give a frame iff all are on, token binding and single use, expiry with an injected clock, two-person incl. same-principal refusal, kill switch in flight, replay surviving a restart, outcomes `unknown`/`failed`/`not_sent` with exactly one frame, read-back mismatch, fail-closed audit, maintenance cap, rate limits and suspension); unit tests of `validate`, `interlock`, `limits`; `opencap-engine/tests/writes_e2e.rs` runs a real `opencap-engine run` on a copy of `quickstart/config-sim` as a project v2 with an admin, two operators and a viewer and drives single and two-person writes, the kill switch across a restart and the off-by-default layers; `no_write_in_driver_trait.rs` now says the `Writer` capability exists only under `src/writes/`; `opencap-api/tests/writes_gate.rs` pins the default build. CI runs clippy and the tests of the changed crates once more with `--features opencap-engine/writes`.
+**Tests.** `opentag-core/tests/writes_pipeline.rs` (22 tests: every layer alone gives its reason and **zero frames**, all 2^6 combinations of six layers give a frame iff all are on, token binding and single use, expiry with an injected clock, two-person incl. same-principal refusal, kill switch in flight, replay surviving a restart, outcomes `unknown`/`failed`/`not_sent` with exactly one frame, read-back mismatch, fail-closed audit, maintenance cap, rate limits and suspension); unit tests of `validate`, `interlock`, `limits`; `opentag-engine/tests/writes_e2e.rs` runs a real `opentag-engine run` on a copy of `quickstart/config-sim` as a project v2 with an admin, two operators and a viewer and drives single and two-person writes, the kill switch across a restart and the off-by-default layers; `no_write_in_driver_trait.rs` now says the `Writer` capability exists only under `src/writes/`; `opentag-api/tests/writes_gate.rs` pins the default build. CI runs clippy and the tests of the changed crates once more with `--features opentag-engine/writes`.
 
-**Not done.** Modbus TCP and Logix writers, the counting-proxy layer matrix on the wire (steps 5 and 6), the UI, `opencap writes` CLI, SIGUSR2, `confirm: two_person` cancel on failover (the pipeline refuses at approval when the node is standby; the engine has no failover hook to call `cancel_all` from yet).
+**Not done.** Modbus TCP and Logix writers, the counting-proxy layer matrix on the wire (steps 5 and 6), the UI, `opentag writes` CLI, SIGUSR2, `confirm: two_person` cancel on failover (the pipeline refuses at approval when the node is standby; the engine has no failover hook to call `cancel_all` from yet).
 
-## D-177: `opencap-engine import-kep`: the KEPServerEX JSON importer in Rust (Rust gap 2, first part)
+## D-177: `opentag-engine import-kep`: the KEPServerEX JSON importer in Rust (Rust gap 2, first part)
 
-**Decision.** `opencap_core::config::kep_import` is the port of the Python `config/kep_import.py`, and `opencap-engine import-kep project.json [-c config] [--reports reports]` runs it: `devices.json` is overwritten, `devices_map.yaml` only gets stub entries for new device ids (appended, comments kept; an unsafe layout gets a `devices_map.stubs.yaml` for a manual merge), `overrides.yaml` is written only when missing, and `reports/same_address.csv` and `reports/import_summary.json` are written. Same mappings, wording, counts and heuristics as the Python importer; there is no new crate (the `regex` and `unicode-normalization` crates were already core dependencies; the OPC UA endpoint is split by hand).
+**Decision.** `opentag_core::config::kep_import` is the port of the Python `config/kep_import.py`, and `opentag-engine import-kep project.json [-c config] [--reports reports]` runs it: `devices.json` is overwritten, `devices_map.yaml` only gets stub entries for new device ids (appended, comments kept; an unsafe layout gets a `devices_map.stubs.yaml` for a manual merge), `overrides.yaml` is written only when missing, and `reports/same_address.csv` and `reports/import_summary.json` are written. Same mappings, wording, counts and heuristics as the Python importer; there is no new crate (the `regex` and `unicode-normalization` crates were already core dependencies; the OPC UA endpoint is split by hand).
 
 **How it was checked.** The Python importer and the Rust one were run on `tests/fixtures/project_sample.json` and on about 700 mutated copies of it (device and tag keys, scan modes, DF1 serial settings, OPC UA endpoints and credentials, reserved and duplicate names, nested tag groups): devices.json (nulls removed), the summary with its problem list and the CSV were identical, except where the Python importer crashed on a malformed value (the Rust one carries on with the default). Existing `devices_map.yaml` layouts (comments, flow style, no `devices` key, empty, invalid, no trailing newline) gave the same file after two imports. The Python output for the sample is kept as `tests/conformance/kep_import/project_sample.expected.json`, which the Rust test reproduces.
 
@@ -2917,11 +2917,11 @@ Seen on a live engine: a Modbus tag `hello` and `999999`, a Modbus `string` with
 
 **Outcomes.** A timeout, a lost connection or an unusable reply **after** the request went out is `Unknown` and the connection is dropped; an exception answer is `Rejected` (502 `write.device_rejected`); nothing sent (not connected, a value that does not fit) is `NotSent`. Never retried. An `Unknown` outcome is settled by the immediate read-back: if the tag reads back the requested value the request is `written` with the wire status "unknown, confirmed by the read-back", otherwise it stays `unknown`.
 
-**The counting proxy.** `opencap-testkit` (new, a dev-dependency only) has a Modbus TCP slave and a TCP proxy that parses the client-to-server direction as Modbus frames and counts them by function code. `writes_modbus_e2e.rs` starts a real `opencap-engine run` against the slave through the proxy and measures: with the node switch, the kill switch, the device switch, the tag's grant or the role off alone, and in each of the 32 combinations of those five, `non_read_frames()` is empty unless all are on, and then it is exactly one FC06. A tag with a grant the driver cannot write (a bit in a word, a discrete input) puts nothing on the wire either.
+**The counting proxy.** `opentag-testkit` (new, a dev-dependency only) has a Modbus TCP slave and a TCP proxy that parses the client-to-server direction as Modbus frames and counts them by function code. `writes_modbus_e2e.rs` starts a real `opentag-engine run` against the slave through the proxy and measures: with the node switch, the kill switch, the device switch, the tag's grant or the role off alone, and in each of the 32 combinations of those five, `non_read_frames()` is empty unless all are on, and then it is exactly one FC06. A tag with a grant the driver cannot write (a bit in a word, a discrete input) puts nothing on the wire either.
 
 **`whoami`.** `GET /api/v1/whoami` has a `writes` object in every build: `{built, enabled, kill_switch, interfaces, can_write, can_maintain}`. A build without the feature answers `{built: false, enabled: false, ..., can_write: false}`; `can_write` is true for an operator or admin token when writes are built, enabled and not killed; `can_maintain` for an admin. A client shows write controls from it, and still asks the pipeline whether one value may be written (a tag needs its own grant). This adds a key to the default build's answer; no other behaviour of that build changes.
 
-**Also.** `WriteFrame::unchecked_for_tests` exists for the tests of a driver's `Writer` (a test cannot run the pipeline without a device); a guard test fails the build if a `src/` file outside `opencap-core/src/writes/` names it. The interlock report in the preview prints whole numbers without `.0`.
+**Also.** `WriteFrame::unchecked_for_tests` exists for the tests of a driver's `Writer` (a test cannot run the pipeline without a device); a guard test fails the build if a `src/` file outside `opentag-core/src/writes/` names it. The interlock report in the preview prints whole numbers without `.0`.
 
 **Not done.** Logix (step 6). Modbus RTU stays read-only (`WRITE_DRIVERS` has not changed). Nothing is validated on a real PLC.
 ## D-191: the web UI write dialog, writes panel and kill-switch control (RFC 0002 phase 1, UI step)
@@ -2944,14 +2944,14 @@ refusal is shown with the engine's reason code.
 **Decision.** `docs/rfc/0006-output-streams.md` proposes output streams (select, trigger, shape, sink, delivery), the three shaping levels (templates, `jaq`, JavaScript), per-stream outboxes and metrics, the existing MQTT, IoT Gateway JSON and Sparkplug outputs as byte-identical presets, derived tags on the same script engine, the config schema, the REST API (including preview and test publish), the phases P1–P4, risks and a test plan, and a spike to choose the JavaScript engine (Boa first by ADR-0018, `rquickjs` otherwise). It is a draft for the lead and the owner; no code, schema or API changes with it. The number is 0006 because RFC 0003, 0004 and 0005 are already referenced as the redundancy, OPC DA bridge and users-and-roles RFCs. The questions that need an answer are in §15 of the RFC.
 ## D-179: `overrides.yaml` `serial_ports` is applied by the Rust loader (Rust gap 4, #256 part)
 
-**Decision.** The v1 loader maps a serial device (`ab_df1`, `modbus_rtu`) that is still at `transport: unmapped` through `overrides.yaml` `serial_ports[<params.com_port>]` (case-insensitive key): the transport, host and port are set from the value (`host:port` and `tcp://` are raw TCP, `rfc2217://host:port`, `/dev/ttyUSB0`, `COM3` and `serial://…` are serial; `opencap_core::config::serial_ports::parse_port_mapping`). A device with no entry is **disabled with a warning** (it is skipped, as the Python loader did, instead of trying to connect to nothing); an entry no unmapped device uses is a warning; a value that does not parse is a config error naming the key. A device's own override (`host`, `port`, `params.transport`) still wins, because the override is applied first and the device is then no longer `unmapped`.
+**Decision.** The v1 loader maps a serial device (`ab_df1`, `modbus_rtu`) that is still at `transport: unmapped` through `overrides.yaml` `serial_ports[<params.com_port>]` (case-insensitive key): the transport, host and port are set from the value (`host:port` and `tcp://` are raw TCP, `rfc2217://host:port`, `/dev/ttyUSB0`, `COM3` and `serial://…` are serial; `opentag_core::config::serial_ports::parse_port_mapping`). A device with no entry is **disabled with a warning** (it is skipped, as the Python loader did, instead of trying to connect to nothing); an entry no unmapped device uses is a warning; a value that does not parse is a config error naming the key. A device's own override (`host`, `port`, `params.transport`) still wins, because the override is applied first and the device is then no longer `unmapped`.
 
 **How it was checked.** `parse_port_mapping` reproduces 34 vectors taken from the Python parser (`tests/conformance/serial_ports/port_mapping.json`), and the loader reproduces nine cases of the Python loader on a small DF1 + RTU project (`load_cases.json`: no entry, TCP, lower-case key with RFC 2217, local port, garbage, unused entry, device override, other port, disabled device). Live: an engine with `COM7` and `com112` mapped to two local listeners connected to both and put a Modbus RTU request (`01 03 00 00 00 01 84 0a`) and a DF1 frame (`10 02 …`) on the wire.
 
 **Not done (still open in #256).** The load-time shared-line check (devices on one line must agree on settings), the `modbus_rtu` multi-drop `close_on_timeout` default and the DF1 ACK-timeout derivation; and the mapping for a project v2, which keeps transport, host and port in `project.json`.
-## D-178: `opencap-engine tags export` and `tags import`: the KEPServerEX tag CSV in Rust (Rust gap 3)
+## D-178: `opentag-engine tags export` and `tags import`: the KEPServerEX tag CSV in Rust (Rust gap 3)
 
-**Decision.** `opencap_core::config::kep_csv` is the port of the Python `config/kep_csv.py` (parse, render, the same column names, type mapping, tolerances and messages) and `opencap-engine tags export <channel>/<device> out.csv` / `tags import in.csv --driver <name> --out tags.json [--default-type <dtype>]` expose it. The address of each row is checked with the driver's own planner (`registry::plan_device`, a warning when it rejects it), as the Python code did with the driver class. Nothing is written when a row fails; every failing row is listed with its physical line number (quoted line breaks count).
+**Decision.** `opentag_core::config::kep_csv` is the port of the Python `config/kep_csv.py` (parse, render, the same column names, type mapping, tolerances and messages) and `opentag-engine tags export <channel>/<device> out.csv` / `tags import in.csv --driver <name> --out tags.json [--default-type <dtype>]` expose it. The address of each row is checked with the driver's own planner (`registry::plan_device`, a warning when it rejects it), as the Python code did with the driver class. Nothing is written when a row fails; every failing row is listed with its physical line number (quoted line breaks count).
 
 **How it was checked.** The Python reader and the Rust one were run on `tests/fixtures/kep_tags_sample.csv` and about 1 000 mutated copies (junk in every column, duplicated and blanked rows, `\r`, `\n` and `\r\n` line ends, unterminated quotes, a BOM, column names with other case and spaces) for five drivers: the tag list, the warnings and the error lines were identical, except where the Python code crashed (`inf` as a scan rate). The written text and the round trip (40 random tag sets with quotes, line breaks, non-ASCII text and unusual floats) are tested, and a live run exported the quickstart device and read the file back to the same names and addresses.
 
@@ -2962,11 +2962,11 @@ refusal is shown with the engine's reason code.
 
 **Decision.** `drivers/ab_logix/src/write.rs` (feature `writes` only) implements `Writer` for `AbLogixDriver` with the CIP **Write Tag** service (0x4D): one request by symbolic path on the connection the driver already has, for a scalar BOOL, INT, DINT or REAL tag whose dtype is bool, int16, int32 or float32, and **only when the controller's own tag list says the tag has that atomic type** (a mismatch is `NotSent`: `write.not_sent`, no frame). Strings, structures, arrays and array elements, 64-bit and unsigned types and a bit of an integer (`Tag.5`, a read-modify-write, RFC 0002 §14.7) are refused, by `Writer::refusal` first (the pipeline asks, so the answer is `write.bit_in_word`) and again in `write`. Write Tag Fragmented (0x53) is not built: a scalar always fits one packet. The driver's read-only refusal is untouched: `Conn::send_connected` still refuses every write service, and the writer has its own `Conn::send_write`, which accepts the one service 0x4D and nothing else. The read guard test now also pins that `write.rs` sits behind the feature, names no other write service, and that `conn.rs` still names none. A CIP error status is `Rejected`; no answer, a lost connection or an unusable reply after sending is `Unknown` and the connection is closed. Never retried.
 
-**Why not `ab_server`.** The task named "the AB simulator in engine/" (`opencap-ab-server`, libplctag's `ab_server`). The Logix driver cannot talk to it: `ab_server` has no List Identity (the driver's first request after RegisterSession), no tag-list service (0x55, which the driver uses to learn tag types, and without which it cannot read), no Get Attributes All, and it answers a RegisterSession with a non-zero sender context (the driver's counter) with encapsulation status 1. So the existing PCCC/SLC test of that crate is the only user, and for this driver `opencap-testkit` has `LogixSim`: List Identity, RegisterSession, Forward Open and Close (standard and large), the tag list, Read Tag, Multiple Service Packet and Write Tag on scalar BOOL/INT/DINT/REAL tags, with write faults (reject with a CIP status, store and never answer, store and drop the connection, neither store nor answer). `CountingProxy::start_eip` counts CIP services at the top level and inside a Multiple Service Packet (the Connection Manager's Forward Open and Close are not counted), so "no write frame" is measured on the wire as for Modbus. `opencap-ab-server` is not changed, so the Windows job is not forced on by this step.
+**Why not `ab_server`.** The task named "the AB simulator in engine/" (`opentag-ab-server`, libplctag's `ab_server`). The Logix driver cannot talk to it: `ab_server` has no List Identity (the driver's first request after RegisterSession), no tag-list service (0x55, which the driver uses to learn tag types, and without which it cannot read), no Get Attributes All, and it answers a RegisterSession with a non-zero sender context (the driver's counter) with encapsulation status 1. So the existing PCCC/SLC test of that crate is the only user, and for this driver `opentag-testkit` has `LogixSim`: List Identity, RegisterSession, Forward Open and Close (standard and large), the tag list, Read Tag, Multiple Service Packet and Write Tag on scalar BOOL/INT/DINT/REAL tags, with write faults (reject with a CIP status, store and never answer, store and drop the connection, neither store nor answer). `CountingProxy::start_eip` counts CIP services at the top level and inside a Multiple Service Packet (the Connection Manager's Forward Open and Close are not counted), so "no write frame" is measured on the wire as for Modbus. `opentag-ab-server` is not changed, so the Windows job is not forced on by this step.
 
-**Tests.** `drivers/ab_logix/tests/logix_write.rs` (request bytes, refusals by shape, each scalar type with exactly one 0x4D, type mismatch and unknown tag with no frame, rejection, lost answers) and `opencap-engine/tests/writes_logix_e2e.rs` (a real `opencap-engine run` through the proxy: every layer alone, all 64 combinations of six layers incl. the identity pin: a Write Tag appears iff all are on; outcomes and the audit trail). The Modbus and Logix writers are the only ones; `WRITE_DRIVERS` is unchanged.
+**Tests.** `drivers/ab_logix/tests/logix_write.rs` (request bytes, refusals by shape, each scalar type with exactly one 0x4D, type mismatch and unknown tag with no frame, rejection, lost answers) and `opentag-engine/tests/writes_logix_e2e.rs` (a real `opentag-engine run` through the proxy: every layer alone, all 64 combinations of six layers incl. the identity pin: a Write Tag appears iff all are on; outcomes and the audit trail). The Modbus and Logix writers are the only ones; `WRITE_DRIVERS` is unchanged.
 
-**Not done.** Micro800 (the writer does not tell it apart from a Logix and nothing tests it: the simulator is a ControlLogix), the web UI, `opencap writes` CLI, SIGUSR2. Nothing is validated on a real controller.
+**Not done.** Micro800 (the writer does not tell it apart from a Logix and nothing tests it: the simulator is a ControlLogix), the web UI, `opentag writes` CLI, SIGUSR2. Nothing is validated on a real controller.
 
 ## D-195: the writes threat-model pass: seven small fixes and the open gaps (RFC 0002, hardening)
 
@@ -2977,11 +2977,11 @@ refusal is shown with the engine's reason code.
 ## D-196: the serial line rules of #68 in the Rust engine: shared-line check, RTU multi-drop close, DF1 timing warning
 
 **Decision.** The three rules still open in #256 are applied.
-1. **Shared-line check at load** (v1 and project v2): the enabled serial devices (`ab_df1`, `modbus_rtu`; channel and device enabled) that reach the same port or gateway must agree on the driver, the line settings (`baudrate bytesize parity stopbits`) and, for `ab_df1`, `error_check`. The error names both devices, the line and the setting (`S/A and S/B share the line tcp 192.0.2.50:4001 but differ in line settings (9600 8N1 vs 19200 8N1); devices on one line must use the same line settings`), the same text as the Python engine. Unmapped or invalid endpoints are skipped (reported elsewhere). The check lives in `opencap-serial` (`line_check`); `opencap-core` cannot see the drivers, so the loader has a registry of driver checks (`loader::register_load_check`) and `opencap_drivers::register_load_checks()` adds the serial check, called first thing in `main` (a load without it, as in the core tests, skips it).
+1. **Shared-line check at load** (v1 and project v2): the enabled serial devices (`ab_df1`, `modbus_rtu`; channel and device enabled) that reach the same port or gateway must agree on the driver, the line settings (`baudrate bytesize parity stopbits`) and, for `ab_df1`, `error_check`. The error names both devices, the line and the setting (`S/A and S/B share the line tcp 192.0.2.50:4001 but differ in line settings (9600 8N1 vs 19200 8N1); devices on one line must use the same line settings`), the same text as the Python engine. Unmapped or invalid endpoints are skipped (reported elsewhere). The check lives in `opentag-serial` (`line_check`); `opentag-core` cannot see the drivers, so the loader has a registry of driver checks (`loader::register_load_check`) and `opentag_drivers::register_load_checks()` adds the serial check, called first thing in `main` (a load without it, as in the core tests, skips it).
 2. **`modbus_rtu` multi-drop:** when `close_on_timeout` is not set in the device, a timeout closes the line only when the device is alone on it; several units on one line keep it, so one silent unit does not reopen the line under the others. An explicit `true` or `false` always wins.
 3. **DF1 `timing_warning`** (it existed in `ab_df1` but nothing called it): an explicit `ack_timeout_ms` that leaves no room for the `enq_retries` is a load warning with the suggested value. Unset (auto) is never warned.
 
-**How it was checked.** The three message texts match the Python functions run on the same devices. Unit tests for the line check (agreement, each setting, driver, error_check with spaces and case, host case, serial paths, unmapped, disabled), four loader tests in the engine crate (v1 mismatch, agreeing and separate lines, disabled device and channel, DF1 timing, project v2), and two serial-slave tests for the close rule (multi-drop keeps the line and the line is not reopened; alone it still closes; explicit values win). Live: two units on one mute gateway, 8 s: unset gave 2 connections and 18 requests (both units kept polling), `close_on_timeout: true` gave 11 connections (one reopen per timeout); `opencap-engine check` on two devices with different baud rates exits 1 with the message above.
+**How it was checked.** The three message texts match the Python functions run on the same devices. Unit tests for the line check (agreement, each setting, driver, error_check with spaces and case, host case, serial paths, unmapped, disabled), four loader tests in the engine crate (v1 mismatch, agreeing and separate lines, disabled device and channel, DF1 timing, project v2), and two serial-slave tests for the close rule (multi-drop keeps the line and the line is not reopened; alone it still closes; explicit values win). Live: two units on one mute gateway, 8 s: unset gave 2 connections and 18 requests (both units kept polling), `close_on_timeout: true` gave 11 connections (one reopen per timeout); `opentag-engine check` on two devices with different baud rates exits 1 with the message above.
 
 **Not done.** The Windows-only serial path check and the DF1 `stale_dropped` counter in the UI are not part of this change; the project v2 `serial_ports` mapping is not needed (a v2 project holds the transport itself).
 
@@ -3008,9 +3008,9 @@ monaco-editor package lists. Not verified in the spike: Monaco's hover tooltip (
 help, type diagnostics, completion, format and the diff editor were. Reversible: the page runs on both editors through one adapter.
 
 
-## D-211: the script API definition `schema/opencap-script.d.ts` is the source of truth (RFC 0006, P1 step 1)
+## D-211: the script API definition `schema/opentag-script.d.ts` is the source of truth (RFC 0006, P1 step 1)
 
-**Decision.** The TypeScript definition of the stream and derived-tag script API is published first, as `schema/opencap-script.d.ts` (RFC 0006 section 9.3 made exact), so the UI worker can build the editor (IntelliSense, diagnostics) against it before any engine code exists. It declares `Sample`, `Frame`, `Message`, `Ctx` (`now`, `stream`, `tags`, `state`, `log`, `units`, `text`, `emit`), the entry point `export default function shape(frame, ctx)` and `export function derive(inputs, ctx)` for derived tags. The script host later serves the file at `GET /api/v1/scripts/api.d.ts` and enumerates the global object of a context against it (RFC 0006 section 9.5). The UI worker's draft under `engine/ui-spike/ide/` (globals `tags`, `trigger`, `emit`, `skip`) is superseded by this file: the entry point is a function with `(frame, ctx)`, as in the RFC, not ambient globals.
+**Decision.** The TypeScript definition of the stream and derived-tag script API is published first, as `schema/opentag-script.d.ts` (RFC 0006 section 9.3 made exact), so the UI worker can build the editor (IntelliSense, diagnostics) against it before any engine code exists. It declares `Sample`, `Frame`, `Message`, `Ctx` (`now`, `stream`, `tags`, `state`, `log`, `units`, `text`, `emit`), the entry point `export default function shape(frame, ctx)` and `export function derive(inputs, ctx)` for derived tags. The script host later serves the file at `GET /api/v1/scripts/api.d.ts` and enumerates the global object of a context against it (RFC 0006 section 9.5). The UI worker's draft under `engine/ui-spike/ide/` (globals `tags`, `trigger`, `emit`, `skip`) is superseded by this file: the entry point is a function with `(frame, ctx)`, as in the RFC, not ambient globals.
 
 **Additions to the RFC text.** `ctx.text` (`utf8Encode`, `utf8Decode`, `hex`, `base64`, `fromBase64`), because the engine has no `TextEncoder` (spike, D-210); `Sample.value` is an object for an `event` sample; `Message.payload` may be a `Uint8Array`; `derive` for a multi-line derived tag. 64-bit integers are `bigint`.
 
@@ -3025,7 +3025,7 @@ help, type diagnostics, completion, format and the diff editor were. Reversible:
 **Rules at load.** Project-only (`ProjectV2::validate`): slug ids, unique, `_` reserved for presets; select patterns (no empty level, `**` a whole level, known events); trigger floor 50 ms, deadband, batch needs a window or a count, `any_of` of 2 to 8 and not nested; shapes non-empty, script file only `scripts/<name>.js` with no `..`, `preset` refused; MQTT topic without `+`, `#`, `$` first, empty level; delivery ranges. With the node (`finalize_project`): the sink's connection exists and is an `mqtt` one (the message names the known connections), stream count within `max_streams`. One warning per enabled stream says this build does not run streams. Template and `jq` **syntax** is not checked yet (the shapers come with their engines in the next PRs); the file stays valid either way.
 
 **Not done.** The select matcher, trigger logic, template shaper, outbox, MQTT sink, REST CRUD and metrics (next P1 PRs); HTTP, file and other connection and sink types (P2); `derived` (its own spec, #55); the `scripts/` directory in the revision and export (P3).
-## D-212: the script editor, step 1: Monaco vendored, its own document and CSP, typed by schema/opencap-script.d.ts (follows D-200)
+## D-212: the script editor, step 1: Monaco vendored, its own document and CSP, typed by schema/opentag-script.d.ts (follows D-200)
 
 **Decision.** `engine/ui/editor.html` (+ `editor.js`, `editor.css`) is the editor document, served with its own CSP
 (`style-src 'self' 'unsafe-inline'`, `worker-src 'self'`, `frame-ancestors 'self'`, `X-Frame-Options: SAMEORIGIN`); every
@@ -3034,9 +3034,9 @@ because the CSP build of Alpine does not evaluate expressions on an `<iframe>` e
 an origin and source check on both sides. Monaco 0.58.0 (editor core and the JavaScript/TypeScript service only) is built by
 `engine/ui-vendor/monaco/build.sh` and committed gzipped under `engine/ui/vendor/monaco-0.58.0/`; the engine serves each file
 under its name without `.gz` with `Content-Encoding: gzip`, and `Cache-Control: immutable` (the version is in the path). The
-typing is `schema/opencap-script.d.ts` itself, compiled into the binary (`include_bytes!`, served at `editor/opencap-script.d.ts`)
-and registered as the module `opencap-script`; a script types its entry point with
-`/** @type {typeof import("opencap-script").default} */ export default function shape(frame, ctx) {...}`. The TypeScript lib is
+typing is `schema/opentag-script.d.ts` itself, compiled into the binary (`include_bytes!`, served at `editor/opentag-script.d.ts`)
+and registered as the module `opentag-script`; a script types its entry point with
+`/** @type {typeof import("opentag-script").default} */ export default function shape(frame, ctx) {...}`. The TypeScript lib is
 `es2020` only, so `fetch`, `setTimeout`, `document` are errors, as they are in the engine. Workers are same-origin files
 (`getWorker`), so no `blob:` source is allowed. Step 1 has highlighting, diagnostics, format on Ctrl+S and a scratch page
 `#/script` (not in the navigation, nothing stored); streams, the engine's compile check and its preview come with the stream model.
@@ -3067,29 +3067,29 @@ kept, enable, stale 412, delete, the `used_by` of connections, viewer read-only,
 **The v2 refusal stays for everything else.** Channels, devices and tags of a v2 project still answer 409 (`read_devices`), so no route can add a write grant or an address (RFC 0002 §14.2); a stream carries no host, user or secret (unknown keys are refused), only the name of a node connection. The contract `api/openapi.json` goes to 1.7.0 (additions only: three paths, `StreamSpec` and its parts, `StreamList`, `ConnectionList`, `Whoami.streams_writable`).
 
 **Not done.** `apply=true` (reload right after the write: no write route does it in this engine yet), `ETag`/`If-None-Match` on reads beyond the ETag header, the preview and test-publish routes (RFC 0006 §11), pause/resume, per-stream metrics, `scripts/*.js` in the revision (P3), the `project.json` `revision` counter (not bumped by these writes, as v1 writes do not bump theirs).
-## D-214: `opencap-streams`: select, triggers and frames as pure logic, before any I/O (RFC 0006, P1 step 3)
+## D-214: `opentag-streams`: select, triggers and frames as pure logic, before any I/O (RFC 0006, P1 step 3)
 
-**Decision.** A new crate `engine/north/streams` (`opencap-streams`) starts with the parts of a stream that need no I/O, so they can be tested to the millisecond and reused by the preview API: **`pattern`** (`*`, `**` as any number of levels including none, `?`, `group:`, `device:`, `event:`; case-sensitive), **`catalog`** (the tags a stream can see, built from the config; `Selector::resolve`; the `tag -> streams` index), **`trigger`** (state machines for `on_change` with deadband from the last *delivered* value, `per: tag|stream`, heartbeat, 50 ms floor that holds and coalesces changes; `interval` with wall-clock alignment and offset; `quality_change`; `event`; `batch` with `window`/`first`/`count`; `any_of`; resync after a bus lag), and **`frame`** (the §5.2 frame and its JSON, quality filter). Time is passed in (`now`), never read.
+**Decision.** A new crate `engine/north/streams` (`opentag-streams`) starts with the parts of a stream that need no I/O, so they can be tested to the millisecond and reused by the preview API: **`pattern`** (`*`, `**` as any number of levels including none, `?`, `group:`, `device:`, `event:`; case-sensitive), **`catalog`** (the tags a stream can see, built from the config; `Selector::resolve`; the `tag -> streams` index), **`trigger`** (state machines for `on_change` with deadband from the last *delivered* value, `per: tag|stream`, heartbeat, 50 ms floor that holds and coalesces changes; `interval` with wall-clock alignment and offset; `quality_change`; `event`; `batch` with `window`/`first`/`count`; `any_of`; resync after a bus lag), and **`frame`** (the §5.2 frame and its JSON, quality filter). Time is passed in (`now`), never read.
 
 **Choices the RFC left open.** (1) A wildcard never selects system tags (`_System.*`, `_Statistics.*`, channels starting with `_`); they are selected by `system: true` (the system tags of devices that have a selected tag) or by a pattern with a literal `_` level; `device:` and `group:` follow the same rule. (2) Quality seen by streams is three-valued: `stale` with a value is `uncertain`, a tag never read and every `bad_*` is `bad` (ADR-0006). (3) `quality_change` takes the first reading of a tag as a baseline, not a change. (4) A deadband is measured from the last delivered value, so creeping values are not lost; from zero any move passes; strings and bools are never hidden by it. (5) `batch`: `flush: window` is a fixed grid, `first` opens a window at the first change, `count` flushes every `max_samples` (a `window_ms` there is a timeout for a partial batch); `first` needs `window_ms` (load check added).
 
-**Proof it cannot write.** `tests/no_write_path.rs` walks `cargo metadata`: the crate has no (normal) dependency on a driver crate, `opencap-drivers`, `opencap-plctag-sys`, `opencap-serial` or the AB server, and its manifest has no features (RFC 0006 section 9.5). No new external crate.
+**Proof it cannot write.** `tests/no_write_path.rs` walks `cargo metadata`: the crate has no (normal) dependency on a driver crate, `opentag-drivers`, `opentag-plctag-sys`, `opentag-serial` or the AB server, and its manifest has no features (RFC 0006 section 9.5). No new external crate.
 
 **Not done.** The engine task that feeds these from the tag store and the event log, the timer, the shapers, the outbox, the MQTT sink, REST and metrics (next steps).
 
 ## D-216: level 1 templates: a restricted in-house renderer, not `minijinja` (RFC 0006 §15 Q4, P1)
 
-**Decision.** `opencap-streams::template` is an in-house renderer (compile once with line and column errors; render with a size limit; no I/O, no environment, no helpers, nesting limit 16), plus `units` (the fixed unit table, shared later with `ctx.units.convert`) and `shape` (`Message`, `TemplateShaper`: payload template + topic template, zero or one message per frame). `chrono-tz` (already in the workspace) is the only addition.
+**Decision.** `opentag-streams::template` is an in-house renderer (compile once with line and column errors; render with a size limit; no I/O, no environment, no helpers, nesting limit 16), plus `units` (the fixed unit table, shared later with `ctx.units.convert`) and `shape` (`Message`, `TemplateShaper`: payload template + topic template, zero or one message per frame). `chrono-tz` (already in the workspace) is the only addition.
 
 **The comparison (a scratch project, not committed).** The contract of the RFC is the syntax `{{#each samples}}…{{/each}}`, `{{#if quality == "good"}}`, `{{value | round 2 | json}}`, `@index/@first/@last`. `minijinja` 2.24 (Apache-2.0, pure Rust) does not parse it (`{{#each…}}` is "syntax error: unexpected character"); it needs `{% for %}` / `{% if %}`, so using it would change the contract or need a translation layer that has to be exact about strings and nesting. Speed is not the difference: a 100-sample JSON payload (a loop, a filter, a conditional comma) renders in **46 µs** in-house (2 000 iterations, release, one core, with the topic template) against **75 µs** with `minijinja`. Error messages: the in-house ones carry the line and column of the filter or hole and say what the filter wanted (`round needs a number, got text`). Safety: both have no I/O by default; the in-house engine has no function a template can define or call beyond its 13 filters, and a test checks that `env`, `process`, `globalThis`, `constructor` and `__proto__` are plain empty names. One dependency fewer to keep licence-reviewed.
 
 **Behaviours the RFC left open.** Holes are escaped for the content type (JSON string contents, CSV quoting, text as is); `json` writes a literal and is never escaped twice. Outside a loop the first sample's fields are in scope (a per-tag frame needs no loop); `device.name` and `tag.name` are the text itself. A missing name is empty; a list or an object in the text is an error (use `| json`). `round` leaves non-floats alone (a frame mixes types); `scale` and `unit` need numbers. A payload that renders to white space is "nothing to send" (zero messages). A topic that renders with `+`, `#`, NUL, a leading `$` or `/`, or an empty level drops the frame (a tag name must not choose a topic). `unit` pairs and `local` zones are checked at compile time.
 
-**Not done.** The compile check at project load (the loader lives in `opencap-core`, which cannot depend on this crate; the engine task and the preview/validate API call `TemplateShaper::new` and report), the `jq` and script shapers, the preset byte-identical goldens, the engine task, outbox and MQTT sink.
+**Not done.** The compile check at project load (the loader lives in `opentag-core`, which cannot depend on this crate; the engine task and the preview/validate API call `TemplateShaper::new` and report), the `jq` and script shapers, the preset byte-identical goldens, the engine task, outbox and MQTT sink.
 
 ## D-218: the streams task: select, trigger and shape wired to the tag store, the event feed and the clock (RFC 0006 P1)
 
-**Decision.** `opencap-streams::engine::StreamsPlugin` is a north plugin (`NorthPlugin`, agent `streams`) that owns every enabled stream's trigger state and runs as one task: it reads the tag store's change bus (`NorthContext`), an optional feed of engine events (`broadcast::Receiver<EventObs>`) and a timer set to the earliest trigger deadline, and hands each shaped message to a `MessageSink`. It reads only; it has no device, no driver and no write path (`tests/no_write_path.rs` still walks the dependency tree: the new dependency on `opencap-north` brings no driver crate). A `Change::Lagged` rebuilds every stream from a snapshot (frames marked `resync`). The clock is injected (`Clock`), so the tests run on tokio's paused time and a 1-second interval takes no time.
+**Decision.** `opentag-streams::engine::StreamsPlugin` is a north plugin (`NorthPlugin`, agent `streams`) that owns every enabled stream's trigger state and runs as one task: it reads the tag store's change bus (`NorthContext`), an optional feed of engine events (`broadcast::Receiver<EventObs>`) and a timer set to the earliest trigger deadline, and hands each shaped message to a `MessageSink`. It reads only; it has no device, no driver and no write path (`tests/no_write_path.rs` still walks the dependency tree: the new dependency on `opentag-north` brings no driver crate). A `Change::Lagged` rebuilds every stream from a snapshot (frames marked `resync`). The clock is injected (`Clock`), so the tests run on tokio's paused time and a 1-second interval takes no time.
 
 **What is counted.** Per stream (`StreamStats`): `frames` (after the quality filter), `messages`, `skipped` (the shape gave nothing), `filtered` (the quality filter removed every sample), `errors` and the last error with its time (logged once, then at most once a minute). A stream that cannot be built (a template error, `jq` or script shapers not in this build, a preset) is listed in `problems()` with its reason, has stats carrying that reason, and does not stop the others. The mapping from a store change to the streams that selected it is the `tag -> streams` index, built once per layout.
 
@@ -3111,7 +3111,7 @@ your own (a JSON object with a `samples` array) and sends it as `frame`; empty m
 
 ## D-217: the stream preview: a dry run that uses the real select, frame and shape code (RFC 0006 §11, P1)
 
-**Decision.** `opencap-streams::preview` and `POST /api/v1/streams/_preview` (admin, a POST like every write route; `_preview` cannot clash with a stream id because ids never start with `_`). Body `{"stream": StreamSpec, "frame"?: Frame}`; the answer is always 200 JSON for a readable body: `ok`, `select` (matched count and paths), `frame` and `frame_source` (`live` from the engine's current values, `synthetic` with null values and bad quality when the node does not poll the tags, or `supplied`), `messages` (topic, content type, bytes, payload text), `skipped`, `warnings` and `errors` located by stage (`spec`, `sink`, `select`, `frame`, `shape`) with `line` and `col` for template errors. A faulty draft is a 200 with `ok: false`, not an HTTP error, so the editor shows every problem inline. Nothing is stored, sent or audited; the files on disk are used (what the node runs after a reload), the values are read from the running engine through `EngineView::device_values`.
+**Decision.** `opentag-streams::preview` and `POST /api/v1/streams/_preview` (admin, a POST like every write route; `_preview` cannot clash with a stream id because ids never start with `_`). Body `{"stream": StreamSpec, "frame"?: Frame}`; the answer is always 200 JSON for a readable body: `ok`, `select` (matched count and paths), `frame` and `frame_source` (`live` from the engine's current values, `synthetic` with null values and bad quality when the node does not poll the tags, or `supplied`), `messages` (topic, content type, bytes, payload text), `skipped`, `warnings` and `errors` located by stage (`spec`, `sink`, `select`, `frame`, `shape`) with `line` and `col` for template errors. A faulty draft is a 200 with `ok: false`, not an HTTP error, so the editor shows every problem inline. Nothing is stored, sent or audited; the files on disk are used (what the node runs after a reload), the values are read from the running engine through `EngineView::device_values`.
 
 **Why a 200.** A preview of a stream under edit is expected to be wrong most of the time; each stage still reports what it could (a template error does not hide the selection or the frame). Only a body that is not JSON or has no `stream` object is a 422.
 
@@ -3159,11 +3159,11 @@ against the real route on a real v1 engine (quickstart config): the plan, apply,
 on disk (`project.json`, `node.yaml`, three `.bak`), a viewer without the button, and a second run refused by the engine
 ("project.json exists: this is already a project v2"); the stale-revision and refusal paths were tested against a mock.
 
-## D-224: v1 -> project v2 migration: `opencap-engine config migrate` and `POST /api/v1/project/migrate`
+## D-224: v1 -> project v2 migration: `opentag-engine config migrate` and `POST /api/v1/project/migrate`
 
-**Decision.** A v1 installation had no way to use streams (they live in a project v2; the UI said "needs project v2"). The Python `config migrate` (ADR-0013, deleted with the Python engine) is ported to `opencap-core::config::migrate`: `plan` loads the v1 layout twice (as the engine would, and **layered**: overrides, map and serial port mapping applied, no default topics, unmapped serial devices left as they are, because a v2 does those at load), builds `project.json` (version 2, revision 1, `generated_from/at` of `devices.json`, channels and excluded) and takes `poller.yaml` as `node.yaml` text (comments kept; `{}` when there is none), then loads the two new files from a scratch directory and **refuses (422, nothing written) unless channels, devices (every field) and node settings equal the v1 load**. It also refuses when `project.json` exists (409), when there is no `devices.json` (404), and at apply when `node.yaml` is already there (409). `apply` writes `node.yaml`, then `project.json` last (until it exists the directory still loads as v1), then moves each v1 file to `<name>.bak` (`.bak.2`... never overwriting a backup); a failure undoes the moves and removes the new files.
+**Decision.** A v1 installation had no way to use streams (they live in a project v2; the UI said "needs project v2"). The Python `config migrate` (ADR-0013, deleted with the Python engine) is ported to `opentag-core::config::migrate`: `plan` loads the v1 layout twice (as the engine would, and **layered**: overrides, map and serial port mapping applied, no default topics, unmapped serial devices left as they are, because a v2 does those at load), builds `project.json` (version 2, revision 1, `generated_from/at` of `devices.json`, channels and excluded) and takes `poller.yaml` as `node.yaml` text (comments kept; `{}` when there is none), then loads the two new files from a scratch directory and **refuses (422, nothing written) unless channels, devices (every field) and node settings equal the v1 load**. It also refuses when `project.json` exists (409), when there is no `devices.json` (404), and at apply when `node.yaml` is already there (409). `apply` writes `node.yaml`, then `project.json` last (until it exists the directory still loads as v1), then moves each v1 file to `<name>.bak` (`.bak.2`... never overwriting a backup); a failure undoes the moves and removes the new files.
 
-**Entry points.** CLI: `opencap-engine config migrate [--config DIR] [--apply]`, a dry run by default, exit 1 on a refusal. API: `POST /api/v1/project/migrate` (admin), body `{"dry_run": true|false}` default **true** (no `If-Match`, writes nothing, returns the report: summary counts, the files created and moved, v1 and v2 load warnings); a real run needs `If-Match` (428, 412), is audited as `project.migrate` (an unaudited migration is undone: files moved back, new files removed) and answers with the new revision as ETag; the change shows as a pending reload. `openapi.json` 1.9.0.
+**Entry points.** CLI: `opentag-engine config migrate [--config DIR] [--apply]`, a dry run by default, exit 1 on a refusal. API: `POST /api/v1/project/migrate` (admin), body `{"dry_run": true|false}` default **true** (no `If-Match`, writes nothing, returns the report: summary counts, the files created and moved, v1 and v2 load warnings); a real run needs `If-Match` (428, 412), is audited as `project.migrate` (an unaudited migration is undone: files moved back, new files removed) and answers with the new revision as ETag; the change shows as a pending reload. `openapi.json` 1.9.0.
 
 **Not done.** Reloading the engine after a CLI migration (the operator restarts or reloads it); migrating back (rename the `.bak` files, written in the CLI's last line and the docs); moving a project v2's overrides (a v2 has none); the UI button (the UI worker's, against this contract).
 ## D-225: the staged KEP import API (upload, review, apply, discard) in the Rust engine
@@ -3178,7 +3178,7 @@ on disk (`project.json`, `node.yaml`, three `.bak`), a viewer without the button
 
 ## D-226: the KEP import in the shape of a project v2 (`import-kep --format v2`; step 1 of the v2 import)
 
-**Decision.** `kep_import::v2_from_import` turns an `ImportResult` into a `ProjectV2` (version 2, revision 1, `generated_from/at`, the devices with `publish.sub_device_id` set to the stub id the v1 flow writes into `devices_map.yaml`, `excluded`, no streams); default topics and unmapped serial devices stay for the load, exactly as `config migrate` leaves them. `write_outputs_v2` writes `project.json` (and a `node.yaml` when neither it nor `poller.yaml` exists) plus the review reports into an **empty** directory and refuses a directory with `project.json`, `devices.json`, `devices_map.yaml` or `overrides.yaml` (a v1 config converts with `config migrate`; re-importing into a project is the merge, steps 2 and 3). CLI: `opencap-engine import-kep --format v1|v2`, default v1 (closes the "v2 output for import-kep" gap of D-177).
+**Decision.** `kep_import::v2_from_import` turns an `ImportResult` into a `ProjectV2` (version 2, revision 1, `generated_from/at`, the devices with `publish.sub_device_id` set to the stub id the v1 flow writes into `devices_map.yaml`, `excluded`, no streams); default topics and unmapped serial devices stay for the load, exactly as `config migrate` leaves them. `write_outputs_v2` writes `project.json` (and a `node.yaml` when neither it nor `poller.yaml` exists) plus the review reports into an **empty** directory and refuses a directory with `project.json`, `devices.json`, `devices_map.yaml` or `overrides.yaml` (a v1 config converts with `config migrate`; re-importing into a project is the merge, steps 2 and 3). CLI: `opentag-engine import-kep --format v1|v2`, default v1 (closes the "v2 output for import-kep" gap of D-177).
 
 **Check.** A differential test imports the sample twice: the v1 files followed by the layered v1 load (what `config migrate` would write), and `--format v2`; the devices are equal field for field, the v2 directory loads, has no `streams` and no `write` anywhere (an import can never create a grant), and an operator's `node.yaml` is kept. The built binary was run on the sample (import, `check`, the second import refused).
 
@@ -3194,9 +3194,9 @@ on disk (`project.json`, `node.yaml`, three `.bak`), a viewer without the button
 
 **`POST /api/v1/devices/{id}/tags:generate`.** Adds many tags in one audited change from a `template` (TAG-09) or from `tags` a browse proposed, with `on_duplicate` (`fail` default: 409 and nothing written; `skip`; `replace` keeps the tag's place), an optional `group` prefix and `dry_run` (default **true**). The dry run lists every tag as `new`, `replace`, `duplicate` or `invalid` (the driver's `plan()` reason, the tag model's refusal) and returns the revision to send as `If-Match`; the apply (`dry_run=false`, `If-Match` required: 428, 412) writes the valid tags and reports `added`, `replaced`, `skipped`, `invalid` in `data`; an invalid tag never stops the others, as the manual's tool does. Duplicates are by tag **name**; a new name at an address another tag reads is allowed (the browse marks it `present`, so the UI can leave it unticked). A project v2 answers 409 like every tag write. `api/openapi.json` 1.10.0 (additions only).
 
-**The template** (`opencap_core::config::generate`, pure): `name` with `{n}` / `{n:W}`, `start`, `increment`, `address` parts `{text}`, `{range: {from, to, step, base 8|10|16, width}}`, `{sequence: [...]}` that advance together, `dtype`, `scan_ms`, `description`, `group`, `count`, `unit_bits`. `step: "auto"` is the dtype's size in address units (`unit_bits`, default 16: a Modbus register, a MELSEC or FINS word; 8 for S7 bytes); a string has no size, so it is refused. Different lengths, a name without a counter for more than one tag, a repeated name, more than 20000 tags and unknown fields are refused with the reason. Vectors: `tests/conformance/tag_generate/templates.json`.
+**The template** (`opentag_core::config::generate`, pure): `name` with `{n}` / `{n:W}`, `start`, `increment`, `address` parts `{text}`, `{range: {from, to, step, base 8|10|16, width}}`, `{sequence: [...]}` that advance together, `dtype`, `scan_ms`, `description`, `group`, `count`, `unit_bits`. `step: "auto"` is the dtype's size in address units (`unit_bits`, default 16: a Modbus register, a MELSEC or FINS word; 8 for S7 bytes); a string has no size, so it is refused. Different lengths, a name without a counter for more than one tag, a repeated name, more than 20000 tags and unknown fields are refused with the reason. Vectors: `tests/conformance/tag_generate/templates.json`.
 
-**Command line.** `opencap-engine browse <device> [--parent --depth --out]` (a tree, or the proposed tags as JSON for `tags:generate`) and `opencap-engine tags generate <device> template.json` (preview; exit 3 when a generated tag is invalid). Applying goes through the API so it is audited.
+**Command line.** `opentag-engine browse <device> [--parent --depth --out]` (a tree, or the proposed tags as JSON for `tags:generate`) and `opentag-engine tags generate <device> template.json` (preview; exit 3 when a generated tag is invalid). Applying goes through the API so it is audited.
 
 **Not done.** Browse of the other drivers (a MELSEC or FINS device has no list service; BACnet, DNP3 and ADS arrive with their drivers and implement `browse()`); OPC UA structure variables and array variables as tags; a second generate mode that renames; rate limiting of the browse routes per host; the UI (the next PR). The Logix browse was proven against our simulator, which serves scalar atomic tags only: structures, arrays and programs are covered by the unit tests over a hand-built tag list, **check on a real controller** (UDT member arrays and BOOL members in particular).
 
@@ -3204,7 +3204,7 @@ on disk (`project.json`, `node.yaml`, three `.bak`), a viewer without the button
 
 **Decision.** Four modal dialogs on the project tree page, in the look of KEPServerEX's Configuration tool (left tree, right table, modal dialogs, its labels: "Auto-generate", "Generate many tags"): **Browse tags** (a tree of the device's address space with check boxes, a filter, "in project" marks and a review step with editable names and the dry run of `tags:generate`), **Auto-generate tags** (the same dialog, which reads the whole device (depth 8, at most 20000 nodes), ticks every tag the project lacks and goes straight to the review), **Generate many tags** (the TAG-09 template as a form: name pattern with `{n}`, counter, dtype, scan rate, group and an ordered list of address parts: text, number range with base, step or `auto`, and list; Preview, then Add) and **Address help** (the driver's syntax in words, examples that fill the tag dialog, data types, and Check address). Buttons sit in the table header of a device and in the Edit and right-click menus; Browse and Auto-generate are admin only and disabled, with the driver's reason, for a driver that has no browse (S7, Modbus, ...).
 
-**Where the code is.** `engine/ui/browse.js` is a mixin of `treeView` (`window.opencapMixins.browse(ui)` returns state and methods; `app.js` merges it and hands it the few helpers it needs). It is a new file in the bundle (added to the `FILES` table of `ui.rs`); `ui_strings.rs` now reads it too (every key it uses is in `en.json`, none left over, no write wording). Every call is `GET /devices/{id}/browse` or `POST /devices/{id}/tags:generate`; nothing new in the API. Check address is the dry run of `tags:generate` with one draft tag, so it needs no `tags/validate` route (UI-07 named one; not built).
+**Where the code is.** `engine/ui/browse.js` is a mixin of `treeView` (`window.opentagMixins.browse(ui)` returns state and methods; `app.js` merges it and hands it the few helpers it needs). It is a new file in the bundle (added to the `FILES` table of `ui.rs`); `ui_strings.rs` now reads it too (every key it uses is in `en.json`, none left over, no write wording). Every call is `GET /devices/{id}/browse` or `POST /devices/{id}/tags:generate`; nothing new in the API. Check address is the dry run of `tags:generate` with one draft tag, so it needs no `tags/validate` route (UI-07 named one; not built).
 
 **Names.** A tag's name comes from where it is in the tree: `Pump` > `Speed` is `Pump.Speed`, an array element keeps its index (`Levels[2]`), `Program:` is dropped (`Main.Count`), characters a name cannot hold become `_`. The names are inputs in the review and are checked again after an edit. Duplicates are by name (D-240); a tag already reading that address is marked "in project" and left unticked by Auto-generate.
 
@@ -3223,7 +3223,7 @@ on disk (`project.json`, `node.yaml`, three `.bak`), a viewer without the button
 
 ## D-261: derived tags in the config: `derived` in project v2, load rules, `GET|POST|PUT|PATCH|DELETE /api/v1/derived[/{id}]` (openapi 1.11.0)
 
-**Decision.** A project v2 may carry `derived`, a list of `DerivedSpec` (`opencap_core::config::derived`, the shape of RFC 0006 §9.4 with the kinds of `docs/spec/derived-tags.md`): `id`, `path`, `dtype`, `unit`, `kind` (`expression`, `script`, `totalizer`), `inputs`, `expression` / `script` / `rate`+`per`+`reset`, `quality` (`propagate`, `expression`), `trigger` (`on_change`, `interval`). Unknown fields are refused (so a derived tag cannot carry a `write` grant: the model has no such field). **Load rules** (`validate_derived` with the project, `check_derived` in `finalize_project`): the id is a slug, the path is `Channel/Device/Tag`, input names are identifiers that are not words of the language, at most 64 inputs and 10 000 tags, the totalizer names its rate, its unit and optionally a reset that are inputs, a trigger period is 50 ms to a day; ids and paths are unique; **every input is a tag of the project or a derived tag; the virtual device is not a device of the project** (one writer, ADR-0005); the naming rules and the `_` rule of a project v2 apply to the virtual channel, device and tag; **a cycle** (`derived tags form a cycle: a -> b -> a`) **or a depth above 8** is a load error. The load cannot know whether an expression parses (that needs the script engine): a syntax error is found when the engine builds the tag (D-262) and by the API check.
+**Decision.** A project v2 may carry `derived`, a list of `DerivedSpec` (`opentag_core::config::derived`, the shape of RFC 0006 §9.4 with the kinds of `docs/spec/derived-tags.md`): `id`, `path`, `dtype`, `unit`, `kind` (`expression`, `script`, `totalizer`), `inputs`, `expression` / `script` / `rate`+`per`+`reset`, `quality` (`propagate`, `expression`), `trigger` (`on_change`, `interval`). Unknown fields are refused (so a derived tag cannot carry a `write` grant: the model has no such field). **Load rules** (`validate_derived` with the project, `check_derived` in `finalize_project`): the id is a slug, the path is `Channel/Device/Tag`, input names are identifiers that are not words of the language, at most 64 inputs and 10 000 tags, the totalizer names its rate, its unit and optionally a reset that are inputs, a trigger period is 50 ms to a day; ids and paths are unique; **every input is a tag of the project or a derived tag; the virtual device is not a device of the project** (one writer, ADR-0005); the naming rules and the `_` rule of a project v2 apply to the virtual channel, device and tag; **a cycle** (`derived tags form a cycle: a -> b -> a`) **or a depth above 8** is a load error. The load cannot know whether an expression parses (that needs the script engine): a syntax error is found when the engine builds the tag (D-262) and by the API check.
 
 **API.** `GET|POST /api/v1/derived`, `GET|PUT|PATCH|DELETE /api/v1/derived/{id}`: the streams rules (admin, `If-Match` 428/412, one audited atomic write of `project.json` with `.bak`, 422 with `loc` `["derived", id, ...]`, 409 on a v1 config). `PATCH` is an RFC 7386 merge patch of the stored tag; `DELETE` is refused with 409 while another derived tag uses it as an input. The write helper of the streams (`run_streams`) became `run_list(key, ...)`, so both lists share one implementation; a change to `streams` behaves as before (the existing tests pass unchanged). `schema/project.schema.json` and `api/openapi.json` (1.11.0, additive) describe it; the schema-drift test and a new set of conformance fixtures (`project_derived.json`, seven invalid ones for the cycle, the depth, the real device, the unknown input, the id, the reserved word, the totalizer) cover it.
 
@@ -3233,15 +3233,15 @@ on disk (`project.json`, `node.yaml`, three `.bak`), a viewer without the button
 
 ## D-262: derived tags in the engine: a plain-expression path, a QuickJS path with the RFC limits, a task that is the one writer of the virtual devices (RFC 0006 §9.4, §9.2; D-210)
 
-**Decision.** `opencap-streams::derived`. **Two paths for an expression, chosen by the engine:** `expr` is a small parser and evaluator for the plain subset (arithmetic, comparison, logic, `?:`, the function list of the spec, numeric inputs only); it returns `None` for anything it does not understand, and the whole expression then goes to the script engine, which is the authority on syntax errors, so a typo cannot give a wrong answer, only a slower path with a message. `js` is QuickJS (`rquickjs` 0.15, `default-features = false`) on **one dedicated OS thread** (named `opencap-script`, never a tokio worker); each script has **its own runtime and context** (heap limit and `ctx.state` per tag), and a limit error builds them again. Limits are the node's `streams.script`: wall time 50 ms through the interrupt handler, a tick budget (ticks are calls of the interrupt handler, every 10 000 VM operations, so at the defaults the wall time is what stops a loop), heap 16 MiB (`set_memory_limit`), a 256 KiB stack, 1 MiB output, 64 KiB `ctx.state`, suspension of a tag after 10 failures in a row for 60 s, at most 1000 script tags. The prelude removes `eval` and `Function` and replaces the `constructor` of functions, async functions and generators with a thrower, makes `Date` and `Math.random` deterministic (the evaluation time; a PRNG seeded from the tag id), defines the spec's functions, and deletes every global not in `ALLOWED_GLOBALS` (a test enumerates the global object against that list). **Same answer on both paths:** `tests/conformance/derived/functions.json` has 76 vectors that run on the plain path and in QuickJS and must agree, errors included.
+**Decision.** `opentag-streams::derived`. **Two paths for an expression, chosen by the engine:** `expr` is a small parser and evaluator for the plain subset (arithmetic, comparison, logic, `?:`, the function list of the spec, numeric inputs only); it returns `None` for anything it does not understand, and the whole expression then goes to the script engine, which is the authority on syntax errors, so a typo cannot give a wrong answer, only a slower path with a message. `js` is QuickJS (`rquickjs` 0.15, `default-features = false`) on **one dedicated OS thread** (named `opentag-script`, never a tokio worker); each script has **its own runtime and context** (heap limit and `ctx.state` per tag), and a limit error builds them again. Limits are the node's `streams.script`: wall time 50 ms through the interrupt handler, a tick budget (ticks are calls of the interrupt handler, every 10 000 VM operations, so at the defaults the wall time is what stops a loop), heap 16 MiB (`set_memory_limit`), a 256 KiB stack, 1 MiB output, 64 KiB `ctx.state`, suspension of a tag after 10 failures in a row for 60 s, at most 1000 script tags. The prelude removes `eval` and `Function` and replaces the `constructor` of functions, async functions and generators with a thrower, makes `Date` and `Math.random` deterministic (the evaluation time; a PRNG seeded from the tag id), defines the spec's functions, and deletes every global not in `ALLOWED_GLOBALS` (a test enumerates the global object against that list). **Same answer on both paths:** `tests/conformance/derived/functions.json` has 76 vectors that run on the plain path and in QuickJS and must agree, errors included.
 
 **The task** (`DerivedTask`) registers one layout per virtual device `Channel/Device` and is its only writer (the store's own one-writer rule makes any other writer stale). It subscribes to the store's change bus, marks the on-change tags that read a changed tag, drains what is already queued so a device batch is **one pass**, evaluates in dependency order (a chain settles in one pass, and its own writes are ignored on the bus), and writes **one batch per device**; a result equal to the last one is not written, so nothing is published for nothing. Interval tags and totalizers run on a timer. Quality is the worst input's, and a bad output keeps the last good value in the store, as a PLC tag does. A totalizer's total survives a reload (the runtime keeps the totals) and not a restart. A reload builds a new task; devices the project no longer has are unregistered.
 
-**Where consumers see it.** The runtime merges the virtual devices (driver `derived`, never polled; `opencap_core::config::derived::virtual_channels`) into the device list of the MQTT publisher, the Sparkplug node and the OPC UA server, so each publishes a derived tag as it publishes a PLC tag, with the default topic and the node's publish settings; their status is `ok` while the task runs. `GET /api/v1/devices/{id}/values`, `/status` and the live feed (so the Quick Client) answer for a virtual device. New routes: `GET /api/v1/derived/_state` and `POST /api/v1/derived/_preview`; the writes check that an expression compiles and that a name exists (a 422 with line and column).
+**Where consumers see it.** The runtime merges the virtual devices (driver `derived`, never polled; `opentag_core::config::derived::virtual_channels`) into the device list of the MQTT publisher, the Sparkplug node and the OPC UA server, so each publishes a derived tag as it publishes a PLC tag, with the default topic and the node's publish settings; their status is `ok` while the task runs. `GET /api/v1/devices/{id}/values`, `/status` and the live feed (so the Quick Client) answer for a virtual device. New routes: `GET /api/v1/derived/_state` and `POST /api/v1/derived/_preview`; the writes check that an expression compiles and that a name exists (a 422 with line and column).
 
 **Why.** QuickJS is the D-210 choice. The plain path exists because a context per tag costs 200 KiB and a call 3 µs through the thread, while `a + b` is 50 ns in Rust (the speed test below). One thread is enough for derived tags (a call is microseconds); the RFC's pool of 2 comes with stream scripts. A runtime per tag, not a context per tag in one runtime, because QuickJS's heap limit belongs to the runtime: a memory bomb in one tag would otherwise starve the others.
 
-**Measured** (debug build, this machine, `cargo test -p opencap-streams --lib derived`): 100 000 plain evaluations of `a > 0 ? (a + b) * 2 : avg(a, b)` in the unit test's 2 s allowance (a measurement in release is below). **Load run** (`tests/load_50_sim.py`, release builds, 50 simulator devices of 20 tags at 200 ms, 20 s after a 5 s warm-up, engine CPU from /proc, this machine): main (b65fde5) 1.65, 1.33, 1.48, 0.69, 1.09 s; this branch with no derived tags 1.61, 1.82, 1.47, 0.85, 0.68 s; this branch with 500 derived tags (each `a * 2 + b` on two tags of a device) 1.48 and 0.96 s; RSS 32 MiB, 33 MiB and 36 MiB. The run-to-run spread (0.7 to 1.8 s) is larger than any difference, so the claim is only that no slowdown is measurable; 500 derived tags add about 4 MiB. A tighter measurement needs a quiet machine and many more runs. **Not done:** the thread pool of 2, persisted totalizers and `ctx.state`, time-window aggregates, system tags as inputs, derived tags as OPC UA structured data, the status of a virtual device other than `ok`, `ctx.log` to the engine log.
+**Measured** (debug build, this machine, `cargo test -p opentag-streams --lib derived`): 100 000 plain evaluations of `a > 0 ? (a + b) * 2 : avg(a, b)` in the unit test's 2 s allowance (a measurement in release is below). **Load run** (`tests/load_50_sim.py`, release builds, 50 simulator devices of 20 tags at 200 ms, 20 s after a 5 s warm-up, engine CPU from /proc, this machine): main (b65fde5) 1.65, 1.33, 1.48, 0.69, 1.09 s; this branch with no derived tags 1.61, 1.82, 1.47, 0.85, 0.68 s; this branch with 500 derived tags (each `a * 2 + b` on two tags of a device) 1.48 and 0.96 s; RSS 32 MiB, 33 MiB and 36 MiB. The run-to-run spread (0.7 to 1.8 s) is larger than any difference, so the claim is only that no slowdown is measurable; 500 derived tags add about 4 MiB. A tighter measurement needs a quiet machine and many more runs. **Not done:** the thread pool of 2, persisted totalizers and `ctx.state`, time-window aggregates, system tags as inputs, derived tags as OPC UA structured data, the status of a virtual device other than `ok`, `ctx.log` to the engine log.
 
 ## D-263: the Derived Tags branch of the Configuration window: table, tag dialog, expression editor, input picker, live preview, error list (UI)
 
@@ -3279,12 +3279,12 @@ on disk (`project.json`, `node.yaml`, three `.bak`), a viewer without the button
 
 **Writes only, and only what changes.** Nothing here runs at load. A configuration that already holds such a value (hand-edited, or imported from KEPServerEX) starts as before, and an update is judged only on the fields it sets or changes (the port again when the driver changes), so an old value never blocks an unrelated edit, and it can be repaired. Refusing at load would turn an upgrade into a node that does not start; the frozen schemas are unchanged for the same reason.
 
-**Where.** `opencap_core::config::device_limits` (pure) and a `DeviceCheck` hook of `ConfigWriter` that the engine fills with its driver factory (`EngineView::check_device_config`), as the tag check is. The wizard's own checks follow the same bounds and leave "can this driver use port 0" to the engine, whose answer opens the Communications page; the Edit device dialog shows the same answers at its fields. This closes the gap recorded in D-242.
+**Where.** `opentag_core::config::device_limits` (pure) and a `DeviceCheck` hook of `ConfigWriter` that the engine fills with its driver factory (`EngineView::check_device_config`), as the tag check is. The wizard's own checks follow the same bounds and leave "can this driver use port 0" to the engine, whose answer opens the Communications page; the Edit device dialog shows the same answers at its fields. This closes the gap recorded in D-242.
 
 **Not done.** No load warning for a value that is already in a file; no upper bounds on rates, timeouts or retries; the KEPServerEX and CSV imports are not judged by these rules.
-## D-280: alarms: the spec, one state machine per condition, in a new crate `opencap-alarms` (ALM, step 1)
+## D-280: alarms: the spec, one state machine per condition, in a new crate `opentag-alarms` (ALM, step 1)
 
-**Decision.** `docs/spec/alarms.md` defines the alarm model; the definitions are `opencap-core::config::alarms` and the pure state machine and evaluation are the new crate `engine/north/alarms` (the pattern of `north/streams`: one crate per north feature, tied to no driver; `tests/no_write_path.rs` walks its dependency tree). Nothing is wired into the engine yet.
+**Decision.** `docs/spec/alarms.md` defines the alarm model; the definitions are `opentag-core::config::alarms` and the pure state machine and evaluation are the new crate `engine/north/alarms` (the pattern of `north/streams`: one crate per north feature, tied to no driver; `tests/no_write_path.rs` walks its dependency tree). Nothing is wired into the engine yet.
 
 **Choices the roadmap left open.**
 - **Each limit is its own condition** (`<id>:hi`, `<id>:hihi`, ...), so above HIHI both are active and each is acknowledged by itself (ISA-18.2 style separate alarms), rather than one condition with a moving sub-condition (OPC AE).
@@ -3311,17 +3311,17 @@ on disk (`project.json`, `node.yaml`, three `.bak`), a viewer without the button
 
 ## D-282: the alarm task, its MQTT messages, and alarms in the event log (ALM, step 3)
 
-**Decision.** `opencap-alarms::engine` is a north plugin (agent `alarms`) that feeds the alarm service from the tag store's change bus and a timer, and publishes through the MQTT link (so every message waits in the link's outbox while the broker is away): the retained `<prefix>/<channel>/<device>/alarms/state` and one `.../alarms/event` per history row, both in the SubDevice payload's envelope (`docs/spec/alarms.md` section 9). Sparkplug and the OPC UA server are unchanged; OPC AE stays deferred (IF-05).
+**Decision.** `opentag-alarms::engine` is a north plugin (agent `alarms`) that feeds the alarm service from the tag store's change bus and a timer, and publishes through the MQTT link (so every message waits in the link's outbox while the broker is away): the retained `<prefix>/<channel>/<device>/alarms/state` and one `.../alarms/event` per history row, both in the SubDevice payload's envelope (`docs/spec/alarms.md` section 9). Sparkplug and the OPC UA server are unchanged; OPC AE stays deferred (IF-05).
 
 **Choices.**
 - **The task is restarted with every reload** and **stopped before the channels restart**, so a stopping worker can raise nothing; the service (and with it the monitors of unchanged definitions, their pending delays and rate histories) lives on.
 - **Delivery** is at least once and in order: a history row is marked sent only after the message is in the outbox; a refusal is retried at the next change or after 5 s. The state message is sent when the device's list changes, at start and after a reload.
 - **The event log.** Found by the end-to-end test: `alarm.activated` is a warning, and the log's flood control (LOG-R7) wrote only the first of them a minute, because the lines carried no `device`. An alarm is a state change: `alarm.activated` is exempt like `device.offline`, has its own reason code `alarm`, and names its device; the alarm's severity is `alarm_severity` (the log's `severity` is the level).
 
-**Tested.** Task tests over a real tag store with a recording sink (delays finished by the timer, bad quality, a refusing outbox, a restarted task). End to end (`opencap-engine/tests/alarms_e2e.rs`): a real `opencap-engine run` on simulator values that cross limits, a rate alarm and an alarm on a derived tag; the API, the event log and the messages in the outbox; an operator's acknowledgement and its audit line; **the process killed** and started again with the same state, occurrence, times and acknowledgement; a definition deleted and reloaded. Not tested: a real MQTT broker (the outbox is read; the link itself has its own tests) and a real PLC.
-## D-300: BACnet/IP: no crate to adopt; our own codec crate `opencap-bacnet` (ADR-0016 accepted; ADR-0018 order)
+**Tested.** Task tests over a real tag store with a recording sink (delays finished by the timer, bad quality, a refusing outbox, a restarted task). End to end (`opentag-engine/tests/alarms_e2e.rs`): a real `opentag-engine run` on simulator values that cross limits, a rate alarm and an alarm on a derived tag; the API, the event log and the messages in the outbox; an operator's acknowledgement and its audit line; **the process killed** and started again with the same state, occurrence, times and acknowledgement; a definition deleted and reloaded. Not tested: a real MQTT broker (the outbox is read; the link itself has its own tests) and a real PLC.
+## D-300: BACnet/IP: no crate to adopt; our own codec crate `opentag-bacnet` (ADR-0016 accepted; ADR-0018 order)
 
-**Decision.** Re-checked the crates of ADR-0016 on 2026-12-03 (crates.io, GitHub, `cargo deny` with `engine/deny.toml` on a scratch project each). **rusty-bacnet** 0.15.0 (MIT, passes): the most complete, but it needs Rust 1.95 where the engine declares 1.85, it is pre-1.0 with a new minor every week or two, and one author wrote almost all of it. **rustbac** 0.4.1 (MIT OR Apache-2.0, passes, MSRV 1.85): no commit since 2026-05-12 and one author, so it is not maintained; its client also carries every write and device-control service. **bacnet-rs** 0.3.2 (passes): MSRV 1.88, "not yet production-ready", segmentation not implemented. bacnet-stack stays out (copyleft terms, no client segmentation; and it would be C in the process). **No C/C++ library is bound and no Rust crate is adopted**: the read subset is ours, as `engine/crates/opencap-bacnet` (no I/O, no dependency; tags, BVLC, NPDU, APDU, Who-Is/I-Am, ReadProperty, ReadPropertyMultiple, SubscribeCOV, COV notifications, segment reassembly) under a driver crate. The engineering-unit numbers and names were taken from rusty-bacnet's `bacnet-types` 0.15.0 (MIT); the property, object-type and enumeration numbers were checked against it.
+**Decision.** Re-checked the crates of ADR-0016 on 2026-12-03 (crates.io, GitHub, `cargo deny` with `engine/deny.toml` on a scratch project each). **rusty-bacnet** 0.15.0 (MIT, passes): the most complete, but it needs Rust 1.95 where the engine declares 1.85, it is pre-1.0 with a new minor every week or two, and one author wrote almost all of it. **rustbac** 0.4.1 (MIT OR Apache-2.0, passes, MSRV 1.85): no commit since 2026-05-12 and one author, so it is not maintained; its client also carries every write and device-control service. **bacnet-rs** 0.3.2 (passes): MSRV 1.88, "not yet production-ready", segmentation not implemented. bacnet-stack stays out (copyleft terms, no client segmentation; and it would be C in the process). **No C/C++ library is bound and no Rust crate is adopted**: the read subset is ours, as `engine/crates/opentag-bacnet` (no I/O, no dependency; tags, BVLC, NPDU, APDU, Who-Is/I-Am, ReadProperty, ReadPropertyMultiple, SubscribeCOV, COV notifications, segment reassembly) under a driver crate. The engineering-unit numbers and names were taken from rusty-bacnet's `bacnet-types` 0.15.0 (MIT); the property, object-type and enumeration numbers were checked against it.
 
 **Read-only by construction.** `service::Request` has three variants (ReadProperty, ReadPropertyMultiple, SubscribeCOV); there is no encoder for any other confirmed service, and `guard::check_read_only` checks every datagram before it is sent (every other confirmed and unconfirmed service, segmented requests, network messages and the BBMD table writes are refused, by test).
 
@@ -3331,7 +3331,7 @@ on disk (`project.json`, `node.yaml`, three `.bak`), a viewer without the button
 
 ## D-301: BACnet test peers are Rust in CI; bacpypes3 gave the golden frames and is not a CI tool (ADR-0016 §5 amended)
 
-**Decision.** ADR-0016 named a bacpypes3 simulator. Since then ADR-0018 forbids new Python simulators and D-159 removed the Python test harness (and the spike's scripts), so: (1) the simulator is Rust, `opencap_testkit::bacnet`; (2) the **second, independent peer in CI is rusty-bacnet's server** (MIT), built in a workspace of its own (`engine/peers/bacnet`) with its own lock file and licence check, so its Rust 1.95 and its dependencies touch neither the engine's MSRV nor its tree; (3) **bacpypes3 0.1.0** (declared MIT, accepted by the lead for test use) was run once on a developer machine, and what its client and device put on the wire is committed as `tests/conformance/bacnet_ip/frames/` (6 requests, 13 replies, one 8-segment reply), so the codec is not only tested against itself. The capture scripts are not committed.
+**Decision.** ADR-0016 named a bacpypes3 simulator. Since then ADR-0018 forbids new Python simulators and D-159 removed the Python test harness (and the spike's scripts), so: (1) the simulator is Rust, `opentag_testkit::bacnet`; (2) the **second, independent peer in CI is rusty-bacnet's server** (MIT), built in a workspace of its own (`engine/peers/bacnet`) with its own lock file and licence check, so its Rust 1.95 and its dependencies touch neither the engine's MSRV nor its tree; (3) **bacpypes3 0.1.0** (declared MIT, accepted by the lead for test use) was run once on a developer machine, and what its client and device put on the wire is committed as `tests/conformance/bacnet_ip/frames/` (6 requests, 13 replies, one 8-segment reply), so the codec is not only tested against itself. The capture scripts are not committed.
 
 **Why.** A Python peer would bring back a Python toolchain in CI for one protocol. Vectors from bacpypes3 keep its independence without running it.
 
@@ -3339,7 +3339,7 @@ on disk (`project.json`, `node.yaml`, three `.bak`), a viewer without the button
 
 ## D-320: DNP3: no library is good enough, so a native codec and master (OSS-first check repeated; ADR-0015 accepted)
 
-**Expected** (ADR-0018 §3): an existing open-source Rust crate if one is usable, else a C/C++ library through FFI, else our own driver with the reason here. **Done:** `engine/crates/opencap-dnp3` (codec, no I/O, no third-party dependency) and `engine/drivers/dnp3` (master). The outstation north plugin of ADR-0015 is a later step.
+**Expected** (ADR-0018 §3): an existing open-source Rust crate if one is usable, else a C/C++ library through FFI, else our own driver with the reason here. **Done:** `engine/crates/opentag-dnp3` (codec, no I/O, no third-party dependency) and `engine/drivers/dnp3` (master). The outstation north plugin of ADR-0015 is a later step.
 
 **Checked again on 2026-12-03** (crates.io metadata and, for the newest, the published sources):
 - `opendnp3` / `opendnp3-tokio` 0.1.1 (levyks/opendnp3-rs, MIT OR Apache-2.0), new since the spike: a from-scratch Rust rewrite of the C++ library with master and outstation and a large ported unit-test suite. Not adopted: published 2026-11-27, one release, 17 and 4 downloads, one author, self-described as written by coding agents, no licence file in the published crate, and no field use. ADR-0018 asks for a maintained library with real mileage and ADR-0015 "Revisit when" for Subset Level 2 conformance and an active maintainer team. It also offers controls and time synchronisation and by default writes to clear the restart indication (`ignore_restart_iin: false`). It was read, not run: the rejection is on maturity, not on a measured fault.
@@ -3357,7 +3357,7 @@ on disk (`project.json`, `node.yaml`, three `.bak`), a viewer without the button
 **Expected** (ADR-0015 §4): yadnp3 and dnp3py installed by the Python `dev` extra, and a Python simulator around dnp3py. ADR-0018 §1 has since ended new Python code, and the `dev` extra is gone.
 
 **Done instead:**
-- a simulated outstation in Rust, `opencap-testkit/src/dnp3.rs`, with its own CRC, framing and object encoders (it shares nothing with the codec) and the fault switches;
+- a simulated outstation in Rust, `opentag-testkit/src/dnp3.rs`, with its own CRC, framing and object encoders (it shares nothing with the codec) and the fault switches;
 - **opendnp3 3.1.2**, the reference C++ stack, as an independent peer: `engine/drivers/dnp3/tests/opendnp3_peer/` holds a small outstation (`peer.cpp`) and `build.sh`, which fetches opendnp3 at commit `26b4c01e` and asio 1.16.0, ser4cpp and exe4cpp at the versions opendnp3 pins, checks their SHA-256 and compiles with `g++` (no cmake, no TLS). Apache-2.0, BSD-3-Clause and BSL-1.0; test only, never vendored, linked into or shipped with OpenTag. CI job "dnp3 against opendnp3". The tests are `#[ignore]`d in a plain `cargo test` and fail, rather than pass, when run without the peer;
 - decode vectors captured from that peer (`tests/conformance/dnp3/decode/`), the expected points derived from the values it was given.
 
@@ -3367,7 +3367,7 @@ on disk (`project.json`, `node.yaml`, three `.bak`), a viewer without the button
 
 ## D-322: DNP3 is read-only by construction; unsolicited reporting is opt-in; no time synchronisation, restart bit never cleared (ADR-0008; spike §6 Q1, Q2)
 
-**Decision.** `opencap_dnp3::app::Request` is the only way to build an application fragment and has three variants: READ (0x01), CONFIRM (0x00) and ENABLE_UNSOLICITED (0x14). The link layer sends only unconfirmed user data, ACK, LINK_STATUS and NOT_SUPPORTED. WRITE, SELECT, OPERATE, DIRECT_OPERATE, FREEZE, restarts, ASSIGN_CLASS and file functions cannot be expressed. Both peers count anything else; the tests assert zero (opendnp3: on the wire through a decoding relay and by its command and write handlers).
+**Decision.** `opentag_dnp3::app::Request` is the only way to build an application fragment and has three variants: READ (0x01), CONFIRM (0x00) and ENABLE_UNSOLICITED (0x14). The link layer sends only unconfirmed user data, ACK, LINK_STATUS and NOT_SUPPORTED. WRITE, SELECT, OPERATE, DIRECT_OPERATE, FREEZE, restarts, ASSIGN_CLASS and file functions cannot be expressed. Both peers count anything else; the tests assert zero (opendnp3: on the wire through a decoding relay and by its command and write handlers).
 - **Q1** (ENABLE_UNSOLICITED): sent only with `unsolicited: true` (default false), as the task for this driver asks. It changes what the outstation reports by itself, never a process value. DISABLE_UNSOLICITED is never sent. Unsolicited responses that arrive anyway are confirmed, or the outstation would repeat them.
 - **Time synchronisation** is not "off by default" but absent: it is a WRITE to the device. IIN1.4 NEED_TIME is logged once.
 - **Q2** (IIN1.7 DEVICE_RESTART): never cleared (a WRITE). When the bit comes on, and on every connect, an integrity poll is made; a bit that stays set calls for nothing more.
@@ -3401,11 +3401,11 @@ on disk (`project.json`, `node.yaml`, three `.bak`), a viewer without the button
 
 ## D-284: the data logger: node destinations, log groups, an outbox per destination, tokio-postgres (DL, step 5)
 
-**Decision.** `engine/north/datalogger` (`opencap-datalogger`, no driver crate, a test walks its tree) with `docs/spec/data-logger.md`. `project.json` has `log_groups`; `node.yaml` has `logger: {outbox_dir, outbox_max_bytes, destinations}`. Destinations (CSV directory, SQLite file, PostgreSQL server) are **node settings**, so a project edited through the API cannot send data to an address or a file of its own choosing (the rule of the streams' `connections`). Credentials are names of environment variables; there is no field for a value.
+**Decision.** `engine/north/datalogger` (`opentag-datalogger`, no driver crate, a test walks its tree) with `docs/spec/data-logger.md`. `project.json` has `log_groups`; `node.yaml` has `logger: {outbox_dir, outbox_max_bytes, destinations}`. Destinations (CSV directory, SQLite file, PostgreSQL server) are **node settings**, so a project edited through the API cannot send data to an address or a file of its own choosing (the rule of the streams' `connections`). Credentials are names of environment variables; there is no field for a value.
 
 **The PostgreSQL crate (open source first).** `tokio-postgres` 0.7 (MIT OR Apache-2.0, https://github.com/rust-postgres/rust-postgres/blob/tokio-postgres-v0.7.18/LICENSE-MIT) with `tokio-postgres-rustls` 0.14 (MIT, https://github.com/jbg/tokio-postgres-rustls) and `rustls-native-certs` 0.8 (Apache-2.0 OR ISC OR MIT). Chosen over `sqlx` (MIT OR Apache-2.0): sqlx 0.9 needs Rust 1.94 while the workspace declares 1.85, brings a compile-time-checked layer and its own SQLite binding beside the `rusqlite` we already have, and the logger needs only transactions and parameterised inserts. TLS is rustls with ring, as everywhere else; certificates are always verified.
 
-**Store and forward.** One outbox per destination, the MQTT outbox's SQLite store (D-016) opened without the `saf_*` metrics (`StoreAndForward::open_unmetered`). **Exactly once** instead of at least once: each database keeps the last outbox row per writer in `opencap_logger_state`, updated in the transaction that inserts the rows; CSV keeps it in a state file written after the data is flushed and cuts a file back to it after a crash. The writer's name is random and kept inside the outbox file, so a new outbox is never mistaken for an old one. A firing the database refuses for its content (SQLSTATE 22, 23) goes to `<destination>.rejected.jsonl`; anything else waits.
+**Store and forward.** One outbox per destination, the MQTT outbox's SQLite store (D-016) opened without the `saf_*` metrics (`StoreAndForward::open_unmetered`). **Exactly once** instead of at least once: each database keeps the last outbox row per writer in `opentag_logger_state`, updated in the transaction that inserts the rows; CSV keeps it in a state file written after the data is flushed and cuts a file back to it after a crash. The writer's name is random and kept inside the outbox file, so a new outbox is never mistaken for an old one. A firing the database refuses for its content (SQLSTATE 22, 23) goes to `<destination>.rejected.jsonl`; anything else waits.
 
 **Other choices.** Every value is sent to PostgreSQL as text and cast in the statement, so a firing is self-contained JSON in the outbox and carries its table and columns (a configuration change never alters queued rows). A CSV file that the writer does not know is renamed aside, never cut or overwritten. The logger is stopped before the channels restart at a reload, so a stopping worker logs nothing.
 
@@ -3423,7 +3423,7 @@ on disk (`project.json`, `node.yaml`, three `.bak`), a viewer without the button
 **Consequence.** SubDevice JSON `DateTime` (the newest `source_ts` among good tags, D-017) can be older than the publish time for an OPC UA device whose values do not change.
 ## D-302: the `bacnet_ip` driver: addresses, connecting, reading, quality (ADR-0016)
 
-**Decision.** `engine/drivers/bacnet_ip` over `opencap-bacnet`. **Addresses:** KEPServerEX's `AnalogValue.100.PresentValue[ [n]] [COV]` is read unchanged; the short form `AI:1`, `AV:3.PV` is what OpenTag writes; numbers (`2.100.85`, `300:7.512`) reach proprietary types and properties; no property means the present value; `PRIORITY` and `RELINQUISH` are refused as write modifiers (vectors `bacnet_ip/addresses`). **Connecting** sends a unicast Who-Is and waits at most a second for the I-Am; without one (a device that broadcasts its I-Am to port 47808, or ignores unicast Who-Is) it reads the Device object, with instance 4194303 ("yourself") when none is configured. `discover` sends Who-Is to a broadcast address (or through the BBMD) and takes the address from the I-Am; without a BBMD it binds the device's port, because that I-Am comes back as a broadcast. A router is `network` plus `mac`, or `network` plus `device_instance` (the MAC is learned). `bbmd` registers as a foreign device and renews at half the time-to-live; a refusal is a failed connect. **Reading:** the planner puts the properties of objects into one ReadPropertyMultiple up to `max_per_request` and an estimate of both APDU sizes (a present value with the object's StatusFlags); at run time the same split uses the device's APDU limit. An abort or reject "too long" halves the request, down to one property (`bad_decode` if even that does not fit); a rejected ReadPropertyMultiple switches the device to ReadProperty; an Error for a whole request is resolved property by property. Segmented ComplexACKs are reassembled (window 16, at most 4 MiB), with one negative SegmentACK after a silence. **Quality** (vectors `bacnet_ip/quality`, spike §5): reliability communication-failure `bad_comm`, configuration-error `bad_config`, other reliability or FAULT `bad_decode`, OUT_OF_SERVICE `stale`, alarm and override `good`; Reliability is read only for faulted objects unless `read_reliability`. A property error is `bad_config`, a passing one (device-busy, operational-problem, resources) `bad_comm`; only that tag. `source_ts` is the arrival time. **Sockets:** a device has its own ephemeral port; devices that name one `local_port` share a socket, and replies are matched by source address, network address and invoke id. **Read-only:** every datagram passes the codec's guard; the end-to-end test shows the simulator saw no other service.
+**Decision.** `engine/drivers/bacnet_ip` over `opentag-bacnet`. **Addresses:** KEPServerEX's `AnalogValue.100.PresentValue[ [n]] [COV]` is read unchanged; the short form `AI:1`, `AV:3.PV` is what OpenTag writes; numbers (`2.100.85`, `300:7.512`) reach proprietary types and properties; no property means the present value; `PRIORITY` and `RELINQUISH` are refused as write modifiers (vectors `bacnet_ip/addresses`). **Connecting** sends a unicast Who-Is and waits at most a second for the I-Am; without one (a device that broadcasts its I-Am to port 47808, or ignores unicast Who-Is) it reads the Device object, with instance 4194303 ("yourself") when none is configured. `discover` sends Who-Is to a broadcast address (or through the BBMD) and takes the address from the I-Am; without a BBMD it binds the device's port, because that I-Am comes back as a broadcast. A router is `network` plus `mac`, or `network` plus `device_instance` (the MAC is learned). `bbmd` registers as a foreign device and renews at half the time-to-live; a refusal is a failed connect. **Reading:** the planner puts the properties of objects into one ReadPropertyMultiple up to `max_per_request` and an estimate of both APDU sizes (a present value with the object's StatusFlags); at run time the same split uses the device's APDU limit. An abort or reject "too long" halves the request, down to one property (`bad_decode` if even that does not fit); a rejected ReadPropertyMultiple switches the device to ReadProperty; an Error for a whole request is resolved property by property. Segmented ComplexACKs are reassembled (window 16, at most 4 MiB), with one negative SegmentACK after a silence. **Quality** (vectors `bacnet_ip/quality`, spike §5): reliability communication-failure `bad_comm`, configuration-error `bad_config`, other reliability or FAULT `bad_decode`, OUT_OF_SERVICE `stale`, alarm and override `good`; Reliability is read only for faulted objects unless `read_reliability`. A property error is `bad_config`, a passing one (device-busy, operational-problem, resources) `bad_comm`; only that tag. `source_ts` is the arrival time. **Sockets:** a device has its own ephemeral port; devices that name one `local_port` share a socket, and replies are matched by source address, network address and invoke id. **Read-only:** every datagram passes the codec's guard; the end-to-end test shows the simulator saw no other service.
 
 **Why.** It follows the spike's prototype and ADR-0016. Falling back from Who-Is to a read means a device configured by IP address works on networks where broadcast does not.
 
@@ -3437,7 +3437,7 @@ on disk (`project.json`, `node.yaml`, three `.bak`), a viewer without the button
 
 **Why.** The wire benefit of COV (no polling of quiet objects) is there today with a small, contained change; the latency is the scan rate, which is what a poller promises anyway. A core push path is a design of its own (it changes demotion, staleness and counting) and should be shared with OPC UA subscriptions.
 
-**Not done.** Changes are not published sooner than the next scan. A subscribe path in `opencap-core` (BACnet COV and OPC UA monitored items) is a follow-up.
+**Not done.** Changes are not published sooner than the next scan. A subscribe path in `opentag-core` (BACnet COV and OPC UA monitored items) is a follow-up.
 
 ## D-304: BACnet browse and import: object names and units are the tag metadata
 
@@ -3449,11 +3449,11 @@ on disk (`project.json`, `node.yaml`, three `.bak`), a viewer without the button
 
 ## D-285: the logger API: groups, destinations, status, backlog (DL-07)
 
-**Decision.** `/api/v1/logger/` with `status`, `destinations`, `destinations/{name}/backlog` and `groups` (list, create, replace, delete), in `opencap-api::logger_api`; the group edits are `opencap-core::config::logger_edit`, a copy in shape of `alarm_edit` (`ConfigWriter::run_list`: `If-Match`, the whole directory loaded with the new `project.json`, an atomic write with `.bak`, an audit entry). Contract in `api/openapi.json` (`LogGroup` and `LogTrigger` are the definitions of `schema/project.schema.json`); the section is `docs/spec/data-logger.md` section 8.
+**Decision.** `/api/v1/logger/` with `status`, `destinations`, `destinations/{name}/backlog` and `groups` (list, create, replace, delete), in `opentag-api::logger_api`; the group edits are `opentag-core::config::logger_edit`, a copy in shape of `alarm_edit` (`ConfigWriter::run_list`: `If-Match`, the whole directory loaded with the new `project.json`, an atomic write with `.bak`, an audit entry). Contract in `api/openapi.json` (`LogGroup` and `LogTrigger` are the definitions of `schema/project.schema.json`); the section is `docs/spec/data-logger.md` section 8.
 
-**Choices.** **Destinations are read only.** They are node settings (D-284) so that a project, which an admin can edit through this API, cannot send data anywhere new; there is therefore no destination write route, and the read shows `host:port/database` or a path, never a user, a password or an environment variable name. The engine stays behind `EngineView` (`logger_status`, `logger_backlog`, returning JSON like `derived_state`), so `opencap-api` does not depend on the logger crate or on a database driver. Status and backlog describe the **running** logger, built at the last reload; the group list describes the **file**; the UI shows both and says when they differ. The backlog is read from the outbox (`peek`, oldest first, in the order the rows will be written) and from the tail of `<destination>.rejected.jsonl`; it carries the group, table, row count and time of each firing, never the values. Deleting a group leaves what it queued in the outbox. Viewer tokens read everything; changes need admin like the other config lists. Audit actions are `logger.group.create`, `.update`, `.delete`.
+**Choices.** **Destinations are read only.** They are node settings (D-284) so that a project, which an admin can edit through this API, cannot send data anywhere new; there is therefore no destination write route, and the read shows `host:port/database` or a path, never a user, a password or an environment variable name. The engine stays behind `EngineView` (`logger_status`, `logger_backlog`, returning JSON like `derived_state`), so `opentag-api` does not depend on the logger crate or on a database driver. Status and backlog describe the **running** logger, built at the last reload; the group list describes the **file**; the UI shows both and says when they differ. The backlog is read from the outbox (`peek`, oldest first, in the order the rows will be written) and from the tail of `<destination>.rejected.jsonl`; it carries the group, table, row count and time of each firing, never the values. Deleting a group leaves what it queued in the outbox. Viewer tokens read everything; changes need admin like the other config lists. Audit actions are `logger.group.create`, `.update`, `.delete`.
 
-**Tested.** `opencap-api/tests/logger.rs` over HTTP with a fake engine (roles, `If-Match` 428 and 412, the 422 locations, unknown fields, 409 and 404, audit actions, a v1 config, no secret in a destination, status and backlog limits) and `opencap-engine/tests/logger_api_e2e.rs` against a real `opencap-engine run`: groups created through the API, a reload, a SQLite and a CSV destination that write (the CSV file is read back), a destination that cannot be opened whose firings queue and are listed oldest first, a group deleted by the API; the drift test of `api/openapi.json`. Not tested: the backlog of a PostgreSQL destination over HTTP (the destination code is the same; `logger_pg_e2e` covers its writing).
+**Tested.** `opentag-api/tests/logger.rs` over HTTP with a fake engine (roles, `If-Match` 428 and 412, the 422 locations, unknown fields, 409 and 404, audit actions, a v1 config, no secret in a destination, status and backlog limits) and `opentag-engine/tests/logger_api_e2e.rs` against a real `opentag-engine run`: groups created through the API, a reload, a SQLite and a CSV destination that write (the CSV file is read back), a destination that cannot be opened whose firings queue and are listed oldest first, a group deleted by the API; the drift test of `api/openapi.json`. Not tested: the backlog of a PostgreSQL destination over HTTP (the destination code is the same; `logger_pg_e2e` covers its writing).
 
 ## D-286: the DataLogger page (DL-08)
 
@@ -3475,7 +3475,7 @@ The banner "Configuration editing is off" is hidden on the pages that edit throu
 
 ## D-360: the `snmp` driver: adopt `snmp2` (ADR-0019); the OSS-first check
 
-**Decision.** `engine/drivers/snmp` (`opencap-driver-snmp`) reads SNMP v1, v2c and v3 on the `snmp2` crate 0.5.3 (MIT OR Apache-2.0; `tokio`, `crypto-rust`, `heap_buffers`; no OpenSSL). The order of ADR-0018 was followed: `csnmp` 1.6 (CC0) has no SNMPv3 and was not adopted; no C library was considered because a Rust crate works. `cargo deny check licenses bans sources advisories` passes with the engine's `deny.toml`. Registered like the other drivers: `KNOWN_DRIVERS`, `NEEDS_PORT`, the catalogue, both schemas, `api/openapi.json` (1.15.0), the UI driver list and default port 161, the `driver-snmp` feature (default).
+**Decision.** `engine/drivers/snmp` (`opentag-driver-snmp`) reads SNMP v1, v2c and v3 on the `snmp2` crate 0.5.3 (MIT OR Apache-2.0; `tokio`, `crypto-rust`, `heap_buffers`; no OpenSSL). The order of ADR-0018 was followed: `csnmp` 1.6 (CC0) has no SNMPv3 and was not adopted; no C library was considered because a Rust crate works. `cargo deny check licenses bans sources advisories` passes with the engine's `deny.toml`. Registered like the other drivers: `KNOWN_DRIVERS`, `NEEDS_PORT`, the catalogue, both schemas, `api/openapi.json` (1.15.0), the UI driver list and default port 161, the `driver-snmp` feature (default).
 
 **Why.** Network gear and meters are reached through SNMP, and sites that forbid community strings need v3. One crate covers both.
 
@@ -3489,7 +3489,7 @@ The banner "Configuration editing is off" is hidden on the pages that edit throu
 
 ## D-362: SNMP tests: the testkit agent and net-snmp `snmpd` as the independent peer
 
-**Decision.** `opencap-testkit` gets an SNMP agent (`SnmpSim`: v1 and v2c, GET, GETNEXT and GETBULK, tooBig, drops and delays, counters of what arrived; a SET is answered notWritable and counted) and an example `snmp_sim` for the UI tests. `tests/snmpd_peer.rs` starts net-snmp's `snmpd` with a temporary configuration and a `pass` script serving an enterprise subtree, and reads it over v1, v2c and v3 (noAuthNoPriv, authNoPriv with SHA and MD5, authPriv with AES and DES), with wrong credentials, a walk compared with `snmpwalk`, and browse. The CI workflow `snmp-peer.yml` installs `snmpd` and `snmp` from apt and sets `OPENCAP_REQUIRE_SNMPD=1`; elsewhere the peer tests print a message and skip. Ten replies captured from `snmpd` are the `snmp/frames` vectors, and the testkit's encoder is checked against one byte for byte.
+**Decision.** `opentag-testkit` gets an SNMP agent (`SnmpSim`: v1 and v2c, GET, GETNEXT and GETBULK, tooBig, drops and delays, counters of what arrived; a SET is answered notWritable and counted) and an example `snmp_sim` for the UI tests. `tests/snmpd_peer.rs` starts net-snmp's `snmpd` with a temporary configuration and a `pass` script serving an enterprise subtree, and reads it over v1, v2c and v3 (noAuthNoPriv, authNoPriv with SHA and MD5, authPriv with AES and DES), with wrong credentials, a walk compared with `snmpwalk`, and browse. The CI workflow `snmp-peer.yml` installs `snmpd` and `snmp` from apt and sets `OPENTAG_REQUIRE_SNMPD=1`; elsewhere the peer tests print a message and skip. Ten replies captured from `snmpd` are the `snmp/frames` vectors, and the testkit's encoder is checked against one byte for byte.
 
 **Not verified.** AES-192/256 key extension and SHA-2 authentication (the distribution's `snmpd` lacks them), a real device.
 
@@ -3513,17 +3513,17 @@ The banner "Configuration editing is off" is hidden on the pages that edit throu
 
 ## D-340: the `iec104` driver: a native codec and controlling station; lib60870 only as a CI peer (ADR-0017 accepted); the OSS-first check
 
-**Decision.** `engine/crates/opencap-iec104` (codec, no I/O: APCI, ASDU, CP24/CP56, the closed `Request` type) and `engine/drivers/iec104` (`opencap-driver-iec104`) implement the client subset of IEC 60870-5-104 natively (ADR-0017, ADR-0018 order: the permissive Rust crates of the spike are pre-1.0 and one-author, lib60870-C is GPL-3.0 and ADR-0007 keeps copyleft out of the engine). The driver is a controlling station: STARTDT/STOPDT/TESTFR, general and counter interrogation, spontaneous, periodic and background values, 25 monitor types with and without CP24/CP56 times, k/w and t0 to t3, several common addresses, reconnect, browse. **Owner decision (2026-12-04):** lib60870-C may be a CI test peer, as a separate process built from source and never linked, vendored, copied or shipped; no GPL crate is in `Cargo.toml`, so `cargo deny` stays clean; `NOTICE` and `oss-reuse.md` say so (D-348).
+**Decision.** `engine/crates/opentag-iec104` (codec, no I/O: APCI, ASDU, CP24/CP56, the closed `Request` type) and `engine/drivers/iec104` (`opentag-driver-iec104`) implement the client subset of IEC 60870-5-104 natively (ADR-0017, ADR-0018 order: the permissive Rust crates of the spike are pre-1.0 and one-author, lib60870-C is GPL-3.0 and ADR-0007 keeps copyleft out of the engine). The driver is a controlling station: STARTDT/STOPDT/TESTFR, general and counter interrogation, spontaneous, periodic and background values, 25 monitor types with and without CP24/CP56 times, k/w and t0 to t3, several common addresses, reconnect, browse. **Owner decision (2026-12-04):** lib60870-C may be a CI test peer, as a separate process built from source and never linked, vendored, copied or shipped; no GPL crate is in `Cargo.toml`, so `cargo deny` stays clean; `NOTICE` and `oss-reuse.md` say so (D-348).
 
 **Why.** A client needs a few frame types; the standard's remaining surface (commands, parameters, files) is where a station gets changed. Owning a small codec that two independent peers check is cheaper than trusting a young dependency.
 
 ## D-341: IEC 104 is read-only by construction
 
-**Decision.** `opencap_iec104::request::Request` is `GeneralInterrogation` (C_IC_NA_1, 100), `CounterInterrogation` (C_CI_NA_1, 101; FRZ is always 0, so it never freezes or resets a counter) and `Read` (C_RD_NA_1, 102); `SENDABLE_TYPE_IDS` is `[100, 101, 102]` and there is no constructor for another type. Layers of test: the codec's `tests/read_only.rs` (every request the encoder can make, the enum, the type ids, the source scan with comments and strings blanked), the driver's `tests/read_only.rs` (no command, set-point, clock, reset or parameter type is named; one `write_all(` in `conn.rs`, which frames only what `Request::asdu()` returns; U frames are link control only; an address with a write prefix is refused), and the simulator, the lib60870 peer and the engine test, which count what arrived: an ASDU other than 100 or 101 fails them. The simulator answers any other type with a negative confirmation and counts it.
+**Decision.** `opentag_iec104::request::Request` is `GeneralInterrogation` (C_IC_NA_1, 100), `CounterInterrogation` (C_CI_NA_1, 101; FRZ is always 0, so it never freezes or resets a counter) and `Read` (C_RD_NA_1, 102); `SENDABLE_TYPE_IDS` is `[100, 101, 102]` and there is no constructor for another type. Layers of test: the codec's `tests/read_only.rs` (every request the encoder can make, the enum, the type ids, the source scan with comments and strings blanked), the driver's `tests/read_only.rs` (no command, set-point, clock, reset or parameter type is named; one `write_all(` in `conn.rs`, which frames only what `Request::asdu()` returns; U frames are link control only; an address with a write prefix is refused), and the simulator, the lib60870 peer and the engine test, which count what arrived: an ASDU other than 100 or 101 fails them. The simulator answers any other type with a negative confirmation and counts it.
 
 ## D-342: IEC 104 tests: the testkit station, vectors, fault cases, property tests
 
-**Decision.** `opencap-testkit` gets `Iec104Sim` (several common addresses, every monitor type with and without time tags and any quality bits, interrogation, counter interrogation, spontaneous and periodic reports, end of initialisation, fault switches; an encoder of its own, not the codec's) and an `iec104_sim` example for the UI test. `drivers/iec104/tests/sim.rs` covers values, quality, time zones, the k/w window, t1 and t3, bad sequence numbers, an unknown ASDU type, a truncated frame, a refused common address, a missing ACT_TERM, reconnects and browse; `tests/fuzz.rs` (codec and driver) fuzzes the decoders and the address parser with proptest. `tests/conformance/iec104/` holds the vectors in format 1: `frames/lib60870.json` (ASDUs captured from lib60870-C by `capture_frames.py`, expected from what the peer was told to send), `frames/types.json`, `time.json`, `control.json`, `errors.json` (laid out by hand with a Python script that shares no code with OpenTag), `frames/apci.json` and `addresses/grammar.json`; `tests/conformance.rs` runs them and checks that every one of the 25 monitor types has a vector.
+**Decision.** `opentag-testkit` gets `Iec104Sim` (several common addresses, every monitor type with and without time tags and any quality bits, interrogation, counter interrogation, spontaneous and periodic reports, end of initialisation, fault switches; an encoder of its own, not the codec's) and an `iec104_sim` example for the UI test. `drivers/iec104/tests/sim.rs` covers values, quality, time zones, the k/w window, t1 and t3, bad sequence numbers, an unknown ASDU type, a truncated frame, a refused common address, a missing ACT_TERM, reconnects and browse; `tests/fuzz.rs` (codec and driver) fuzzes the decoders and the address parser with proptest. `tests/conformance/iec104/` holds the vectors in format 1: `frames/lib60870.json` (ASDUs captured from lib60870-C by `capture_frames.py`, expected from what the peer was told to send), `frames/types.json`, `time.json`, `control.json`, `errors.json` (laid out by hand with a Python script that shares no code with OpenTag), `frames/apci.json` and `addresses/grammar.json`; `tests/conformance.rs` runs them and checks that every one of the 25 monitor types has a vector.
 
 ## D-343: IEC 104 addresses: `[CA.]IOA[.TYPE][.ATTRIBUTE]`
 
@@ -3551,7 +3551,7 @@ The banner "Configuration editing is off" is hidden on the pages that edit throu
 
 ## D-348: IEC 104 test peer: lib60870-C 2.4.1, a separate GPL process, CI only
 
-**Decision.** `engine/drivers/iec104/tests/lib60870_peer/peer.c` is ours and only calls lib60870's API; `build.sh` clones the pinned tag (commit `7a388e3e`) on the CI runner, builds the library and `peer.c` into one throwaway executable, and `.github/workflows/iec104-peer.yml` runs `tests/peer.rs`, which starts it as a separate process on a free port and talks to it over TCP. `OPENCAP_REQUIRE_IEC104_PEER` makes a missing peer fail instead of skipping. The peer serves two common addresses (floats with IV and NT, CP56 and CP24 times, double point, step, normalised, scaled, bitstring, a single point with SB and BL, a counter, one spontaneous float per second), refuses an unknown common address with COT 46, and prints every message it receives; the test requires that the only I frames it received were types 100 and 101 and that it never printed `FORBIDDEN`. It found nothing to fix in the driver, which is what an independent peer is for; it does not cover redundancy groups, TLS, or a real device's habits. The codec was written before the lib60870 headers were opened (only the API names were read from them); the frames in `lib60870.json` are what it sent.
+**Decision.** `engine/drivers/iec104/tests/lib60870_peer/peer.c` is ours and only calls lib60870's API; `build.sh` clones the pinned tag (commit `7a388e3e`) on the CI runner, builds the library and `peer.c` into one throwaway executable, and `.github/workflows/iec104-peer.yml` runs `tests/peer.rs`, which starts it as a separate process on a free port and talks to it over TCP. `OPENTAG_REQUIRE_IEC104_PEER` makes a missing peer fail instead of skipping. The peer serves two common addresses (floats with IV and NT, CP56 and CP24 times, double point, step, normalised, scaled, bitstring, a single point with SB and BL, a counter, one spontaneous float per second), refuses an unknown common address with COT 46, and prints every message it receives; the test requires that the only I frames it received were types 100 and 101 and that it never printed `FORBIDDEN`. It found nothing to fix in the driver, which is what an independent peer is for; it does not cover redundancy groups, TLS, or a real device's habits. The codec was written before the lib60870 headers were opened (only the API names were read from them); the frames in `lib60870.json` are what it sent.
 
 **Licence.** lib60870 is GPL-3.0. It is never linked, vendored or copied into the repository, never shipped, and no GPL crate is in `Cargo.toml`; `NOTICE`, `oss-reuse.md` and ADR-0017 §6 say so.
 
@@ -3569,7 +3569,7 @@ The banner "Configuration editing is off" is hidden on the pages that edit throu
 
 ## D-380: the `ads` driver: a native codec, `ads` (ads-rs) not adopted (ADR-0020); the OSS-first check
 
-**Decision.** `engine/drivers/ads` (`opencap-driver-ads`) speaks AMS/TCP on port 48898 with a codec of its own. The order of ADR-0018 was followed: the `ads` crate 0.4.4 (MIT/Apache-2.0) passes `cargo deny` but is a blocking client whose API includes `write`, `write_control` and notifications, so the read-only rule would sit on a wrapper; it is a development dependency, used as a test oracle. No C library was considered. Registered like the other drivers: `KNOWN_DRIVERS`, `NEEDS_PORT`, the catalogue, both schemas, `api/openapi.json` (1.16.0), the UI driver list and default port 48898, the `driver-ads` feature (default).
+**Decision.** `engine/drivers/ads` (`opentag-driver-ads`) speaks AMS/TCP on port 48898 with a codec of its own. The order of ADR-0018 was followed: the `ads` crate 0.4.4 (MIT/Apache-2.0) passes `cargo deny` but is a blocking client whose API includes `write`, `write_control` and notifications, so the read-only rule would sit on a wrapper; it is a development dependency, used as a test oracle. No C library was considered. Registered like the other drivers: `KNOWN_DRIVERS`, `NEEDS_PORT`, the catalogue, both schemas, `api/openapi.json` (1.16.0), the UI driver list and default port 48898, the `driver-ads` feature (default).
 
 **Why.** Three request types are all a reader needs; the rest of ADS is where a PLC gets changed.
 
@@ -3585,7 +3585,7 @@ The banner "Configuration editing is off" is hidden on the pages that edit throu
 
 ## D-383: ADS tests: the testkit device, golden AdsLib frames, pyads and ads-rs as independent checks
 
-**Decision.** `opencap-testkit` gets `AdsSim` (device info, state, Read of memory areas, symbol and data type tables, symbol version, router errors, faults, counters; refuses and counts what is not a read) and an `ads_sim` example for the UI tests. `tests/conformance/ads/frames/requests.json` holds request bytes that Beckhoff's AdsLib builds (captured through pyads 3.6.0); the encoder reproduces them. `tests/peer.rs` runs the pyads test server and reads device info, state and variables; `tests/oracle.rs` uses ads-rs as a client and decodes the simulator's symbol and data type uploads with it, and the driver's parsers must agree field by field. `.github/workflows/ads-peer.yml` installs pyads 3.6.0 and sets `OPENCAP_REQUIRE_ADS_PEER=1`.
+**Decision.** `opentag-testkit` gets `AdsSim` (device info, state, Read of memory areas, symbol and data type tables, symbol version, router errors, faults, counters; refuses and counts what is not a read) and an `ads_sim` example for the UI tests. `tests/conformance/ads/frames/requests.json` holds request bytes that Beckhoff's AdsLib builds (captured through pyads 3.6.0); the encoder reproduces them. `tests/peer.rs` runs the pyads test server and reads device info, state and variables; `tests/oracle.rs` uses ads-rs as a client and decodes the simulator's symbol and data type uploads with it, and the driver's parsers must agree field by field. `.github/workflows/ads-peer.yml` installs pyads 3.6.0 and sets `OPENTAG_REQUIRE_ADS_PEER=1`.
 
 **Said plainly.** pyads' server answers a Read only at the exact index group and offset of a variable and its symbol upload is a stub; there is **no independent ADS server that serves a symbol table**. The upload formats are checked against ads-rs's decoder only, and the simulator's encoders and the driver's parsers have one author. Nothing has run against a real PLC.
 
@@ -3614,11 +3614,11 @@ The banner "Configuration editing is off" is hidden on the pages that edit throu
 **Not done.** Notifications (they put state in the PLC and need two commands the read-only rule forbids; ADR-0020 point 6); symbol handles and sum reads (ReadWrite); writes of any kind, WriteControl; ADS over UDP, the AMS router service on a PC (a client talks to the PLC's TCP port directly, the PLC needs a route for this NetId), secure ADS (TLS, PSK); TwinCAT 2 symbol tables are read like 3's but not tested; pointers, references and interface types (listed in browse, not readable), `REAL80`; `LTIME` is read as an unsigned 64-bit number of nanoseconds without a time type; a field check against a real PLC.
 ## D-390: the engine's Windows service runs as LocalService; `service start|stop|status|prepare` (RT-05, RT-08; #57)
 
-**Decision.** `opencap-engine service install` registers the service as `NT AUTHORITY\LocalService` by default (`--account NetworkService|LocalSystem|DOMAIN\user`, `--password` or `OPENCAP_SERVICE_PASSWORD`); it was LocalSystem. New subcommands: `start` and `stop` (wait for RUNNING and STOPPED, fail with the exit code if the service stops while starting), `status` (prints the state; exit 0 running, 3 not running, 4 not installed) and `prepare` (the ProgramData layout, ACLs and a starter config). `opencap.env` in `%ProgramData%\opencap` is read into the environment before the engine starts (the twin of `EnvironmentFile=`; the service account cannot write it).
+**Decision.** `opentag-engine service install` registers the service as `NT AUTHORITY\LocalService` by default (`--account NetworkService|LocalSystem|DOMAIN\user`, `--password` or `OPENTAG_SERVICE_PASSWORD`); it was LocalSystem. New subcommands: `start` and `stop` (wait for RUNNING and STOPPED, fail with the exit code if the service stops while starting), `status` (prints the state; exit 0 running, 3 not running, 4 not installed) and `prepare` (the ProgramData layout, ACLs and a starter config). `opentag.env` in `%ProgramData%\opentag` is read into the environment before the engine starts (the twin of `EnvironmentFile=`; the service account cannot write it).
 
 **Why.** The owner's requirement is a low-privilege default (RT-05: "the engine never needs Administrator rights"); LocalService needs no password and reaches PLCs and brokers. The state commands make the portable install and the CI tests scriptable without `sc.exe` parsing. ADR-0021.
 
-## D-391: ACLs of `%ProgramData%\opencap` (RT-05)
+## D-391: ACLs of `%ProgramData%\opentag` (RT-05)
 
 **Decision.** `service prepare` cuts inheritance on the root and on `config`, `data` and `logs` and grants Administrators and SYSTEM full control and the service account modify on the three subfolders, read and execute only on the root (secrets file). `icacls` with well-known SIDs sets them. Nobody else, including Users, has access. The pure part (`svcplan.rs`) is unit-tested on Linux, the real ACLs by `smoke-msi.ps1`. A `--config` outside ProgramData gets no ACL change, only a note.
 
@@ -3626,19 +3626,19 @@ The banner "Configuration editing is off" is hidden on the pages that edit throu
 
 ## D-392: the MSI: WiX 5, native service tables, `service prepare` as its one custom action (#34)
 
-**Decision.** `deploy/windows/opencap-engine.wxs`, built by `build-msi.ps1` with WiX 5.0.2 (extensions UI, Util, Firewall). Per-machine, `Program Files\OpenCap`, service installed and started by the MSI tables with restart-on-failure from the Util extension, event source in the registry, Start menu entry "OpenTag Web UI", firewall feature off by default (`ADDLOCAL=ALL`), a wizard with licence and feature tree (silent installs skip it), `SERVICE_ACCOUNT` / `SERVICE_PASSWORD` properties, `REMOVEDATA=1` on uninstall. Major upgrades stop the old service, replace the file and start the new one; data and config are never touched. Unsigned.
+**Decision.** `deploy/windows/opentag-engine.wxs`, built by `build-msi.ps1` with WiX 5.0.2 (extensions UI, Util, Firewall). Per-machine, `Program Files\OpenTag`, service installed and started by the MSI tables with restart-on-failure from the Util extension, event source in the registry, Start menu entry "OpenTag Web UI", firewall feature off by default (`ADDLOCAL=ALL`), a wizard with licence and feature tree (silent installs skip it), `SERVICE_ACCOUNT` / `SERVICE_PASSWORD` properties, `REMOVEDATA=1` on uninstall. Major upgrades stop the old service, replace the file and start the new one; data and config are never touched. Unsigned.
 
 **Why.** ADR-0021 has the alternatives. The custom action runs the engine's own code so the zip and the MSI cannot drift.
 
 ## D-393: the Windows installer is built and installed in CI; the release attaches the MSI
 
-**Decision.** `windows-installer.yml` (windows-latest) builds the MSI, a second MSI one patch version higher and the portable zip, then `smoke-msi.ps1` installs, checks, restarts, kills, upgrades, uninstalls, reinstalls, purges and exercises the zip, failing on any error. Pull requests run it when `deploy/windows/`, the service code or the workflow change. `release.yml` calls it on tags and in the nightly dry run, attaches `opencap-engine-<version>-windows-x86_64.msi` and builds the Windows zip with `package-portable.ps1`, so it carries the service scripts and a README; the asset check was extended for the MSI.
+**Decision.** `windows-installer.yml` (windows-latest) builds the MSI, a second MSI one patch version higher and the portable zip, then `smoke-msi.ps1` installs, checks, restarts, kills, upgrades, uninstalls, reinstalls, purges and exercises the zip, failing on any error. Pull requests run it when `deploy/windows/`, the service code or the workflow change. `release.yml` calls it on tags and in the nightly dry run, attaches `opentag-engine-<version>-windows-x86_64.msi` and builds the Windows zip with `package-portable.ps1`, so it carries the service scripts and a README; the asset check was extended for the MSI.
 
 **Why.** "Installs" is only true if an installer was run. A real SCM, real ACLs and the real MSI on a clean runner are the nearest thing to the M4 clean-VM acceptance (RFC 0001 section 5) that CI has; plant hardware and a clean Windows 11 VM remain open.
 
 ## D-403: Outbox location: refuse what cannot work, warn about what defeats durability
 
-**Decision.** `opencap check`, `GET /api/v1/project/validate` and the engine's start look at every durable agent's outbox file (`opencap-north/src/saf_check.rs`). An **error** (check exits 1, validate says `ok: false`): the path is empty or a directory, the directory cannot be created (a file is in the way), or the service user cannot write in it (a probe file is created and removed; nothing else is created by a check). A **warning**: a network file system in `/proc/self/mounts` (`nfs`, `nfs4`, `cifs`, `smb3`, `smbfs`, `sshfs`, `9p`, `afs`, `ceph`, `glusterfs`, `fuse.*`), a RAM disk (`tmpfs`, `ramfs`), or a UNC path. A server never refuses to start because of a location: the outbox opens degraded instead (D-404).
+**Decision.** `opentag check`, `GET /api/v1/project/validate` and the engine's start look at every durable agent's outbox file (`opentag-north/src/saf_check.rs`). An **error** (check exits 1, validate says `ok: false`): the path is empty or a directory, the directory cannot be created (a file is in the way), or the service user cannot write in it (a probe file is created and removed; nothing else is created by a check). A **warning**: a network file system in `/proc/self/mounts` (`nfs`, `nfs4`, `cifs`, `smb3`, `smbfs`, `sshfs`, `9p`, `afs`, `ceph`, `glusterfs`, `fuse.*`), a RAM disk (`tmpfs`, `ramfs`), or a UNC path. A server never refuses to start because of a location: the outbox opens degraded instead (D-404).
 
 **Said plainly.** A Windows mapped drive and removable media cannot be told from a local disk without a system call, which the workspace forbids (`unsafe_code = forbid`); they are not reported. The Rust engine is the only engine: there is no second implementation of the warning texts to compare, so they are pinned by unit tests with fake mount tables, not by a shared fixture. `GET /api/v1/project/pending` does not yet name the old path and message count when `saf.path` changes (SAF-03's last requirement). A bug found on the way: the write probe was named by the process id only, so two checks at once (the API's validate and a start) took each other's probe for a fault; it is now unique per call.
 
@@ -3654,7 +3654,7 @@ The banner "Configuration editing is off" is hidden on the pages that edit throu
 
 **Decision.** `POST /api/v1/north/{agent}/outbox/pause|resume|purge` (admin only like every non-GET route, audited as `outbox.pause`, `outbox.resume`, `outbox.purge`) and `GET /api/v1/outboxes`, `GET /api/v1/north/{agent}/outbox` (any token). A pause holds back forwarding and the outbox keeps queueing; it is **not** persisted (a restart forwards again), because a pause nobody remembers would hold data for days. A purge needs `If-Match: <messages the caller saw>` (428 without, 422 not a number, 412 with the current count when it changed): under load the count moves, and a purge must not delete what the operator never looked at. The audit record is written **before** the delete and a purge whose audit cannot be written deletes nothing (503). The switch to turn store and forward off (SAF-01) and the forward mode (SAF-08, on hold) are not offered; the north servers stay read-only (ADR-0008).
 
-## D-406: Sizing estimate in `opencap check`
+## D-406: Sizing estimate in `opentag check`
 
 **Decision.** `check.outage_hours` (default 24, 0 to 8760) is the outage the outboxes should ride out. For the MQTT agent and the Sparkplug node: messages per second from the devices' publish settings (an interval device sends `1000 / interval_ms`; an on-change device is sized for its worst case, one message per scan), times a message size of a fixed overhead plus a share per enabled tag (MQTT 200 + 70 per tag, Sparkplug 60 + 30 per metric), times the outage. It warns when the product is more than the agent's size cap (and says how long an outage the cap covers) or more than the disk has free above the reserve, and prints a table; `validate` returns the same as `outboxes` and in `warnings`.
 
@@ -3666,7 +3666,7 @@ The banner "Configuration editing is off" is hidden on the pages that edit throu
 
 Every durable agent has a `_System._North.<agent>` folder (`mqtt`, `sparkplug`, `logger-<destination>`) with the outbox tags of the catalogue, one source for the metrics, the API and the tags; new tags `_OutboxPaused`, `_OutboxDroppedDisk` and `_OutboxMemoryMessages` and the real capacity (`_OutboxCapacityBytes` is what the size cap and the reserve leave) and usable disk. A logger folder has no `_Connected` and `_Published` (the logger has no one peer).
 
-**Said plainly.** The Streams (`opencap-streams`) outbox is not wired in the runtime, so a stream has no outbox file yet; its place is `<saf.dir>/<stream-id>.sqlite` when it is. The REST client has no outbox. The Sparkplug TCK was not run for this change.
+**Said plainly.** The Streams (`opentag-streams`) outbox is not wired in the runtime, so a stream has no outbox file yet; its place is `<saf.dir>/<stream-id>.sqlite` when it is. The REST client has no outbox. The Sparkplug TCK was not run for this change.
 
 ## D-395: OPC UA server limits: the keys, the ranges and what the stack does with them
 
@@ -3728,7 +3728,7 @@ Every durable agent has a `_System._North.<agent>` folder (`mqtt`, `sparkplug`, 
 
 ## D-409: Test peers: start-up is retried, never skipped
 
-**Decision.** The opendnp3 peer test helper and the `opencap-ab-server` test start the process on a probed port; a process that exits or says nothing within 20 s is killed and started again on a new port (up to 8 and 5 times), with its stderr (the simulator's output) in the panic message. `peer.cpp` catches the bind failure of `AddTCPServer`, prints it and exits 3. A test with a script as the peer proves the retry.
+**Decision.** The opendnp3 peer test helper and the `opentag-ab-server` test start the process on a probed port; a process that exits or says nothing within 20 s is killed and started again on a new port (up to 8 and 5 times), with its stderr (the simulator's output) in the panic message. `peer.cpp` catches the bind failure of `AddTCPServer`, prints it and exits 3. A test with a script as the peer proves the retry.
 
 **Why.** `free_port()` closes the port it probed, so a parallel test can take it before the peer binds; opendnp3 then throws and the process dies with nothing on stdout (the "empty output instead of `ready`" of `opendnp3_unsolicited_reports_when_asked_for`), and the simulator's 5 s wait for a listener is short on a loaded Windows runner. Not run against the real peer in this environment (no route to the sources it builds from); the retry itself is tested.
 
@@ -3740,7 +3740,7 @@ Every durable agent has a `_System._North.<agent>` folder (`mqtt`, `sparkplug`, 
 
 ## D-411: A repeatable cross-feature end-to-end run
 
-**Decision.** `tests/e2e/cross_feature.py` runs a real `opencap-engine run` against a real mosquitto: the simulator, a derived tag, limit and rate alarms, the MQTT data, state and event topics, acknowledge over REST; the logger to SQLite and CSV with an unwritable destination, pause, resume and drain; five `kill -9` cycles; a CSV directory and an outbox on a full 2 MB tmpfs; clock jumps (libfaketime, wall clock only); two engines over OPC UA with an untrusted client certificate that an admin then trusts; project export, validation errors and API roles. CI runs it as its own workflow (`e2e-cross-feature.yml`), where a SKIP fails it.
+**Decision.** `tests/e2e/cross_feature.py` runs a real `opentag-engine run` against a real mosquitto: the simulator, a derived tag, limit and rate alarms, the MQTT data, state and event topics, acknowledge over REST; the logger to SQLite and CSV with an unwritable destination, pause, resume and drain; five `kill -9` cycles; a CSV directory and an outbox on a full 2 MB tmpfs; clock jumps (libfaketime, wall clock only); two engines over OPC UA with an untrusted client certificate that an admin then trusts; project export, validation errors and API roles. CI runs it as its own workflow (`e2e-cross-feature.yml`), where a SKIP fails it.
 
 **Why.** The new features were each tested alone. Fault injection and the broker were not.
 
@@ -3760,7 +3760,7 @@ Every durable agent has a `_System._North.<agent>` folder (`mqtt`, `sparkplug`, 
 
 **Decision.** `config::import_project` runs `import_merge` with base = `config/.import-base.json` (the channels and excluded list of the last import, written by `--format v2` and by every merge; no credentials, 0600, not part of the config revision), ours = `project.json`, theirs = the new import, and writes the result as one new revision: validation, `.bak`, revision +1, `If-Match` (428/412), audit `config.import_kep`, an unaudited change is put back. `project.json` is written first and the base second; a failure of the base write puts the project back, so a crash never leaves a new base with an old project. The CLI (`import-kep --format v2 --into <dir> [--dry-run] [--prefer yours|import]`), the staged API (`POST /project/import`, `?prefer=`) and the UI import page call the same code. Conflict policy: the operator's value wins (`prefer=yours`, default), the export wins with `prefer=import`; either way the conflict is reported with both values. Streams, derived tags, alarms, log groups, `node.yaml` and write grants are never touched, and the merge fails (422, nothing written) if a grant would change or a merged channel cannot be read back (the #375 review: it was silently dropped before). A device or tag that something in the project still names is kept when the export drops it, with the reason. Probable renames (same driver, host, port, params, at least 80 percent of the addresses) are reported only. The excluded list is merged three-way and entries for devices that are in the project are dropped. Without a base the project wins and only new devices are added. `GET /whoami` has `import_writable`; OpenAPI 1.18.0.
 
-**Check.** `tests/import_merge.rs`, `tests/import_merge_props.rs` (idempotent re-import, operator edits survive, additions and removals), `tests/import_project.rs` (the sanitized `kep_real_shape.json` re-imported with a device added, removed, an address changed and a rename; 428/412; audit failure; base write failure), `opencap-engine/tests/import_into_cli.rs` (dry run writes nothing, exit codes, kill during apply), the API test `the_kep_import_merges_into_a_project_v2_through_the_api` (auth on every verb), and `tests/ui/import_merge.js` (English and pseudo-language, screenshots in `docs/ui/screenshots/import/`).
+**Check.** `tests/import_merge.rs`, `tests/import_merge_props.rs` (idempotent re-import, operator edits survive, additions and removals), `tests/import_project.rs` (the sanitized `kep_real_shape.json` re-imported with a device added, removed, an address changed and a rename; 428/412; audit failure; base write failure), `opentag-engine/tests/import_into_cli.rs` (dry run writes nothing, exit codes, kill during apply), the API test `the_kep_import_merges_into_a_project_v2_through_the_api` (auth on every verb), and `tests/ui/import_merge.js` (English and pseudo-language, screenshots in `docs/ui/screenshots/import/`).
 
 **Not done.** The reference scan for derived tags, alarms, streams and log groups is by path strings; globs are not expanded, so a stream selected by a pattern does not protect a device. A rename is never applied automatically.
 
@@ -3812,15 +3812,15 @@ Every durable agent has a `_System._North.<agent>` folder (`mqtt`, `sparkplug`, 
 
 **Check.** `a_project_v2_is_edited_in_project_json_with_the_other_sections_kept` and `the_api_cannot_add_change_or_drop_a_grant_in_a_project_v2` in `config/writes.rs`; the API tests for `whoami` and for the streams routes now edit channels in a v2 project.
 
-**Not done.** `opencap-engine init` for a fresh v2 project, the quickstart configs as v2, the docs, and an end-to-end test with the real binary (the next steps of the same issue).
+**Not done.** `opentag-engine init` for a fresh v2 project, the quickstart configs as v2, the docs, and an end-to-end test with the real binary (the next steps of the same issue).
 
-## D-418: A fresh configuration is a project v2: `opencap-engine init`, and the quickstart configs are v2
+## D-418: A fresh configuration is a project v2: `opentag-engine init`, and the quickstart configs are v2
 
 **Context.** The owner's second node started from a v1 quickstart and had to be migrated before the UI could edit it.
 
-**Decision.** `opencap-engine init [--config DIR] [--instance NAME] [--title T]` writes `project.json` (version 2, no channels) and `node.yaml` (the MQTT broker, the store-and-forward path, the API on 127.0.0.1:8080 with the admin token named by `OPENCAP_API_TOKEN`, the audit log) into an empty directory, loads them back before it returns, and refuses a directory that holds any configuration file (v1 or v2). No secret is written. A directory without a configuration says so and names `init`. `quickstart/config-sim`, `config-modbus` and `config-opcua` are project v2 (they were converted with `config migrate`, so they load to the same devices).
+**Decision.** `opentag-engine init [--config DIR] [--instance NAME] [--title T]` writes `project.json` (version 2, no channels) and `node.yaml` (the MQTT broker, the store-and-forward path, the API on 127.0.0.1:8080 with the admin token named by `OPENTAG_API_TOKEN`, the audit log) into an empty directory, loads them back before it returns, and refuses a directory that holds any configuration file (v1 or v2). No secret is written. A directory without a configuration says so and names `init`. `quickstart/config-sim`, `config-modbus` and `config-opcua` are project v2 (they were converted with `config migrate`, so they load to the same devices).
 
-**Check.** `config::init` unit test; `tests/v2_edit_e2e.rs` starts a real `opencap-engine run` on an `init` directory, builds a channel, a device and tags over the API, reloads, edits, restarts and deletes, with the simulator's values flowing and the audit chain verified.
+**Check.** `config::init` unit test; `tests/v2_edit_e2e.rs` starts a real `opentag-engine run` on an `init` directory, builds a channel, a device and tags over the API, reloads, edits, restarts and deletes, with the simulator's values flowing and the audit chain verified.
 
 **Also.** `demo/config` (shipped as `example-config`, the Windows starter config) is a project v2 too; the deployment, install, run, user-guide and Windows pages describe `project.json` + `node.yaml` and the writable config directory (the web UI and the API write `project.json`). Legacy v1 files stay loadable and `config migrate` stays.
 
@@ -3839,11 +3839,11 @@ Every durable agent has a `_System._North.<agent>` folder (`mqtt`, `sparkplug`, 
 
 ## D-420: PLC writes ship in the first release: the `writes` feature is compiled into every build, off by default (amends D-115 and ADR-0008)
 
-**Decision.** Owner decision, given directly to the lead on 2026-12-04: PLC writes must ship in the first release. This lifts the earlier hold "the `writes` feature is not in a release build" (D-190, the test `writes_not_in_release.rs`). `writes` is now a **default feature** of `opencap-engine`, so the release binaries, the container image (`Dockerfile`, `FEATURES=""`) and the desktop installers (`desktop.yml`) contain the write path; a build that must not can still use `--no-default-features`. Nothing else of RFC 0002 changes: writes stay **off by default** and need all of the node switch (`writes.enabled` and a listed interface), the device switch with a pinned identity, a `write` grant on the tag (hand-written in `project.json`: the API, the UI and the importers cannot create or change one, D-417) and a role the grant lists; Modbus TCP and Logix only; every §14 prohibition, the audit chain, the kill switch, the two-person rule and the maintenance window stay.
+**Decision.** Owner decision, given directly to the lead on 2026-12-04: PLC writes must ship in the first release. This lifts the earlier hold "the `writes` feature is not in a release build" (D-190, the test `writes_not_in_release.rs`). `writes` is now a **default feature** of `opentag-engine`, so the release binaries, the container image (`Dockerfile`, `FEATURES=""`) and the desktop installers (`desktop.yml`) contain the write path; a build that must not can still use `--no-default-features`. Nothing else of RFC 0002 changes: writes stay **off by default** and need all of the node switch (`writes.enabled` and a listed interface), the device switch with a pinned identity, a `write` grant on the tag (hand-written in `project.json`: the API, the UI and the importers cannot create or change one, D-417) and a role the grant lists; Modbus TCP and Logix only; every §14 prohibition, the audit chain, the kill switch, the two-person rule and the maintenance window stay.
 
-**The invariant that replaces the old guard.** `writes_not_in_release.rs` is gone. `writes_in_release.rs` pins (1) that `writes` is in the engine's default features and that the release, desktop and Docker builds keep them (and that the release workflow's smoke test greps `opencap-engine info` for `plc writes: built in`), and (2) with the **real binary** and a project that has a device switch and a grant: a default `node.yaml` (no `writes` section) answers `enabled: false` in `whoami`, `/writes/status` and `/about` (`writes_built: true`), every write route refuses (`write.node_disabled`), and the layers are then added one at a time: node switch with no interface (the configuration is refused at start-up), no device switch (`write.device_disabled`), no grant (`write.no_grant`), a grant for admins only (`write.role`), a viewer (403); only with all of them present does an operator get a preview and the confirmation write. CI now also builds and tests the core, API and the two drivers **without** the feature (crates alone) so a build without it keeps working.
+**The invariant that replaces the old guard.** `writes_not_in_release.rs` is gone. `writes_in_release.rs` pins (1) that `writes` is in the engine's default features and that the release, desktop and Docker builds keep them (and that the release workflow's smoke test greps `opentag-engine info` for `plc writes: built in`), and (2) with the **real binary** and a project that has a device switch and a grant: a default `node.yaml` (no `writes` section) answers `enabled: false` in `whoami`, `/writes/status` and `/about` (`writes_built: true`), every write route refuses (`write.node_disabled`), and the layers are then added one at a time: node switch with no interface (the configuration is refused at start-up), no device switch (`write.device_disabled`), no grant (`write.no_grant`), a grant for admins only (`write.role`), a viewer (403); only with all of them present does an operator get a preview and the confirmation write. CI now also builds and tests the core, API and the two drivers **without** the feature (crates alone) so a build without it keeps working.
 
-**Visible in the product.** `GET /api/v1/about` has `writes_built`; `opencap-engine info` prints `plc writes: built in (off until the node, the device and the tag enable them)`; the release notes list writes as included with their limits (nothing validated on a real PLC, no fence between two nodes: enable writes on one node per plant).
+**Visible in the product.** `GET /api/v1/about` has `writes_built`; `opentag-engine info` prints `plc writes: built in (off until the node, the device and the tag enable them)`; the release notes list writes as included with their limits (nothing validated on a real PLC, no fence between two nodes: enable writes on one node per plant).
 ## D-430: the Streams page shows what the streams are doing (UI, on GET /api/v1/streams/_status)
 
 **Decision.** The Streams page reads `GET /api/v1/streams/_status` (any token, so viewers see it too) and shows, per stream, a state
@@ -3865,7 +3865,7 @@ on the wire: request, preview, confirm, two-person approval (the requester canno
 shuts it), the kill switch (refuses even an admin, survives a restart, only deleting `writes.disabled` clears it), and an
 audit chain that verifies. Everything refused puts no frame on the wire; every write is exactly one frame. Nothing was found
 broken. A grant is authored only by hand in `project.json` (and the node's switch and tokens in `node.yaml`), checked with
-`opencap-engine check` and loaded with a reload or restart: documented with a worked Modbus holding-register example in
+`opentag-engine check` and loaded with a reload or restart: documented with a worked Modbus holding-register example in
 `docs/configuration/writes.md`.
 
 **What the config API does with grants (D-417, now tested on the real binary).** A device read with `GET /api/v1/devices/{id}`
@@ -3900,7 +3900,7 @@ disabled, clicks ignored, no editor frame), a template stream, a jq stream (jq t
 
 **Context.** The first release has no installed base on the old layout, and two layouts doubled every writer, importer and test.
 
-**Decision.** `project.json` + `node.yaml` is the only configuration. Removed: the loader of `poller.yaml`, `devices.json`, `devices_map.yaml` and `overrides.yaml` (a directory that holds only those files, or nothing, fails to load with one message: the folder is an old pre-release layout, start fresh with `opencap-engine init` or import the export again with `import-kep`, the old files are left untouched; no release ever had the old layout, so none is named); `opencap-engine config migrate` and `POST /api/v1/project/migrate`; the v1 staged import and `import-kep`'s v1 output and `--format` flag (an import writes a project, or merges into one with `--into`); the writer's YAML branches; the routes `GET /api/v1/map`, `/overrides` and every `PUT/PATCH/DELETE` under `/api/v1/map` and `/api/v1/overrides` (a device's SubDeviceId, topic and settings are fields of the device, `PUT/PATCH /api/v1/devices/{id}`); the `serial_ports` mapping (a serial device carries its transport, host and port); the `map_entry`, `override` and `has_override` fields of the channel, device and tag resources and `map_entry`, `map_defaults` and `device_override` of `GET /api/v1/project/schema` (it has `channel`, `device`, `tag` and `publish`). The OpenAPI file is 2.0.0 because fields and routes were removed. `config_revision` covers `project.json` and `node.yaml`. The desktop app writes a project on its first start and leaves an old directory alone. `opencap-engine init` creates a project (D-418).
+**Decision.** `project.json` + `node.yaml` is the only configuration. Removed: the loader of `poller.yaml`, `devices.json`, `devices_map.yaml` and `overrides.yaml` (a directory that holds only those files, or nothing, fails to load with one message: the folder is an old pre-release layout, start fresh with `opentag-engine init` or import the export again with `import-kep`, the old files are left untouched; no release ever had the old layout, so none is named); `opentag-engine config migrate` and `POST /api/v1/project/migrate`; the v1 staged import and `import-kep`'s v1 output and `--format` flag (an import writes a project, or merges into one with `--into`); the writer's YAML branches; the routes `GET /api/v1/map`, `/overrides` and every `PUT/PATCH/DELETE` under `/api/v1/map` and `/api/v1/overrides` (a device's SubDeviceId, topic and settings are fields of the device, `PUT/PATCH /api/v1/devices/{id}`); the `serial_ports` mapping (a serial device carries its transport, host and port); the `map_entry`, `override` and `has_override` fields of the channel, device and tag resources and `map_entry`, `map_defaults` and `device_override` of `GET /api/v1/project/schema` (it has `channel`, `device`, `tag` and `publish`). The OpenAPI file is 2.0.0 because fields and routes were removed. `config_revision` covers `project.json` and `node.yaml`. The desktop app writes a project on its first start and leaves an old directory alone. `opentag-engine init` creates a project (D-418).
 
 **Grants and replacements.** A `PUT` of a device or a tag (a replacement) that does not mention `writes` / `write` keeps the existing grant, so an editor that does not know about grants neither loses one nor is refused (422); a body that sets a different grant, or `null`, is still refused (RFC 0002 section 14.2).
 
@@ -3951,7 +3951,7 @@ against a v2 node (no request to a removed route, a device with grants saves, Pu
 
 **Decision.** Every declared stream has a folder `_System._Streams.<id>` (read-only like all system tags, selectable by other streams) with `_State`, `_Frames`, `_Messages`, `_Published`, `_Dropped`, `_RateLimited`, `_PausedDropped`, `_Skipped`, `_Filtered`, `_ScriptErrors`, `_Rejected`, `_Lag`, `_OutboxCount`, `_OutboxBytes`, `_RatePerS`, `_LastError`, `_LastErrorTime`. The state is `disabled`, `faulted` (the stream could not be built), `idle` (streams off or none enabled), `paused`, `connecting` (its connection's link is down), `backlog` (messages wait in the outbox) or `ok`. `/metrics` has the same numbers as `stream_published`, `stream_dropped`, `stream_skipped`, `stream_script_errors`, `stream_rejected`, `stream_outbox_messages`, `stream_outbox_bytes`, `stream_lag_seconds`, `stream_rate_per_second` (label `stream`) and `stream_state{stream,state}`; `stream_count{stream,counter}` stays.
 
-**Deviations from the RFC.** (1) The series are `stream_*`, not `opencap_stream_*`: no metric of this engine has a prefix, and the RFC's name would be the only one. (2) The outbox of a stream is the outbox of its connection (D-422), so `_OutboxCount`, `_OutboxBytes` and `_Lag` are that outbox's and are shared by the streams of one connection. (3) `_ShapeUsP99` is not provided: the shapers do not time themselves yet; `_Rejected` is 0 until dead letters exist. (4) `_RatePerS` is the rate over the samples of the last minute, taken when the system tags or `/metrics` are refreshed.
+**Deviations from the RFC.** (1) The series are `stream_*`, not `opentag_stream_*`: no metric of this engine has a prefix, and the RFC's name would be the only one. (2) The outbox of a stream is the outbox of its connection (D-422), so `_OutboxCount`, `_OutboxBytes` and `_Lag` are that outbox's and are shared by the streams of one connection. (3) `_ShapeUsP99` is not provided: the shapers do not time themselves yet; `_Rejected` is 0 until dead letters exist. (4) `_RatePerS` is the rate over the samples of the last minute, taken when the system tags or `/metrics` are refreshed.
 
 **Check.** `tests/streams_e2e.rs::a_streams_numbers_are_system_tags_and_prometheus_series`: with no broker the state is `connecting` or `backlog`, every tag and series exists, and the state is `ok` once the broker has the backlog.
 
@@ -3990,7 +3990,7 @@ against a v2 node (no request to a removed route, a device with grants saves, Pu
 
 **Decision.** `SinkSpec` gains `http` (`path` template, `method` POST/PUT/PATCH, fixed `headers`) and `file` (`path` template, `rotate` none/size/hourly/daily, `max_files`, `header`); `ConnectionCfg` gains `http` (`base_url`, `auth` none/bearer_env/basic_env, `timeout_ms`) and `file` (`directory`). The schemas (project, node, poller, OpenAPI) and the conformance fixtures follow. A stream still names a connection, never a host: an HTTP stream adds a path to the connection's `base_url`, a file stream writes under the connection's `directory`, and the rendered path is checked again after the template ran (no scheme, `..`, absolute path or empty part).
 
-**Delivery.** A connection that is not MQTT gets a `StreamOut` (`crates/opencap-engine/src/streams_out.rs`): the SQLite outbox of D-422 (`streams-<connection>`, the same SAF file, API, metrics and system tags as an MQTT connection), written by the stream's sink and drained by one task strictly in order. A message is stored as `[envelope length][envelope JSON][payload]`; a `Sender` takes one message and answers accepted, retry or reject for good. A retry leaves the message at the head of the queue and backs off by `delivery.retry`; a reject becomes a dead letter (D-436) and the stream goes on. `Idempotency-Key` is the shape's own key or `<stream>:<instance>:<outbox row id>`, so a resend after a failure carries the same key. The drain does not start before the first `attach` of the project's streams, so a row left from the last run is never judged against an empty project. A row of a stream the project no longer has is a dead letter.
+**Delivery.** A connection that is not MQTT gets a `StreamOut` (`crates/opentag-engine/src/streams_out.rs`): the SQLite outbox of D-422 (`streams-<connection>`, the same SAF file, API, metrics and system tags as an MQTT connection), written by the stream's sink and drained by one task strictly in order. A message is stored as `[envelope length][envelope JSON][payload]`; a `Sender` takes one message and answers accepted, retry or reject for good. A retry leaves the message at the head of the queue and backs off by `delivery.retry`; a reject becomes a dead letter (D-436) and the stream goes on. `Idempotency-Key` is the shape's own key or `<stream>:<instance>:<outbox row id>`, so a resend after a failure carries the same key. The drain does not start before the first `attach` of the project's streams, so a row left from the last run is never judged against an empty project. A row of a stream the project no longer has is a dead letter.
 
 **Answers of an HTTP service.** `2xx` accepted; `401`, `403`, `408`, `425`, `429`, `5xx`, timeouts and refused connections retry; every other `4xx` and every redirect rejects (redirects are never followed). **Deviation from the RFC:** the RFC rejects all 4xx except 408/425/429; `401` and `403` retry here, because a rotated or mistyped token would otherwise turn the whole backlog into dead letters.
 
@@ -4018,7 +4018,7 @@ against a v2 node (no request to a removed route, a device with grants saves, Pu
 
 **Decision.** `GET /api/v1/streams/_status` has a `builtin` list: `_default` (the MQTT agent: SubDevice JSON and IoT Gateway JSON per device, status topics) with its preset, connection state, messages published, messages queued for the broker and how many enabled devices use each format, and `_sparkplug` (preset `sparkplug_b`) when `sparkplug.enabled`. The Streams page shows them in a read-only **Built in** table. The agents are not touched: their bytes cannot change, so there was nothing to refactor and no template ever sees them (the RFC's "presets never run through templates").
 
-**Golden tests.** The byte-identity gates the RFC asks for already exist and were recorded from the independent Python reference, not from this code: `opencap-north/tests/payload_golden.rs` (SubDevice JSON and the status payload), the `payload/iotgw` area of `opencap-conformance` (IoT Gateway JSON) and `north/sparkplug/tests/vectors.rs` (Sparkplug B bytes). They run in the workspace tests.
+**Golden tests.** The byte-identity gates the RFC asks for already exist and were recorded from the independent Python reference, not from this code: `opentag-north/tests/payload_golden.rs` (SubDevice JSON and the status payload), the `payload/iotgw` area of `opentag-conformance` (IoT Gateway JSON) and `north/sparkplug/tests/vectors.rs` (Sparkplug B bytes). They run in the workspace tests.
 
 **Not done.** The built-in entries have no `GET /streams/{id}` form, no metrics route, no per-preset system tags and no `copy_of` ("customise"); the `_`-prefixed ids stay reserved. The `default` stream's delivery is still the node's `saf.path`, shown as the `mqtt` agent in the outbox API, not as a stream's.
 
@@ -4030,8 +4030,8 @@ against a v2 node (no request to a removed route, a device with grants saves, Pu
 **Decision.** `logger.destinations.<name>` takes `type: odbc` (spec section 1a): a `dsn` of the node's `odbc.ini`, or a whole
 `connection_string_env`, with `user_env` and `password_env` for a DSN, a `dialect` (`auto` asks the driver), timeouts and
 `batch_rows`. It is a `Sink` like the others: the outbox, the order, the backoff and the status are unchanged, and the rows and
-the position (`opencap_logger_state`) are one commit, so "no loss, no duplicate" holds. A driver without transactions is refused
-unless `at_least_once: true`. The code is `sink/odbc.rs` (`odbc-api`, feature `odbc` of `opencap-datalogger`, `logger-odbc` of the
+the position (`opentag_logger_state`) are one commit, so "no loss, no duplicate" holds. A driver without transactions is refused
+unless `at_least_once: true`. The code is `sink/odbc.rs` (`odbc-api`, feature `odbc` of `opentag-datalogger`, `logger-odbc` of the
 engine, off by default because it links the system's driver manager) and the SQL that differs between databases is pure text in
 `sink/odbc_dialect.rs`, tested without a driver.
 
@@ -4060,13 +4060,13 @@ start/stop or condition triggers (DL-10).
 the SQLite3 driver: typed rows, once after a retry, a refused row rolled back, a missing table, batch sizes 1, 4, 500 and the default, a refused row in the middle of an array, non-ASCII text in UTF-8 and UTF-16, a long text
 with quotes, no variable, no driver, no file), `tests/odbc_pg.rs` (PostgreSQL through `psqlodbc`: DSN with login from the environment,
 2500 rows in arrays of 500, NULLs, a time in UTC, `schema.table`, a refused row, a stopped and restarted server, a connection string,
-one row a statement, two writers' positions), `opencap-core` config tests and the conformance fixtures `node_logger_odbc*.json`.
+one row a statement, two writers' positions), `opentag-core` config tests and the conformance fixtures `node_logger_odbc*.json`.
 
 
-## D-450: `opencap-engine field-check`: the first run of a driver against a real device, as fixed steps with a verdict each
+## D-450: `opentag-engine field-check`: the first run of a driver against a real device, as fixed steps with a verdict each
 
-**Decision.** A CLI subcommand, `opencap-engine field-check "<channel>/<device>" [--config DIR] [--expect FILE] [--cycles N]
-[--interval-ms MS] [--report OUT.md] [--json OUT.json] [--redact-names | --no-redact]` (`engine/crates/opencap-engine/src/fieldcheck.rs`
+**Decision.** A CLI subcommand, `opentag-engine field-check "<channel>/<device>" [--config DIR] [--expect FILE] [--cycles N]
+[--interval-ms MS] [--report OUT.md] [--json OUT.json] [--redact-names | --no-redact]` (`engine/crates/opentag-engine/src/fieldcheck.rs`
 and `fieldcheck/`; docs/commissioning/field-check.md). Seven steps, always in this order, each `pass`, `warning`, `fail` or `skipped`
 with a reason: `config` (the configuration loads, the device is in it, the driver's read plan, `bad_config` tags, the cycle time `check`
 estimates), `connect` (timed), `identity`, `read` (N cycles: min, average, p95 and max against the estimate and the fastest scan rate, a
@@ -4098,7 +4098,7 @@ events), of several devices on one channel, or of a link that drops under the co
 
 ## D-451: the field check is built from the parts `check`, `identity`, `read` and `browse` use, with no change to core; it is read-only
 
-**Decision.** Nothing was added to `opencap-core`: no new public function, no change to `driver.rs`, `worker.rs` or `config/models.rs`,
+**Decision.** Nothing was added to `opentag-core`: no new public function, no change to `driver.rs`, `worker.rs` or `config/models.rs`,
 and no new dependency. The connect and identity steps use one driver from the factory, as `cmd_identity` does (`connect` under the
 driver's `connect_timeout` or the worker's safety timeout, `identity`, `close`). The read cycles go through a `ChannelWorker` for the
 one device and its `read_once`, as `cmd_read` does, so retries, scaling and quality are the engine's and not a second implementation.
@@ -4194,7 +4194,7 @@ and `an_unreachable_device_fails_at_the_connect_step_and_says_why` (the same rea
 
 ## D-454: the field report format, the field validation table and how a row gets filled
 
-**Decision.** One JSON structure (`"report": "opencap-field-check"`, `"format": 1`) holds the engine (version, kind, OS, architecture,
+**Decision.** One JSON structure (`"report": "opentag-field-check"`, `"format": 1`) holds the engine (version, kind, OS, architecture,
 Rust version, drivers built, whether the write path is built, config revision), the device (id, driver, port, rates, timeout, retries,
 redacted `params`), the identity, every step (`step`, `verdict`, `summary`, `details`, `data`), the cycle times, the expected-value rows
 and every enabled tag (reads, good reads, a count per quality, a state). `--json` writes it; `--report` renders it as Markdown (at most 60
@@ -4221,7 +4221,7 @@ two new pages in the nav.
 
 **Decision.** The `Driver` trait gains two methods and `Block` one, each with a default that leaves a polled driver exactly as it was (no queue, no task, no extra call):
 
-- `Block::subscribed()` (false): the driver will have this block's tags delivered by subscription. It is part of the plan, which stays pure, so `opencap-engine check` and `GET /devices/{id}/plan` say which tags are subscribed without a connection. A flag on the block and not a field of `Plan`, because a dozen drivers build `Plan { blocks, invalid }` literally.
+- `Block::subscribed()` (false): the driver will have this block's tags delivered by subscription. It is part of the plan, which stays pure, so `opentag-engine check` and `GET /devices/{id}/plan` say which tags are subscribed without a connection. A flag on the block and not a field of `Plan`, because a dozen drivers build `Plan { blocks, invalid }` literally.
 - `Driver::subscribe(&SubscribeRequest, PushSink) -> Subscribed`: called by the worker under the channel's wire lock after every successful connect of a device that has subscribed blocks or whose driver says `pushes()`. The request names the subscribed blocks per rate group with the group's rate. The answer names the tags the device refused, each with a reason, and the longest silence of a healthy subscription (`keepalive`). The default refuses every tag.
 - `Driver::pushes()` (false): for a driver that receives values without subscribing to particular tags; it gets a sink although its plan has no subscribed block.
 
@@ -4250,7 +4250,7 @@ There is still no write method and none of the three can send a value to a devic
 
 **Not done.** (1) No call for periodic wire work of a subscription under the wire lock: renewing a BACnet COV lifetime, or confirming a DNP3 unsolicited response on a shared serial line, needs one (OPC UA does not: its Publish requests are the stack's own traffic on the device's own session). *Built in D-492 (2026-12-10).* (2) The plugin protocol has no subscribe call. (3) No system tags for the push counters and nothing in the web UI yet; the API carries the numbers. (4) After the first attempt, a reconnect waits for the group's scan period, as for a polled device.
 
-**Check.** `opencap-core/tests/push.rs` with a fake driver that subscribes and pushes on command (18 tests): order and per-value timestamps with scaling, arrival time when the device gave none, a quiet live subscription that is not stale and a silent one that is made again, link loss and recovery, a subscription reported lost, overflow (counted, newest kept, `/metrics`), a push during a slow scan in both directions, events pushed during a read, refused tags polled, a driver without `subscribe`, a failed `subscribe`, the wire probe at 1 across connect, subscribe and read on a shared channel, `read_once`, stop and reload with a live subscription (no task left, old sink closed), the plan JSON, and a polled device that has none of it. `push.rs` unit tests for the queue. The existing `tests/worker.rs` passes unchanged.
+**Check.** `opentag-core/tests/push.rs` with a fake driver that subscribes and pushes on command (18 tests): order and per-value timestamps with scaling, arrival time when the device gave none, a quiet live subscription that is not stale and a silent one that is made again, link loss and recovery, a subscription reported lost, overflow (counted, newest kept, `/metrics`), a push during a slow scan in both directions, events pushed during a read, refused tags polled, a driver without `subscribe`, a failed `subscribe`, the wire probe at 1 across connect, subscribe and read on a shared channel, `read_once`, stop and reload with a live subscription (no task left, old sink closed), the plan JSON, and a polled device that has none of it. `push.rs` unit tests for the queue. The existing `tests/worker.rs` passes unchanged.
 
 ## D-461: `opcua_client` subscribes with `update_mode: subscribe`; polled stays the default
 
@@ -4270,7 +4270,7 @@ There is still no write method and none of the three can send a value to a devic
 
 **Not done.** The KEPServerEX import does not map the update mode (its default is Exception; mapping it would turn every imported device into a subscribing one). No deadband or other filter. No TransferSubscriptions or Republish: a gap resubscribes. One session per device. No UI for the push status. Tested against our own OPC UA server only, with security policy None; no third-party server and no field check. *Update 2026-12-10: secured sessions against our own server are tested in D-503 and an independent server, open62541, in D-504; still no field check and no commercial server.*
 
-**Check.** `opcua_client/tests/subscriptions.rs` against `opencap-north-opcua` on port 0: a change inside a 60 s scan period with the server's timestamp; five changes between two scans, in order, each with its own time; the defaults on a slow tag; a refused node (`BadNodeIdUnknown`) and a capped server (`BadTooManyMonitoredItems`) polled and reported; a server that caps a subscription, served by two subscriptions; a stopped and restarted server; a quiet subscription that stays good by keep-alives alone for several times its limit, and no task left after stop; 3,000 items; the driver alone with a push queue (keep-alive value, initial values, lost session); the plan and the params. Unit tests in `subscribe.rs` for the intervals, the queue size, the notification handler and the sequence check. `tests/read_only.rs` still passes: no write, call or node-management service is named. `check::report_tests::subscribed_tags_are_told_from_polled_ones_without_a_connection`.
+**Check.** `opcua_client/tests/subscriptions.rs` against `opentag-north-opcua` on port 0: a change inside a 60 s scan period with the server's timestamp; five changes between two scans, in order, each with its own time; the defaults on a slow tag; a refused node (`BadNodeIdUnknown`) and a capped server (`BadTooManyMonitoredItems`) polled and reported; a server that caps a subscription, served by two subscriptions; a stopped and restarted server; a quiet subscription that stays good by keep-alives alone for several times its limit, and no task left after stop; 3,000 items; the driver alone with a push queue (keep-alive value, initial values, lost session); the plan and the params. Unit tests in `subscribe.rs` for the intervals, the queue size, the notification handler and the sequence check. `tests/read_only.rs` still passes: no write, call or node-management service is named. `check::report_tests::subscribed_tags_are_told_from_polled_ones_without_a_connection`.
 
 ## D-462: found: the OPC UA server holds back a change that arrives inside a monitored item's sampling interval
 
@@ -4343,7 +4343,7 @@ the FINS `D` suffix on an integer tag; `bcd16`/`bcd32` are unsigned everywhere. 
 wall-clock form) and the ADS `DT` are from the vendors' documentation and were not read from a real controller: check on site. The
 OPC UA client refuses BCD with a four-line check in `plan_tags`, the one edit to that crate outside `values.rs`.
 
-**Check.** `opencap-drivers/tests/dtype_matrix.rs` plans a tag of each type with every driver and fails when the planner,
+**Check.** `opentag-drivers/tests/dtype_matrix.rs` plans a tag of each type with every driver and fails when the planner,
 `catalogue.json` and `driver_reads` disagree, or when a refusal has no usable reason. Per driver: `modbus_tcp/tests/modbus_bcd.rs`,
 `s7` (`the_dtypes_of_d470`, `the_three_date_types`, `tests/client.rs`), `ab_logix/tests/dtypes.rs` against the simulator,
 `ab_pccc/src/decode.rs`, `melsec_mc` (`bcd_words_and_a_digit_that_is_not_one`), `omron_fins/tests/plan_decode.rs`, `ads/tests/sim.rs`,
@@ -4367,7 +4367,7 @@ load. For those five drivers `Driver::plan` appends the field's shape to the add
 field and the suffix are the same request on the wire and no address parser changed. The value of an array tag is what it was:
 `Value::List`, a list of rows for two dimensions, with one quality and one timestamp for the tag.
 
-Which drivers read arrays is said in three places that a test holds together (`opencap-drivers/tests/array_matrix.rs`): the planners,
+Which drivers read arrays is said in three places that a test holds together (`opentag-drivers/tests/array_matrix.rs`): the planners,
 `arrays` in the driver catalogue (`GET /api/v1/drivers`, what the UI's tag dialog reads) and `driver_reads_arrays` in the core. A tag
 with `array` on any other driver is a load error that names the tag and lists the drivers that read arrays; an explicit shape has at
 most 10 000 elements.
@@ -4406,10 +4406,10 @@ acceptance of IFIX-06 as one end-to-end run that compares the OPC UA array with 
 
 **Check.** `config/arrays.rs` (unit tests), `config/models.rs` (`an_array_tag_is_part_of_the_tag_model_and_checked_at_load`),
 `config/alarms.rs`, `config/derived.rs` (`an_array_tag_is_not_an_input`), `config/grants.rs` (`an_array_tag_takes_no_write_grant`);
-`opencap-drivers/tests/array_matrix.rs`; `drivers/simulator/tests/driver.rs` (`an_array_tag_is_a_list_of_its_shape`);
+`opentag-drivers/tests/array_matrix.rs`; `drivers/simulator/tests/driver.rs` (`an_array_tag_is_a_list_of_its_shape`);
 `north/opcua/src/values.rs`, `address.rs` and `north/opcua/tests/arrays.rs` (ValueRank, ArrayDimensions, DataType, typed values, the
 wrong shape, `IndexRange` on a read and on a monitored item); `north/sparkplug/src/node.rs` and `datatype.rs`;
-`north/datalogger/src/group.rs` (`an_array_tag_is_one_text_column_holding_the_json_list`); `opencap-engine/src/check.rs`
+`north/datalogger/src/group.rs` (`an_array_tag_is_one_text_column_holding_the_json_list`); `opentag-engine/src/check.rs`
 (`array_tags_are_counted_and_a_bad_shape_fails_the_check`); the fixtures `tests/conformance/config/valid/*_array_tags.json` and
 `invalid/devices_array_*.json` with `schema_drift.rs`; `openapi_drift.rs` (`a_tag_of_the_contract_has_the_keys_of_the_model`);
 `tests/ui/tag_types_arrays.js` (the dialog, the table, the API's refusal, against a real engine).
@@ -4496,13 +4496,13 @@ file is written as it was. What KEPServerEX has and a name cannot hold is small:
 something that is not on the tag, and nothing asked for it; they stay open. *(Update: both were added, see D-511 and D-512.)* No order of groups other than the file order. The
 group routes edit a project v2 only (`devices.json` of a v1 project accepts the key because it shares the device model).
 
-**Check.** `config::groups` unit tests; `opencap-core/tests/group_edit.rs` (`groups_are_listed_from_names_and_objects_and_an_empty_one_survives`,
+**Check.** `config::groups` unit tests; `opentag-core/tests/group_edit.rs` (`groups_are_listed_from_names_and_objects_and_an_empty_one_survives`,
 `a_project_without_group_objects_is_written_as_before`); conformance fixtures `valid/project_tag_groups.json`,
 `valid/devices_tag_groups.json`; `schema_drift`.
 
 ## D-481: what is checked of a group object at load, and why a tag that is a group by name only stays a warning
 
-**Decision.** `Device::validate` (so the loader, `opencap-engine check` and every config write) refuses, for a group object: an
+**Decision.** `Device::validate` (so the loader, `opentag-engine check` and every config write) refuses, for a group object: an
 empty path or an empty level; two objects with the same path; a path whose first level is `_System` or `_Statistics`; a path that
 is the name of a tag of the device or lies below one. A level that starts with `_`, has leading or trailing whitespace or contains
 `"` is a naming-rule problem like a tag name's (an error in a project v2). A tag that is a group only because another tag's name
@@ -4562,10 +4562,10 @@ refusal. Script and template text is not rewritten, and script files on disk are
 tags of the group only, with the patterns as written. A single tag's rename and delete are as they were: they still do not look
 at what names the tag. *(Update: they do now, see D-513; device `PUT`, device delete and channel delete do too since D-515.)*
 
-**Check.** `opencap-core/tests/group_edit.rs` (rename in one audited change, references following, the selection refusals, the
+**Check.** `opentag-core/tests/group_edit.rs` (rename in one audited change, references following, the selection refusals, the
 grant and interlock refusals, delete rules, `a_rename_carries_the_array_shape_and_every_dtype_of_a_tag_through`);
-`opencap-api/tests/tag_groups.rs` (roles, `If-Match`, audit, route disambiguation, 409 bodies);
-`opencap-engine/tests/group_edit_e2e.rs` (a running engine: rename while polled, reload, values under the new names and none
+`opentag-api/tests/tag_groups.rs` (roles, `If-Match`, audit, route disambiguation, 409 bodies);
+`opentag-engine/tests/group_edit_e2e.rs` (a running engine: rename while polled, reload, values under the new names and none
 under the old, an empty group across reload and restart, the audit chain); `openapi_drift`.
 
 ## D-483: the KEPServerEX importer and the three-way merge keep group objects
@@ -4601,7 +4601,7 @@ has no group rows either.
 
 **Not done.** No CSV column or second file for group descriptions.
 
-**Check.** `opencap-api/tests/tag_groups.rs` (device `PUT` and `PATCH` with and without `groups`, a tag onto a group object);
+**Check.** `opentag-api/tests/tag_groups.rs` (device `PUT` and `PATCH` with and without `groups`, a tag onto a group object);
 `group_edit.rs` `the_tag_csv_keeps_group_paths_in_the_names_and_leaves_group_objects_alone`.
 
 ## D-485: OPC UA server: a group object's folder has its description, an empty group is a folder, tag NodeIds do not move
@@ -4642,7 +4642,7 @@ references, and the script has a pseudo-language pass, see D-511 to D-513.)*
 
 **Check.** `tests/ui/tag_groups.js` (in `run_all.sh`): the tree, create, a tag in a group, a nested group, a refused name,
 rename with the list of what followed, description, a refused delete with its list, recursive delete, empty delete, values under
-the new names after a reload; `opencap-api/tests/ui_strings.rs`.
+the new names after a reload; `opentag-api/tests/ui_strings.rs`.
 
 ## D-490: a change inside a monitored item's sampling interval is given to the item a second time, one interval later
 
@@ -4691,7 +4691,7 @@ Why one interval after the last handed value is enough: the held value is due at
 
 **Not done.** No metric or status field for service calls (they are in the debug log as `device.service`). Not offered to a device that has no push path (no subscribed block and no `pushes()`): such a driver polls. No DNP3 or ADS use here (their crates are not touched). The plugin protocol has no service call, as it has no subscribe.
 
-**Check.** `opencap-core/tests/push.rs` (8 tests added to the 18 of D-460, with a fake driver whose `service` can take time, fail or push): the call comes at the time the driver gave and again after the delay it names, never earlier; a driver that gives no time is never called, and one that answers `None` is called once; two devices on one channel with service and scans never put two requests on the wire; a service that is always due and scans of 10 ms both make progress within a factor of two of each other; a failed service reconnects and resubscribes long before a 20 s scan; with the device gone it makes the tags `bad_comm` and they come back; no call while there is no subscription, and none after stop (and no task left); `request_service` makes one call without a time, collapses requests made during a call into one, and a closed sink's request is ignored. `push.rs` unit test `a_service_request_is_taken_once_and_dies_with_its_sink`.
+**Check.** `opentag-core/tests/push.rs` (8 tests added to the 18 of D-460, with a fake driver whose `service` can take time, fail or push): the call comes at the time the driver gave and again after the delay it names, never earlier; a driver that gives no time is never called, and one that answers `None` is called once; two devices on one channel with service and scans never put two requests on the wire; a service that is always due and scans of 10 ms both make progress within a factor of two of each other; a failed service reconnects and resubscribes long before a 20 s scan; with the device gone it makes the tags `bad_comm` and they come back; no call while there is no subscription, and none after stop (and no task left); `request_service` makes one call without a time, collapses requests made during a call into one, and a closed sink's request is ignored. `push.rs` unit test `a_service_request_is_taken_once_and_dies_with_its_sink`.
 
 ## D-493: BACnet COV is delivered by the push path
 
@@ -4712,13 +4712,13 @@ Why one interval after the last handed value is enough: the held value is due at
 
 ## D-494: the BACnet send guard lets the SimpleACK of a ConfirmedCOVNotification through
 
-**Decision.** `opencap_bacnet::guard::check_read_only` (ADR-0008, ADR-0016) refused every SimpleACK. It now passes exactly one: a SimpleACK whose service is ConfirmedCOVNotification (1), and nothing else. `apdu::simple_ack` builds it; the only caller is the hub's receive task of `bacnet_ip`, for a notification of its own subscription (D-493).
+**Decision.** `opentag_bacnet::guard::check_read_only` (ADR-0008, ADR-0016) refused every SimpleACK. It now passes exactly one: a SimpleACK whose service is ConfirmedCOVNotification (1), and nothing else. `apdu::simple_ack` builds it; the only caller is the hub's receive task of `bacnet_ip`, for a notification of its own subscription (D-493).
 
 **Why.** A confirmed notification is retried by the device until it is acknowledged, and a device may send them whatever the subscriber asked for. Not answering would make a device retry and eventually report a lost subscriber. The ACK is a reply to a report: it names no object, carries no value and no request, and a device can do nothing with it but stop retrying, so it cannot change anything in a device. This is deliberately narrow: the test that listed "a SimpleACK" as refused now checks that a SimpleACK of every other service (the ACK of a write is service 15) and every ComplexACK, Error, Reject and Abort are still refused.
 
 **Not done.** Nothing else was widened; Error and Reject replies to requests the client does not understand are still not sent (such requests are ignored). ADR-0008's list of what the client sends is amended in ADR-0016 only.
 
-**Check.** `opencap-bacnet` `guard::tests::what_a_read_only_client_sends_passes` and `every_other_service_is_refused`; `bacnet_ip/tests/push.rs::confirmed_notifications_are_acknowledged_and_delivered` (the simulator counts the ACKs by invoke id); `sim.counters().other_services` stays 0 in every test.
+**Check.** `opentag-bacnet` `guard::tests::what_a_read_only_client_sends_passes` and `every_other_service_is_refused`; `bacnet_ip/tests/push.rs::confirmed_notifications_are_acknowledged_and_delivered` (the simulator counts the ACKs by invoke id); `sim.counters().other_services` stays 0 in every test.
 
 ## D-495: DNP3 events between scans: `update_mode: subscribe`, event polls of their own, every event delivered
 
@@ -4739,11 +4739,11 @@ Why one interval after the last handed value is enough: the held value is due at
 
 **Not done.** No per-class poll periods (one `event_poll_ms` for the classes). No DISABLE_UNSOLICITED at connect (D-496). No Python or plugin-protocol equivalent. The static data of a subscribed device is as old as the last integrity poll for points without an event class (the same as polled, whose scan only polls events). Not field-validated: tested against the simulator and opendnp3 only. The opendnp3 peer was built for this work with the distribution's asio 1.28.1 in place of the pinned 1.16.0 (the pinned archive could not be downloaded in the sandbox); CI uses the pinned build.
 
-**Check.** `engine/drivers/dnp3/tests/push.rs` (10 tests, the driver under the channel worker with a 60 s scan unless a test says otherwise): a change is in the store within 1.5 s with the outstation's time, and a COMM_LOST event becomes `bad_comm`, with one integrity poll and then class reads only; four events of two points in one response give three updates of the first in order with their times; unsolicited responses arrive with no event poll (`event_poll_ms: 0`), a burst gives five updates in order, every response is confirmed and the outstation drops what it sent; an unsolicited response while a request waits (every answer delayed 300 ms) is in the store in under 250 ms, exactly once, and the request is still answered; a lost CONFIRM and the outstation's retransmission give one update; a restart in place makes the master enable the classes again and make an integrity poll (a static value that changed without an event arrives) and events flow again; an overflow gives one integrity poll, the event that was lost with it arrives as a value, and the identity says so; a muted outstation goes `bad_comm`, comes back with its value and the next event arrives, and a hung-up connection is replaced without waiting for a scan; an outstation that refuses ENABLE_UNSOLICITED is polled; params and plan. Each of them checks the simulator's counters: only READ, CONFIRM and ENABLE_UNSOLICITED were received, no request overlapped another (`overlapping_requests`), request sequence numbers counted up, and every CONFIRM matched a response that waited for one. Against opendnp3 3.1.2 (`opendnp3_peer.rs`, three tests added to four): three updates of one point in order with their g32v7 times, unsolicited events with no READ sent for them and no retransmission, and an overflow of a five-event buffer followed by one integrity poll. The simulator (`opencap-testkit`) gained `auto_unsolicited`, `startup_null_unsolicited`, `unsolicited_retry`, `drop_unsolicited_confirms`, per-connection enabled classes, `restart_in_place`, events held back from solicited responses while in an unsolicited one, answers that no longer block the connection (so an unsolicited response can go out while a request waits), and the counters named above.
+**Check.** `engine/drivers/dnp3/tests/push.rs` (10 tests, the driver under the channel worker with a 60 s scan unless a test says otherwise): a change is in the store within 1.5 s with the outstation's time, and a COMM_LOST event becomes `bad_comm`, with one integrity poll and then class reads only; four events of two points in one response give three updates of the first in order with their times; unsolicited responses arrive with no event poll (`event_poll_ms: 0`), a burst gives five updates in order, every response is confirmed and the outstation drops what it sent; an unsolicited response while a request waits (every answer delayed 300 ms) is in the store in under 250 ms, exactly once, and the request is still answered; a lost CONFIRM and the outstation's retransmission give one update; a restart in place makes the master enable the classes again and make an integrity poll (a static value that changed without an event arrives) and events flow again; an overflow gives one integrity poll, the event that was lost with it arrives as a value, and the identity says so; a muted outstation goes `bad_comm`, comes back with its value and the next event arrives, and a hung-up connection is replaced without waiting for a scan; an outstation that refuses ENABLE_UNSOLICITED is polled; params and plan. Each of them checks the simulator's counters: only READ, CONFIRM and ENABLE_UNSOLICITED were received, no request overlapped another (`overlapping_requests`), request sequence numbers counted up, and every CONFIRM matched a response that waited for one. Against opendnp3 3.1.2 (`opendnp3_peer.rs`, three tests added to four): three updates of one point in order with their g32v7 times, unsolicited events with no READ sent for them and no retransmission, and an overflow of a five-event buffer followed by one integrity poll. The simulator (`opentag-testkit`) gained `auto_unsolicited`, `startup_null_unsolicited`, `unsolicited_retry`, `drop_unsolicited_confirms`, per-connection enabled classes, `restart_in_place`, events held back from solicited responses while in an unsolicited one, answers that no longer block the connection (so an unsolicited response can go out while a request waits), and the counters named above.
 
 ## D-496: the DNP3 send guard is not widened; the CONFIRM of an unsolicited response goes out from the receive task
 
-**Decision.** Nothing new is sent. The only things the master can put on the wire are the variants of `opencap_dnp3::app::Request`: READ, CONFIRM (solicited or unsolicited) and ENABLE_UNSOLICITED, which ADR-0015 (amended on acceptance, D-320) already allowed when the device setting `unsolicited` is on. This work sends ENABLE_UNSOLICITED again after a restart and CONFIRMs more often, but no other frame, so there is no guard to widen: the codec has no way to build SELECT, OPERATE, DIRECT_OPERATE, any WRITE (so no clearing of IIN1.7, no time synchronisation, no assign-class), cold or warm restart, freeze or DISABLE_UNSOLICITED. The simulator and the opendnp3 peer count every function code they receive (`forbidden`, and the peer's `controls 0 writes 0`); the new tests assert that only 0x00, 0x01 and 0x14 were seen.
+**Decision.** Nothing new is sent. The only things the master can put on the wire are the variants of `opentag_dnp3::app::Request`: READ, CONFIRM (solicited or unsolicited) and ENABLE_UNSOLICITED, which ADR-0015 (amended on acceptance, D-320) already allowed when the device setting `unsolicited` is on. This work sends ENABLE_UNSOLICITED again after a restart and CONFIRMs more often, but no other frame, so there is no guard to widen: the codec has no way to build SELECT, OPERATE, DIRECT_OPERATE, any WRITE (so no clearing of IIN1.7, no time synchronisation, no assign-class), cold or warm restart, freeze or DISABLE_UNSOLICITED. The simulator and the opendnp3 peer count every function code they receive (`forbidden`, and the peer's `controls 0 writes 0`); the new tests assert that only 0x00, 0x01 and 0x14 were seen.
 
 **The CONFIRM is sent by the connection's receive task, not under the wire lock.** The standard asks for it within the outstation's unsolicited confirm timeout (a configured value: 1 s in our peer, commonly 5 to 10 s), after which the outstation sends the response again and counts a failed delivery. On a TCP connection of its own (the only transport this driver has) the wire lock is not what protects the line: it exists so that one channel's devices do not talk at once, and a CONFIRM is a reply to a report, not a request that waits for an answer. Waiting for the lock could take as long as the other devices' slowest request, and a scan or a service call of this very device may hold it for a full `timeout_ms`. So the CONFIRM goes out at once from the receive path, as it did before this work and as the BACnet SimpleACK does (D-494). `PushSink::request_service` is used for what needs a request of ours (an integrity poll after an overflow, ENABLE_UNSOLICITED after a restart), never for the CONFIRM. A serial or other shared line would need the other decision; there is none today.
 
@@ -4802,13 +4802,13 @@ With `subscribe` the plan marks every block `subscribed()` (so `check` and the s
 
 **Decision.** Three kinds of check, named for what each can show.
 
-1. **OpenTag's simulator** (`opencap-testkit::ads`), the same author as the driver, from Beckhoff's documentation: on-change notifications from `set_memory`, `set_memory_at` and `change_batch` (one frame, several stamps and samples), the initial notification, handle limits (0x716), refusal of the service or of a place, a router that forgets handles, raw and malformed frames, a per-command-id counter. This is where the behaviour is tested (D-497 Check).
+1. **OpenTag's simulator** (`opentag-testkit::ads`), the same author as the driver, from Beckhoff's documentation: on-change notifications from `set_memory`, `set_memory_at` and `change_batch` (one frame, several stamps and samples), the initial notification, handle limits (0x716), refusal of the service or of a place, a router that forgets handles, raw and malformed frames, a per-command-id counter. This is where the behaviour is tested (D-497 Check).
 2. **ads-rs 0.4.4** (the `ads` crate, independent, dev dependency): `oracle.rs::ads_rs_adds_and_deletes_notifications_and_decodes_the_stream_the_simulator_sends`: its client adds two on-change notifications to the simulator, decodes the simulator's stream frames (handles, FILETIMEs, bytes) including one frame with two stamps, and deletes them (a second Delete of the same handle is an error). This checks the simulator's stream encoder and its parsing of Add and Delete against someone else's decoder. Note found on the way: ads-rs sends the max delay and cycle time with `as_millis`, so a 100 ms cycle goes out as 100 in a field the specification gives in 100 ns units; the test does not assert on the value.
 3. **AdsLib and the pyads test server** (pyads 3.6.0, independent): `tests/conformance/ads/capture_frames.py` now also captures AddDeviceNotification (two of them, one with a delay and a cycle) and DeleteDeviceNotification as Beckhoff's AdsLib sends them, and the server's answers; `vectors.rs` requires the driver's encoder to produce the AdsLib bytes exactly and its parser to read the server's answers (handle, deleted). `peer.rs::the_peer_accepts_the_add_and_delete_of_a_subscribing_driver` runs a subscribing driver against the pyads server: three Adds, three Deletes, the initial values from the Reads, and only commands 1, 2, 4, 6 and 7 in the server's log.
 
 **What could not be tested independently, and why.** The pyads test server registers a handle for an Add and delivers a notification only to a callback inside its own process; it never writes a DeviceNotification frame to the socket. So no independent server sends our driver a stream. The driver's decoding of a stream is checked against the simulator and, through ads-rs, the simulator's encoder against an independent decoder: the two together are weaker than one independent server and are not claimed as one. No open-source ADS server was found that does it. Nothing has run against a real PLC or a real AMS router (D-497 Not done 5).
 
-**Peers run for this change.** Locally, on 127.0.0.1 only, the way `.github/workflows/ads-peer.yml` does: pyads 3.6.0 in a virtual environment, `OPENCAP_REQUIRE_ADS_PEER=1`, `cargo test --locked -p opencap-driver-ads --test peer --test oracle --test vectors --test read_only`. The workflow needed no change (it runs these four test files, which now hold the notification cases). The capture script was run once on 127.0.0.1:48898 to make the vectors; the five existing vectors came out byte for byte as they were.
+**Peers run for this change.** Locally, on 127.0.0.1 only, the way `.github/workflows/ads-peer.yml` does: pyads 3.6.0 in a virtual environment, `OPENTAG_REQUIRE_ADS_PEER=1`, `cargo test --locked -p opentag-driver-ads --test peer --test oracle --test vectors --test read_only`. The workflow needed no change (it runs these four test files, which now hold the notification cases). The capture script was run once on 127.0.0.1:48898 to make the vectors; the five existing vectors came out byte for byte as they were.
 
 **Not done.** No test of a stream from a server other than the simulator. No second server was written or built for this: it would be our own code again, and a real TwinCAT router was not available.
 
@@ -4845,7 +4845,7 @@ With `subscribe` the plan marks every block `subscribed()` (so `check` and the s
 
 ## D-502: what the SNMP notification work was tested against, and what it was not
 
-**Done.** The testkit's agent gained a sender (`snmp::notify`: v1 trap, v2c trap and inform encoders written from the RFCs, a decoder for what comes back, a UDP socket that can send from 127.0.0.1 or 127.0.0.2) and `SnmpSim::start_on` for a second agent. Independent peer: net-snmp 5.9.4's `snmptrap` and `snmpinform` (package `snmp`, which `.github/workflows/snmp-peer.yml` already installs next to `snmpd`; the job runs `--test snmpd_peer`, which now holds the case, so the workflow needed no change, and it fails instead of skipping when the tools are missing because `OPENCAP_REQUIRE_SNMPD` is set). Run locally the way the workflow does, on 127.0.0.1 only: `apt-get install snmpd snmp`, then `OPENCAP_REQUIRE_SNMPD=1 cargo test --locked -p opencap-driver-snmp --test snmpd_peer`: 7 of 7. The four captured packets are conformance vectors.
+**Done.** The testkit's agent gained a sender (`snmp::notify`: v1 trap, v2c trap and inform encoders written from the RFCs, a decoder for what comes back, a UDP socket that can send from 127.0.0.1 or 127.0.0.2) and `SnmpSim::start_on` for a second agent. Independent peer: net-snmp 5.9.4's `snmptrap` and `snmpinform` (package `snmp`, which `.github/workflows/snmp-peer.yml` already installs next to `snmpd`; the job runs `--test snmpd_peer`, which now holds the case, so the workflow needed no change, and it fails instead of skipping when the tools are missing because `OPENTAG_REQUIRE_SNMPD` is set). Run locally the way the workflow does, on 127.0.0.1 only: `apt-get install snmpd snmp`, then `OPENTAG_REQUIRE_SNMPD=1 cargo test --locked -p opentag-driver-snmp --test snmpd_peer`: 7 of 7. The four captured packets are conformance vectors.
 
 **Not done.** SNMPv3 notifications (D-500). No peer sends a **malformed** or hostile datagram (the simulator's sender does, and the parser is run over 5,000 mutated and random buffers); no real agent, no real trap sink configuration (the page says how to point one, from net-snmp's `trap2sink`, which was not run against a live `snmpd` sending its own traps: `snmpd` was used as the polled agent and the tools as the senders). Informs were not tried through NAT or from an address that is not the device's `host`.
 
@@ -4870,11 +4870,11 @@ With `subscribe` the plan marks every block `subscribed()` (so `check` and the s
 
 **Not done.** The server cannot be told to close a session (no API), so "the server dropped the session" is the relay holding the link until the server's own timeout expired the session. Nothing with a certificate authority, X.509 user tokens, an encrypted private key (`private_key_password_env` is not implemented), or a pinned server certificate (`server_certificate`, same). The relay tests need 127.0.0.2 as a second loopback address (Linux and Windows have it, macOS does not by default). Not a test against a real PLC or a commercial server.
 
-**Check.** `cargo test -p opencap-driver-opcua-client --test subscriptions_secure`; `a_cut_link_gives_a_new_session_and_subscription_with_the_last_value_and_nothing_twice` fails with the old event loop (15 s stall, checked) and passes now; the catalogue schema knows `channel_lifetime_ms`.
+**Check.** `cargo test -p opentag-driver-opcua-client --test subscriptions_secure`; `a_cut_link_gives_a_new_session_and_subscription_with_the_last_value_and_nothing_twice` fails with the old event loop (15 s stall, checked) and passes now; the catalogue schema knows `channel_lifetime_ms`.
 
 ## D-504: an independent OPC UA server as a CI peer: open62541 v1.4.22, run as a separate process
 
-**Decision.** The OPC UA client driver's subscriptions are tested against **open62541**, a C stack that shares no code with async-opcua. `tests/scada/open62541-server/peer_server.c` is a small server built with the same pinned, commit-checked open62541 as the L1 client (`build.sh`, v1.4.22, `a9d7e2f2`, OpenSSL encryption, about 20 s cold on four cores). Its address space (namespace `urn:opencap:peer`): one scalar of every type the driver reads, three arrays, a UTF-8 string, a counter the server increments on a timer, a node with `minimumSamplingInterval` 1000 ms, 150 numbered nodes; options for the revised intervals (`--min-publish`, `--min-sample`), the per-subscription item cap and the token lifetime, and for security (`--cert`, `--key`, `--trust`, `--user`). Since OpenTag writes to no server, values are changed through the server's stdin (`set`, `setd`, `sets`, `seta`: the server writes the value itself, with the source timestamp of that moment). `engine/drivers/opcua_client/tests/open62541_peer.rs` (9 tests, about 8 s) starts it on a free loopback port. The binary is found at `OPENCAP_OPEN62541_SERVER` or the script's build directory; without it the tests print that they are skipped and pass, unless `OPENCAP_REQUIRE_OPCUA_PEER` is set, which `.github/workflows/opcua-peer.yml` does (the other peers' pattern: pinned action SHAs, path filters on the driver, `driver.rs`, `push.rs`, `deny.toml`, the server's sources and the workflow; the library build is cached with `actions/cache` pinned at v5.0.0). On Windows the tests skip (no build of the peer there).
+**Decision.** The OPC UA client driver's subscriptions are tested against **open62541**, a C stack that shares no code with async-opcua. `tests/scada/open62541-server/peer_server.c` is a small server built with the same pinned, commit-checked open62541 as the L1 client (`build.sh`, v1.4.22, `a9d7e2f2`, OpenSSL encryption, about 20 s cold on four cores). Its address space (namespace `urn:opentag:peer`): one scalar of every type the driver reads, three arrays, a UTF-8 string, a counter the server increments on a timer, a node with `minimumSamplingInterval` 1000 ms, 150 numbered nodes; options for the revised intervals (`--min-publish`, `--min-sample`), the per-subscription item cap and the token lifetime, and for security (`--cert`, `--key`, `--trust`, `--user`). Since OpenTag writes to no server, values are changed through the server's stdin (`set`, `setd`, `sets`, `seta`: the server writes the value itself, with the source timestamp of that moment). `engine/drivers/opcua_client/tests/open62541_peer.rs` (9 tests, about 8 s) starts it on a free loopback port. The binary is found at `OPENTAG_OPEN62541_SERVER` or the script's build directory; without it the tests print that they are skipped and pass, unless `OPENTAG_REQUIRE_OPCUA_PEER` is set, which `.github/workflows/opcua-peer.yml` does (the other peers' pattern: pinned action SHAs, path filters on the driver, `driver.rs`, `push.rs`, `deny.toml`, the server's sources and the workflow; the library build is cached with `actions/cache` pinned at v5.0.0). On Windows the tests skip (no build of the peer there).
 
 **Licence (ADR-0007).** open62541 is MPL-2.0 (OpenSSL 3: Apache-2.0). It is a test-only separate process, built on the runner from a pinned tag and never linked, vendored or shipped; none of its source is in the repository, only our server program, which includes its headers. Added to `docs/architecture/oss-reuse.md`. asyncua (LGPL) was not needed. The pinned build has encryption (OpenSSL), so there is one secured case here as well.
 
@@ -4884,7 +4884,7 @@ With `subscribe` the plan marks every block `subscribed()` (so `check` and the s
 
 **Not done.** No deadband: the driver has no filter (D-461), so there is nothing to test. The Aes policies and Sign-only are tested against OpenTag's own server (D-503), not against open62541. No queue-overflow case against open62541. No test against a real PLC or a commercial server. The server program is a test fixture; its stdin protocol is not a public interface.
 
-**Check.** `tests/scada/open62541-server/build.sh` then `OPENCAP_REQUIRE_OPCUA_PEER=1 cargo test -p opencap-driver-opcua-client --test open62541_peer`; `OPENCAP_OPEN62541_SERVER=/nonexistent` skips all nine, and with `OPENCAP_REQUIRE_OPCUA_PEER` set it fails all nine.
+**Check.** `tests/scada/open62541-server/build.sh` then `OPENTAG_REQUIRE_OPCUA_PEER=1 cargo test -p opentag-driver-opcua-client --test open62541_peer`; `OPENTAG_OPEN62541_SERVER=/nonexistent` skips all nine, and with `OPENTAG_REQUIRE_OPCUA_PEER` set it fails all nine.
 
 ## D-505: PCCC and DF1 read array tags: one read of consecutive elements, cut to the frame
 
@@ -4892,7 +4892,7 @@ With `subscribe` the plan marks every block `subscribed()` (so `check` and the s
 the data file from the address, `[rows, cols]` the same elements row by row (a PLC file has one dimension; the second is
 only how the list is shaped). A PCCC data file is an array of elements by construction, and the protected typed logical
 read already returns consecutive elements, so this is natural and needed no new protocol. The two drivers share the planner
-and decoder (`opencap-driver-ab-pccc`), so it was done once there:
+and decoder (`opentag-driver-ab-pccc`), so it was done once there:
 
 - *Plan.* An array tag is a block of its own (`PcccItem.array`), never merged with the single-value tags around it, with
   `count` = the elements. `N`, `B` (as words), `S`, `I`, `O` (slot, word), `L`, `F` and `ST` arrays; the dtypes are those
@@ -4925,8 +4925,8 @@ documented behaviour, not something this repository exercised: the array there i
 **Check.** `ab_df1/tests/driver.rs` (`an_array_is_read_in_requests_that_fit_the_frame_and_put_together`,
 `the_request_size_cuts_an_array_even_when_max_elements_would_not`, `two_dimensions_are_the_elements_row_by_row`,
 `an_array_next_to_single_values_in_the_same_file_is_its_own_request`, the past-the-end and BCD cases,
-`what_a_data_file_cannot_hold_as_an_array_is_refused_with_the_reason`), `opencap-ab-server/tests/pccc_eip.rs`
-(`an_array_tag_is_read_with_its_element_count`), `opencap-drivers/tests/array_matrix.rs`, `catalogue.json`.
+`what_a_data_file_cannot_hold_as_an_array_is_refused_with_the_reason`), `opentag-ab-server/tests/pccc_eip.rs`
+(`an_array_tag_is_read_with_its_element_count`), `opentag-drivers/tests/array_matrix.rs`, `catalogue.json`.
 
 ## D-506: BACnet/IP reads array tags on three properties; a Null element is never turned into a number
 
@@ -4983,7 +4983,7 @@ returns rows, which would need a table model of its own.
 **Not done.** SNMP table walks as a tag (a column as a list of rows), DNP3 octet string objects as byte arrays,
 `GETBULK`. They need a design of their own, not an `array` field.
 
-**Check.** `opencap-drivers/tests/array_matrix.rs`, `opencap-core/src/config/arrays.rs` tests,
+**Check.** `opentag-drivers/tests/array_matrix.rs`, `opentag-core/src/config/arrays.rs` tests,
 `tests/ui/tag_types_arrays.js` (the catalogue says false for the three; the API refuses an array on an SNMP device with the
 reason), `tests/conformance/config/invalid/devices_array_on_a_single_value_driver.json`.
 
@@ -5046,14 +5046,14 @@ builds for `Grid[1,2]`, `Grid[0,0,0]`, `Grid[255,256]`, `Grid[65535,0]`, `Progra
 byte for byte the one pycomm3 builds, one member segment per index. A LINT of microseconds since 1970 UTC is what pycomm3
 shows as the controller's wall-clock time (`get_plc_time`): the test decodes the same microsecond values both ways (0, 1, 999, the
 leap day, 2038, 2106 and the last microsecond of 9999) and requires the same instant, the driver truncating to milliseconds.
-(3) Logix order, `opencap-ab-server/tests/logix_arrays.rs`: libplctag's `ab_server` serves `DINT[3,4]` and `DINT[2,3,4]`, a
+(3) Logix order, `opentag-ab-server/tests/logix_arrays.rs`: libplctag's `ab_server` serves `DINT[3,4]` and `DINT[2,3,4]`, a
 libplctag client seeds each element, and the driver reads `Grid`, `Grid[1,2]`, sub-ranges and a three-dimensional element and must
 get the seeded values at the places the last-index-fastest rule gives (`cip.c`, `calculate_request_start_and_end_offsets`:
 `indexes[0]*dim1 + indexes[1]`). A small relay in the test answers List Identity and the tag-list upload, which `ab_server` does
 not implement, and passes the rest through in whole frames. `LogixSim` in the testkit now holds multi-dimensional tags
 (`add_grid`) and reads them by the same rule, with a test in `ab_logix/tests/arrays.rs`.
 CI: `.github/workflows/ads-peer.yml` (extended) and `.github/workflows/logix-peer.yml` (new; the `ab_server` test runs with the
-normal suite), mandatory under `OPENCAP_REQUIRE_ADS_PEER` and `OPENCAP_REQUIRE_LOGIX_PEER`, skipped when the tools are absent
+normal suite), mandatory under `OPENTAG_REQUIRE_ADS_PEER` and `OPENTAG_REQUIRE_LOGIX_PEER`, skipped when the tools are absent
 (also on Windows). Licences in `docs/architecture/oss-reuse.md` (pycomm3, ads-client; cpppo evaluated and not used: GPL-3 or
 proprietary, and its element resolver takes only the first index of a path, so it cannot serve a multi-dimensional array).
 
@@ -5079,8 +5079,8 @@ UTC, `LocalDateTime` separate), ODVA CIP Volume 1 (logical segment formats); Bec
 `TOD`, `LTIME`, `LDT`, `LTOD`). Nothing was run against a real device.
 
 **Check.** `ads/tests/dates.rs`, `ads/tests/peer.rs` (`date_and_time_values_written_by_pyads_are_read_as_pyads_wrote_them`),
-`ab_logix/tests/peer.rs`, `ab_logix/tests/arrays.rs`, `opencap-ab-server/tests/logix_arrays.rs`. Mandatory with the two
-`OPENCAP_REQUIRE_*_PEER` variables in the peer workflows. On site: `docs/commissioning/field-check.md`, "Array order and date
+`ab_logix/tests/peer.rs`, `ab_logix/tests/arrays.rs`, `opentag-ab-server/tests/logix_arrays.rs`. Mandatory with the two
+`OPENTAG_REQUIRE_*_PEER` variables in the peer workflows. On site: `docs/commissioning/field-check.md`, "Array order and date
 types".
 
 ## D-510: field-check can describe a two-dimensional tag, and ships recipes for the order and the dates
@@ -5088,7 +5088,7 @@ types".
 **Decision.** The `--expect` file for `field-check` accepts nested arrays (`[[0,0,0,0],[0,0,99,0],[7,0,0,0]]`; `parse_list` keeps
 bracketed groups, an unbalanced bracket is not comparable), so a grid is compared row by row with its shape. Example files under
 `docs/commissioning/examples/`: `logix-2d-array-order`, `logix-date`, `ads-date-and-time` (each as `.tags.json` and `.csv`). The
-test `opencap-engine/tests/field_check_recipes.rs` runs the real `field-check --expect` with them against the simulators and
+test `opentag-engine/tests/field_check_recipes.rs` runs the real `field-check --expect` with them against the simulators and
 requires a pass for the right order and epoch and a fail (exit 1) for a swapped order and a shifted epoch.
 
 **Why.** Only a person at a real controller can settle D-509's open points, and they need a ready command and a verdict that
@@ -5126,9 +5126,9 @@ check that nothing is requested and nothing is in the plan.
 **Not done.** No per-group switch in `devices.json` v1 beyond what shares the model. No "enabled by default for new tags in the
 group". Real PLC behaviour was not exercised; the tests use the fake driver and simulators.
 
-**Check.** `config::groups` unit tests; `opencap-core/tests/group_effect.rs` (inheritance at every level, a nested override, derived,
+**Check.** `config::groups` unit tests; `opentag-core/tests/group_effect.rs` (inheritance at every level, a nested override, derived,
 alarms, grants); `tests/push.rs` (`a_disabled_group_puts_nothing_on_the_wire_and_nothing_in_a_subscription`); `drivers/opcua_client/tests/subscriptions.rs`
-(`a_disabled_group_is_not_subscribed_and_a_group_rate_reaches_the_plan`); `opencap-api/tests/tag_groups.rs`; `check.rs` test;
+(`a_disabled_group_is_not_subscribed_and_a_group_rate_reaches_the_plan`); `opentag-api/tests/tag_groups.rs`; `check.rs` test;
 `schema_drift`, `openapi_drift`, conformance fixtures; `tests/ui/tag_groups.js`.
 
 ## D-512: a tag group has a `scan_ms`; a tag takes its own, else the nearest group's, else the device's
@@ -5148,7 +5148,7 @@ a rate (`groups_with_scan_rate`).
 tolerances and a fake driver; no field measurement was made.
 
 **Check.** `group_effect.rs`, `push.rs` (`a_group_rate_is_the_rate_of_a_subscription_and_of_a_polled_block`), the OPC UA client test above,
-`opencap-api/tests/tag_groups.rs` (`a_group_has_a_switch_and_a_scan_rate_with_the_bounds_of_a_tags`), `tests/ui/tag_groups.js`.
+`opentag-api/tests/tag_groups.rs` (`a_group_has_a_switch_and_a_scan_rate_with_the_bounds_of_a_tags`), `tests/ui/tag_groups.js`.
 
 ## D-513: a single tag's rename and delete are reference-aware, through the code the group routes use
 
@@ -5172,7 +5172,7 @@ would lose or gain an excluded tag (D-482): the group rename is the operation th
 answer (and the note under the field says what can follow and what refuses). No `force`. Script and template text is not rewritten.
 `PATCH /tags` (bulk) cannot rename, so it needs no check.
 
-**Check.** `opencap-core/tests/tag_references.rs`, `references.rs` unit tests, `opencap-api/tests/tag_groups.rs`
+**Check.** `opentag-core/tests/tag_references.rs`, `references.rs` unit tests, `opentag-api/tests/tag_groups.rs`
 (`a_tag_rename_takes_what_names_it_along_and_says_what_a_pattern_does`, `a_tag_that_something_names_is_not_deleted_and_the_refusal_lists_it`),
 `openapi_drift`, `tests/ui/tag_groups.js` (English and pseudo language).
 
@@ -5243,12 +5243,12 @@ it does not refuse and the answer does not warn that it now selects nothing (a t
 delete does refuse a literal `group:` entry, D-482, because there the group is the thing deleted). The scan is on the project's JSON
 and does not read script files on disk. Interlocks are read within the device only, as the model has them.
 
-**Check.** `opencap-core/tests/bulk_references.rs` (10 tests: device delete refused by alarm, derived input, log column, exact
+**Check.** `opentag-core/tests/bulk_references.rs` (10 tests: device delete refused by alarm, derived input, log column, exact
 select entry, each kind alone, patterns not counting; channel delete over two devices and two channels; `PUT` omitting a named
 tag refused, `PATCH` with a shorter list, a kept tag accepted, a replacement that renames a tag; the interlock of a staying tag
 and tags that read each other going together, the grants counted; a derived tag outside the device gives the same list as
 `delete_tags`; a shape-text warning once; the id cannot change by any device or channel write; the project file and the audit log
-byte-equal after every refusal; unreferenced delete and an audit entry); `opencap-api/tests/tag_groups.rs`
+byte-equal after every refusal; unreferenced delete and an audit entry); `opentag-api/tests/tag_groups.rs`
 (`a_device_or_channel_that_something_names_is_not_deleted_and_a_put_cannot_drop_a_named_tag`, over HTTP with `If-Match`);
 `openapi_drift`; `tests/ui/tag_groups.js` (the device and channel delete dialogs list the refusal in `#ws-wr-errors`, English and
 pseudo language, and a device nothing names is deleted).
@@ -5267,7 +5267,7 @@ pseudo language, and a device nothing names is deleted).
 COV subscription) or the acknowledgement a protocol requires of a receiver (RFC 3416 section 4.2.7 for an inform; a BACnet device
 retries a confirmed notification until it is acknowledged). Each is limited at the driver's own guard (BACnet `check_read_only`,
 ADS `codec::Request` with five variants and `command_id`, SNMP `trap.rs` as the only file that may name an inform and send one
-datagram of one PDU type), and each has a test that **fails if anything else is sent** (`opencap-bacnet` `guard::tests`,
+datagram of one PDU type), and each has a test that **fails if anything else is sent** (`opentag-bacnet` `guard::tests`,
 `drivers/ads/tests/read_only.rs`, `drivers/snmp/tests/read_only.rs`, and the simulators' counters of what arrived).
 
 **What does not change.** OpenTag does not write to a PLC. The `Driver` trait has no write method and none is added. The `writes`
@@ -5288,7 +5288,7 @@ Status: built from the lead's task; owner to confirm at merge.
   `write` scenarios: every channel, device, group and tag is browsable; values, the description and the read-only access levels are as
   served; a subscription sees the first value and a later change on both items; a write to a scaled and to a raw tag answers
   `BadNotWritable` and leaves the value alone; an unknown node answers `BadNodeIdUnknown`. `.github/workflows/opcua-clients.yml` builds
-  the client on the runner and sets `OPENCAP_REQUIRE_OPCUA_PEER`, so the test fails (not skips) there when the client is missing.
+  the client on the runner and sets `OPENTAG_REQUIRE_OPCUA_PEER`, so the test fails (not skips) there when the client is missing.
 - **Not done:** Eclipse Milo (`tests/scada/milo-client`) is not run: it needs Maven and a Java 17 set-up and a Rust driver for its report,
   and open62541 already covers a stack that shares no code with async-opcua. asyncua stays out (D-156). A secure-channel run
   (Basic256Sha256 with a user) is left to the existing async-opcua client tests.
@@ -5429,7 +5429,7 @@ Status: built by the lead's instruction ("the IEC 104 server"); owner to confirm
 - **Read-only (ADR-0008):** the crate depends on no driver crate, the serial or FFI crates or `writes`, and its sources name the tag store's
   reader only. `tests/no_write_path.rs` fails on any of it (checked by hand that it fails when a driver dependency or `DeviceWriter` is added).
   The client driver is a **dev-dependency** (`tests/client.rs` reads the server with it); the guard walks normal dependencies, as the Modbus
-  one does, and also requires that no driver is named in `[dependencies]` and that the one dev-dependency is `opencap-driver-iec104`.
+  one does, and also requires that no driver is named in `[dependencies]` and that the one dev-dependency is `opentag-driver-iec104`.
   `iec104` stays in `WRITE_INTERFACES` of the grants for the future; no setting enables a write.
 - **Safe by default:** off; loopback bind unless `allow_remote: true` (IEC 104 has no authentication); optional `allowed_clients`; `max_connections`;
   a standby node does not serve (RFC 0003); a reload restarts the server only when its config or the devices changed.
@@ -5463,7 +5463,7 @@ Status: built by the lead's instruction; owner to confirm at merge. Extends D-34
   and waits for spontaneous data. The test asserts the master's own decoding: the data with causes 20, 37 and 5, ten negative confirmations (cause 7, P/N), CP56Time2a
   and IV/NT bits, STOPDT confirmed; and the server's counters (ten commands refused). `iec104-peer.yml` builds both executables and fails, instead of
   skipping, when one is missing. NOTICE, `docs/ci.md` and `oss-reuse.md` say so. Nothing of lib60870 is linked, copied or shipped.
-- **Engine end to end** (`tests/iec104_server_e2e.rs`): a real `opencap-engine run` with a simulator device: interrogation, three spontaneous changes of a counter with
+- **Engine end to end** (`tests/iec104_server_e2e.rs`): a real `opentag-engine run` with a simulator device: interrogation, three spontaneous changes of a counter with
   rising values and a current time, a refused command, a reload that moves an object (the old connection is closed, the new map is served), a node file that
   binds to the network without `allow_remote` (refused by `check` and by a reload, the old map keeps serving), and a disabled server that does not listen.
 - **Not checked:** any commercial master; a soak test; a map of tens of thousands of points; a master that sends interrogations while its window is full for a long time;
@@ -5490,7 +5490,7 @@ Status: decided in the build under the lead's instruction ("clock-sync command a
 ### D-533 The IEC 104 codec crate gets an encode side
 Status: built with D-530; owner to confirm at merge.
 
-- `opencap_iec104::encode` (no I/O, no dependencies) writes monitor-direction ASDUs from the codec's own `Object`s (`encode_asdu`, checked against the type's family, time tag,
+- `opentag_iec104::encode` (no I/O, no dependencies) writes monitor-direction ASDUs from the codec's own `Object`s (`encode_asdu`, checked against the type's family, time tag,
   step range and the 249-octet limit), M_EI_NA_1, and `mirror`, which answers a master's request with its own octets and one of seven causes (7, 9, 10, 44 to 47). It cannot
   frame a command of its own. `tests/server_encode.rs` checks every type id and cause; the existing `tests/read_only.rs`, which scans every codec source for the names of
   commands, covers `encode.rs` too and stays green. The client still can send only `Request`'s three ASDUs.
@@ -5499,13 +5499,13 @@ Status: built with D-530; owner to confirm at merge.
 ### D-540 DNP3 outstation (north): a read-only point map, off by default
 Status: built by the lead's task (ROADMAP row "DNP3 outstation and IEC 60870-5-104 server (north)", the DNP3 half); owner to confirm at merge. ADR-0015 as amended.
 
-- **What:** `dnp3_server:` in `node.yaml` serves tags to a DNP3 master over TCP (`engine/north/dnp3`, crate `opencap-north-dnp3`,
+- **What:** `dnp3_server:` in `node.yaml` serves tags to a DNP3 master over TCP (`engine/north/dnp3`, crate `opentag-north-dnp3`,
   docs/northbound/dnp3-outstation.md). A map entry puts a tag (`<channel>.<device>.<tag>`) at a point index of `binary_input` (g1, events
   g2), `analog_input` (g30, g32), `counter` (g20, g22) or `frozen_counter` (g21, static only), with a class (default 1, 2, 3, none), a static
   and an event variation (default by type; a float tag is g30v5 and g32v7, an integer tag g30v1 and g32v3), a `deadband` and a `scale`. Static data is read
   from the tag store when a request arrives, events come from the change bus. Class 0, 1, 2, 3, range and index-list reads, the variation the master asks for if the type has
   it, multi-fragment responses with a CONFIRM for each, IIN1.1 to 1.3 and 2.3, IIN1.7 at the start of every connection.
-- **The codec grew, it was not copied:** `opencap-dnp3` gained `request` (any request a master sends: function codes, object blocks, qualifiers,
+- **The codec grew, it was not copied:** `opentag-dnp3` gained `request` (any request a master sends: function codes, object blocks, qualifiers,
   the sizes of the objects of controls and writes) and `encode` (response header and IIN, object table written out apart from the one the master side
   decodes with, a fragment builder, the echo of a refused control, the time delay object) and the link replies with DIR clear. `app::Request`, what
   the master can send, is untouched and still has three variants.
@@ -5569,7 +5569,7 @@ Status: recorded with D-540; owner to decide.
 ### D-545 DNP3 outstation: evidence, and what was not run
 Status: recorded with D-540.
 
-- **Run here, and passed:** the codec tests (`opencap-dnp3`: 27 new ones, with hex worked out from the layouts and a bit-by-bit CRC); the outstation's session tests (37, every request and its answer), its socket tests (14: raw frames with a refusal
+- **Run here, and passed:** the codec tests (`opentag-dnp3`: 27 new ones, with hex worked out from the layouts and a bit-by-bit CRC); the outstation's session tests (37, every request and its answer), its socket tests (14: raw frames with a refusal
   for **every** function code, link addressing and FCB, events from the change bus, two masters, limits), the tests with OpenTag's master driver as the master (6), `no_write_path` (4), the config tests and conformance fixtures; and **opendnp3 3.1.2 as a master**
   (8 tests, `tests/opendnp3_master.rs`, `#[ignore]` for a plain `cargo test`): integrity, class and range polls, other variations, events with their time and confirm, quality flags, a response in 300 points of fragments, every control (SELECT and OPERATE, DIRECT_OPERATE of a CROB and of an analog output)
   answered NOT_SUPPORTED, freeze, restart, enable and disable unsolicited refused and counted, and opendnp3's own start-up (DISABLE_UNSOLICITED refused, IIN1.7 cleared by its write, integrity poll, ENABLE_UNSOLICITED refused). The peer is `tests/opendnp3_master/master.cpp`,
@@ -5599,7 +5599,7 @@ phase's approval to be recorded there).
   turned into an allow-list that the guard tests pin; (2) its name added to `WRITE_DRIVERS` in the same change (so a grant on it loads, and a
   grant on any other driver is still refused); (3) its simulator learns to take writes, with fault switches, and a counting proxy that
   parses its protocol; (4) the per-driver tests of RFC 0002 section 12 below the engine (what is on the wire per tag type, every refusal,
-  unanswered and rejected writes) and above it (a real `opencap-engine run`: every layer alone gives zero frames, all combinations of the layers give a
+  unanswered and rejected writes) and above it (a real `opentag-engine run`: every layer alone gives zero frames, all combinations of the layers give a
   frame if and only if all are on, the kill switch across a restart, the audit chain, the read-back mismatch); (5) the driver page and
   `docs/configuration/writes.md` say which addresses can be written. One driver per commit.
 - **Nothing was validated on a real device.** Every test is against a simulator on loopback (RFC 0002 section 14.1 still holds: no write from CI or
@@ -5611,7 +5611,7 @@ phase's approval to be recorded there).
 Status: built by the lead's instruction; owner to confirm at merge. Nothing is validated on a real device or on a real serial port.
 
 - **What is built.** `drivers/modbus_rtu/src/write.rs` (feature `writes` only; `modbus_rtu`'s own `writes` feature turns on
-  `opencap-driver-modbus-tcp/writes`) implements `Writer` for `ModbusRtuDriver`. The request for a value is planned by the Modbus TCP code
+  `opentag-driver-modbus-tcp/writes`) implements `Writer` for `ModbusRtuDriver`. The request for a value is planned by the Modbus TCP code
   (`plan_write`, `address_refusal`, `WriteOptions`), so both transports encode and refuse the same way: FC05 (FC15 with
   `write_use_fc15`) for a coil, FC06 (FC16 with `write_use_fc16`) for a 16-bit holding register, FC16 for `int32`, `uint32`, `float32`, FC22 for a bit in
   a register only with `write_mask_register`; discrete inputs, input registers, 64-bit types, strings, arrays, BCD and a bit in a register without FC22
@@ -5627,7 +5627,7 @@ Status: built by the lead's instruction; owner to confirm at merge. Nothing is v
   3. *No transaction id.* A write that gets no answer, or an unusable one (another unit, another function code), is `Unknown` **and closes the line
      for every unit on it**, whatever `close_on_timeout` says (a late reply could be read as the next request's). An exception answer is `Rejected` and keeps the line.
      Never retried: exactly one frame per request, counted on the wire.
-- **Test support.** `opencap-testkit`: `ModbusSlave::start_rtu(units)` (RTU frames on a TCP socket: its own CRC and length-by-function-code framing,
+- **Test support.** `opentag-testkit`: `ModbusSlave::start_rtu(units)` (RTU frames on a TCP socket: its own CRC and length-by-function-code framing,
   `rtu.rs`; it answers only the listed units, carries out a broadcast without answering, drops a frame with a bad CRC), `CountingProxy::start_rtu`
   (counts RTU frames by function code), `ModbusSlave::set_identity` (FC43/14, off by default so the Modbus TCP tests are unchanged) and the new
   behaviour `SlaveBehaviour::AcknowledgeWithoutStoring` (answers a write as done and keeps the old value).
@@ -5635,7 +5635,7 @@ Status: built by the lead's instruction; owner to confirm at merge. Nothing is v
   refused tag with zero frames; broadcast and reserved units with zero frames; exception is `Rejected` and the line stays; no answer, no store and a lost
   connection are `Unknown` with one frame; a unit that is not on the line; two units on one line carry their own ids and one unit's silent write closes the line for both; the gap is
   kept before a write; an acknowledged-and-ignored write is `Written` at the driver (the read-back is what finds it); the refusals the pipeline asks for.
-  `crates/opencap-engine/tests/writes_rtu_e2e.rs` (7, a real `opencap-engine run`, writes through REST, polled through the RTU counting proxy): each layer alone (node, kill switch, device,
+  `crates/opentag-engine/tests/writes_rtu_e2e.rs` (7, a real `opentag-engine run`, writes through REST, polled through the RTU counting proxy): each layer alone (node, kill switch, device,
   grant, role, **identity pin** against FC43/14, type, range, **step**, scaled range, bit in a word, discrete input) gives zero frames; unit 0 gives zero frames; an interlock; with every layer on
   exactly FC06, FC16, FC06 (scaled) and FC05 appear, all with the device's unit id, and the audit carries the pinned and observed identity; reject / swallow / discard /
   acknowledge-and-ignore give `failed`, `written` (unknown, confirmed by the read-back), `unknown` and `read_back_mismatch`, one frame each, never retried, and the audit lists them in order; **all 64
@@ -5675,14 +5675,14 @@ Status: built by the lead's instruction; owner to confirm at merge. Nothing is v
   failed and the person is told to look at the value (the pipeline does not read back after a rejection). The identity map of this driver has the PLC's own `cpu_type` and
   `cpu_code` (from read CPU model) and also `plc_type`, `protocol` and `frame`, which are the device's configuration: a pin on those proves nothing, and the docs say to pin `cpu_type`.
   The PLC's own settings (remote password, write in RUN, Ethernet module permissions) can make it answer every write with an end code.
-- **Test support.** `opencap-testkit`: `McSim` (a MELSEC PLC for tests: it parses 3E frames itself, answers batch read in word units, batch write in word units and in bit units, read CPU model; checks the data length of every
+- **Test support.** `opentag-testkit`: `McSim` (a MELSEC PLC for tests: it parses 3E frames itself, answers batch read in word units, batch write in word units and in bit units, read CPU model; checks the data length of every
   request as a PLC does (end code 0xC061); packs bit devices 16 to a word; behaviours reject with an end code, swallow, drop the connection, discard, or acknowledge without storing) and `CountingProxy::start_mc` (parses
   3E requests and records each as a class (read, CPU model, write, other) with its exact command and subcommand).
 - **Tests (RFC 0002 section 12, per driver).** `drivers/melsec_mc/tests/mc_write.rs` (14): the request bytes for a word, a bit and iQ-R against the layout of the reference; value encodings in both word orders; every refused tag with zero
   frames; the write door allows 1401 only (reads, every other write and control command, bad subcommands, three points, a wrong length are refused, and the read door refuses the write frames);
   each tag type lands with exactly one command; what is written reads back as the same value (encoder against the reader's decoder, both word orders); iQ-R; a rejection keeps the socket;
   no answer / no store / lost connection are `Unknown` with one frame and the socket closed; an acknowledged-and-ignored write is `Written` at the driver and found by the read-back; the identity is read.
-  `crates/opencap-engine/tests/writes_melsec_e2e.rs` (6, a real `opencap-engine run`): each layer alone (node, kill switch, device, grant, role, **identity pin** on `cpu_type`, type, range, **step**, scaled range, bit in a word, input device)
+  `crates/opentag-engine/tests/writes_melsec_e2e.rs` (6, a real `opentag-engine run`): each layer alone (node, kill switch, device, grant, role, **identity pin** on `cpu_type`, type, range, **step**, scaled range, bit in a word, input device)
   gives zero commands; an interlock; with every layer on a word, a float32, a uint32, a scaled uint16 and a bit are written with exactly one 1401 each (subcommands 0000 and 0001), a preview sends nothing, and the audit has the
   pinned and observed identity; reject / swallow / discard / acknowledge-and-ignore give `failed`, `written` (confirmed by the read-back), `unknown` and `read_back_mismatch`; **all 64 combinations of the six layers put a 1401 on the wire if and only if all six are on**; two-person
   approval, the kill switch across a restart, the audit chain.
@@ -5700,7 +5700,7 @@ Status: built by the lead's instruction; owner to confirm at merge. Nothing is v
 
 ## D-571: totalizers keep their total across restarts: `derived-state.json`, an atomic write on an interval and at a clean stop, one interval of risk
 
-**Decision.** A totalizer persists unless it says `"persist": false`. The totals are one small JSON file, `derived-state.json`, next to the outbox (`saf.path`; the node settings `derived.state_file` and `derived.persist_interval_s`, 1 to 3600, default 10, move them). `opencap-streams::derived::state`: `load_into` reads it once, when the first persisting totalizer is built; `Persister` writes it every interval **only when a persisted total changed** and once more at a clean stop (`Runtime::stop`, so SIGTERM and a service stop; the final write is made after the derived task stopped, so it holds the last evaluation). The write is atomic: a temporary file in the same directory, `fsync`, rename over the old file, `fsync` of the directory, on a blocking thread. **What is kept:** per tag id the total, whether the reset input was high (a reset input that stays high across a restart is not a new rising edge), and a fingerprint (the rate input's path and its unit). The last evaluation time and rate are **not** kept, so the stretch the engine was down is never integrated. When the fingerprint no longer matches (another rate tag, another unit) the total is dropped with a warning; a tag the project no longer has is forgotten, a disabled one keeps its total; `persist: false` drops a total that came from the file. **A file that cannot be read** never stops the engine: not JSON, another format number, no totals object or empty means the file is moved to `derived-state.json.corrupt`, the totals start at 0, and the reason is in the log and in `GET /api/v1/derived/_state` (`persistence.problem`); one entry with a total that is not a finite number is skipped and the others are read. A write that fails is counted in `persistence.last_error` and logged once. **The recorded risk: a crash (power loss, `kill -9`) loses at most one `persist_interval_s` of counting; a clean stop loses nothing.** API: `_state` has a `persistence` block (`api/openapi.json`, additive: the version number was left for the lead to bump).
+**Decision.** A totalizer persists unless it says `"persist": false`. The totals are one small JSON file, `derived-state.json`, next to the outbox (`saf.path`; the node settings `derived.state_file` and `derived.persist_interval_s`, 1 to 3600, default 10, move them). `opentag-streams::derived::state`: `load_into` reads it once, when the first persisting totalizer is built; `Persister` writes it every interval **only when a persisted total changed** and once more at a clean stop (`Runtime::stop`, so SIGTERM and a service stop; the final write is made after the derived task stopped, so it holds the last evaluation). The write is atomic: a temporary file in the same directory, `fsync`, rename over the old file, `fsync` of the directory, on a blocking thread. **What is kept:** per tag id the total, whether the reset input was high (a reset input that stays high across a restart is not a new rising edge), and a fingerprint (the rate input's path and its unit). The last evaluation time and rate are **not** kept, so the stretch the engine was down is never integrated. When the fingerprint no longer matches (another rate tag, another unit) the total is dropped with a warning; a tag the project no longer has is forgotten, a disabled one keeps its total; `persist: false` drops a total that came from the file. **A file that cannot be read** never stops the engine: not JSON, another format number, no totals object or empty means the file is moved to `derived-state.json.corrupt`, the totals start at 0, and the reason is in the log and in `GET /api/v1/derived/_state` (`persistence.problem`); one entry with a total that is not a finite number is skipped and the others are read. A write that fails is counted in `persistence.last_error` and logged once. **The recorded risk: a crash (power loss, `kill -9`) loses at most one `persist_interval_s` of counting; a clean stop loses nothing.** API: `_state` has a `persistence` block (`api/openapi.json`, additive: the version number was left for the lead to bump).
 
 **Why a JSON file and not the outbox SQLite.** The state is a handful of numbers that must be replaced as a whole and be readable by an operator who has to explain a wrong total; an atomic rename gives the crash safety that is wanted and needs no schema, no migration and no lock; SQLite is what the outbox needs because it is a queue. The cost is that the file is rewritten whole (a few hundred bytes for a project of totalizers). The file is next to the outbox like `alarms.sqlite`, not in the project directory, because the project directory is what the config revision, the sync of a redundant pair and a `git` checkout of the project cover, and a total that changes every 10 s must not change a revision.
 
@@ -5710,7 +5710,7 @@ Status: built by the lead's instruction; owner to confirm at merge. Nothing is v
 
 ## D-572: `import-kep` reads the Data Logger's log groups and makes disabled OpenTag log groups; the shape is partly real, the code numbers are not verified
 
-**Decision.** `config::kep_logger` turns `project._datalogger[*].log_groups[*]` into `log_groups` of the project (`docs/configuration/data-logger.md`). **Per group:** `select.include` is the exact paths of the log items that resolve to a tag of an imported device (`Channel.Device.Group.Tag` split against the known devices, the longest `Channel.Device.` prefix wins; an alias is followed; a system tag, an Advanced Tag, a tag of an excluded device and a tag that is not there are listed with the reason); a group with no resolvable item is **not made** and is in `log_groups.skipped`. **Trigger** from the two flags of the first trigger (`LOG_ON_STATIC_INTERVAL`, `LOG_ON_DATA_CHANGE`), **not** from the trigger-type code: interval only is `interval`, change only `on_change`, both is `on_change` with a heartbeat of the interval when it is 1 s or more and an `interval` under that (the report says that a change between two rows is then logged at the next one), none (a condition or time-of-day trigger) gets an `interval` of the group's update rate as a **placeholder** and says so; a second trigger, a monitor item and start/stop conditions are listed as not carried over. **Table** is `LOG_GROUP_TABLE_NAME` (a name OpenTag does not accept is replaced by one made from the group's name, with a note), the layout is `narrow`: the table format code and the column mapping are **not** carried over because their meaning is unverified and KEPServerEX's wide layout keeps value, quality and timestamp columns per item, which OpenTag's does not; the value column of each tag is in the report (`column_map`) for a `layout: wide` made by hand. **Destination:** one `kep-dsn-N` per distinct data source name, and `destinations_needed` in the report has the `node.yaml` text (type `odbc`, `dsn` for the user to fill in, the login in `OPENCAP_KEP_DSN_<N>_USER` and `_PASSWORD`, the export's login and query timeouts). **The DSN, its user name and password and the store-and-forward directory are never copied, not even into the report**: the existing test of the real-shape fixture treats them as `CANARY_*` secrets and asserts that no output holds one; the report lists the *names* of the properties it did not read, never their values. **Every imported group is `enabled: false`**, whatever KEPServerEX said (the export's flag is in the report): an import never starts writing to a database, and the destination does not exist yet. The ids are slugs, numbered when two collide; the summary line, `problems` (each starts with `log group "<name>"`), the console and `import_summary.json` (`log_groups`, and `not_imported.data_logger.converted`) say what was done.
+**Decision.** `config::kep_logger` turns `project._datalogger[*].log_groups[*]` into `log_groups` of the project (`docs/configuration/data-logger.md`). **Per group:** `select.include` is the exact paths of the log items that resolve to a tag of an imported device (`Channel.Device.Group.Tag` split against the known devices, the longest `Channel.Device.` prefix wins; an alias is followed; a system tag, an Advanced Tag, a tag of an excluded device and a tag that is not there are listed with the reason); a group with no resolvable item is **not made** and is in `log_groups.skipped`. **Trigger** from the two flags of the first trigger (`LOG_ON_STATIC_INTERVAL`, `LOG_ON_DATA_CHANGE`), **not** from the trigger-type code: interval only is `interval`, change only `on_change`, both is `on_change` with a heartbeat of the interval when it is 1 s or more and an `interval` under that (the report says that a change between two rows is then logged at the next one), none (a condition or time-of-day trigger) gets an `interval` of the group's update rate as a **placeholder** and says so; a second trigger, a monitor item and start/stop conditions are listed as not carried over. **Table** is `LOG_GROUP_TABLE_NAME` (a name OpenTag does not accept is replaced by one made from the group's name, with a note), the layout is `narrow`: the table format code and the column mapping are **not** carried over because their meaning is unverified and KEPServerEX's wide layout keeps value, quality and timestamp columns per item, which OpenTag's does not; the value column of each tag is in the report (`column_map`) for a `layout: wide` made by hand. **Destination:** one `kep-dsn-N` per distinct data source name, and `destinations_needed` in the report has the `node.yaml` text (type `odbc`, `dsn` for the user to fill in, the login in `OPENTAG_KEP_DSN_<N>_USER` and `_PASSWORD`, the export's login and query timeouts). **The DSN, its user name and password and the store-and-forward directory are never copied, not even into the report**: the existing test of the real-shape fixture treats them as `CANARY_*` secrets and asserts that no output holds one; the report lists the *names* of the properties it did not read, never their values. **Every imported group is `enabled: false`**, whatever KEPServerEX said (the export's flag is in the report): an import never starts writing to a database, and the destination does not exist yet. The ids are slugs, numbered when two collide; the summary line, `problems` (each starts with `log group "<name>"`), the console and `import_summary.json` (`log_groups`, and `not_imported.data_logger.converted`) say what was done.
 
 **What the shape rests on.** The sanitised real-shape fixture (`tests/fixtures/kep_real_shape.json`, from one real KEPServerEX 6.x export, D-408) holds **one** disabled log group with seven items, one trigger and eight column mappings. Its **keys** are therefore real. The **meaning of the code numbers** (time units, table selection, table format, trigger type) is not known from any source here beyond the values that one group has: unit code 0 is read as milliseconds (its 100, 500 and 1000 with code 0 look like KEPServerEX's defaults, which is an inference, not a documented fact) and codes 1 to 4 as seconds, minutes, hours, days in the order of the dialog, which is **UNVERIFIED**, and every group that relies on one of those says so in `problems`. The seven items of the real group name channels that the sanitiser reduced away, so on the real fixture the group is skipped with its reason; **the positive paths (items resolved, triggers, units, aliases, deadbands, two data sources, id collisions) are tested on a synthetic fixture** (`tests/fixtures/kep_log_groups.json`, built from the keys of the real group), which proves the importer does what it says and not that KEPServerEX writes exactly that. One real export with several log groups would settle the codes; `docs/import/index.md` says how to add it.
 
@@ -5807,9 +5807,9 @@ Status: built from the lead's task; owner to confirm at merge.
 ### D-553 A condition is a closed form, not the derived-tag expression language
 Status: built from the lead's task; owner to confirm at merge.
 
-- **Considered:** reusing the plain-expression path of derived tags (`opencap-streams::derived::expr`, a JavaScript subset). The crate
+- **Considered:** reusing the plain-expression path of derived tags (`opentag-streams::derived::expr`, a JavaScript subset). The crate
   is already a dependency of the logger (the `Catalog` and `Selector`), so there is no dependency cycle.
-- **Chosen:** `{tag, op, value}` or `{and|or: [term, term]}` in `opencap-core::config::logger` (`Condition`, one `Raw` form for serde so
+- **Chosen:** `{tag, op, value}` or `{and|or: [term, term]}` in `opentag-core::config::logger` (`Condition`, one `Raw` form for serde so
   a bad condition gets "a condition is {tag, op, value}, or {and: [term, term]}, or {or: ...}" and not "data did not match any variant").
 - **Why:** the expression language binds *input names* to tags and is "optimistic" (`compile` returns `None` for what it does not
   understand and the whole expression falls to QuickJS, where a syntax error is only found when the engine is built, `docs/spec/derived-tags.md`
@@ -5823,20 +5823,20 @@ Status: built from the lead's task; owner to confirm at merge.
 ### D-554 What the data logger change was tested against, and what it was not
 Status: recorded by the lead's task.
 
-- **Run and passed (this change, Linux sandbox):** `cargo test -p opencap-datalogger` (the unit tests of the groups, conditions and
+- **Run and passed (this change, Linux sandbox):** `cargo test -p opentag-datalogger` (the unit tests of the groups, conditions and
   windows; `tests/retention.rs` with an injected clock for SQLite, CSV, the running logger; `tests/engine.rs` with a real tag store and
   a SQLite destination; `tests/sinks.rs`); with `--features odbc` against **SQLite through the SQLite3 ODBC driver** and **PostgreSQL 16
   through psqlodbc 16** (`tests/odbc.rs`, `tests/odbc_pg.rs`, the latter with `-- --ignored`, including a 25 000-row retention in three
   chunks and a pass refused on a stepped clock); `tests/postgres.rs -- --ignored` against a PostgreSQL 16 server run as the `postgres`
-  user (the TLS test is the known skip: `initdb` cannot run as root); `opencap-core` config, schema drift and conformance;
-  `opencap-api` logger tests; `opencap-engine` `clock_audit` and `logger_api_e2e` (a real engine, a simulator counter, a condition and a
+  user (the TLS test is the known skip: `initdb` cannot run as root); `opentag-core` config, schema drift and conformance;
+  `opentag-api` logger tests; `opentag-engine` `clock_audit` and `logger_api_e2e` (a real engine, a simulator counter, a condition and a
   window through the API); `tests/ui/datalogger.js` in Chrome.
 - **Not run:** the ODBC destination against SQL Server, MySQL, Oracle or a `generic` driver (the retention `DELETE`s for them are text
   produced and compared in `odbc_dialect.rs`); the `logger-postgres` and browser CI jobs on GitHub; the clock guard against a real
   stepped clock (no libfaketime): the clocks are injected.
 - **Note for whoever shares a cargo target directory between worktrees:** cargo's metadata hash of a workspace member is relative to
   the workspace root, so two worktrees at different paths with the same features share artifact names, and a build that finds the other
-  worktree's newer artifact "fresh" links against *its* `opencap-core` (seen as a compile error about a `DerivedKind::Window` that was not in
+  worktree's newer artifact "fresh" links against *its* `opentag-core` (seen as a compile error about a `DerivedKind::Window` that was not in
   this tree). Touching the sources (`find engine -name '*.rs' -exec touch {} +`) before building forces a rebuild from this tree's code.
 ### D-560 Kafka sink: `rskafka`, `acks=all`, a request per record, the partition chosen here
 Status: built by the lead's instruction; owner to confirm at merge. Resolves RFC 0006 Q8.
@@ -5882,7 +5882,7 @@ Status: built by the lead's instruction; owner to confirm at merge.
   afterwards would let message *n+1* be stored before a retried *n*). A message carries `Nats-Msg-Id: <stream>:<instance>:<outbox row id>@<frame time>` (the row
   ids never go back inside one outbox file: `AUTOINCREMENT`; the frame's time, to the millisecond, keeps the id unique if the file is deleted and the row
   numbers start over, which would otherwise make the server discard the first messages of the new file as repeats for two minutes), the same at every retry, so the server drops a repeat inside its duplicate window and a message whose acknowledgement was
-  lost is not stored twice (`duplicate: true` in the answer counts as delivered). A key a shape chose is sent as `Opencap-Key` and is **not** the message id:
+  lost is not stored twice (`duplicate: true` in the answer counts as delivered). A key a shape chose is sent as `OpenTag-Key` and is **not** the message id:
   a script's key is a tag path more often than not, and the server would silently discard every message after the first with it. A message's own `Nats-*`
   headers are not passed on (`Nats-Rollup: all` would purge a subject).
 - **Subject** is a template checked after it is rendered (tokens, no wildcard, no space, not under `$`: a tag called `>` or `$JS.API.STREAM.DELETE.X` is a
@@ -5938,12 +5938,12 @@ Status: built by the lead's instruction; owner to confirm at merge.
   git proxy, Go 1.24 with the toolchain download of the module), and the tests were then run again against the **official release binary** of the same
   version (`nats-server-v2.15.4-linux-amd64.tar.gz`, SHA-256 checked against the release's `SHA256SUMS`; that URL answers once the repository has been added
   to the session, the release page and the API do not); Apache Kafka 3.9.2 is the tarball from `archive.apache.org` (SHA-512 checked) on OpenJDK 21, one KRaft node. Both are started, killed and restarted by the tests themselves
-  (`tests/common/brokers.rs`) on free loopback ports with their own data directories, or taken from `OPENCAP_TEST_NATS_URL` and
-  `OPENCAP_TEST_KAFKA_BROKER` with stop and start commands (the SQL tests' way).
+  (`tests/common/brokers.rs`) on free loopback ports with their own data directories, or taken from `OPENTAG_TEST_NATS_URL` and
+  `OPENTAG_TEST_KAFKA_BROKER` with stop and start commands (the SQL tests' way).
 - **Skipping.** With no broker, a test prints `SKIPPED: no nats-server on this machine (...)` and returns; it does not fail and does not pretend to have run.
-  `OPENCAP_TEST_REQUIRE_BROKERS=1` turns that into a failure: the CI job sets it. (The SQL e2e tests are `#[ignore]` and panic when run without a server;
+  `OPENTAG_TEST_REQUIRE_BROKERS=1` turns that into a failure: the CI job sets it. (The SQL e2e tests are `#[ignore]` and panic when run without a server;
   these are in the ordinary `cargo test` and skip, because the brokers are one binary away.)
-- **What ran, with real output, against real brokers** (`cargo test -p opencap-engine --test streams_nats_e2e --test streams_kafka_e2e`, all passing):
+- **What ran, with real output, against real brokers** (`cargo test -p opentag-engine --test streams_nats_e2e --test streams_kafka_e2e`, all passing):
   NATS: the outage test (server killed, engine killed meanwhile, server back: every value stored once and in order in two lives of the engine, a 400-byte
   message that the JetStream stream's `max_msg_size` refuses is a dead letter with the server's reason, every message has a unique `Nats-Msg-Id`); a
   subject with no stream waits and is delivered in order when the stream is made; the API's test message; TLS with an authority of the test's own and a token
@@ -5956,7 +5956,7 @@ Status: built by the lead's instruction; owner to confirm at merge.
   each tag in order, the outbox drained to nothing, the count of what the stream queued equal to what the broker holds (once each): both sinks; and at 300
   counters (3000 a second offered) Kafka sent about 1100 a second and NATS about 900, the outbox grew to 63,000 and drained after the stream was paused, 90,000
   messages stored once, in order, none lost. (Debug build, the broker and the engine on the same four cores.)
-- **Also run:** `cargo test -p opencap-core -p opencap-streams -p opencap-api` (config, schema drift, conformance, OpenAPI drift), the engine's unit tests and
+- **Also run:** `cargo test -p opentag-core -p opentag-streams -p opentag-api` (config, schema drift, conformance, OpenAPI drift), the engine's unit tests and
   `streams_e2e`; `cargo clippy --all-targets -- -D warnings` on the four touched crates; `cargo fmt --check`; `cargo deny check licenses bans sources` and
   `advisories` (both ok, `deny.toml` unchanged); the browser test `tests/ui/streams.js` in Chrome against the real engine (the editor offers the two sink types
   with their own fields and connections, refuses a Kafka topic with a slash and a NATS wildcard, saves and reloads both, shows the key in the preview).
@@ -5994,8 +5994,8 @@ Status: built from the lead's task (ROADMAP "OPC UA server hardening", 100k-node
   thousands of tags. The heavy flat-device test records the number.
 - **Not shown:** a client over a network, a secure channel at this size, 250,000 tags, many clients at once. The numbers are of one
   4-vCPU VM, with the client in the same process as the server.
-- **Check:** `cargo test --release -p opencap-north-opcua --test scale -- --ignored --nocapture --exact <name>` for each of the three
-  heavy tests (three runs each, 2026-12-16, all inside their bounds), `cargo test -p opencap-north-opcua --test scale` (debug),
+- **Check:** `cargo test --release -p opentag-north-opcua --test scale -- --ignored --nocapture --exact <name>` for each of the three
+  heavy tests (three runs each, 2026-12-16, all inside their bounds), `cargo test -p opentag-north-opcua --test scale` (debug),
   `--test shutdown`.
 
 ### D-581 OPC UA server: the Eclipse Milo client (Ignition's stack) runs in CI, and was run here
@@ -6010,13 +6010,13 @@ Status: built from the lead's task (L1 of `docs/architecture/scada-compatibility
   a page (continuation points), `translate` (two paths and a miss: `BadNoMatch`), `read` over the secure channel (value, data type,
   `AccessLevel` and `UserAccessLevel` 1, `EURange`, `EngineeringUnits`, description, `BadNodeIdUnknown`), `subscribe` (both items changed),
   and `write` on both channels (`BadNotWritable`, value unchanged). It prints `milo-report: {...}` and writes the same JSON to
-  `OPENCAP_MILO_REPORT`. The client got two options for this: `--anonymous true` and a PEM key (`--key`, PKCS#1 or PKCS#8, read with
+  `OPENTAG_MILO_REPORT`. The client got two options for this: `--anonymous true` and a PEM key (`--key`, PKCS#1 or PKCS#8, read with
   BouncyCastle, which Milo already depends on), because async-opcua writes its key as `private/private.pem`.
   `.github/workflows/opcua-clients.yml` has a `milo` job beside the open62541 one (Java 17 and Maven are on the runner image, so no
-  `setup-java` action whose pinned hash could not be looked up here; the Maven repository is cached; `OPENCAP_REQUIRE_OPCUA_PEER` makes
+  `setup-java` action whose pinned hash could not be looked up here; the Maven repository is cached; `OPENTAG_REQUIRE_OPCUA_PEER` makes
   a missing client fail), and `docs/ci.md` lists it.
 - **Run here:** Java 21 (OpenJDK) and Maven 3.9.11, `mvn -B -q -f tests/scada/milo-client/pom.xml package` (Milo 0.6.16 from Maven
-  Central), then `OPENCAP_REQUIRE_OPCUA_PEER=1 cargo test --release -p opencap-north-opcua --test milo_client -- --nocapture`: passed in 17.6 s,
+  Central), then `OPENTAG_REQUIRE_OPCUA_PEER=1 cargo test --release -p opentag-north-opcua --test milo_client -- --nocapture`: passed in 17.6 s,
   2026-12-16. Milo reported `0x80210000` (`BadIdentityTokenRejected`) for the wrong password on both endpoints and `BadNotWritable` for the writes.
   The GitHub job itself has not run (Java 17 from `JAVA_HOME_17_X64` and the runner's Maven are assumptions from the runner image).
 - **Found on the way:** both client tests looked for their binary at `../../tests/scada/...` from the crate (`engine/tests/scada`, which does
@@ -6025,7 +6025,7 @@ Status: built from the lead's task (L1 of `docs/architecture/scada-compatibility
   shows): corrected to 500.0. That test has still not run against the real open62541 client.
 - **Not done:** Milo's `reconnect` and `deadband` scenarios (in the client, no Rust driver yet), Aes128 and Aes256 policies with Milo, a
   user certificate (X.509 token) with Milo, TLS-level checks of what Milo negotiates.
-- **Check:** the run above; `tests/milo_client.rs` fails (not skips) with `OPENCAP_REQUIRE_OPCUA_PEER` set and no client.
+- **Check:** the run above; `tests/milo_client.rs` fails (not skips) with `OPENTAG_REQUIRE_OPCUA_PEER` set and no client.
 
 ### D-582 OPC UA Alarms and Conditions: built read-only (the build D-523 asked for), with what the stack could not do worked around
 Status: built from the lead's task (ROADMAP "OPC UA server hardening"); owner to confirm at merge. Replaces the "not built" of D-523 and D-402.
@@ -6034,7 +6034,7 @@ Status: built from the lead's task (ROADMAP "OPC UA server hardening"); owner to
   retained-condition table (`north/opcua/src/conditions.rs`, `Conditions`), (2) `ConditionRefresh` and `ConditionRefresh2`, (3) live
   `AlarmConditionType` events on change, (4) tests with two client stacks; no `Acknowledge`. The server does not ship events without the
   refresh: the three go together or none (the check D-523 named: a client that connects after an alarm went active must get it).
-- **The feed.** `opencap_alarms::Service::subscribe()` is new: a `tokio::sync::broadcast` of every history row the service commits
+- **The feed.** `opentag_alarms::Service::subscribe()` is new: a `tokio::sync::broadcast` of every history row the service commits
   (`commit` and the acknowledgement), 1,024 deep, and the only change to the alarms crate (it reads the tag store and has no write path;
   its dependency test passes). The OPC UA plugin takes `with_alarms(service)` (the engine passes it in `restart_opcua`), takes the
   receiver, then fills the table from `Service::standing()` (a receiver first, so nothing falls between). A row becomes an event only if it
@@ -6067,7 +6067,7 @@ Status: built from the lead's task (ROADMAP "OPC UA server hardening"); owner to
   conditions on the settings page.
 - **Check.** `tests/conditions.rs` (6 tests, async-opcua client), `tests/milo_client.rs` (Milo over `Basic256Sha256SignAndEncrypt` with a user: the
   refresh delivers the alarm that was active before it connected, 13 fields including the ConditionId, then the acknowledgement and the
-  clearing as live events), unit tests in `conditions.rs` (6), `opencap-alarms` `tests/service.rs`. Not run: open62541 (no build here), a real
+  clearing as live events), unit tests in `conditions.rs` (6), `opentag-alarms` `tests/service.rs`. Not run: open62541 (no build here), a real
   Ignition or UaExpert.
 
 
@@ -6078,7 +6078,7 @@ Status: built from the lead's task (the "status API" that D-517, D-530 and D-540
   operator could not see whether one listens, on which port, who is connected, how many points are mapped, what was answered and refused, or why
   one failed to start. Each now has a status handle made before the server starts and shared through an `Arc` like `OpcUaStatus`
   (`ModbusStatus`, `Iec104Status`, `Dnp3Status`); a server that cannot start is still described, with its error. The part all three share is
-  `opencap_north::server_status::ServerStatus` (listening and since, the address the socket is really bound to, the points and the map entries
+  `opentag_north::server_status::ServerStatus` (listening and since, the address the socket is really bound to, the points and the map entries
   that did not resolve, the connection table, the totals, the last error), and each server adds its own counters. The older public fields
   (`bind`, `mapped`, `skipped`, `counters`, `refusals`) stay, so the existing tests are unchanged.
 - **Hot path.** Every counter is an atomic (a request costs a few relaxed adds and one Prometheus counter increment); the only lock besides the
@@ -6106,7 +6106,7 @@ Status: built from the lead's task (the "status API" that D-517, D-530 and D-540
 - **Not done.** No settings can be changed from the page or the API (they stay in `node.yaml`, as the lead asked); no per-point counters; the
   system tags (`_System._North.<server>.*`) are not extended to these servers (the system-tag specification lists `modbus_server` and not
   `iec104_server` or `dnp3_server`, and the conformance vectors would change with it).
-- **Check.** `cargo test -p opencap-north --lib server_status` (7), the status tests of each server (`north/modbus/tests/server.rs`, `north/iec104/tests/status.rs`,
+- **Check.** `cargo test -p opentag-north --lib server_status` (7), the status tests of each server (`north/modbus/tests/server.rs`, `north/iec104/tests/status.rs`,
   `north/dnp3/tests/server.rs`): listening, points and the reason an entry did not resolve, connections listed and removed, every counter above after
   real traffic with exact byte counts, a connection turned away, a port that is taken, a server that is off.
 
@@ -6114,7 +6114,7 @@ Status: built from the lead's task (the "status API" that D-517, D-530 and D-540
 Status: built with D-610; owner to confirm at merge.
 
 - `GET /api/v1/modbus-server/status`, `/api/v1/iec104-server/status` and `/api/v1/dnp3-server/status` answer for any authenticated role, as
-  `/api/v1/opcua-server/status` does (`EngineView::north_server_status`; the routes are in `opencap-api/src/north_api.rs` and each has its own literal
+  `/api/v1/opcua-server/status` does (`EngineView::north_server_status`; the routes are in `opentag-api/src/north_api.rs` and each has its own literal
   path, so the drift test against `api/openapi.json` sees it); a write method finds no route (403 for a viewer and an operator, 405 for an admin).
   `GET /api/v1/north-servers` returns `{items: [...]}` for `opcua`, `modbus`, `iec104` and `dnp3` in that order, each with `name`, `enabled`,
   `running`, `port`, `connections` (OPC UA: sessions), `points` and `last_error`. A server that is off, or one this node has not started (a standby
@@ -6126,7 +6126,7 @@ Status: built with D-610; owner to confirm at merge.
   `<kind>_server_connections_total`, `<kind>_server_connections_refused_total`, `<kind>_server_bytes_total{direction="in"|"out"}`. The series are registered when the
   node starts, so a disabled server shows zeros rather than nothing; a restart of a server makes new counters in the same series, which count on from
   the old ones (they are Prometheus counters), while the status route starts again from zero.
-- **Check.** `engine/crates/opencap-api/tests/north.rs` (roles, 404, the list's order, no write), `openapi_drift.rs`, and the engine end-to-end tests that start a real node:
+- **Check.** `engine/crates/opentag-api/tests/north.rs` (roles, 404, the list's order, no write), `openapi_drift.rs`, and the engine end-to-end tests that start a real node:
   `modbus_server_e2e.rs` (new), `iec104_server_e2e.rs` and `dnp3_e2e.rs` (extended): status after raw-frame traffic, the summary, `/health`, `/metrics`, and a port that
   is taken (the status says why, and the server runs once the port is free, started by the supervisor).
 
@@ -6191,7 +6191,7 @@ Status: built from the lead's task (the one slow service D-580 recorded); owner 
   foreign references dropped, no duplicate rule): the unit tests catch all four, the live test the first and the third. The Milo client (Ignition's stack,
   `tests/milo_client.rs`, D-581) passes against the wrapped manager.
 - **Measured** (4-vCPU Xeon 2.30 GHz VM, rustc 1.97.0, release, 2026-12-17; `tests/scale.rs` `one_flat_device_of_a_hundred_thousand_tags`, 200 paths in
-  one call): the stack's walk **13.8 to 15.7 s** (`OPENCAP_SCALE_PLAIN_TRANSLATE=1`, four runs); the index **78 to 119 ms** (six runs), the build of the
+  one call): the stack's walk **13.8 to 15.7 s** (`OPENTAG_SCALE_PLAIN_TRANSLATE=1`, four runs); the index **78 to 119 ms** (six runs), the build of the
   folder's index included (72.6 ms in isolation, 695 ns a lookup after it); the index of 100,001 references holds 14.3 MB (143 bytes each); the
   process at "server up" is unchanged (292 MB), because nothing is built until a path goes through the folder. The default test
   (`two_hundred_paths_into_a_flat_device_of_ten_thousand_tags_are_fast`, a debug build) takes 200 paths in about 50 ms (8 ms for the next request) against
@@ -6201,10 +6201,10 @@ Status: built from the lead's task (the one slow service D-580 recorded); owner 
 - **Not done.** An index of the inverse direction (no node of this address space has thousands of inverse references); an index of the whole
   address space built at start (the folders that are never asked about cost nothing now); a bound on the memory of the table (it is bounded by the
   address space: at most one entry per reference of a folder of 32 or more).
-- **Check.** `cargo test -p opencap-north-opcua` (all 17 test binaries, debug, passed 2026-12-17), `cargo test -p opencap-north-opcua --test translate`,
-  `cargo test --release -p opencap-north-opcua --test scale -- --ignored --nocapture --exact one_flat_device_of_a_hundred_thousand_tags` (with and
-  without `OPENCAP_SCALE_PLAIN_TRANSLATE=1`), `cargo test --release -p opencap-north-opcua --lib index_of_100k -- --ignored --nocapture`,
-  `OPENCAP_REQUIRE_OPCUA_PEER=1 cargo test -p opencap-north-opcua --test milo_client`; `cargo clippy -p opencap-north-opcua --all-targets -- -D warnings`.
+- **Check.** `cargo test -p opentag-north-opcua` (all 17 test binaries, debug, passed 2026-12-17), `cargo test -p opentag-north-opcua --test translate`,
+  `cargo test --release -p opentag-north-opcua --test scale -- --ignored --nocapture --exact one_flat_device_of_a_hundred_thousand_tags` (with and
+  without `OPENTAG_SCALE_PLAIN_TRANSLATE=1`), `cargo test --release -p opentag-north-opcua --lib index_of_100k -- --ignored --nocapture`,
+  `OPENTAG_REQUIRE_OPCUA_PEER=1 cargo test -p opentag-north-opcua --test milo_client`; `cargo clippy -p opentag-north-opcua --all-targets -- -D warnings`.
 
 ### D-601 A reset action for the persisted totalizer: `POST /api/v1/derived/{id}/reset-total`, admin, audited first, written to the state file at once
 Status: built from the lead's task; owner to confirm at merge. Replaces "Not done: a reset by API or UI; presetting a total" of D-571.
@@ -6221,7 +6221,7 @@ Status: built from the lead's task; owner to confirm at merge. Replaces "Not don
   the node's running state, like a stream's pause or an outbox purge, which take no `If-Match` either. So the route is also exempt from the standby refusal (`is_project_edit`):
   a standby copies the project, not the totals, and each node keeps its own total (D-571), so the operator of a pair resets the node that holds the total he means,
   and both if he means both. This is stated in the docs; synchronising the totals stays "not done".
-- **Where it is done.** `opencap-streams::derived::state::reset_total(totals, spec, value)` sets the total in the same `TotalStore` the running tags and the state
+- **Where it is done.** `opentag-streams::derived::state::reset_total(totals, spec, value)` sets the total in the same `TotalStore` the running tags and the state
   file's writer share, under the fingerprint the tag keeps (an entry that does not exist yet, a restart before the first evaluation, is made; the total of another
   definition is replaced, as the next evaluation would), keeps `last_reset` (a reset input that is high stays a level), and clears the last evaluation time and
   rate, so that **the stretch since the last evaluation is not added to the new total and the tag reads exactly the number set**, then counts on. The runtime
@@ -6231,7 +6231,7 @@ Status: built from the lead's task; owner to confirm at merge. Replaces "Not don
   before the answer. A total with `persist: false` is reset in memory and `saved` is false.
 - **Tested.** 6 unit tests in `derived/tests.rs` (reset to 0 and to a value and negative; a tag that is not a totalizer or a number changes nothing; no state yet and another
   definition's state; a reset input held high; the state file has the reset and the next process continues from it, a non-persisting total is not written; the task shows
-  the reset of an `on_change` totalizer at once and counts on), 2 API tests in `opencap-api` (viewer and operator 403, the three empty bodies, a value, a negative value, seven
+  the reset of an `on_change` totalizer at once and counts on), 2 API tests in `opentag-api` (viewer and operator 403, the three empty bodies, a value, a negative value, seven
   refused bodies, 404, 409, 500, 503 when the audit log is a directory, the 5 audit records, and `is_project_edit`), the engine test
   `derived_e2e::a_reset_total_is_audited_written_at_once_and_continued_by_the_next_start` against a real engine (an hour between periodic writes, so only the reset can have written the
   file: it holds exactly 1000.0 before the answer is read, the tag shows and counts on from it, a SIGKILL and a start continue from 1000, a non-persisting total is not in the
@@ -6239,7 +6239,7 @@ Status: built from the lead's task; owner to confirm at merge. Replaces "Not don
   first, refuses a preset that is not a number, restarts the total from 0 and from 5000, the state file holds 0 and 5000 at once, the audit log, the API), run with Chrome via Playwright.
 - **Not done.** Synchronising a reset (or any total) to the other node of a pair; a reset by schedule (an hourly or daily total that restarts by itself: use the reset input
   with a derived tag, or a tumbling window); a history of resets beyond the audit log; an undo (the previous total is in the audit record and the answer).
-- **Check.** `cargo test -p opencap-streams -p opencap-api`, `cargo test -p opencap-engine --test derived_e2e`,
+- **Check.** `cargo test -p opentag-streams -p opentag-api`, `cargo test -p opentag-engine --test derived_e2e`,
   `PW_CHANNEL=chrome NODE_PATH=/opt/node-tools/node_modules:/usr/local/lib/node_modules_global node tests/ui/derived.js <engine binary> <shots dir>`; clippy on the three crates.
 
 ### D-602 TLS for the MySQL and MariaDB stream sink: the operating system's trust store, `ca_file`, `trust_server_certificate`; an empty stand-in for `webpki-roots`
@@ -6271,7 +6271,7 @@ Status: built from the lead's task; owner to confirm at merge. Replaces "MySQL/M
   upgrade is inside the MySQL handshake. The cost of the choice: a stand-in crate under another crate's name, documented in four places, to be removed when the library
   has a rustls feature without `webpki-roots` (the 0.37 line still has none).
 - **Tested.** A **real MariaDB 10.11.14** (installed from Ubuntu 24.04 with `apt-get`, run as an unprivileged process by `tests/scada/mariadb-tls-server.sh`, with a throwaway authority, a
-  server certificate that names only `localhost`, and a user the server accepts only over TLS), against a real `opencap-engine run`:
+  server certificate that names only `localhost`, and a user the server accepts only over TLS), against a real `opentag-engine run`:
   `streams_mysql_e2e::tls_is_verified_against_a_ca_file_or_the_system_and_trusted_only_on_request`, 8 cases, 27.9 s: the default (TLS, system roots) refuses the private authority
   (`invalid peer certificate: UnknownIssuer` in the connection's status, nothing written); another authority's `ca_file` is refused; the right `ca_file` writes every row, in order, once;
   the right authority with `127.0.0.1` (a name the certificate does not have) is refused; `trust_server_certificate` writes; a missing `ca_file` is named in the status; `tls: false` is
@@ -6282,13 +6282,13 @@ Status: built from the lead's task; owner to confirm at merge. Replaces "MySQL/M
 - **CI.** `.github/workflows/rust-engine.yml`, job `streams-sql-servers`: the existing MariaDB step now runs only the outage test, and a new step installs `mariadb-server`, denies the
   package its own start (`policy-rc.d`), starts the TLS server with the same script on port 3307 and runs the TLS test. A service container cannot be given certificates, so it is
   a second server. **Not run on GitHub**: the script and the test were run here, the step's YAML and the runner's packages, `PATH` and AppArmor are assumptions (the `apparmor_parser -R` line
-  is a guess at what a runner needs). The TLS test skips (passes with a message) when `OPENCAP_TEST_MYSQL_TLS_CA` is not set.
+  is a guess at what a runner needs). The TLS test skips (passes with a message) when `OPENTAG_TEST_MYSQL_TLS_CA` is not set.
 - **Not verified.** MySQL 8 or MariaDB 11 (the CI container of the other MariaDB step is `mariadb:11`; only 10.11.14 was run), a server that requires a client certificate
   (`REQUIRE X509`; the library supports a client identity, the sink does not offer it), Windows or macOS (the store is the system's through `rustls-native-certs`, as for the other
   sinks), a TLS 1.2-only server, a certificate chain with an intermediate, an expired certificate, the OS store of a machine with a corporate authority, and a UI field (the
   connections are in `node.yaml` only; the editor lists them and has no TLS field for any of the SQL sinks).
-- **Check.** `tests/scada/mariadb-tls-server.sh start <dir> 3307`, `. <dir>/env`, `cargo test -p opencap-engine --test streams_mysql_e2e tls -- --ignored --nocapture`;
-  `cargo test -p opencap-core -p opencap-engine --bin opencap-engine streams_mysql`; `cargo deny check licenses bans sources`, `cargo deny check advisories` in `engine/`.
+- **Check.** `tests/scada/mariadb-tls-server.sh start <dir> 3307`, `. <dir>/env`, `cargo test -p opentag-engine --test streams_mysql_e2e tls -- --ignored --nocapture`;
+  `cargo test -p opentag-core -p opentag-engine --bin opentag-engine streams_mysql`; `cargo deny check licenses bans sources`, `cargo deny check advisories` in `engine/`.
 ### D-620 MQTT outbox drain: a sliding window instead of stop-and-wait, so one late PUBACK no longer holds the whole window
 Status: built from the lead's design (an architect's measurement, 2026-12-16); owner to confirm at merge.
 
@@ -6299,7 +6299,7 @@ Status: built from the lead's design (an architect's measurement, 2026-12-16); o
   SQLite was not the limit (a peek and delete of a window about 220,000 msg/s, an insert 27 us).
 - **What.** (1) `TCP_NODELAY` on the client connection (`NetworkOptions::set_tcp_nodelay`; rumqttc 0.25.1 leaves it off), and a note in
   `docs/northbound/index.md` that `set_tcp_nodelay true` in `mosquitto.conf` removes the stall for any client (Mosquitto 2.0.18 accepts it).
-  (2) A **sliding window** (`Pipe` in `opencap-north/src/mqtt.rs`): up to `mqtt.max_inflight` messages handed to rumqttc and not yet
+  (2) A **sliding window** (`Pipe` in `opentag-north/src/mqtt.rs`): up to `mqtt.max_inflight` messages handed to rumqttc and not yet
   acknowledged; every acknowledgement frees a slot, which is refilled at once from the outbox (`StoreAndForward::peek_after(cursor, n)`:
   `WHERE id > ? ORDER BY id LIMIT ?`, with the same `paused` and `held` rules as `peek_drain` and the same filter on the degraded memory
   queue); volatile messages (non-durable streams) take the slots still free after the rows, as before.
@@ -6329,7 +6329,7 @@ Status: built from the lead's design (an architect's measurement, 2026-12-16); o
   Without it a drain would have waited for the next session. A file that is replaced (corrupt, moved aside) restarts its ids at 1, so a place
   from the old file would skip rows until the next session: this is as unchanged as the old drain's hazard with a window in flight (it
   could ack a new row by an old id) and is not handled here.
-- **Check.** `cargo test -p opencap-north`: the library's 56 unit tests (`Pipe` 9, `peek_after` 5 among them) and 16 against the fake broker
+- **Check.** `cargo test -p opentag-north`: the library's 56 unit tests (`Pipe` 9, `peek_after` 5 among them) and 16 against the fake broker
   (D-622); the engine `mqtt_outbox_e2e` (D-622).
 
 ### D-621 `mqtt.max_inflight`, the stream MQTT connections, and the three metrics
@@ -6352,18 +6352,18 @@ Status: built from the lead's design; owner to confirm at merge.
   `mqtt_inflight` (gauge: messages handed to the client and not acknowledged), `mqtt_ack_seconds` (histogram, 0.5 ms to 30 s: from handing a
   message over to its PUBACK, so the round trip plus any wait), `mqtt_resent_total` (counter: outbox rows in the window when a session ended;
   the next session sends them again, so it bounds the messages the broker may get twice). Listed in `docs/api/index.md` and
-  `docs/northbound/index.md`. `opencap-north` now depends on `prometheus` (already in the workspace).
+  `docs/northbound/index.md`. `opentag-north` now depends on `prometheus` (already in the workspace).
 
 ### D-622 Tests for the window: a fake MQTT broker, and a real Mosquitto at its defaults; what they found
 Status: built from the lead's design; owner to confirm at merge.
 
-- **A fake broker for tests** (`opencap-testkit/src/mqtt.rs`, `FakeBroker`; its own MQTT 3.1.1 parser and framing, nothing shared with
+- **A fake broker for tests** (`opentag-testkit/src/mqtt.rs`, `FakeBroker`; its own MQTT 3.1.1 parser and framing, nothing shared with
   rumqttc): answers CONNECT, PINGREQ and QoS 0 and 1 publishes and records every message in order (`Received`: index, connection, topic,
   payload, QoS, retain, DUP, packet id). The test decides the PUBACKs: immediately, delayed (each by the same time), or **withheld**, and then
   sent one by one in any order (`ack(&[3, 1, 2])`, `ack_all`, `unacked`); the connection can be cut now (`cut`, nothing more is written) or
   after the k-th message (`cut_after`: the acknowledgements due before it are written, it and what follows are not); `refuse(true)` closes
   every new connection at once (a broker that is down).
-- **`opencap-north/tests/mqtt_inflight.rs`, 16 tests through the real `MqttLink`:** the window caps at `max_inflight` and one acknowledgement
+- **`opentag-north/tests/mqtt_inflight.rs`, 16 tests through the real `MqttLink`:** the window caps at `max_inflight` and one acknowledgement
   frees exactly one slot (and `mqtt_inflight` and `mqtt_ack_seconds` say so); a partial acknowledgement deletes exactly the acknowledged
   prefix; acknowledgements out of order do not delete past a gap, and the next ones delete the run up to the next gap; a cut with messages in
   flight keeps the rows, the next session resends from the oldest row not deleted (including a row acknowledged behind a gap), and
@@ -6375,7 +6375,7 @@ Status: built from the lead's design; owner to confirm at merge.
   it; a message the client refuses (a wildcard topic, over the packet limit) is deleted in its turn and blocks nothing; `online` goes first and
   `offline` last, and a stop with a full window ends by itself in under five seconds and keeps the rows; a broker outage in the middle gives
   every row in order with at most `max_inflight` repeats. Stable over 8 runs with 4 cores and 3 runs pinned to one core (`taskset -c 0`).
-- **`opencap-engine/tests/mqtt_outbox_e2e.rs`, a real `opencap-engine run` and a real Mosquitto 2.0.18 with Nagle on** (the private-copy-of-the-
+- **`opentag-engine/tests/mqtt_outbox_e2e.rs`, a real `opentag-engine run` and a real Mosquitto 2.0.18 with Nagle on** (the private-copy-of-the-
   binary start of `redundancy_mqtt_e2e`; `#[ignore]` like it, skips with a message when there is no `mosquitto`): 20,000 rows `e2e/seq` are
   put in the outbox before the engine starts (a node with no device, so nothing else is in it), and a subscriber that is not the engine says
   what arrived. ORDER and THROUGHPUT: the first arrivals strictly increase and are complete, none twice, the outbox ends empty, and the drain
@@ -6477,10 +6477,10 @@ Status: built from the lead's measured design (the memory row of `docs/stress-te
   tried: borrowing the channels in `apply_channels` and in the start-up count changed nothing measurable (2.28 against 2.27) and was
   dropped. `malloc_trim` or `MALLOC_ARENA_MAX` after start was not tried. A reload plans every device again and the runners of an
   unchanged channel keep the old plan, so two equal copies of a device exist until the next reload (as before this change).
-- **Check.** `cargo test -p opencap-core -p opencap-engine -p opencap-north -p opencap-alarms -p opencap-north-opcua
-  -p opencap-driver-opcua-client -p opencap-api -p opencap-datalogger -p opencap-north-sparkplug -p opencap-streams
-  -p opencap-driver-modbus-tcp -p opencap-driver-simulator -p opencap-driver-ab-logix -p opencap-driver-bacnet-ip -p opencap-driver-enip
-  -p opencap-driver-ab-pccc -p opencap-driver-ab-df1 -p opencap-driver-ads -p opencap-drivers`: 1,652 passed, 0 failed, 21 ignored (the
+- **Check.** `cargo test -p opentag-core -p opentag-engine -p opentag-north -p opentag-alarms -p opentag-north-opcua
+  -p opentag-driver-opcua-client -p opentag-api -p opentag-datalogger -p opentag-north-sparkplug -p opentag-streams
+  -p opentag-driver-modbus-tcp -p opentag-driver-simulator -p opentag-driver-ab-logix -p opentag-driver-bacnet-ip -p opentag-driver-enip
+  -p opentag-driver-ab-pccc -p opentag-driver-ab-df1 -p opentag-driver-ads -p opentag-drivers`: 1,652 passed, 0 failed, 21 ignored (the
   ignored ones were ignored before); `cargo clippy ... --all-targets -- -D warnings` on core, engine, north, alarms, north-opcua, api,
   datalogger, modbus-tcp; `cargo check --all-targets` on every crate that builds a `Tag`; the browser tests `project_view wizards
   tag_groups import_merge opcua_server alarms derived datalogger streams tag_types_arrays outbox redundancy browse_dialogs` (Chrome;
@@ -6500,7 +6500,7 @@ Status: step B, C and D of D-630; owner to confirm at merge.
   the plan's `Arc` when `*plan.device == *device` (compared, not assumed: a stale plan is not trusted); a unit test checks both cases.
   `DevicePlan.device` changed type: its users in `registry.rs`, `check.rs` and `runtime.rs` needed one line each; the drivers do not
   read it.
-- **D.** `Publisher::new`, `OpcUaNorth::new` take `impl Into<Arc<Vec<Device>>>` (a `Vec` still works), `opencap_alarms::Publish.devices`
+- **D.** `Publisher::new`, `OpcUaNorth::new` take `impl Into<Arc<Vec<Device>>>` (a `Vec` still works), `opentag_alarms::Publish.devices`
   is an `Arc<Vec<Device>>`. The publisher keeps the `Arc` when every device is enabled and filters a copy otherwise. The Modbus, IEC 104,
   DNP3 and Sparkplug builders already took `&[Device]` and keep nothing.
 - **Risk.** The runner no longer has its own `Tag` map, so `finish()` (every value of every cycle) finds the scale through the store's
@@ -6564,14 +6564,14 @@ Recorded in `plan/checklist.md`, the plan feature files 02, 06, 07, 08 and 10, a
 ### D-595 Modbus RTU: the input is drained before each request frame, so a late FC43 reply is not read as the next answer (#167)
 
 - A timed-out FC43 (`identity`) still does not close the line, because many devices ignore FC43. Instead the RTU stream is
-  wrapped in `opencap_serial::FlushBeforeWrite` (under `LocalEcho`, so echo handling is unchanged): before the first byte of a
+  wrapped in `opentag_serial::FlushBeforeWrite` (under `LocalEcho`, so echo handling is unchanged): before the first byte of a
   request frame it drops whatever input is already waiting. It drains once per frame and is re-armed by the flush at the end of
   the frame (tokio-modbus sends through a framed sink that flushes after each request), so a drain can never fall between two
   parts of one frame and discard their echo. After a timed-out FC43 the line also waits 200 ms (`LATE_REPLY_WINDOW`) so a slow
   reply arrives before the next request and is dropped.
 - Why: tokio-modbus clears only its own buffer, so a late FC43 reply still in the socket became the response to the next read
   (a function-code mismatch or an off-by-one).
-- The wrapper is a byte-stream adapter, so it lives in the transport crate `opencap-serial`; the `modbus_rtu` source scan for
+- The wrapper is a byte-stream adapter, so it lives in the transport crate `opentag-serial`; the `modbus_rtu` source scan for
   write-API names is unchanged.
 - Tests: the RTU slave answers FC43 400 ms after a 300 ms timeout and the following reads return their own values (the test
   fails without the drain); unit tests for the drain and for bytes arriving between two parts of one frame.
@@ -6579,7 +6579,7 @@ Recorded in `plan/checklist.md`, the plan feature files 02, 06, 07, 08 and 10, a
 
 ### D-596 DNP3 parsers: a seeded random and mutation test of every entry point (#442)
 
-- `engine/crates/opencap-dnp3/tests/garbage.rs` feeds random buffers, mutated valid requests and responses (bit flips,
+- `engine/crates/opentag-dnp3/tests/garbage.rs` feeds random buffers, mutated valid requests and responses (bit flips,
   overwrites, inserts, deletes, truncation at every byte) and mutated link frames to the link decoder, the transport reassembler,
   the request header and block parsers and the response parser. It asserts no panic and that every output is bounded by the size
   of its input; a good frame behind noise must still be found. A hand-rolled xorshift generator, no new dependency; under 1 s.
@@ -6608,8 +6608,8 @@ Recorded in `plan/checklist.md`, the plan feature files 02, 06, 07, 08 and 10, a
   would need a raw PCCC read of system file 0, which the read-only binding does not offer (D-121); over DF1 it was never done.
   The PLC rejects a block for a missing or short file itself, which reads as `bad_config`.
 - We chose to say so rather than add an FFI surface: an explicit `file_check` that resolves to true now gives a load warning
-  (`opencap_driver_ab_pccc_eip::file_check_warning`, registered by `opencap-drivers` as `pccc_param_check`, shown by
-  `opencap check`). A warning, not an error, so existing projects keep loading; unset and false are silent.
+  (`opentag_driver_ab_pccc_eip::file_check_warning`, registered by `opentag-drivers` as `pccc_param_check`, shown by
+  `opentag check`). A warning, not an error, so existing projects keep loading; unset and false are silent.
 - The `ab_pccc`, `ab_df1` and driver-parameter docs, the driver catalogue and the ROADMAP row said the check rejected such blocks;
   they now say it has no effect. Revisit only if a read-only raw-PCCC path is added.
 
@@ -6628,12 +6628,12 @@ Status: Sparkplug replay (D-640 to D-649); owner to confirm at merge.
 - **Decision.** An incremental, rate-limited replay on the shared `Pipe` (D-641) that deletes a row only after rumqttc reported it written
   (`Outgoing::Publish`), as the contiguous written prefix. What a QoS 0 write cannot tell (the broker read it or not) stays lost; it is far fewer
   rows than before (the window, 256, at most, instead of the whole outbox).
-- `TCP_NODELAY` is set on the Sparkplug connection through `opencap_north::mqtt::set_nodelay`, the helper the main link now uses too.
+- `TCP_NODELAY` is set on the Sparkplug connection through `opentag_north::mqtt::set_nodelay`, the helper the main link now uses too.
 
 ### D-641 The replay: the outbox is handed over incrementally and deleted as it is written
 Status: Sparkplug replay (D-640 to D-649); owner to confirm at merge.
 
-- `Pipe`, `Slot` and `LinkEvent` of the MQTT link (D-620) moved unchanged, with their nine tests, to `opencap_north::pipe`; both drains use them.
+- `Pipe`, `Slot` and `LinkEvent` of the MQTT link (D-620) moved unchanged, with their nine tests, to `opentag_north::pipe`; both drains use them.
   A QoS 0 slot is done at rumqttc's `Outgoing::Publish`. The Sparkplug pump forwards those events (an unbounded channel, so the event loop never
   waits for the node) and every publish of the session (births, DDATA, DDEATH; not the QoS 1 NDEATH) takes a slot with id -1, because the n-th
   event belongs to the n-th message handed over.
@@ -6698,7 +6698,7 @@ Status: built; owner to confirm at merge. Follows D-593 (the owner said yes, off
   while a device has no block, so an existing project is byte for byte what it was. The node switch is
   `opcua_server.dynamic_tags_anonymous` (default `false`, left out of the file while false; in `node.yaml` only, like `anonymous`,
   and not editable through the API, D-399): without it an anonymous session gets `BadUserAccessDenied`.
-- **Where.** The engine's registry (`opencap-core/src/dynamic.rs`: the grammar, the per-device cap, the planner as validator, the
+- **Where.** The engine's registry (`opentag-core/src/dynamic.rs`: the grammar, the per-device cap, the planner as validator, the
   60 s negative cache of 256 keys, the idle sweep) and the worker (`worker.rs`: one more schedule slot at `max(scan_ms,
   min_scan_ms)`, one more list of blocks, one more store slot `_System/dynamic:<device id>`, woken by the registry, behind
   `Runner::dynamic`, which is `None` for a device without the feature: that path is the code it was, and a test compares the wire
@@ -6764,7 +6764,7 @@ project's own choices, and the docs say so.
 
 Status: recorded with D-650.
 
-- **Run:** `opencap-core` unit tests of the grammar, the registry and `set_due`, and `tests/worker.rs` with a counting fake driver
+- **Run:** `opentag-core` unit tests of the grammar, the registry and `set_due`, and `tests/worker.rs` with a counting fake driver
   (a tag added while the device runs is read within one cycle and lands only in its slot; the configured path is unchanged with the
   feature off, on without a registry, and on with nobody asking; a rejected block is `bad_config`; removal stops reads; a fenced
   node sends nothing and a demoted device is probed; a channel restart restores the set; never scaled, stale after three periods;
@@ -6772,7 +6772,7 @@ Status: recorded with D-650.
   Read, spellings of the type, configured wins, reserved names, not browsable, no browse path, subscription, cap, invalid, write,
   anonymous and a user, idle drop and re-creation, 20 sessions one tag, arrays, the wait and the closed gate, the registry emptied at
   stop), Milo and open62541 (`milo_client.rs`, `open62541_client.rs`: read, subscribe, write refused, a device with the feature off
-  unknown, `BadNodeIdInvalid` seen by Milo); `opencap-engine/tests/dynamic_tags_e2e.rs` (an engine, a Modbus slave behind a
+  unknown, `BadNodeIdInvalid` seen by Milo); `opentag-engine/tests/dynamic_tags_e2e.rs` (an engine, a Modbus slave behind a
   counting proxy, the simulator, an OPC UA session: the value is the register; the cap; `/dynamic-tags` lists and `/values` does not;
   a write request is `write.unknown_tag` and no write frame reaches the slave; zero requests reach a device with the feature off;
   `project.json` has the same SHA-256 after use and after a reload; the idle tags go); `tests/ui/dynamic_tags.js` (the dialog,
@@ -6820,7 +6820,7 @@ default-off start-up only. An unsolicited test for it is the next step.
 
 **Decision.** `config_revision()`, the configuration API's parsed project (`ConfigReader`), `project.json` as read by the read-only
 helpers (alarms, derived tags, log groups, streams, connections) and `load_config` for the project status and the alarm problems are
-kept per config directory (`opencap_core::config::cache`) and made again only when a file changes. A file is the same when its size,
+kept per config directory (`opentag_core::config::cache`) and made again only when a file changes. A file is the same when its size,
 modification and change times, inode and device are (on Windows: size, modification and creation times). A file modified less than
 2 s before it is looked at is never trusted, git's "racy" rule: two writes in one timestamp tick could leave every field as it was.
 Whether the config loads can also depend on files outside `project.json` and `node.yaml`, so that answer is kept 30 s at most.
@@ -6839,7 +6839,7 @@ file, a file appearing changes the fingerprint) and by every existing test of th
 
 **Decision.** The answers that build large values synchronously (configuration reads, `/api/v1/status`, `/api/v1/project/pending`,
 `/api/v1/system/tags`, `/metrics`, the legacy `/channels`, alarm definitions, derived tags, connections) run through
-`opencap_api::off_runtime`: on Tokio's blocking pool, at most half the cores at once (at least one), waiting asynchronously for a turn.
+`opentag_api::off_runtime`: on Tokio's blocking pool, at most half the cores at once (at least one), waiting asynchronously for a turn.
 
 **Why.** The pollers, MQTT, the OPC UA server and the API share one multi-threaded runtime. A handler that worked for a second on a
 worker thread held back every poller scheduled on it: at 200,000 tags one browser tab caused 2,891 scan overruns a minute, and four
@@ -6861,8 +6861,8 @@ made the big pages lighter without it).
 ### D-658 The OPC UA client keeps its certificate in the user's state directory, not in /tmp
 
 **Decision.** With no `pki_dir`, the OPC UA client keeps its own certificate and trust lists in
-`$XDG_STATE_HOME/opencap/opcua-client-pki` (else `~/.local/state/opencap/opcua-client-pki`; on Windows
-`%LOCALAPPDATA%\opencap\opcua-client-pki`). The directory is created with mode 0700; the client refuses to start a session when the
+`$XDG_STATE_HOME/opentag/opcua-client-pki` (else `~/.local/state/opentag/opcua-client-pki`; on Windows
+`%LOCALAPPDATA%\opentag\opcua-client-pki`). The directory is created with mode 0700; the client refuses to start a session when the
 directory belongs to another user or is writable by group or others. Only when there is no home directory does it fall back to the
 temporary directory, under a name that carries the user id.
 

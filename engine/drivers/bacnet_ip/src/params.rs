@@ -3,9 +3,9 @@
 
 use serde_json::{Map, Value as Json};
 
-use opencap_bacnet::value::MAX_INSTANCE;
-use opencap_core::config::Device;
-use opencap_core::pyfmt::py_repr_json;
+use opentag_bacnet::value::MAX_INSTANCE;
+use opentag_core::config::Device;
+use opentag_core::pyfmt::py_repr_json;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadMethod {
@@ -19,7 +19,7 @@ pub enum ReadMethod {
 pub struct BacnetParams {
     /// The device object instance; `None` = ask the device at `host`.
     pub device_instance: Option<u32>,
-    /// The largest APDU opencap accepts and plans for, bytes.
+    /// The largest APDU opentag accepts and plans for, bytes.
     pub max_apdu: u16,
     /// Accept segmented replies.
     pub segmentation: bool,
@@ -112,7 +112,7 @@ pub fn parse_mac(s: &str) -> Option<Vec<u8>> {
 fn host_port(s: &str) -> Option<(String, u16)> {
     match s.rsplit_once(':') {
         Some((h, p)) => p.parse::<u16>().ok().filter(|p| *p != 0 && !h.is_empty()).map(|p| (h.to_string(), p)),
-        None => Some((s.to_string(), opencap_bacnet::DEFAULT_PORT)),
+        None => Some((s.to_string(), opentag_bacnet::DEFAULT_PORT)),
     }
 }
 

@@ -1,6 +1,6 @@
 [package]
-name = "opencap-driver-ab-logix"
-description = "opencap engine driver (read-only): Allen-Bradley ControlLogix/CompactLogix and Micro800 over native CIP (EtherNet/IP)"
+name = "opentag-driver-ab-logix"
+description = "opentag engine driver (read-only): Allen-Bradley ControlLogix/CompactLogix and Micro800 over native CIP (EtherNet/IP)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,10 +10,10 @@ authors.workspace = true
 publish.workspace = true
 
 [features]
-writes = ["opencap-core/writes"]
+writes = ["opentag-core/writes"]
 
 [dependencies]
-opencap-core.workspace = true
+opentag-core.workspace = true
 async-trait.workspace = true
 indexmap.workspace = true
 rand.workspace = true
@@ -23,7 +23,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-opencap-testkit = { path = "../../crates/opencap-testkit" }
+opentag-testkit = { path = "../../crates/opentag-testkit" }
 
 [lints]
 workspace = true

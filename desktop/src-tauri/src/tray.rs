@@ -25,7 +25,7 @@ pub(crate) fn show_launcher(app: &AppHandle) {
 }
 
 pub(crate) fn build(app: &AppHandle) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, SHOW, "Show opencap", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, SHOW, "Show opentag", true, None::<&str>)?;
     let open_last = MenuItem::with_id(
         app,
         OPEN_LAST,
@@ -37,7 +37,7 @@ pub(crate) fn build(app: &AppHandle) -> tauri::Result<()> {
     let quit = MenuItem::with_id(
         app,
         QUIT,
-        "Quit opencap (stops the bundled engine)",
+        "Quit opentag (stops the bundled engine)",
         true,
         None::<&str>,
     )?;
@@ -50,8 +50,8 @@ pub(crate) fn build(app: &AppHandle) -> tauri::Result<()> {
     } else {
         Menu::with_items(app, &[&show, &open_last, &sep, &quit])?
     };
-    let mut builder = TrayIconBuilder::with_id("opencap")
-        .tooltip("opencap")
+    let mut builder = TrayIconBuilder::with_id("opentag")
+        .tooltip("opentag")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -61,7 +61,7 @@ pub(crate) fn build(app: &AppHandle) -> tauri::Result<()> {
                 match last {
                     Some(id) => {
                         if let Err(e) = crate::open_profile(app, &id) {
-                            eprintln!("opencap desktop: {e}");
+                            eprintln!("opentag desktop: {e}");
                         }
                     }
                     None => show_launcher(app),
@@ -71,7 +71,7 @@ pub(crate) fn build(app: &AppHandle) -> tauri::Result<()> {
                 let app = app.clone();
                 tauri::async_runtime::spawn_blocking(move || {
                     if let Err(e) = crate::start_bundled(&app) {
-                        eprintln!("opencap desktop: {e}");
+                        eprintln!("opentag desktop: {e}");
                     }
                 });
             }
@@ -79,7 +79,7 @@ pub(crate) fn build(app: &AppHandle) -> tauri::Result<()> {
                 let app = app.clone();
                 tauri::async_runtime::spawn_blocking(move || {
                     if let Err(e) = app.state::<LocalEngine>().stop() {
-                        eprintln!("opencap desktop: {e}");
+                        eprintln!("opentag desktop: {e}");
                     }
                 });
             }

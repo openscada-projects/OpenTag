@@ -1,9 +1,9 @@
 // Alarms & Events (docs/spec/alarms.md), the page in the manner of the KEPServerEX plug-in: the current alarms with
 // their acknowledge buttons, the event history, the definitions, and the alarm editor of one tag. This file is a mixin:
-// app.js calls `window.opencapMixins.alarms(ui)` for the page and `window.opencapMixins.alarmsTree(ui)` for the one
+// app.js calls `window.opentagMixins.alarms(ui)` for the page and `window.opentagMixins.alarmsTree(ui)` for the one
 // button the project tree offers for a selected tag. `ui` is the little of app.js they need.
 //
-// An acknowledgement is kept by opencap only; nothing here sends anything to a device.
+// An acknowledgement is kept by opentag only; nothing here sends anything to a device.
 (function () {
   "use strict";
   var LIMITS = ["hihi", "hi", "lo", "lolo"];
@@ -53,9 +53,9 @@
     return f;
   }
 
-  window.opencapMixins = window.opencapMixins || {};
+  window.opentagMixins = window.opentagMixins || {};
 
-  window.opencapMixins.alarmsTree = function (ui) {
+  window.opentagMixins.alarmsTree = function (ui) {
     return {
       // the editor of the tag selected in the project tree ("" when no tag is selected)
       alTagHref: function () {
@@ -66,7 +66,7 @@
     };
   };
 
-  window.opencapMixins.alarms = function (ui) {
+  window.opentagMixins.alarms = function (ui) {
     var tr = ui.tr, call = ui.call, enc = ui.enc, encId = ui.encId;
 
     // a number field: undefined when empty; an error under `key` when it is not what `ok` asks

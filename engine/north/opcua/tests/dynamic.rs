@@ -3,7 +3,7 @@
 //!
 //! The server runs with the engine's registry (`DynamicTags`) and a stand-in for the channel worker: a task that plans nothing
 //! and reads nothing from a wire, it registers the slot of the dynamic tags and writes a value for each key, as the worker does.
-//! The real worker is tested in `opencap-core/tests/worker.rs` and the whole chain in `opencap-engine/tests/dynamic_tags_e2e.rs`.
+//! The real worker is tested in `opentag-core/tests/worker.rs` and the whole chain in `opentag-engine/tests/dynamic_tags_e2e.rs`.
 
 mod common;
 
@@ -18,8 +18,8 @@ use opcua::types::{
     RelativePath, RelativePathElement, StatusCode, TimestampsToReturn, Variant, WriteValue,
 };
 
-use opencap_core::config::DynamicTagsCfg;
-use opencap_north_opcua::dynamic::Gate;
+use opentag_core::config::DynamicTagsCfg;
+use opentag_north_opcua::dynamic::Gate;
 
 use common::dynamic_rig::*;
 use common::*;
@@ -239,7 +239,7 @@ async fn the_cap_refuses_the_next_tag_and_the_counters_say_so() {
     let snap = c.rig.status.snapshot();
     assert_eq!(snap["dynamic_tags"]["current"], 2, "{snap}");
     assert!(snap["dynamic_tags"]["refused"]["cap"].as_u64().unwrap() >= 2, "{snap}");
-    let metrics = opencap_core::metrics::render();
+    let metrics = opentag_core::metrics::render();
     assert!(metrics.contains("opcua_dynamic_tags "), "{metrics}");
     assert!(metrics.contains("opcua_dynamic_refused_total{reason=\"cap\"}"), "{metrics}");
     c.stop().await;

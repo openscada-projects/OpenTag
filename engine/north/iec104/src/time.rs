@@ -3,7 +3,7 @@
 use chrono::{DateTime, Datelike, TimeZone, Timelike, Utc};
 use chrono_tz::{OffsetComponents, Tz};
 
-use opencap_iec104::time::Cp56;
+use opentag_iec104::time::Cp56;
 
 /// `at` as CP56Time2a in `zone`: local clock fields, the summer-time bit (SU) from the zone's rules, weekday 1 = Monday.
 /// `invalid` sets the IV bit (the time is a guess).

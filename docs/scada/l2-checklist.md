@@ -19,4 +19,4 @@ recipe can be corrected. Use a test OpenTag node with the simulator driver or a 
 | 12 | Import a tag list or a KEPServerEX-based project, repointed to OpenTag | tags resolve with the same names | |
 
 Write down: product, version, opcua client settings you changed from the defaults, anything that needed a workaround, and
-the OpenTag version (`opencap-engine --version`).
+the OpenTag version (`opentag-engine --version`).

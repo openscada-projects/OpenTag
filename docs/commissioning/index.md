@@ -4,23 +4,23 @@
 
 1. **Describe it.** Add the device in the [web UI](../web-ui.md) or in `project.json`, with the driver's `params` from its
    [driver page](../drivers/index.md), and one or two tags whose value you know from the PLC.
-2. **Check.** `opencap-engine check --config DIR -v` validates everything, prints the read plan and an estimated cycle time,
+2. **Check.** `opentag-engine check --config DIR -v` validates everything, prints the read plan and an estimated cycle time,
    and reports tags the driver cannot read (`bad_config`) before anything touches the network. Compare the estimate with
    `scan_ms`; `check.est_rtt_ms` sets the assumed round trip.
-3. **Read once.** `opencap-engine read "<channel>/<device>" --config DIR` reads the device and prints every value with its
-   quality. Compare with the PLC's own display. `opencap-engine identity "<channel>/<device>"` prints vendor, model and
+3. **Read once.** `opentag-engine read "<channel>/<device>" --config DIR` reads the device and prints every value with its
+   quality. Compare with the PLC's own display. `opentag-engine identity "<channel>/<device>"` prints vendor, model and
    firmware if the PLC reports them.
 4. **Tags from the PLC.** For an Allen-Bradley Logix controller or an OPC UA server, list what the device offers and add the
    tags you want instead of typing addresses: in the web UI, open the device and use **Browse tags**; on the command line
-   `opencap-engine browse "<channel>/<device>" --config DIR` prints the tree (`--out tags.json` writes the proposed tags),
+   `opentag-engine browse "<channel>/<device>" --config DIR` prints the tree (`--out tags.json` writes the proposed tags),
    and `POST /api/v1/devices/{id}/tags:generate` adds them in one audited change (a dry run first). Many similar tags
-   (registers 40001 to 40100, `DB1,REAL0` ...) come from a template: `opencap-engine tags generate "<channel>/<device>"
+   (registers 40001 to 40100, `DB1,REAL0` ...) come from a template: `opentag-engine tags generate "<channel>/<device>"
    template.json` previews it and marks the addresses the driver cannot read. Browsing only reads and lists; it never writes
    to the PLC. S7 and Modbus have no tag list to browse: their addresses are typed or generated from a pattern.
-5. **Run.** `opencap-engine run`, then watch `mosquitto_sub -t '#' -v`, the Event Log and `/health/ready`.
+5. **Run.** `opentag-engine run`, then watch `mosquitto_sub -t '#' -v`, the Event Log and `/health/ready`.
 6. **Siemens S7 and Mitsubishi.** On the first real PLC, confirm rack and slot (S7) or `plc_type` (MELSEC), that the PLC
    allows PUT/GET or MC protocol access, and that data blocks are not optimized-access.
-7. **The first device of a kind.** `opencap-engine field-check "<channel>/<device>" --config DIR --expect expected.csv`
+7. **The first device of a kind.** `opentag-engine field-check "<channel>/<device>" --config DIR --expect expected.csv`
    runs steps 2 and 3, timed read cycles, a comparison with values you know, a reconnect and a browse probe in one go, and
    writes a redacted report: see [Field check](field-check.md), which also lists what to verify per driver.
 
@@ -34,13 +34,13 @@
 
 
 ```bash
-./opencap-engine check --config DIR -v          # config errors, driver not built in, read plan
-./opencap-engine read "Plant/PLC1" --config DIR # does one read work?
-./opencap-engine identity "Plant/PLC1" --config DIR
-./opencap-engine field-check "Plant/PLC1" --config DIR  # every step with a verdict, and a report (field-check.md)
-./opencap-engine browse "Plant/PLC1" --config DIR  # the device's tag list (Logix, OPC UA)
-./opencap-engine info                           # support summary
-./opencap-engine drivers                        # which drivers this build has
+./opentag-engine check --config DIR -v          # config errors, driver not built in, read plan
+./opentag-engine read "Plant/PLC1" --config DIR # does one read work?
+./opentag-engine identity "Plant/PLC1" --config DIR
+./opentag-engine field-check "Plant/PLC1" --config DIR  # every step with a verdict, and a report (field-check.md)
+./opentag-engine browse "Plant/PLC1" --config DIR  # the device's tag list (Logix, OPC UA)
+./opentag-engine info                           # support summary
+./opentag-engine drivers                        # which drivers this build has
 curl localhost:8080/health/ready                # 503 lists the devices still waiting
 curl localhost:8080/health/live                 # the process is up
 ```
@@ -51,7 +51,7 @@ The engine logs JSON lines on stdout (`log_level: DEBUG` in `node.yaml` logs eve
 
 | Symptom | Likely cause and fix |
 |---|---|
-| `check` says a driver is not built in | `opencap-engine drivers` shows what this build has; use a release that includes it |
+| `check` says a driver is not built in | `opentag-engine drivers` shows what this build has; use a release that includes it |
 | Quality `bad_comm` | the device does not answer: check IP and port, firewall, the PLC's allowed connections (Micro800 and S7 allow few), `timeout_ms`; a serial line: baud, parity, station or unit id |
 | Quality `bad_config` | the address or data type is not valid for the driver; `check -v` names the tag |
 | Browse answers 409 | the driver has no browse service (S7, Modbus, MELSEC, FINS, PCCC, DF1): the text says so; use a template (`tags:generate`) or a CSV import |
@@ -63,7 +63,7 @@ The engine logs JSON lines on stdout (`log_level: DEBUG` in `node.yaml` logs eve
 | Modbus `uint32` is wrong | check word order in the driver's `params` |
 | Nothing on MQTT | `/health` shows `mqtt_connected`; check host, port, TLS, user and the password variable. Messages queue in the outbox meanwhile |
 | `/health/ready` returns 503 | some devices have not finished their first cycle; the body lists them |
-| Engine refuses to start: non-loopback bind | set `OPENCAP_API_TOKEN` (or `api.tokens`) when `api.bind` is not loopback |
+| Engine refuses to start: non-loopback bind | set `OPENTAG_API_TOKEN` (or `api.tokens`) when `api.bind` is not loopback |
 | The web UI is read-only | no admin token, or the config directory is not writable; see [web UI](../web-ui.md#tokens-and-roles) |
 | Config write answers 412 | someone changed the config after you read it: reload the page and retry |
 | Config written but nothing changed | apply it: Runtime > Reload, `POST /api/v1/reload` or SIGHUP |

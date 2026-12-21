@@ -1,6 +1,6 @@
 // Browser test of the store-and-forward controls on the Data Logger status page (plan 11, SAF-14/16), against a real
 // engine with simulator devices only:
-//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/outbox.js <opencap-engine binary> [screenshot-dir]
+//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/outbox.js <opentag-engine binary> [screenshot-dir]
 // An outbox that cannot be opened (the node runs, the page says degraded and why), the same outbox fixed, a pause (the
 // backlog grows in bytes and age, nothing is sent), a purge that asks first, a resume, a viewer who sees and cannot
 // touch, and the pseudo language. Fails on any assertion, console error or Content-Security-Policy violation.
@@ -23,7 +23,7 @@ function project() {
 }
 
 async function main() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencap-ui-outbox-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opentag-ui-outbox-"));
   fs.mkdirSync(path.join(dir, "cfg"));
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   // a file where the logger's outbox directory should be: its outbox cannot be opened

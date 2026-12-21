@@ -168,11 +168,11 @@ Sparkplug 3.0.
 ```yaml
 sparkplug:
   enabled: true
-  group_id: Plant A                # default "opencap"
-  edge_node_id: opencap-1          # default: `instance`
+  group_id: Plant A                # default "opentag"
+  edge_node_id: opentag-1          # default: `instance`
   primary_host_id: scada           # optional: births only while this host's STATE says online
-  client_id: opencap-1-sparkplug   # default: "<mqtt.client_id or instance>-sparkplug"
-  devices:                         # opencap device id -> Sparkplug device id
+  client_id: opentag-1-sparkplug   # default: "<mqtt.client_id or instance>-sparkplug"
+  devices:                         # opentag device id -> Sparkplug device id
     "Plant A/PLC1": Line1-PLC1     # default "<channel>.<device>"
   outbox: data/outbox/sparkplug.sqlite   # default; an old data/sparkplug-outbox.sqlite is moved here at the first start
   outbox_max_bytes: 67108864
@@ -189,7 +189,7 @@ sparkplug:
     unique, or the config is refused with a hint to map it in `devices`;
   - an unknown device in `devices` is a warning.
 - The `NBIRTH` node metrics are `bdSeq`, `Node Control/Rebirth` and `Node Info/Version`
-  (`opencap-<version>`). The `_System` diagnostics follow when the Rust engine has them (#56).
+  (`opentag-<version>`). The `_System` diagnostics follow when the Rust engine has them (#56).
 
 ### 8.2 Session
 

@@ -3,7 +3,7 @@
 //!
 //! ```bash
 //! north/dnp3/tests/opendnp3_master/build.sh /tmp/dnp3-peer-build
-//! OPENCAP_DNP3_MASTER=/tmp/dnp3-peer-build/dnp3-master cargo test -p opencap-north-dnp3 --test opendnp3_master -- --ignored
+//! OPENTAG_DNP3_MASTER=/tmp/dnp3-peer-build/dnp3-master cargo test -p opentag-north-dnp3 --test opendnp3_master -- --ignored
 //! ```
 //!
 //! CI runs it in the job "dnp3 outstation against opendnp3" (`.github/workflows/rust-engine.yml`). The tests are
@@ -23,13 +23,13 @@ use chrono::{TimeZone, Utc};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use opencap_core::config::dnp3_server::Dnp3ServerCfg;
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::health::{HealthStatus, State};
-use opencap_core::store::{DeviceWriter, TagStore, TagStoreReader};
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
-use opencap_north_dnp3::{Dnp3North, Dnp3Status};
+use opentag_core::config::dnp3_server::Dnp3ServerCfg;
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::health::{HealthStatus, State};
+use opentag_core::store::{DeviceWriter, TagStore, TagStoreReader};
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north_dnp3::{Dnp3North, Dnp3Status};
 
 const DEVICE: &str = "SITE/PLC";
 const OUTSTATION: u16 = 10;
@@ -163,8 +163,8 @@ fn find<'a>(points: &'a [Point], kind: &str, index: u32) -> &'a Point {
 
 impl Peer {
     fn start(port: u16, mode: &str) -> Self {
-        let binary = std::env::var("OPENCAP_DNP3_MASTER")
-            .expect("set OPENCAP_DNP3_MASTER to the binary built by tests/opendnp3_master/build.sh");
+        let binary = std::env::var("OPENTAG_DNP3_MASTER")
+            .expect("set OPENTAG_DNP3_MASTER to the binary built by tests/opendnp3_master/build.sh");
         let mut child = Command::new(binary)
             .args([port.to_string(), OUTSTATION.to_string(), MASTER.to_string(), mode.to_string()])
             .stdin(Stdio::piped())
@@ -241,7 +241,7 @@ fn counted(r: &Rig, code: u8) -> u64 {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs the opendnp3 master peer: OPENCAP_DNP3_MASTER, see the module documentation"]
+#[ignore = "needs the opendnp3 master peer: OPENTAG_DNP3_MASTER, see the module documentation"]
 async fn opendnp3_reads_every_point_type_in_an_integrity_poll() {
     let r = rig(|_| {}).await;
     let mut peer = Peer::start(r.port, "quiet");
@@ -267,7 +267,7 @@ async fn opendnp3_reads_every_point_type_in_an_integrity_poll() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs the opendnp3 master peer: OPENCAP_DNP3_MASTER, see the module documentation"]
+#[ignore = "needs the opendnp3 master peer: OPENTAG_DNP3_MASTER, see the module documentation"]
 async fn opendnp3_reads_ranges_and_other_variations() {
     let r = rig(|_| {}).await;
     let mut peer = Peer::start(r.port, "quiet");
@@ -303,7 +303,7 @@ async fn opendnp3_reads_ranges_and_other_variations() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs the opendnp3 master peer: OPENCAP_DNP3_MASTER, see the module documentation"]
+#[ignore = "needs the opendnp3 master peer: OPENTAG_DNP3_MASTER, see the module documentation"]
 async fn opendnp3_gets_events_with_their_time_and_confirms_them() {
     let r = rig(|_| {}).await;
     let mut peer = Peer::start(r.port, "quiet");
@@ -349,7 +349,7 @@ async fn opendnp3_gets_events_with_their_time_and_confirms_them() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs the opendnp3 master peer: OPENCAP_DNP3_MASTER, see the module documentation"]
+#[ignore = "needs the opendnp3 master peer: OPENTAG_DNP3_MASTER, see the module documentation"]
 async fn opendnp3_sees_quality_as_flags() {
     let r = rig(|_| {}).await;
     let mut peer = Peer::start(r.port, "quiet");
@@ -372,7 +372,7 @@ async fn opendnp3_sees_quality_as_flags() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs the opendnp3 master peer: OPENCAP_DNP3_MASTER, see the module documentation"]
+#[ignore = "needs the opendnp3 master peer: OPENTAG_DNP3_MASTER, see the module documentation"]
 async fn opendnp3_controls_are_refused_with_status_not_supported_and_change_nothing() {
     let r = rig(|_| {}).await;
     let mut peer = Peer::start(r.port, "quiet");
@@ -413,7 +413,7 @@ async fn opendnp3_controls_are_refused_with_status_not_supported_and_change_noth
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs the opendnp3 master peer: OPENCAP_DNP3_MASTER, see the module documentation"]
+#[ignore = "needs the opendnp3 master peer: OPENTAG_DNP3_MASTER, see the module documentation"]
 async fn opendnp3_delay_measurement_is_answered() {
     let r = rig(|_| {}).await;
     let mut peer = Peer::start(r.port, "quiet");
@@ -428,7 +428,7 @@ async fn opendnp3_delay_measurement_is_answered() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs the opendnp3 master peer: OPENCAP_DNP3_MASTER, see the module documentation"]
+#[ignore = "needs the opendnp3 master peer: OPENTAG_DNP3_MASTER, see the module documentation"]
 async fn opendnp3_with_its_default_start_up_polls_and_clears_the_restart_bit() {
     let r = rig(|_| {}).await;
     // opendnp3's own settings: DISABLE_UNSOLICITED, a write of IIN1.7, an integrity poll, ENABLE_UNSOLICITED
@@ -487,7 +487,7 @@ fn wait_confirmed(r: &Rig, want: u64) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs the opendnp3 master peer: OPENCAP_DNP3_MASTER, see the module documentation"]
+#[ignore = "needs the opendnp3 master peer: OPENTAG_DNP3_MASTER, see the module documentation"]
 async fn opendnp3_with_unsolicited_on_enables_it_at_start_up_and_is_sent_events_without_polling() {
     let r = rig(|c| c.unsolicited = true).await;
     // opendnp3's own settings: DISABLE_UNSOLICITED, a write of IIN1.7, an integrity poll, ENABLE_UNSOLICITED. With the
@@ -528,7 +528,7 @@ async fn opendnp3_with_unsolicited_on_enables_it_at_start_up_and_is_sent_events_
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs the opendnp3 master peer: OPENCAP_DNP3_MASTER, see the module documentation"]
+#[ignore = "needs the opendnp3 master peer: OPENTAG_DNP3_MASTER, see the module documentation"]
 async fn opendnp3_disable_and_enable_unsolicited_switch_the_reports_off_and_on() {
     let r = rig(|c| c.unsolicited = true).await;
     // opendnp3's own start-up enables all three classes (the master is set up for unsolicited reports)
@@ -585,7 +585,7 @@ async fn opendnp3_disable_and_enable_unsolicited_switch_the_reports_off_and_on()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs the opendnp3 master peer: OPENCAP_DNP3_MASTER, see the module documentation"]
+#[ignore = "needs the opendnp3 master peer: OPENTAG_DNP3_MASTER, see the module documentation"]
 async fn opendnp3_reads_a_long_response_in_many_fragments() {
     let entries: Vec<serde_json::Value> = (0..300)
         .map(|i| json!({"tag": "SITE.PLC.Flow", "type": "analog_input", "index": i, "variation": 1, "class": 0}))

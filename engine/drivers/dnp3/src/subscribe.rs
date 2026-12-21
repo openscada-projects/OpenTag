@@ -9,9 +9,9 @@
 
 use std::collections::HashMap;
 
-use opencap_core::config::DType;
-use opencap_core::push::{PushSink, PushUpdate};
-use opencap_dnp3::response::PointKind;
+use opentag_core::config::DType;
+use opentag_core::push::{PushSink, PushUpdate};
+use opentag_dnp3::response::PointKind;
 
 use crate::address::PointAddress;
 use crate::station::{tag_value, Change, Station};

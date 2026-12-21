@@ -7,7 +7,7 @@ Language-neutral vectors for [`docs/spec/system-tags.md`](../../../docs/spec/sys
 |---|---|
 | `catalogue.json` | every system tag: `level`, `name`, `dtype`, `update` class, `present` condition, `kep` (KEPServerEX name and meaning) |
 | `vectors/*.json` | `{"spec", "spec_version", "description", "cases": [...]}` |
-| `reference.py` | test oracle that evaluates the cases as the spec words them (deleted once `opencap.core.system_tags` exists) |
+| `reference.py` | test oracle that evaluates the cases as the spec words them (deleted once `opentag.core.system_tags` exists) |
 | `test_system_tag_vectors.py` | vectors vs catalogue vs oracle; spec documents every catalogue name; every catalogue tag is asserted by some vector |
 
 ## `snapshot` cases
@@ -24,7 +24,7 @@ the engine state at one instant:
 ```json
 {
   "now": "2026-11-18T10:00:00.000Z",
-  "node": {"product_version": "0.1.0", "engine": "python", "instance": "opencap-1",
+  "node": {"product_version": "0.1.0", "engine": "python", "instance": "opentag-1",
            "project_name": "config", "project_title": "", "project_revision": "…",
            "start_time": "…Z", "timezone": "Asia/Kolkata",
            "sessions": [{"server": "opcua_server", "kind": "opcua_server", "name": "SCADA B"}],

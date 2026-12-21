@@ -1,16 +1,16 @@
 //! Modbus RTU driver: a local serial port, or RTU frames on a TCP socket (a serial-over-TCP
-//! gateway in transparent mode / RTU over TCP). Python `src/opencap/drivers/modbus_rtu.py`,
+//! gateway in transparent mode / RTU over TCP). Python `src/opentag/drivers/modbus_rtu.py`,
 //! docs/decisions.md D-033, D-036.
 //!
 //! Everything above the wire is `modbus_tcp`'s: the Kepware address parser, the block
 //! planner, the register decoder and every `ModbusParams` key (`unit_id`, word order, block
 //! sizes, ...), so an RTU device plans and decodes exactly like a Modbus TCP device with the
-//! same tags. The wire is tokio-modbus' RTU client over an `opencap-serial` byte stream (TCP or
+//! same tags. The wire is tokio-modbus' RTU client over an `opentag-serial` byte stream (TCP or
 //! a local port). Only FC01-04 and FC43/14 are sent by the read path. The write path (RFC 0002 phase 3) is one module,
 //! `write.rs`, compiled only with the `writes` feature; without it there is no write path.
 //!
 //! Serial-line specifics
-//! - Every unit id on one line shares one connection ([`opencap_serial::LinkPool`]): a serial
+//! - Every unit id on one line shares one connection ([`opentag_serial::LinkPool`]): a serial
 //!   port opens once, many gateways accept one TCP client. An error that closes the line closes
 //!   it for every unit on it; they reconnect on their next request.
 //! - RTU has no transaction id: a reply arriving after its request timed out could be taken for
@@ -39,14 +39,14 @@ use tokio_modbus::prelude::{ReadCode, SlaveContext};
 use tokio_modbus::Slave;
 use tracing::debug;
 
-use opencap_core::config::{Device, Tag};
-use opencap_core::driver::{Block, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult};
-use opencap_core::pyfmt::py_repr_json;
-use opencap_driver_modbus_tcp::{
+use opentag_core::config::{Device, Tag};
+use opentag_core::driver::{Block, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult};
+use opentag_core::pyfmt::py_repr_json;
+use opentag_driver_modbus_tcp::{
     exception_text, identity_from_objects, plan_tags, values_from_reply, ModbusBlock, ModbusParams, Reply,
     CONFIG_EXCEPTIONS,
 };
-use opencap_serial::{
+use opentag_serial::{
     endpoint_for, new_owner_id, open_stream, Endpoint, FlushBeforeWrite, Kind, Lease, LinkPool, LocalEcho,
     SerialSettings,
 };
@@ -237,12 +237,12 @@ impl Driver for ModbusRtuDriver {
 
     fn plan(&self, tags: &[&Tag]) -> Plan {
         // an `array` field means the same as the address suffix (D-471)
-        let shaped: Vec<_> = tags.iter().map(|t| opencap_core::config::arrays::planned_tag("modbus_rtu", t)).collect();
+        let shaped: Vec<_> = tags.iter().map(|t| opentag_core::config::arrays::planned_tag("modbus_rtu", t)).collect();
         self.plan_tags(shaped.iter().map(|t| t.as_ref()))
     }
 
     #[cfg(feature = "writes")]
-    fn as_writer(&mut self) -> Option<&mut dyn opencap_core::writes::Writer> {
+    fn as_writer(&mut self) -> Option<&mut dyn opentag_core::writes::Writer> {
         Some(self)
     }
 

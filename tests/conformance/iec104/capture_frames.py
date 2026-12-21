@@ -6,7 +6,7 @@ write them, with what the station was told to send (peer.c), to frames/lib60870.
     TZ=UTC /tmp/peer/iec104-peer 24040 &
     python3 tests/conformance/iec104/capture_frames.py 24040 > tests/conformance/iec104/frames/lib60870.json
 
-The expected values come from peer.c, not from opencap's codec. lib60870 is a GPL-3.0 test peer; only the bytes it sent
+The expected values come from peer.c, not from opentag's codec. lib60870 is a GPL-3.0 test peer; only the bytes it sent
 are stored here.
 """
 import json

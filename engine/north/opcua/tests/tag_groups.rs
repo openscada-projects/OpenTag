@@ -11,12 +11,12 @@ use opcua::types::{
 };
 use tokio_util::sync::CancellationToken;
 
-use opencap_core::config::{DType, Device, OpcUaServerCfg, Tag, TagGroup};
-use opencap_core::health::{HealthStatus, State};
-use opencap_core::store::TagStore;
-use opencap_core::value::Value;
-use opencap_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
-use opencap_north_opcua::OpcUaNorth;
+use opentag_core::config::{DType, Device, OpcUaServerCfg, Tag, TagGroup};
+use opentag_core::health::{HealthStatus, State};
+use opentag_core::store::TagStore;
+use opentag_core::value::Value;
+use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north_opcua::OpcUaNorth;
 
 use common::{connect, good, nid, read_attr};
 
@@ -73,7 +73,7 @@ async fn group_folders_carry_their_description_and_an_empty_group_is_browsable()
     assert!(writer.update([("Pump.Speed", &good(Value::Int(1450))), ("Pump.Motor.Temp", &good(Value::Int(61)))]));
     let cfg = OpcUaServerCfg {
         enabled: true,
-        endpoint: format!("opc.tcp://127.0.0.1:{port}/opencap"),
+        endpoint: format!("opc.tcp://127.0.0.1:{port}/opentag"),
         anonymous: true,
         update_ms: 20,
         ..OpcUaServerCfg::default()
@@ -131,12 +131,12 @@ async fn group_folders_carry_their_description_and_an_empty_group_is_browsable()
 /// value, and nothing is left under the old path.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_array_tag_of_a_renamed_group_is_served_as_an_array_under_the_new_path() {
-    use opencap_core::config::audit::{Actor, AuditLog};
-    use opencap_core::config::writes::ConfigWriter;
-    use opencap_core::config::{config_revision, load_config};
+    use opentag_core::config::audit::{Actor, AuditLog};
+    use opentag_core::config::writes::ConfigWriter;
+    use opentag_core::config::{config_revision, load_config};
     use serde_json::json;
 
-    let dir = std::env::temp_dir().join(format!("opencap-opcua-renamed-group-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("opentag-opcua-renamed-group-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let project = json!({"version": 2, "revision": 1, "name": "p", "title": "T", "channels": [{"name": "SITE", "devices": [
@@ -173,7 +173,7 @@ async fn an_array_tag_of_a_renamed_group_is_served_as_an_array_under_the_new_pat
     ]));
     let cfg = OpcUaServerCfg {
         enabled: true,
-        endpoint: format!("opc.tcp://127.0.0.1:{port}/opencap"),
+        endpoint: format!("opc.tcp://127.0.0.1:{port}/opentag"),
         anonymous: true,
         update_ms: 20,
         ..OpcUaServerCfg::default()

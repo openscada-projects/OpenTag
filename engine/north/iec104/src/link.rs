@@ -18,7 +18,7 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::time::{Duration, Instant};
 
-use opencap_iec104::apci::{self, seq_add, seq_dist, ApciError, Apdu, Decoder, UFunction};
+use opentag_iec104::apci::{self, seq_add, seq_dist, ApciError, Apdu, Decoder, UFunction};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LinkCfg {

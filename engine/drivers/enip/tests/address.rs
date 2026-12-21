@@ -7,9 +7,9 @@
 //!          | "all:" class "/" instance                      Get_Attributes_All
 //! ```
 
-use opencap_driver_enip::address::{parse_enip_address, Reason, StringKind, Target};
+use opentag_driver_enip::address::{parse_enip_address, Reason, StringKind, Target};
 
-fn ok(s: &str) -> opencap_driver_enip::address::EnipAddress {
+fn ok(s: &str) -> opentag_driver_enip::address::EnipAddress {
     parse_enip_address(s).unwrap_or_else(|e| panic!("{s}: {e:?}"))
 }
 
@@ -76,7 +76,7 @@ fn spaces_around_the_address_and_its_parts_are_ignored() {
 }
 
 #[test]
-fn the_text_opencap_writes_reads_back_as_the_same_address() {
+fn the_text_opentag_writes_reads_back_as_the_same_address() {
     for s in ["asm:100", "asm:100+4.7", "attr:0x64/3/5+8", "all:0x01/1+14:short", "asm:150+0:ascii", "0x300/1/2"] {
         let a = ok(s);
         assert_eq!(ok(&a.text()), a, "{s}");

@@ -45,7 +45,7 @@ KEPServer keys are shown without the driver prefix where obvious.
 | `max_elements` | int | 100 | — (elements per file-block read) |
 | `max_gap` | int | 4 | — (unused elements allowed between merged tags) |
 | `request_size` | int | 232 | `controllogix_ethernet.DEVICE_REQUEST_SIZE` (max data bytes per read; clamped to 255, the PCCC 1-byte limit) |
-| `file_check` | bool | true | — (accepted but **has no effect**: the processor file directory is not read on EtherNet/IP, and not over DF1 either; a block for a missing or short file is rejected by the PLC itself and the tags report `bad_config`. An explicit `true` gives a warning at load / `opencap check`) |
+| `file_check` | bool | true | — (accepted but **has no effect**: the processor file directory is not read on EtherNet/IP, and not over DF1 either; a block for a missing or short file is rejected by the PLC itself and the tags report `bad_config`. An explicit `true` gives a warning at load / `opentag check`) |
 
 ## s7
 | key | type | default | KEPServer source |
@@ -272,9 +272,9 @@ A serial PLC is reached through `params.transport` (`drivers/_serial.py`):
 | `transport` | reached at | notes |
 |---|---|---|
 | `tcp` (default) | `host:port` | raw TCP to a serial-over-TCP gateway / virtual COM server (TCP server mode): the socket carries the serial bytes, the gateway owns baud and parity |
-| `serial` | `host` = device path (`/dev/ttyUSB0`, `COM3`), `port` 0 | local port via pyserial (`pip install 'opencap[serial]'`), opened exclusively with `baudrate`/`bytesize`/`parity`/`stopbits` |
+| `serial` | `host` = device path (`/dev/ttyUSB0`, `COM3`), `port` 0 | local port via pyserial (`pip install 'opentag[serial]'`), opened exclusively with `baudrate`/`bytesize`/`parity`/`stopbits` |
 | `rfc2217` | `host:port` | Telnet COM-port-control server (RFC 2217); pyserial negotiates the line settings. **ab_df1 only** |
-| `unmapped` | — | what `opencap import-kep` writes for a KEPServer COM port: the device is **disabled with a warning** until it has a transport, host and port |
+| `unmapped` | — | what `opentag import-kep` writes for a KEPServer COM port: the device is **disabled with a warning** until it has a transport, host and port |
 
 Common serial params: `baudrate` (19200), `bytesize` (8), `parity` (`N`/`E`/`O`/`M`/`S`, or none/even/odd), `stopbits`
 (1, 1.5, 2), `com_port` (the KEPServer COM port, e.g. `COM112`, used by the mapping below).
@@ -284,7 +284,7 @@ maps to router serial-over-TCP gateways: look up each COM port's gateway address
 then set them on the device in `project.json` or the web UI: `host`/`port` of the gateway and `params: {transport: tcp}`
 (or `transport: rfc2217` with an RFC 2217 server, or `transport: serial` with the local device path as `host`).
 Devices on one line (stations / unit ids) share one connection. A transport the driver does not support makes the config
-invalid. Check with `opencap-engine check --site SITE` (the device is no longer `(disabled)`) and `opencap-engine read
+invalid. Check with `opentag-engine check --site SITE` (the device is no longer `(disabled)`) and `opentag-engine read
 "SITE/PLC"` (on failure it prints why).
 
 ## modbus_rtu  (Modbus RTU on a serial line, or RTU frames over TCP)
@@ -335,7 +335,7 @@ The whole transaction (frame, NAK/ENQ recoveries, reply) must fit in `device.tim
 **Supported:** DF1 full duplex (point to point, or several stations behind a bridge on one line), BCC and CRC,
 DLE stuffing, ACK/NAK/ENQ with retries, embedded response symbols, duplicate detection, typed reads of N, F, L, B
 (incl. `B3/n` bit numbers), I/O (`I:x.y`, `I:x/b`), S, ST, T/C sub-elements, the processor catalog number
-(`opencap identity`). **Not supported:** half-duplex master/slave (the importer flags it), PLC-5 typed reads with
+(`opentag identity`). **Not supported:** half-duplex master/slave (the importer flags it), PLC-5 typed reads with
 system addresses, DH+/DH-485 routing beyond DST/SRC, the processor file-directory check (`file_check` is not done by `ab_pccc` either; a missing file is
 rejected by the PLC's STS 0x10 instead), unsolicited messages from the PLC (ACKed and dropped), and any write.
 

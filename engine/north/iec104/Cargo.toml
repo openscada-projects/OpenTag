@@ -1,6 +1,6 @@
 [package]
-name = "opencap-north-iec104"
-description = "IEC 60870-5-104 server (controlled station) for the opencap tag store: a configurable point map, interrogation, spontaneous changes with quality and time; read-only, every command is answered with a negative confirmation"
+name = "opentag-north-iec104"
+description = "IEC 60870-5-104 server (controlled station) for the opentag tag store: a configurable point map, interrogation, spontaneous changes with quality and time; read-only, every command is answered with a negative confirmation"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,13 +9,13 @@ repository.workspace = true
 authors.workspace = true
 publish.workspace = true
 
-# Read-only toward PLCs (ADR-0008): this crate reads the tag store and depends on no driver crate, on `opencap-plctag-sys`
+# Read-only toward PLCs (ADR-0008): this crate reads the tag store and depends on no driver crate, on `opentag-plctag-sys`
 # or on the `writes` feature. `tests/no_write_path.rs` walks `cargo metadata` and fails otherwise. The client driver is a
 # dev-dependency only: `tests/client.rs` reads this server with it.
 [dependencies]
-opencap-core.workspace = true
-opencap-north.workspace = true
-opencap-iec104.workspace = true
+opentag-core.workspace = true
+opentag-north.workspace = true
+opentag-iec104.workspace = true
 async-trait.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
@@ -25,7 +25,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-opencap-driver-iec104 = { path = "../../drivers/iec104" }
+opentag-driver-iec104 = { path = "../../drivers/iec104" }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "io-util"] }
 
 [lints]

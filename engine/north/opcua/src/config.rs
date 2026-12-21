@@ -3,7 +3,7 @@
 use opcua::crypto::SecurityPolicy;
 use opcua::types::MessageSecurityMode;
 
-use opencap_core::config::OpcUaServerCfg;
+use opentag_core::config::OpcUaServerCfg;
 
 pub const USER_ANONYMOUS: &str = "ANONYMOUS";
 

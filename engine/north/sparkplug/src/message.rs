@@ -1,4 +1,4 @@
-//! Sparkplug payloads for the opencap edge node (docs/spec/payload-sparkplug.md §4–§6):
+//! Sparkplug payloads for the opentag edge node (docs/spec/payload-sparkplug.md §4–§6):
 //! NBIRTH, NDEATH, DBIRTH, DDATA and DDEATH, the metrics in them, aliases, `seq` and `bdSeq`.
 //!
 //! Spec rules these builders apply (Sparkplug 3.0 chapter 6): every NBIRTH/DBIRTH metric has a
@@ -6,7 +6,7 @@
 //! only (no name, no datatype); NBIRTH has `seq` 0, a `bdSeq` metric (Int64) and
 //! `Node Control/Rebirth` = false; NDEATH has no `seq` and the `bdSeq` metric only.
 
-use opencap_core::value::{Quality, Value};
+use opentag_core::value::{Quality, Value};
 use prost::Message as _;
 
 use crate::datatype::encode;
@@ -24,7 +24,7 @@ pub const ENG_UNIT: &str = "engUnit";
 pub const ENG_LOW: &str = "engLow";
 pub const ENG_HIGH: &str = "engHigh";
 
-/// The metric name of an opencap tag: its path below the device, with `/` as the folder
+/// The metric name of an opentag tag: its path below the device, with `/` as the folder
 /// separator (a tag name's dots are its group path, as in KEPServerEX: `LTI002.Pv` ->
 /// `LTI002/Pv`).
 pub fn metric_name(tag_name: &str) -> String {

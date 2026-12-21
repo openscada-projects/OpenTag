@@ -1,12 +1,12 @@
 //! The Modbus RTU write path (RFC 0002 phase 3, `writes` feature only). The same requests as Modbus TCP, planned by the
-//! same code (`opencap_driver_modbus_tcp::write`): FC05 (or FC15) for a coil, FC06 (or FC16) for a 16-bit holding
+//! same code (`opentag_driver_modbus_tcp::write`): FC05 (or FC15) for a coil, FC06 (or FC16) for a 16-bit holding
 //! register, FC16 for a 32-bit integer or float, FC22 for a bit in a register only when the device sets
 //! `params.write_mask_register`. Discrete inputs, input registers, 64-bit types, strings, arrays and BCD are refused.
 //! The frame is built only from the address of the [`WriteFrame`] the pipeline approved.
 //!
 //! What a serial line adds, and what this module does about it:
 //!
-//! - **One writer on the line at a time.** Every unit id on a line shares one connection ([`opencap_serial::LinkPool`]).
+//! - **One writer on the line at a time.** Every unit id on a line shares one connection ([`opentag_serial::LinkPool`]).
 //!   A write takes the same lock a read does, waits the same inter-frame gap and sets the unit id on the line's
 //!   client before it sends, so a write to unit 7 can never carry another unit's id.
 //! - **Broadcast is never written.** Unit id 0 is the broadcast address: every device on the line would carry out the
@@ -21,10 +21,10 @@
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use opencap_core::config::Tag;
-use opencap_core::writes::{WriteFrame, WriteOutcome, Writer};
-use opencap_driver_modbus_tcp::exception_text;
-use opencap_driver_modbus_tcp::write::{address_refusal, plan_write, WriteOptions, WritePlan};
+use opentag_core::config::Tag;
+use opentag_core::writes::{WriteFrame, WriteOutcome, Writer};
+use opentag_driver_modbus_tcp::exception_text;
+use opentag_driver_modbus_tcp::write::{address_refusal, plan_write, WriteOptions, WritePlan};
 use tokio_modbus::client::Writer as ModbusWrite;
 use tokio_modbus::prelude::SlaveContext;
 use tokio_modbus::Slave;

@@ -13,7 +13,7 @@ the target contract and names the issue that brings it.
 | Device | `Device.id = "<channel>/<device>"` | `DeviceId(u32)` | `Channel.Device` |
 | Tag | `Tag.name` (group path dot-joined, e.g. `LTI002.Pv`) | `TagIndex` (`u32`): dense device-local index into the device's slot (#41) | `Channel.Device.Group.Tag` |
 | OPC UA node | — | — | `ns=<idx>;s=Channel.Device.Group.Tag` (KEPServerEX uses the same string form, so SCADA tag references survive the migration; ADR-0009) |
-| MQTT topic | `opencap/<slug(channel)>/<slug(device)>/data` (D-012; `opencap` is `mqtt.topic_prefix`, D-028) | same | same |
+| MQTT topic | `opentag/<slug(channel)>/<slug(device)>/data` (D-012; `opentag` is `mqtt.topic_prefix`, D-028) | same | same |
 
 Internal integer ids are assigned at config load and are stable only within one config
 revision. Nothing persistent or external may store them; external interfaces always use
@@ -21,7 +21,7 @@ the dotted path.
 
 ### Tag definition (config)
 `Tag(name, address, dtype, scan_ms, scale, enabled, description)` today
-(`src/opencap/config/models.py`). Planned additions, each additive to the schema:
+(`src/opentag/config/models.py`). Planned additions, each additive to the schema:
 `array: {dims}` (1-D exists implicitly through the driver address syntax), `units`,
 `eu_range`, `access` (only `read_only` accepted, ADR-0008), `alarms` (references),
 `group` (explicit groups instead of dot-joined names, with a migration).
@@ -46,7 +46,7 @@ last good `source_ts` and changes only the quality; never-read tags are `(None, 
 ## 3.2 Tag store and change-event bus
 ([ADR-0005](../adr/0005-north-plugins-tag-store-event-bus.md))
 
-As built in `engine/crates/opencap-core/src/store.rs` (#41; deviations in D-066):
+As built in `engine/crates/opentag-core/src/store.rs` (#41; deviations in D-066):
 
 - **Layout.** One `DeviceSlot` per device: a contiguous `Vec<TagValue>` indexed by the
   device-local `TagIndex` (enabled tags in config order, `TagLayout`), a monotonic
@@ -91,8 +91,8 @@ As built in `engine/crates/opencap-core/src/store.rs` (#41; deviations in D-066)
 
 ## 3.3 Driver contract
 
-The Python ABC (`src/opencap/drivers/base.py`) is the reference. The Rust trait as built in
-`engine/crates/opencap-core/src/driver.rs` (#64, RFC 0001 §2.5) mirrors it one to one:
+The Python ABC (`src/opentag/drivers/base.py`) is the reference. The Rust trait as built in
+`engine/crates/opentag-core/src/driver.rs` (#64, RFC 0001 §2.5) mirrors it one to one:
 
 ```rust
 #[async_trait]
@@ -124,8 +124,8 @@ pub enum DriverError { Comm(String), ConnectionLost(String), BlockConfig(String)
   services only; every returned tag must plan cleanly. `ab_logix` maps the tag list uploaded at
   connect (no extra request). Rust: added to the trait with a default that returns `NotImplemented`,
   by the first port that needs it (follow-up to #11, after #43).
-- **Crates:** `engine/crates/opencap-{core,drivers,north,api,engine}` (#64). Each driver moves
-  to its own crate `engine/drivers/<name>` behind an `opencap-engine` Cargo feature (#67)
+- **Crates:** `engine/crates/opentag-{core,drivers,north,api,engine}` (#64). Each driver moves
+  to its own crate `engine/drivers/<name>` behind an `opentag-engine` Cargo feature (#67)
   before the ports pile up.
 
 - There is **no write method** on the trait. A future `Writer` trait would live behind a
@@ -160,17 +160,17 @@ pub enum DriverError { Comm(String), ConnectionLost(String), BlockConfig(String)
   dedicated blocking thread per channel (Rust, `spawn_blocking` is not used for long-lived
   sockets).
 - **Registration.** Rust drivers are crates compiled in behind Cargo features and registered
-  in a static driver table, like `src/opencap/drivers/__init__.py`. No dynamic loading of
+  in a static driver table, like `src/opentag/drivers/__init__.py`. No dynamic loading of
   Rust code (Rust has no stable ABI).
-- **Out-of-process drivers** speak `opencap.plugin.v1` over gRPC (Unix socket, or loopback
+- **Out-of-process drivers** speak `opentag.plugin.v1` over gRPC (Unix socket, or loopback
   TCP with a per-run token): `Hello`, `Plan`, `Open`, `Connect`, `Read`, `Close`, `Identity`,
   `Browse`, `Subscribe` (server stream), `Health`. The engine supervises the process (spawn,
   restart with backoff, kill on stop) and maps a dead plugin to `ConnectionLost` for its
   devices. Used for the Python driver host during migration and for libraries that must stay
   in a separate process (GPL, crash-prone C code). *As built (#49):* contract and launch rules
-  in `proto/README.md`; engine side `engine/crates/opencap-plugin` (`PluginRegistry` prepares
+  in `proto/README.md`; engine side `engine/crates/opentag-plugin` (`PluginRegistry` prepares
   plans before the registry is built, so `plan()` stays pure; `PluginDriver` implements the
-  trait; `PluginHost` supervises one process per channel); host side `src/opencap/plugin_host.py`
+  trait; `PluginHost` supervises one process per channel); host side `src/opentag/plugin_host.py`
   (the Python driver classes unchanged, one channel executor per process). A device opts in
   with `plugin: python`. Added latency per read ~0.6 ms p50 / ~1.1 ms p99 (04 §4.1, D-092).
 
@@ -216,7 +216,7 @@ pub struct NorthContext {
 }
 ```
 
-As built in `engine/crates/opencap-north/src/plugin.rs` (#41): `NorthContext::new(agent,
+As built in `engine/crates/opentag-north/src/plugin.rs` (#41): `NorthContext::new(agent,
 store, status)` subscribes to the bus (start from snapshots taken after it);
 `plugin::spawn(plugin, ctx)` runs a plugin on its own task and `NorthHandle::stop(grace)`
 cancels `shutdown`, then aborts after the grace period. The MQTT publisher is the first
@@ -240,7 +240,7 @@ to demand reads (`allow_demand_reads` arrives with the OPC UA server, #46).
 
 - Resources: `/api/v1/channels`, `/channels/{ch}/devices`, `/devices/{id}/tags`, `/north`,
   `/plugins`, `/project` (whole document), `/project/revisions`, `/project/import`
-  (KEPServerEX JSON), `/project/validate` (= `opencap check`).
+  (KEPServerEX JSON), `/project/validate` (= `opentag check`).
 - Reads return the resource plus `revision`; writes require `If-Match: <revision>` and fail
   with `412` on a conflict (optimistic concurrency: two people editing never silently
   overwrite each other).
@@ -253,7 +253,7 @@ to demand reads (`allow_demand_reads` arrives with the OPC UA server, #46).
   `/metrics` stay open for monitoring.
 - The OpenAPI document is generated, committed and drift-tested so both engines can be
   tested against it.
-- **Python engine, as implemented** (`src/opencap/api/config_api.py`, decisions D-039 to D-044):
+- **Python engine, as implemented** (`src/opentag/api/config_api.py`, decisions D-039 to D-044):
   the resources above except `/north` and `/plugins` (with staged imports `/project/import/{id}[/apply]`, #33, D-087), plus `/map…` and `/overrides…` for the v1
   file layout, `/project/status|pending|schema`, `/whoami`, `/status`, the open `/auth-info`, and
   `/devices/{id}/status|values|plan|identity`, `POST /devices/{id}/read-once`, `POST /reload`.

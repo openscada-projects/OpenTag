@@ -7,7 +7,7 @@
 //! handed to the device's listener when it has one (the push path, D-493). A confirmed notification is
 //! acknowledged here, at once, whatever else the device's task is doing: it is a reply, not a request.
 //!
-//! Every datagram passes [`opencap_bacnet::guard::check_read_only`] before it is sent (ADR-0008).
+//! Every datagram passes [`opentag_bacnet::guard::check_read_only`] before it is sent (ADR-0008).
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
@@ -22,13 +22,13 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tracing::{debug, warn};
 
-use opencap_bacnet::apdu::{self, Apdu};
-use opencap_bacnet::bvlc::{self, function, Bvlc};
-use opencap_bacnet::npdu::{self, Address};
-use opencap_bacnet::segment::{Ack, Reassembly, Step};
-use opencap_bacnet::service::{self, confirmed, CovNotification, IAm, PropertyRef, Request};
-use opencap_bacnet::{guard, names, BacValue, ObjectId};
-use opencap_core::value::now_utc;
+use opentag_bacnet::apdu::{self, Apdu};
+use opentag_bacnet::bvlc::{self, function, Bvlc};
+use opentag_bacnet::npdu::{self, Address};
+use opentag_bacnet::segment::{Ack, Reassembly, Step};
+use opentag_bacnet::service::{self, confirmed, CovNotification, IAm, PropertyRef, Request};
+use opentag_bacnet::{guard, names, BacValue, ObjectId};
+use opentag_core::value::now_utc;
 
 /// What a device's driver does with a COV notification when it arrives: the object and the properties it reports.
 /// It runs in the hub's receive task: it must not block or wait for the wire.

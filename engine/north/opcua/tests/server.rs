@@ -11,12 +11,12 @@ use opcua::types::{
 };
 use tokio_util::sync::CancellationToken;
 
-use opencap_core::config::{DType, Device, OpcUaServerCfg, Tag};
-use opencap_core::health::{HealthStatus, State};
-use opencap_core::store::TagStore;
-use opencap_core::value::{now_utc, Quality, TagValue, Value};
-use opencap_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
-use opencap_north_opcua::OpcUaNorth;
+use opentag_core::config::{DType, Device, OpcUaServerCfg, Tag};
+use opentag_core::health::{HealthStatus, State};
+use opentag_core::store::TagStore;
+use opentag_core::value::{now_utc, Quality, TagValue, Value};
+use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north_opcua::OpcUaNorth;
 
 fn device() -> Device {
     let tags = vec![
@@ -31,7 +31,7 @@ fn device() -> Device {
 
 struct Rig {
     port: u16,
-    writer: opencap_core::store::DeviceWriter,
+    writer: opentag_core::store::DeviceWriter,
     shutdown: CancellationToken,
     task: tokio::task::JoinHandle<()>,
 }
@@ -60,7 +60,7 @@ async fn rig_env(cfg_edit: impl FnOnce(&mut OpcUaServerCfg), env: &dyn Fn(&str) 
     assert!(writer.update([("Level", &TagValue::new(None, Quality::BadComm, Some(now)))]));
     let mut cfg = OpcUaServerCfg {
         enabled: true,
-        endpoint: format!("opc.tcp://127.0.0.1:{port}/opencap"),
+        endpoint: format!("opc.tcp://127.0.0.1:{port}/opentag"),
         anonymous: true,
         update_ms: 20,
         ..OpcUaServerCfg::default()
@@ -89,7 +89,7 @@ async fn connect(port: u16) -> (Arc<Session>, tokio::task::JoinHandle<opcua::typ
         .session_retry_limit(0)
         .client()
         .unwrap();
-    let url = format!("opc.tcp://127.0.0.1:{port}/opencap");
+    let url = format!("opc.tcp://127.0.0.1:{port}/opentag");
     let (session, event_loop) = client
         .connect_to_matching_endpoint((url.as_str(), "None", MessageSecurityMode::None), IdentityToken::Anonymous)
         .await
@@ -227,7 +227,7 @@ async fn a_server_that_cannot_bind_ends_the_plugin_with_the_reason() {
     let _writer = store.register(&dev);
     let cfg = OpcUaServerCfg {
         enabled: true,
-        endpoint: format!("opc.tcp://127.0.0.1:{port}/opencap"),
+        endpoint: format!("opc.tcp://127.0.0.1:{port}/opentag"),
         anonymous: true,
         pki_dir: Some(scratch_dir("taken").to_string_lossy().to_string()),
         ..OpcUaServerCfg::default()
@@ -243,7 +243,7 @@ async fn a_server_that_cannot_bind_ends_the_plugin_with_the_reason() {
 
 fn scratch_dir(tag: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!(
-        "opencap-opcua-{tag}-{}-{}",
+        "opentag-opcua-{tag}-{}-{}",
         std::process::id(),
         now_utc().timestamp_nanos_opt().unwrap_or(0)
     ));
@@ -269,7 +269,7 @@ async fn secure_read_inner(port: u16, client_pki: &std::path::Path, user: &str, 
         .session_retry_limit(0)
         .client()
         .unwrap();
-    let url = format!("opc.tcp://127.0.0.1:{port}/opencap");
+    let url = format!("opc.tcp://127.0.0.1:{port}/opentag");
     let res = client
         .connect_to_matching_endpoint(
             (url.as_str(), "Basic256Sha256", MessageSecurityMode::SignAndEncrypt),

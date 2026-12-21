@@ -29,10 +29,10 @@ use async_trait::async_trait;
 use serde_json::{Map, Value as Json};
 use tracing::{debug, info};
 
-use opencap_core::config::arrays::tag_dims;
-use opencap_core::config::{Device, Tag};
-use opencap_core::driver::{Block, BlockRef, Driver, DriverError, Plan, ReadResult};
-use opencap_core::value::{now_utc, Quality, TagValue};
+use opentag_core::config::arrays::tag_dims;
+use opentag_core::config::{Device, Tag};
+use opentag_core::driver::{Block, BlockRef, Driver, DriverError, Plan, ReadResult};
+use opentag_core::value::{now_utc, Quality, TagValue};
 
 pub use address::{parse_enip_address, AddressError, EnipAddress, Reason, StringKind, Target};
 pub use params::EnipParams;

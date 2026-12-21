@@ -1,7 +1,7 @@
 {
  "format": 1,
  "area": "dnp3/addresses",
- "description": "DNP3 point addresses (opencap <type>:<index>[.<attribute>] and KEPServerEX OBJ.VAR.IDX.SUB) and the point, index and attribute they read.",
+ "description": "DNP3 point addresses (opentag <type>:<index>[.<attribute>] and KEPServerEX OBJ.VAR.IDX.SUB) and the point, index and attribute they read.",
  "vectors": [
   {"id":"ai","description":"analog input 12","input":{"address":"AI:12","dtype":"float32"},"expected":{"point":"AI","index":12,"attribute":"value"}},
   {"id":"ai-lower","description":"the type is not case sensitive","input":{"address":"ai:12","dtype":"int32"},"expected":{"point":"AI","index":12,"attribute":"value"}},

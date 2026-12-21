@@ -10,10 +10,10 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{Driver, DriverError};
-use opencap_core::value::Value;
-use opencap_driver_s7::S7Driver;
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{Driver, DriverError};
+use opentag_core::value::Value;
+use opentag_driver_s7::S7Driver;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
@@ -264,7 +264,7 @@ async fn connects_with_the_right_tsap_reads_and_sends_nothing_but_reads() {
 
 #[tokio::test]
 async fn bytes_bcd_words_and_dates_are_read_over_the_wire() {
-    use opencap_core::value::Quality;
+    use opentag_core::value::Quality;
     let p = plc(Mode::Normal, 480);
     let port = serve(p.clone()).await;
     let mut dev = device(port, serde_json::json!({"device_timezone": "+01:00"}));

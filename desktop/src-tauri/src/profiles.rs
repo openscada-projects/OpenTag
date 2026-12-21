@@ -1,4 +1,4 @@
-//! Connection profiles: which opencap engines the desktop app knows.
+//! Connection profiles: which opentag engines the desktop app knows.
 //!
 //! A profile is a name and a base URL. Profiles are stored as JSON in the app's config
 //! directory (`profiles.json`, mode 0600 on Unix). **Tokens are never written to that file**:
@@ -15,7 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 /// Keychain service name under which tokens are stored.
-pub const KEYCHAIN_SERVICE: &str = "org.opencap.desktop";
+pub const KEYCHAIN_SERVICE: &str = "org.opentag.desktop";
 /// Base URL of the default profile (an engine on this computer).
 pub const DEFAULT_BASE_URL: &str = "http://127.0.0.1:8080";
 
@@ -478,8 +478,8 @@ mod tests {
             "http://127.0.0.1:8080"
         );
         assert_eq!(
-            normalize_base_url("https://opencap.example").unwrap(),
-            "https://opencap.example"
+            normalize_base_url("https://opentag.example").unwrap(),
+            "https://opentag.example"
         );
         assert_eq!(
             normalize_base_url("http://[::1]:8080").unwrap(),
@@ -698,7 +698,7 @@ mod tests {
     #[test]
     fn cleartext_warning_only_for_http_to_another_host() {
         assert!(is_cleartext_remote("http://192.0.2.10:8080"));
-        assert!(is_cleartext_remote("http://opencap.example"));
+        assert!(is_cleartext_remote("http://opentag.example"));
         assert!(!is_cleartext_remote("https://192.0.2.10"));
         assert!(!is_cleartext_remote("http://127.0.0.1:8080"));
         assert!(!is_cleartext_remote("http://localhost:8080"));

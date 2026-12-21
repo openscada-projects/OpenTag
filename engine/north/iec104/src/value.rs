@@ -1,7 +1,7 @@
 //! A tag value as an information element of an IEC 104 type, with the quality bits (IV, NT, SB, BL, OV) that
-//! opencap's quality and the value itself call for (`docs/spikes/iec104.md` section 5.3).
+//! opentag's quality and the value itself call for (`docs/spikes/iec104.md` section 5.3).
 //!
-//! | opencap quality | bits sent |
+//! | opentag quality | bits sent |
 //! |---|---|
 //! | `good` | none |
 //! | `bad_comm` | NT + IV (the last value) |
@@ -14,9 +14,9 @@
 //! measurand that was out of range. SB (substituted) and BL (blocked) are never set: the tag store has no such state.
 //! A counter has no NT or OV bit, so every bad quality is IV there.
 
-use opencap_core::config::iec104_server::Iec104Type;
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_iec104::asdu::{Element, Family, Quality as Qds};
+use opentag_core::config::iec104_server::Iec104Type;
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_iec104::asdu::{Element, Family, Quality as Qds};
 
 /// The family of ASDU types a map entry type sends as.
 pub fn family(kind: Iec104Type) -> Family {
@@ -258,7 +258,7 @@ pub fn significant(last: &Element, new: &Element, deadband: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use opencap_core::value::now_utc;
+    use opentag_core::value::now_utc;
 
     fn good(v: Value) -> TagValue {
         TagValue::new(Some(v), Quality::Good, Some(now_utc()))

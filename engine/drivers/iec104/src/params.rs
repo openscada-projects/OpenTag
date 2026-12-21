@@ -7,8 +7,8 @@ use std::time::Duration;
 use chrono_tz::Tz;
 use serde_json::{Map, Value as Json};
 
-use opencap_core::config::Device;
-use opencap_core::pyfmt::py_repr_json;
+use opentag_core::config::Device;
+use opentag_core::pyfmt::py_repr_json;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Iec104Params {

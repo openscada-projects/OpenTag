@@ -1,6 +1,6 @@
 {
  "project": "tests/fixtures/project_sample.json",
- "note": "Output of the Python importer (src/opencap/config/kep_import.py, deleted in D-159) for the project, nulls and generated_at removed. The Rust importer must reproduce it.",
+ "note": "Output of the Python importer (src/opentag/config/kep_import.py, deleted in D-159) for the project, nulls and generated_at removed. The Rust importer must reproduce it.",
  "devices": {
   "version": 1,
   "generated_from": "project_sample.json",
@@ -604,8 +604,8 @@
        "endpoint": "opc.tcp://192.0.2.70:4841/Server",
        "security_policy": "None",
        "message_mode": "None",
-       "username_env": "OPENCAP_OPCUA_TEST_OPC_USER",
-       "password_env": "OPENCAP_OPCUA_TEST_OPC_PASSWORD",
+       "username_env": "OPENTAG_OPCUA_TEST_OPC_USER",
+       "password_env": "OPENTAG_OPCUA_TEST_OPC_PASSWORD",
        "publishing_interval_ms": 1000,
        "sampling_interval_ms": 500
       },
@@ -934,8 +934,8 @@
    "SITE PCCC/7 PUMP: KEPServer scans every tag at 5000 ms; device scan_ms=5000, tag rates dropped",
    "SITE PCCC/7 PUMP: duplicate tag name 'PUMP_1_HOURS' (address 'N54:18'); kept the first",
    "SITE MELSEC/STP: Mitsubishi plc_type set to 'Q' (KEPServer model 5, CPU 1023); confirm before go-live",
-   "Test OPC/E+H: OPC UA credentials were not copied; set OPENCAP_OPCUA_TEST_OPC_USER and OPENCAP_OPCUA_TEST_OPC_PASSWORD in the environment",
-   "Test OPC/E+H: KEPServer sends this channel's password over security policy None; opencap refuses to until you pick a secure policy or set params.allow_insecure_password: true",
+   "Test OPC/E+H: OPC UA credentials were not copied; set OPENTAG_OPCUA_TEST_OPC_USER and OPENTAG_OPCUA_TEST_OPC_PASSWORD in the environment",
+   "Test OPC/E+H: KEPServer sends this channel's password over security policy None; opentag refuses to until you pick a secure policy or set params.allow_insecure_password: true",
    "Test OPC/E+H: kept although the channel looks like a test channel (needed to develop the opcua_client driver)",
    "channel 'Test API' (U-CON (user-configurable)) has no devices; skipped",
    "LC_DF1/Device1: no serial baud rate in the export; using 19200 8N1 (only used for a local serial port)",

@@ -1,4 +1,4 @@
-//! The OPC UA client driver against our own OPC UA server (`opencap-north-opcua`): values, dtype
+//! The OPC UA client driver against our own OPC UA server (`opentag-north-opcua`): values, dtype
 //! conversion, status mapping, a missing node, user authentication, a lost and a returning server.
 
 use std::sync::Arc;
@@ -9,20 +9,20 @@ use indexmap::IndexMap;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use opencap_core::config::{Channel, DType, Device, OpcUaServerCfg, Tag};
-use opencap_core::driver::{Driver, DriverError, DriverFactory};
-use opencap_core::health::{HealthStatus, State};
-use opencap_core::registry::plan_device;
-use opencap_core::store::{Change, TagStore};
-use opencap_core::value::{mono, now_utc, Quality, TagValue, Value};
-use opencap_core::worker::{ChannelWorker, WorkerOptions};
-use opencap_driver_opcua_client::{plan_tags, OpcUaClientDriver, OpcUaParams};
-use opencap_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
-use opencap_north_opcua::OpcUaNorth;
+use opentag_core::config::{Channel, DType, Device, OpcUaServerCfg, Tag};
+use opentag_core::driver::{Driver, DriverError, DriverFactory};
+use opentag_core::health::{HealthStatus, State};
+use opentag_core::registry::plan_device;
+use opentag_core::store::{Change, TagStore};
+use opentag_core::value::{mono, now_utc, Quality, TagValue, Value};
+use opentag_core::worker::{ChannelWorker, WorkerOptions};
+use opentag_driver_opcua_client::{plan_tags, OpcUaClientDriver, OpcUaParams};
+use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north_opcua::OpcUaNorth;
 
 fn scratch(tag: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!(
-        "opencap-uaclient-{tag}-{}-{}",
+        "opentag-uaclient-{tag}-{}-{}",
         std::process::id(),
         now_utc().timestamp_nanos_opt().unwrap_or(0)
     ));
@@ -77,7 +77,7 @@ async fn start_changed_at(
     writer.update([("Level", &TagValue::new(None, Quality::BadComm, Some(changed)))]);
     let mut cfg = OpcUaServerCfg {
         enabled: true,
-        endpoint: format!("opc.tcp://127.0.0.1:{port}/opencap"),
+        endpoint: format!("opc.tcp://127.0.0.1:{port}/opentag"),
         anonymous: true,
         update_ms: 20,
         pki_dir: Some(scratch("server").to_string_lossy().to_string()),
@@ -128,7 +128,7 @@ impl Server {
 fn client_device(port: u16, tags: Vec<Tag>) -> Device {
     let mut d = Device::new("S/UA", "S", "UA", "opcua_client", "127.0.0.1", i64::from(port), tags);
     d.timeout_ms = 3000;
-    d.params.insert("endpoint".into(), json!(format!("opc.tcp://127.0.0.1:{port}/opencap")));
+    d.params.insert("endpoint".into(), json!(format!("opc.tcp://127.0.0.1:{port}/opentag")));
     d.params.insert("pki_dir".into(), json!(scratch("client").to_string_lossy()));
     d
 }
@@ -220,12 +220,12 @@ async fn users_come_from_environment_variables_and_a_wrong_password_is_refused()
     let mut dev = client_device(s.port, t.clone());
     dev.params.insert("username_env".into(), json!("CLI_U"));
     dev.params.insert("password_env".into(), json!("CLI_P"));
-    let good: opencap_driver_opcua_client::EnvFn = Arc::new(|n| match n {
+    let good: opentag_driver_opcua_client::EnvFn = Arc::new(|n| match n {
         "CLI_U" => Some("operator".into()),
         "CLI_P" => Some("s3cret".into()),
         _ => None,
     });
-    let bad: opencap_driver_opcua_client::EnvFn = Arc::new(|n| match n {
+    let bad: opentag_driver_opcua_client::EnvFn = Arc::new(|n| match n {
         "CLI_U" => Some("operator".into()),
         "CLI_P" => Some("wrong".into()),
         _ => None,
@@ -349,14 +349,14 @@ fn bad_params_are_refused_with_a_reason() {
 /// the proposed addresses read back through the same driver.
 #[tokio::test(flavor = "multi_thread")]
 async fn browses_the_servers_nodes_and_every_proposed_node_reads_back() {
-    use opencap_core::driver::{BrowseKind, BrowseRequest};
+    use opentag_core::driver::{BrowseKind, BrowseRequest};
     let s = serve(&|_| {}, &|_| None).await;
     let mut d = OpcUaClientDriver::new(&client_device(s.port, vec![])).unwrap();
     let before = d.browse(&BrowseRequest::default()).await.unwrap_err();
     assert!(matches!(before, DriverError::ConnectionLost(_)), "not connected: {before:?}");
     d.connect().await.unwrap();
 
-    // the root: the Objects folder's children (the server's own objects and the opencap folder)
+    // the root: the Objects folder's children (the server's own objects and the opentag folder)
     let root = d.browse(&BrowseRequest::default()).await.unwrap();
     assert!(!root.nodes.is_empty());
     assert!(root.nodes.iter().all(|n| n.parent.is_none()));

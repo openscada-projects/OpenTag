@@ -1,7 +1,7 @@
-//! A tag value as a DNP3 point reports it: the reading and the flags octet (opencap quality to DNP3 quality, the table of
+//! A tag value as a DNP3 point reports it: the reading and the flags octet (opentag quality to DNP3 quality, the table of
 //! `docs/spikes/dnp3.md` section 5.3, which ADR-0006 asks for).
 //!
-//! | opencap quality | flags octet | value |
+//! | opentag quality | flags octet | value |
 //! |---|---|---|
 //! | good | ONLINE | the value |
 //! | bad_comm | COMM_LOST (ONLINE clear) | the last value |
@@ -14,9 +14,9 @@
 //! A value that cannot be reported (a string for an analog input, NaN, a negative count) is reported as zero with ONLINE
 //! clear, so that the master sees an off-line point and not a number.
 
-use opencap_core::config::dnp3_server::Dnp3PointType;
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_dnp3::encode::{flags, saturates, Reading};
+use opentag_core::config::dnp3_server::Dnp3PointType;
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_dnp3::encode::{flags, saturates, Reading};
 
 use crate::map::Point;
 

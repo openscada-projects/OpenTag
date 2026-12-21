@@ -1,6 +1,6 @@
 [package]
-name = "opencap-driver-modbus-rtu"
-description = "opencap engine driver: Modbus RTU on a serial line or RTU frames over TCP (reads; writes behind the writes feature, RFC 0002 phase 3)"
+name = "opentag-driver-modbus-rtu"
+description = "opentag engine driver: Modbus RTU on a serial line or RTU frames over TCP (reads; writes behind the writes feature, RFC 0002 phase 3)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,12 +11,12 @@ publish.workspace = true
 
 [features]
 # RFC 0002 phase 3: the write path (off by default at run time, compiled into the engine's default build, D-420)
-writes = ["opencap-core/writes", "opencap-driver-modbus-tcp/writes"]
+writes = ["opentag-core/writes", "opentag-driver-modbus-tcp/writes"]
 
 [dependencies]
-opencap-core.workspace = true
-opencap-driver-modbus-tcp.workspace = true
-opencap-serial.workspace = true
+opentag-core.workspace = true
+opentag-driver-modbus-tcp.workspace = true
+opentag-serial.workspace = true
 async-trait.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
@@ -25,7 +25,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 rand.workspace = true
-opencap-testkit = { path = "../../crates/opencap-testkit" }
+opentag-testkit = { path = "../../crates/opentag-testkit" }
 
 [lints]
 workspace = true

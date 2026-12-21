@@ -1,17 +1,17 @@
 //! Point addresses. Two forms read the same point:
 //!
-//! - opencap: `<type>:<index>[.<attribute>]`, for example `AI:12`, `BI:3`, `CNT:0`, `AI:4.FLAGS`;
+//! - opentag: `<type>:<index>[.<attribute>]`, for example `AI:12`, `BI:3`, `CNT:0`, `AI:4.FLAGS`;
 //! - KEPServerEX "DNP3 Client": `OBJ.VAR.IDX.SUB`, for example `30.0.12.Value` or `1.0.9.Flags`. Only the object
-//!   groups opencap reads (1, 3, 10, 20, 21, 30, 40) and the sub-types that read are accepted; the variation does not
+//!   groups opentag reads (1, 3, 10, 20, 21, 30, 40) and the sub-types that read are accepted; the variation does not
 //!   choose what is requested (class polls return the outstation's variations).
 //!
 //! Pure; the vectors are `tests/conformance/dnp3/addresses/`.
 
 use std::fmt;
 
-use opencap_core::config::DType;
-use opencap_dnp3::response::flags;
-pub use opencap_dnp3::response::PointKind;
+use opentag_core::config::DType;
+use opentag_dnp3::response::flags;
+pub use opentag_dnp3::response::PointKind;
 
 /// Which part of a point a tag reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,7 +42,7 @@ pub enum Reason {
     DType,
     /// A KEPServerEX sub-type that writes to the device.
     Write,
-    /// A KEPServerEX object group opencap does not read.
+    /// A KEPServerEX object group opentag does not read.
     Unsupported,
 }
 
@@ -121,7 +121,7 @@ fn is_analog(kind: PointKind) -> bool {
     matches!(kind, PointKind::AnalogInput | PointKind::AnalogOutput)
 }
 
-/// The flag mask of a flag attribute name (opencap spelling, upper case), if the point type has it.
+/// The flag mask of a flag attribute name (opentag spelling, upper case), if the point type has it.
 fn flag_mask(name: &str, kind: PointKind) -> Option<u8> {
     Some(match name {
         "ONLINE" => flags::ONLINE,
@@ -208,7 +208,7 @@ fn kepware(address: &str, parts: &[&str]) -> Result<PointAddress, AddressError> 
         21 => (PointKind::FrozenCounter, &[0, 1, 2, 5, 6, 9, 10]),
         30 => (PointKind::AnalogInput, &[0, 1, 2, 3, 4, 5, 6]),
         40 => (PointKind::AnalogOutput, &[0, 1, 2, 3, 4]),
-        41 => return fail(Reason::Write, address, "analog output commands write to the device; opencap is read-only"),
+        41 => return fail(Reason::Write, address, "analog output commands write to the device; opentag is read-only"),
         _ => {
             return fail(
                 Reason::Unsupported,
@@ -227,7 +227,7 @@ fn kepware(address: &str, parts: &[&str]) -> Result<PointAddress, AddressError> 
         "FLAGS" => Attribute::Flags,
         "TIMESTAMP" => Attribute::Time,
         "DO" | "SO" | "OPERATE" => {
-            return fail(Reason::Write, address, format!(".{sub} operates the output; opencap is read-only"))
+            return fail(Reason::Write, address, format!(".{sub} operates the output; opentag is read-only"))
         }
         other => {
             let name = match other {

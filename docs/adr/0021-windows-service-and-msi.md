@@ -10,7 +10,7 @@ KEPServerEX users run on Windows and expect to install a Windows service product
 starts with the machine and restarts after a failure, a data folder in ProgramData with sensible permissions, a
 Start menu entry, an uninstall that keeps their project. The engine already had a hand-written service wrapper
 (`service install|uninstall|run`, #57) and a smoke test; there was no installer, no start/stop/status command, the
-service ran as LocalSystem and `C:\ProgramData\opencap` kept the permissions it inherits (every user may read it).
+service ran as LocalSystem and `C:\ProgramData\opentag` kept the permissions it inherits (every user may read it).
 
 ## Decision
 1. **The service code stays on the `windows-service` crate** (0.8.1, MIT OR Apache-2.0; it wraps the
@@ -22,19 +22,19 @@ service ran as LocalSystem and `C:\ProgramData\opencap` kept the permissions it 
    handshake, which `ServiceMain` has to).
 2. **Account and permissions.** The default account is `NT AUTHORITY\LocalService` (no password, low privilege,
    enough for outbound PLC and broker connections). `NetworkService`, `LocalSystem` and `DOMAIN\user` are options
-   (`--account`; `SERVICE_ACCOUNT` and `SERVICE_PASSWORD` in the MSI). `%ProgramData%\opencap` and its
+   (`--account`; `SERVICE_ACCOUNT` and `SERVICE_PASSWORD` in the MSI). `%ProgramData%\opentag` and its
    `config`, `data` and `logs` folders do not inherit from ProgramData; Administrators and SYSTEM have full
    control, the service account may modify the three subfolders but only read the root, where the secrets file
-   `opencap.env` lives (loaded before the engine starts, as `EnvironmentFile=` does on Linux). Ordinary users
+   `opentag.env` lives (loaded before the engine starts, as `EnvironmentFile=` does on Linux). Ordinary users
    have no access: they use the API with tokens (RT-05). The ACLs are set with `icacls` and well-known SIDs
-   (works on a localised Windows), by `opencap-engine service prepare`, which both installers run, so
+   (works on a localised Windows), by `opentag-engine service prepare`, which both installers run, so
    there is one code path and one set of unit tests (`svcplan.rs`, on every platform).
-3. **Logs and events.** JSON lines in `logs\opencap-engine.log` plus "started", "stopped" and failure events
-   under source `opencap-engine` in the Application log (as before, D-174).
+3. **Logs and events.** JSON lines in `logs\opentag-engine.log` plus "started", "stopped" and failure events
+   under source `opentag-engine` in the Application log (as before, D-174).
 4. **Recovery.** The service restarts 5 s after each of the first three failures; the count resets after a day.
    A non-zero exit counts as a failure (`service install`); the MSI sets the restart actions with the WiX Util
    extension. The SCM's stop and shutdown run the same graceful stop as SIGTERM on Linux.
-5. **The installer is an MSI built with WiX Toolset 5.0.2** (`deploy/windows/opencap-engine.wxs`,
+5. **The installer is an MSI built with WiX Toolset 5.0.2** (`deploy/windows/opentag-engine.wxs`,
    `build-msi.ps1`). WiX 5 is MS-RL and is a build tool only: nothing of it is in the MSI or in the repository,
    and no licence obligation reaches the product. (WiX 6 and later ask open source users for a maintenance fee;
    5.0.2 does not, and nothing in the installer needs 6.) `cargo-wix` was not used: it targets WiX 3 and
@@ -43,9 +43,9 @@ service ran as LocalSystem and `C:\ProgramData\opencap` kept the permissions it 
    the file and starts the new one, and the SCM state is Windows Installer's own), a Registry entry for the event
    source, a Start menu `.url` shortcut to the web UI, optional firewall rules (feature "Windows Firewall rules",
    off by default: `ADDLOCAL=ALL` turns them on) for TCP 8080 and 4840 from the local subnet, and one custom
-   action, `service prepare`. Uninstall keeps `%ProgramData%\opencap`; `REMOVEDATA=1` deletes it.
+   action, `service prepare`. Uninstall keeps `%ProgramData%\opentag`; `REMOVEDATA=1` deletes it.
 6. **Also a portable zip** (the engine, LICENSE, NOTICE, an example config, `install-service.cmd`,
-   `uninstall-service.cmd`, a README): `opencap-engine service install` does the same job as the MSI for people
+   `uninstall-service.cmd`, a README): `opentag-engine service install` does the same job as the MSI for people
    who want no installer.
 7. **Tested in CI as a user would** (`.github/workflows/windows-installer.yml`, `deploy/windows/smoke-msi.ps1` on
    windows-latest): silent install, service exists/automatic/LocalService/running, recovery actions, `/health`,

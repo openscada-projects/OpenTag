@@ -1,11 +1,11 @@
-//! Start the app when the user logs in (`opencap-desktop --minimized`), without a plugin and
+//! Start the app when the user logs in (`opentag-desktop --minimized`), without a plugin and
 //! without a Tauri permission: it is a file in the user's autostart folder on Linux and a value
 //! under `HKCU\...\Run` on Windows, both per user, both removed again by switching it off.
 //! The launcher window never touches either itself: it calls the app's `set_autostart` command.
 
 use std::path::{Path, PathBuf};
 
-pub const ENTRY_NAME: &str = "opencap-desktop";
+pub const ENTRY_NAME: &str = "opentag-desktop";
 pub const MINIMIZED: &str = "--minimized";
 
 /// The program to start at login: the AppImage itself when running from one (the path of the
@@ -38,7 +38,7 @@ pub fn quote_exec(arg: &str) -> String {
 /// The `.desktop` file for the autostart folder.
 pub fn desktop_entry(exe: &Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=opencap\nComment=opencap desktop: opencap engines and their web UI\n\
+        "[Desktop Entry]\nType=Application\nName=opentag\nComment=opentag desktop: opentag engines and their web UI\n\
          Exec={} {MINIMIZED}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
         quote_exec(&exe.display().to_string())
     )
@@ -183,10 +183,10 @@ mod tests {
 
     #[test]
     fn the_desktop_entry_starts_the_app_minimized() {
-        let text = desktop_entry(Path::new("/usr/bin/opencap-desktop"));
+        let text = desktop_entry(Path::new("/usr/bin/opentag-desktop"));
         assert!(text.starts_with("[Desktop Entry]\nType=Application\n"));
         assert!(
-            text.contains("Exec=\"/usr/bin/opencap-desktop\" --minimized\n"),
+            text.contains("Exec=\"/usr/bin/opentag-desktop\" --minimized\n"),
             "{text}"
         );
         assert!(text.contains("Terminal=false"));
@@ -194,10 +194,10 @@ mod tests {
 
     #[test]
     fn the_windows_run_value_quotes_the_path() {
-        let exe = Path::new(r"C:\Program Files\opencap-desktop\opencap-desktop.exe");
+        let exe = Path::new(r"C:\Program Files\opentag-desktop\opentag-desktop.exe");
         assert_eq!(
             run_value(exe),
-            r#""C:\Program Files\opencap-desktop\opencap-desktop.exe" --minimized"#
+            r#""C:\Program Files\opentag-desktop\opentag-desktop.exe" --minimized"#
         );
         let args = reg_add_args(exe);
         assert_eq!(
@@ -206,7 +206,7 @@ mod tests {
                 "add",
                 r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
                 "/v",
-                "opencap-desktop"
+                "opentag-desktop"
             ]
         );
         assert!(args.contains(&"/f".to_string()) && args.contains(&run_value(exe)));
@@ -218,12 +218,12 @@ mod tests {
     #[test]
     fn linux_autostart_is_a_file_that_comes_and_goes() {
         let dir = tempfile::tempdir().unwrap();
-        let exe = Path::new("/usr/bin/opencap-desktop");
+        let exe = Path::new("/usr/bin/opentag-desktop");
         assert!(!is_enabled(dir.path()).unwrap());
         assert!(set_enabled(dir.path(), exe, true).unwrap());
         assert!(is_enabled(dir.path()).unwrap());
         let text =
-            std::fs::read_to_string(dir.path().join("autostart/opencap-desktop.desktop")).unwrap();
+            std::fs::read_to_string(dir.path().join("autostart/opentag-desktop.desktop")).unwrap();
         assert!(text.contains("--minimized"));
         assert!(!set_enabled(dir.path(), exe, false).unwrap());
         assert!(!is_enabled(dir.path()).unwrap());

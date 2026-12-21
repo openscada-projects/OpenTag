@@ -15,18 +15,18 @@ synchronisation; timeouts, attempts and an inter-request delay; and media-level 
 plug-in (manual p. 86–95).
 
 ## OpenTag today
-- **Model:** `Device` in `src/opencap/config/models.py`: `id` = `<channel>/<device>`, `channel`,
+- **Model:** `Device` in `src/opentag/config/models.py`: `id` = `<channel>/<device>`, `channel`,
   `name`, `driver`, `host`, `port`, `params` (station, unit id, CIP path, …, see
   `docs/driver_params.md`), `scan_ms` (1000), `min_scan_ms` (1000), `timeout_ms` (3000), `retries` (2),
   `demote_after` (3), `demote_for_ms` (30000), `enabled`, `publish`, `tags`, `source` (KEPServerEX
   provenance: driver, model, id string, scan mode). Field overrides in `overrides.yaml` `devices`.
 - **Runtime:** rate groups `max(tag.scan_ms or device.scan_ms, min_scan_ms)`, retries, reconnect
   backoff 1 s → 60 s, auto-demotion with one probe, stale after 3 × rate, `read_once`
-  (`src/opencap/core/channel_worker.py`, `health.py`, `scheduler.py`; D-015). Ported to Rust in #64
+  (`src/opentag/core/channel_worker.py`, `health.py`, `scheduler.py`; D-015). Ported to Rust in #64
   (RFC 0001 §2.4); #78 tracks a flaky Rust test of the one-request rule.
-- **Import:** `opencap import-kep` maps scan mode, request timeout, attempts (`retries` = attempts − 1),
+- **Import:** `opentag import-kep` maps scan mode, request timeout, attempts (`retries` = attempts − 1),
   demotion settings, data collection (disabled devices are excluded and listed), and driver ids
-  (`src/opencap/config/kep_import.py`, D-010).
+  (`src/opentag/config/kep_import.py`, D-010).
 - **API/UI:** `GET/PUT/PATCH/DELETE /api/v1/devices/{id}`, `GET …/status`, `/values`, `/plan`,
   `/identity`, `POST …/read-once`; device page and config editor in `/ui` (#63). Rust: admin routes
   `/devices/{id}`, `/values`, `/read-once`. Metrics `device_state`, `poll_requests_total`,
@@ -70,7 +70,7 @@ plug-in (manual p. 86–95).
   `_Enabled` tag is not offered (SYS-09 in plan 07).
 - **Status:** Done
 - **Requirements:**
-  - A disabled device sends no request and publishes nothing; `opencap check` shows it `(disabled)`.
+  - A disabled device sends no request and publishes nothing; `opentag check` shows it `(disabled)`.
   - `POST …/read-once` still works on a disabled device (D-015) for commissioning.
   - Import: a device with data collection off is excluded and listed in `reports/import_summary.json`
     (open question: import it with `enabled: false` instead).
@@ -111,7 +111,7 @@ plug-in (manual p. 86–95).
   - Effective rate = `max(tag.scan_ms or device.scan_ms, device.min_scan_ms)`; groups run fastest first
     with start jitter ≤ 5 % (NFR-4); overruns counted in `poll_overrun_total`.
 - **Acceptance:** `tests/unit/test_scheduler.py`, `tests/unit/test_models.py`; Phase 1 acceptance with
-  `OPENCAP_ENGINE=python|rust`.
+  `OPENTAG_ENGINE=python|rust`.
 
 ### DEV-07 Client-driven scan rate (manual p. 88)
 - **What:** The default KEPServerEX mode: each tag is scanned at the rate its subscribing client asks
@@ -188,12 +188,12 @@ plug-in (manual p. 86–95).
   demand, on every start or on the first start; with a policy for tags that already exist (delete
   all first, overwrite matching, keep, keep and log), an optional parent group and optional subgroups.
 - **Decision:** Adapt — generation is an operator action that produces a reviewed tag list, never an
-  automatic rewrite of the project on start: `Driver.browse()` and `opencap browse` (#11), merged
+  automatic rewrite of the project on start: `Driver.browse()` and `opentag browse` (#11), merged
   into the project through the audited API. Duplicate handling becomes explicit merge options.
-- **Status:** Done (D-240: `Driver::browse()` for ab_logix and opcua_client, `opencap-engine browse`, `tags:generate` with `on_duplicate`; D-324: dnp3, from the points of the integrity poll; D-304: bacnet_ip lists the device's object list; D-305: a node's description becomes the tag's; D-365: snmp walks the agent's tree; D-387: ads lists the PLC's symbol table; D-349: iec104 lists what the station reported in its interrogation, a folder per common address)
+- **Status:** Done (D-240: `Driver::browse()` for ab_logix and opcua_client, `opentag-engine browse`, `tags:generate` with `on_duplicate`; D-324: dnp3, from the points of the integrity poll; D-304: bacnet_ip lists the device's object list; D-305: a node's description becomes the tag's; D-365: snmp walks the agent's tree; D-387: ads lists the PLC's symbol table; D-349: iec104 lists what the station reported in its interrogation, a folder per common address)
 - **Requirements:**
   - `Driver.browse()` (read/list services only) for `ab_logix` first (#11), then `opcua_client` and
-    others; `opencap browse <device-id> --out tags.json|tags.csv`.
+    others; `opentag browse <device-id> --out tags.json|tags.csv`.
   - Merge into a device: `POST /api/v1/devices/{id}/tags` with `on_duplicate: skip | replace | fail`
     and an optional `group` prefix; the response lists added, replaced and skipped tags; audited.
   - Generated tags plan cleanly (`plan()` gives no `invalid` for supported types).
@@ -255,7 +255,7 @@ plug-in (manual p. 86–95).
 - **Requirements:**
   - `Device.inter_request_delay_ms: int = 0` (0–300000); the worker waits that long after the
     device's previous request ended before sending the next one to it, holding the channel.
-  - `opencap check` includes the delay in the cycle estimate; importer maps the property.
+  - `opentag check` includes the delay in the cycle estimate; importer maps the property.
 - **Acceptance:** worker unit test with a fake clock; simulator timestamps; both engines.
 
 ### DEV-18 Media-level redundancy (manual p. 95)

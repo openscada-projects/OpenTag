@@ -10,10 +10,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use chrono_tz::Tz;
 
-use opencap_core::config::DType;
-use opencap_core::value::{iso_utc, Quality, TagValue, Value};
-use opencap_iec104::asdu::{self, Asdu, Body, Element, Family, Time};
-use opencap_iec104::time::{Cp24, Cp56};
+use opentag_core::config::DType;
+use opentag_core::value::{iso_utc, Quality, TagValue, Value};
+use opentag_iec104::asdu::{self, Asdu, Body, Element, Family, Time};
+use opentag_iec104::time::{Cp24, Cp56};
 
 use crate::address::{Attribute, PointAddress};
 
@@ -321,7 +321,7 @@ impl Station {
                 None => TagValue::bad(Quality::Stale, None),
                 Some(t) => match dtype {
                     DType::String => TagValue::good(Value::Str(iso_utc(t)), ts),
-                    DType::Date => TagValue::good(opencap_core::dtypes::date_value(t), ts),
+                    DType::Date => TagValue::good(opentag_core::dtypes::date_value(t), ts),
                     DType::Float64 => TagValue::good(Value::Float(t.timestamp_millis() as f64), ts),
                     DType::Int64 => TagValue::good(Value::Int(t.timestamp_millis()), ts),
                     DType::Uint64 => TagValue::good(Value::from_u64(t.timestamp_millis().unsigned_abs()), ts),
@@ -332,7 +332,7 @@ impl Station {
     }
 }
 
-/// IEC 104 quality bits to opencap quality (docs/spikes/iec104.md §5.1). IV wins over NT, which wins over OV. SB
+/// IEC 104 quality bits to opentag quality (docs/spikes/iec104.md §5.1). IV wins over NT, which wins over OV. SB
 /// (substituted) and BL (blocked) leave the value good: an operator or a function set it, it is the current value, and
 /// the bits can be read as tags of their own. A measurand that is not a number is not usable either.
 pub fn quality_of(point: &Point) -> Quality {

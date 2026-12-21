@@ -48,8 +48,8 @@ jobs:
         working-directory: engine
         # `--examples` alone builds no binary, so the engine is built by its own command
         run: |
-          cargo build --locked -p opencap-engine --bin opencap-engine
-          cargo build --locked -p opencap-testkit --examples
+          cargo build --locked -p opentag-engine --bin opentag-engine
+          cargo build --locked -p opentag-testkit --examples
       - name: Install Playwright and Chromium
         run: |
           mkdir -p "$RUNNER_TEMP/pw"

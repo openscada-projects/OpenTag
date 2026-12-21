@@ -8,10 +8,10 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{Driver, DriverError};
-use opencap_core::value::{Quality, Value};
-use opencap_driver_modbus_rtu::ModbusRtuDriver;
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{Driver, DriverError};
+use opentag_core::value::{Quality, Value};
+use opentag_driver_modbus_rtu::ModbusRtuDriver;
 use serde_json::{json, Value as Json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -143,7 +143,7 @@ fn answer(req: &[u8], exception: Option<u8>) -> Vec<u8> {
         return vec![unit, fc | 0x80, code];
     }
     if fc == 0x2B {
-        let vendor = b"opencap-rs";
+        let vendor = b"opentag-rs";
         let mut out = vec![unit, 0x2B, 0x0E, 0x01, 0x01, 0x00, 0x00, 1, 0x00, vendor.len() as u8];
         out.extend_from_slice(vendor);
         return out;
@@ -206,7 +206,7 @@ fn drv_tags(_drv: &ModbusRtuDriver) -> Vec<Tag> {
     device("X", 1, json!({})).tags
 }
 
-fn first_block(drv: &ModbusRtuDriver) -> opencap_core::driver::BlockRef {
+fn first_block(drv: &ModbusRtuDriver) -> opentag_core::driver::BlockRef {
     let tags = drv_tags(drv);
     let refs: Vec<&Tag> = tags.iter().collect();
     drv.plan(&refs).blocks[0].clone()
@@ -328,7 +328,7 @@ async fn identity_over_rtu() {
     assert!(a.identity().await.is_empty(), "not connected: empty");
     a.connect().await.unwrap();
     let ident = a.identity().await;
-    assert_eq!(ident.get("vendor"), Some(&json!("opencap-rs")));
+    assert_eq!(ident.get("vendor"), Some(&json!("opentag-rs")));
     slave.set(|s| s.mute = true);
     assert!(a.identity().await.is_empty());
     assert!(a.connected(), "an identity timeout does not close the line");
@@ -379,7 +379,7 @@ async fn connect_errors_say_why() {
     let err = ModbusRtuDriver::new(&dev).unwrap().connect().await.unwrap_err();
     assert!(matches!(&err, DriverError::ConnectionLost(m) if m.starts_with("SITE/A: COM4 is not mapped")), "{err:?}");
     let mut dev = device("A", 0, json!({"transport": "serial"}));
-    dev.host = if cfg!(windows) { "COM250".into() } else { "/dev/opencap-no-such-tty".into() };
+    dev.host = if cfg!(windows) { "COM250".into() } else { "/dev/opentag-no-such-tty".into() };
     let err = ModbusRtuDriver::new(&dev).unwrap().connect().await.unwrap_err();
     assert!(matches!(&err, DriverError::ConnectionLost(m) if m.contains("connect failed: cannot open")), "{err:?}");
 }

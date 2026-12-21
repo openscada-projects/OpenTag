@@ -1,7 +1,7 @@
 {
  "format": 1,
  "area": "enip/values",
- "description": "Bytes of a CIP reply to opencap values and quality.",
+ "description": "Bytes of a CIP reply to opentag values and quality.",
  "generated_by": "written by hand from ODVA's public description of EtherNet/IP encapsulation and the CIP common services; frames built by make_vectors.py with struct.pack, independent of the driver. Not captured from a device.",
  "vectors": [
  {"id":"uint8","description":"a USINT","input":{"hex":"ff","dtype":"uint8","at":0},"expected":{"value":255}},

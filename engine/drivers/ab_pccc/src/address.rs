@@ -4,8 +4,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use opencap_core::config::DType;
-use opencap_core::pyfmt::py_repr_str;
+use opentag_core::config::DType;
+use opentag_core::pyfmt::py_repr_str;
 
 pub const WORD_FILES: [&str; 5] = ["N", "B", "S", "I", "O"];
 pub const MAX_FILE: i64 = 255;

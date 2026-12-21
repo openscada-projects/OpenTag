@@ -4,7 +4,7 @@
 //! flags and event times.
 //!
 //! Read-only (ADR-0008): the application layer can send READ, CONFIRM and ENABLE_UNSOLICITED only
-//! (`opencap_dnp3::app::Request` has no other variant). No control, no WRITE, so no time synchronisation and no
+//! (`opentag_dnp3::app::Request` has no other variant). No control, no WRITE, so no time synchronisation and no
 //! clearing of the outstation's restart bit.
 //!
 //! A scan is one event poll; the driver keeps the latest report of every point and answers the tags from it. An
@@ -39,13 +39,13 @@ use serde_json::{Map, Value as Json};
 use tokio::time::Instant;
 use tracing::{debug, info, warn};
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{
     Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult, SubscribeRequest, Subscribed,
 };
-use opencap_core::push::PushSink;
-use opencap_dnp3::app::{ReadItem, Request};
-use opencap_dnp3::response::Iin;
+use opentag_core::push::PushSink;
+use opentag_dnp3::app::{ReadItem, Request};
+use opentag_dnp3::response::Iin;
 
 pub use address::{parse_address, parse_point, AddressError, Attribute, PointAddress, PointKind, Reason};
 pub use params::{DeviceTime, DnpParams};

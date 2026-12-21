@@ -39,12 +39,12 @@ imported cannot make the node send data to an address of its own choosing.
 
 ```yaml
 connections:
-  historian: {type: mqtt, host: 192.0.2.30, port: 8883, tls: true, username: opencap, password_env: HISTORIAN_PASSWORD, client_id: opencap-historian}
+  historian: {type: mqtt, host: 192.0.2.30, port: 8883, tls: true, username: opentag, password_env: HISTORIAN_PASSWORD, client_id: opentag-historian}
   erp:       {type: http, base_url: "https://erp.example/api/", auth: bearer_env, token_env: ERP_TOKEN, timeout_ms: 5000}
-  exports:   {type: file, directory: /var/lib/opencap/exports}
+  exports:   {type: file, directory: /var/lib/opentag/exports}
   reports:   {type: postgres, host: 192.0.2.20, database: plant, user_env: PG_USER, password_env: PG_PASSWORD}
-  events:    {type: kafka, brokers: ["192.0.2.40:9093", "192.0.2.41:9093"], tls: true, ca_file: /etc/opencap/kafka-ca.pem, sasl: scram_sha_256, user_env: KAFKA_USER, password_env: KAFKA_PASSWORD}
-  bus:       {type: nats, servers: ["tls://192.0.2.50:4222"], ca_file: /etc/opencap/nats-ca.pem, auth: token_env, token_env: NATS_TOKEN}
+  events:    {type: kafka, brokers: ["192.0.2.40:9093", "192.0.2.41:9093"], tls: true, ca_file: /etc/opentag/kafka-ca.pem, sasl: scram_sha_256, user_env: KAFKA_USER, password_env: KAFKA_PASSWORD}
+  bus:       {type: nats, servers: ["tls://192.0.2.50:4222"], ca_file: /etc/opentag/nats-ca.pem, auth: token_env, token_env: NATS_TOKEN}
 streams:
   enabled: true            # false stops every stream
   max_streams: 64
@@ -194,7 +194,7 @@ could not be told from one that was delivered.
   one does, the server answers "no responders" and the messages **wait** (they are not dead letters); they are delivered in order once it exists.
 - **Duplicates.** A message carries `Nats-Msg-Id: <stream>:<instance>:<outbox row id>@<frame time>`, the same at every retry, so the server drops a repeat that
   comes inside its duplicate window (two minutes by default; `duplicate_window` of the JetStream stream): a message whose acknowledgement was lost is not
-  stored twice. A key a shape chose is sent as `Opencap-Key` and is not the message id (a script's key is rarely unique, and the server would discard the
+  stored twice. A key a shape chose is sent as `OpenTag-Key` and is not the message id (a script's key is rarely unique, and the server would discard the
   second message with it). Headers of a message that start with `Nats-` are not passed on. The content type is the `Content-Type` header.
 - **Order.** Each message is published and acknowledged before the next, so the stream stores them in the outbox's order.
 - **Waits:** a server that is away, a timeout, a refused login, a subject no stream stores, a full or failing stream, no acknowledgement in time.
@@ -231,7 +231,7 @@ node restarts; the node allows four of them, and after that no new jq program is
 Fix the program and restart. jaq is not 100 % jq (see its manual for the differences).
 
 **JavaScript.** `"shape": {"kind": "script", "source": "..."}`: one file with one `export default function (frame, ctx)` (the
-editor has a Script tab with completion for the API in [`schema/opencap-script.d.ts`](https://github.com/openscada-projects/OpenTag/blob/main/schema/opencap-script.d.ts)).
+editor has a Script tab with completion for the API in [`schema/opentag-script.d.ts`](https://github.com/openscada-projects/OpenTag/blob/main/schema/opentag-script.d.ts)).
 
 ```js
 export default function (frame, ctx) {
@@ -302,7 +302,7 @@ message, disable and delete; the editor has one form per stream with a live prev
 The outputs a node has without any stream stay as they are: the MQTT agent (device data as SubDevice JSON or IoT Gateway JSON,
 chosen per device by `publish.format`, and the status topics) and, when `sparkplug.enabled`, Sparkplug B. They keep their own
 settings and send exactly the bytes they always did; golden tests compare those bytes with the independent Python reference
-(`opencap-north` `payload_golden`, the `payload/iotgw` conformance area and the Sparkplug vectors). They are never run through
+(`opentag-north` `payload_golden`, the `payload/iotgw` conformance area and the Sparkplug vectors). They are never run through
 templates. `GET /api/v1/streams/_status` lists them under `builtin` (`_default` and `_sparkplug`: preset, state, messages
 published, queued for the broker, and for `_default` how many devices use each format), and the Streams page shows them in a
 read-only **Built in** table.

@@ -1,6 +1,6 @@
 //! OPC UA Alarms and Conditions (OPC 10000-9) for the alarms of this node, read-only (D-582).
 //!
-//! The alarms of the node (`opencap-alarms`, the state machine behind the alarm page and MQTT) are shown to OPC UA
+//! The alarms of the node (`opentag-alarms`, the state machine behind the alarm page and MQTT) are shown to OPC UA
 //! clients as `AlarmConditionType` events:
 //!
 //! - **live events**: every change of a condition (active, cleared, acknowledged, removed) is one event, delivered to the
@@ -46,8 +46,8 @@ use opcua::types::{
 };
 use tracing::{debug, warn};
 
-use opencap_alarms::{AlarmState, HistoryRow, Record};
-use opencap_core::config::alarms::split_tag_path;
+use opentag_alarms::{AlarmState, HistoryRow, Record};
+use opentag_core::config::alarms::split_tag_path;
 
 /// How long a replay waits for a client to take what it was given before it gives up (a client that asked for a refresh and
 /// does not publish).
@@ -364,8 +364,8 @@ impl Conditions {
     pub fn follow(&self, row: &HistoryRow) -> Option<Emit> {
         let r = &row.record;
         let removed = match row.event {
-            opencap_alarms::Event::Removed => Some("removed"),
-            opencap_alarms::Event::Disabled => Some("disabled"),
+            opentag_alarms::Event::Removed => Some("removed"),
+            opentag_alarms::Event::Disabled => Some("disabled"),
             _ => None,
         };
         let keep = retained(r.state) && removed.is_none();
@@ -665,7 +665,7 @@ impl NodeManager for WithConditions {
             [ObjectTypeId::ConditionType, ObjectTypeId::AcknowledgeableConditionType, ObjectTypeId::AlarmConditionType]
         {
             let ty: NodeId = ty.into();
-            let id = NodeId::new(0, format!("opencap.ConditionId.{ty}"));
+            let id = NodeId::new(0, format!("opentag.ConditionId.{ty}"));
             type_tree.add_type_property(&id, &ty, &[], NodeClass::Object);
         }
     }
@@ -848,8 +848,8 @@ impl NodeManager for WithConditions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use opencap_alarms::Event as AlarmEvent;
-    use opencap_core::config::alarms::ConditionKind;
+    use opentag_alarms::Event as AlarmEvent;
+    use opentag_core::config::alarms::ConditionKind;
 
     fn record(state: AlarmState, key: &str) -> Record {
         Record {

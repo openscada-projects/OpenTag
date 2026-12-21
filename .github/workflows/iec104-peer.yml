@@ -5,8 +5,8 @@ name: IEC 104 peer
 # a controlled station) against a lib60870 master that interrogates, reads and sends ten kinds of command. lib60870 is
 # GPL-3.0: it is cloned and built here, on the runner, together with our own peer.c and client.c (which only call its
 # API), into throwaway executables that the tests start as SEPARATE PROCESSES and talk to over TCP. Nothing of it is
-# linked into opencap, copied into the repository or shipped (owner decision, ADR-0017, NOTICE). The tests fail (instead
-# of skipping) when a peer is missing because OPENCAP_REQUIRE_IEC104_PEER is set. It runs only when the IEC 104 code, the
+# linked into opentag, copied into the repository or shipped (owner decision, ADR-0017, NOTICE). The tests fail (instead
+# of skipping) when a peer is missing because OPENTAG_REQUIRE_IEC104_PEER is set. It runs only when the IEC 104 code, the
 # server, the testkit station, the driver interface or this workflow change (docs/ci.md).
 
 on:
@@ -15,10 +15,10 @@ on:
     paths:
       - "engine/drivers/iec104/**"
       - "engine/north/iec104/**"
-      - "engine/crates/opencap-iec104/**"
-      - "engine/crates/opencap-core/src/config/iec104_server.rs"
-      - "engine/crates/opencap-testkit/src/iec104.rs"
-      - "engine/crates/opencap-core/src/driver.rs"
+      - "engine/crates/opentag-iec104/**"
+      - "engine/crates/opentag-core/src/config/iec104_server.rs"
+      - "engine/crates/opentag-testkit/src/iec104.rs"
+      - "engine/crates/opentag-core/src/driver.rs"
       - "engine/deny.toml"
       - "tests/conformance/iec104/**"
       - ".github/workflows/iec104-peer.yml"
@@ -26,10 +26,10 @@ on:
     paths:
       - "engine/drivers/iec104/**"
       - "engine/north/iec104/**"
-      - "engine/crates/opencap-iec104/**"
-      - "engine/crates/opencap-core/src/config/iec104_server.rs"
-      - "engine/crates/opencap-testkit/src/iec104.rs"
-      - "engine/crates/opencap-core/src/driver.rs"
+      - "engine/crates/opentag-iec104/**"
+      - "engine/crates/opentag-core/src/config/iec104_server.rs"
+      - "engine/crates/opentag-testkit/src/iec104.rs"
+      - "engine/crates/opentag-core/src/driver.rs"
       - "engine/deny.toml"
       - "tests/conformance/iec104/**"
       - ".github/workflows/iec104-peer.yml"
@@ -45,7 +45,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  OPENCAP_REQUIRE_IEC104_PEER: "1"
+  OPENTAG_REQUIRE_IEC104_PEER: "1"
 
 jobs:
   peer:
@@ -58,8 +58,8 @@ jobs:
         run: |
           bash engine/drivers/iec104/tests/lib60870_peer/build.sh "$RUNNER_TEMP/iec104-peer-build"
           bash engine/north/iec104/tests/lib60870_client/build.sh "$RUNNER_TEMP/iec104-peer-build"
-          echo "OPENCAP_IEC104_PEER=$RUNNER_TEMP/iec104-peer-build/iec104-peer" >> "$GITHUB_ENV"
-          echo "OPENCAP_IEC104_CLIENT=$RUNNER_TEMP/iec104-peer-build/iec104-client" >> "$GITHUB_ENV"
+          echo "OPENTAG_IEC104_PEER=$RUNNER_TEMP/iec104-peer-build/iec104-peer" >> "$GITHUB_ENV"
+          echo "OPENTAG_IEC104_CLIENT=$RUNNER_TEMP/iec104-peer-build/iec104-client" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-18
         with:
           toolchain: stable
@@ -68,4 +68,4 @@ jobs:
           workspaces: engine
       - name: Test against lib60870-C (driver and server) and the conformance vectors
         working-directory: engine
-        run: cargo test --locked -p opencap-iec104 -p opencap-driver-iec104 -p opencap-north-iec104
+        run: cargo test --locked -p opentag-iec104 -p opentag-driver-iec104 -p opentag-north-iec104

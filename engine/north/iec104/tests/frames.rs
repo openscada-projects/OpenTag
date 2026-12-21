@@ -8,7 +8,7 @@ mod rig;
 
 use std::time::Duration;
 
-use opencap_core::value::{Quality, Value};
+use opentag_core::value::{Quality, Value};
 use rig::*;
 
 const ASDU_GI_CON: &str = "64 01 07 00 01 00 00 00 00 14";
@@ -330,11 +330,11 @@ async fn spontaneous_changes_carry_quality_and_cp56_time_and_respect_the_deadban
 #[tokio::test]
 async fn changes_that_come_together_share_an_asdu_by_type() {
     let r = rig(|c| {
-        c.map.push(opencap_core::config::iec104_server::Iec104MapEntry {
+        c.map.push(opentag_core::config::iec104_server::Iec104MapEntry {
             tag: "SITE.PLC.Alarm".into(),
             ca: None,
             ioa: 2000,
-            kind: opencap_core::config::iec104_server::Iec104Type::SinglePoint,
+            kind: opentag_core::config::iec104_server::Iec104Type::SinglePoint,
             group: None,
             deadband: 0.0,
         })
@@ -342,7 +342,7 @@ async fn changes_that_come_together_share_an_asdu_by_type() {
     .await;
     let mut c = Raw::started(r.port).await;
     // two single points in one write: one ASDU of two objects, each with its own time
-    let tv = |v| opencap_core::value::TagValue::good(Value::Bool(v), t0());
+    let tv = |v| opentag_core::value::TagValue::good(Value::Bool(v), t0());
     assert!(r.writer.update([("Run", &tv(false)), ("Alarm", &tv(true))]));
     assert_eq!(to_hex(&c.asdus(1).await[0]), format!("1E 02 03 00 01 00 D1 07 00 00 {T0_CP56} D0 07 00 01 {T0_CP56}"));
     // and in a station interrogation they share M_SP_NA_1

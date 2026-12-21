@@ -16,12 +16,12 @@ tags (pp. 49–55), which are planned in [11-store-and-forward.md](11-store-and-
 
 ## OpenTag today
 - **MQTT north** (both engines): SubDevice JSON per device with a SQLite outbox
-  (`src/opencap/north/`, `engine/crates/opencap-north`; ADR-0011), byte-identical payloads.
+  (`src/opentag/north/`, `engine/crates/opentag-north`; ADR-0011), byte-identical payloads.
 - **REST reads:** `GET /devices/{id}/values` on both engines, `GET /api/v1/devices/{id}/values`
   on the Python engine (#63). Read-only by design (ADR-0008).
 - **OPC UA server (Python):** done (#61, finished by the takeover for #74).
-  `src/opencap/north/opcua_server.py`: `poller.yaml` `opcua_server` section (off
-  by default, endpoint `opc.tcp://127.0.0.1:4840/opencap`, `namespace_uri` registered as ns=2,
+  `src/opentag/north/opcua_server.py`: `poller.yaml` `opcua_server` section (off
+  by default, endpoint `opc.tcp://127.0.0.1:4840/opentag`, `namespace_uri` registered as ns=2,
   security policies None / Basic256Sha256 / Aes128_Sha256_RsaOaep / Aes256_Sha256_RsaPss in Sign
   and SignAndEncrypt, certificate paths, `trusted_certs_dir`, `anonymous`, one username/password
   from env vars, `update_ms`), KEPServerEX-style NodeIds `ns=2;s=Channel.Device.Tag`, per-device
@@ -141,7 +141,7 @@ tags (pp. 49–55), which are planned in [11-store-and-forward.md](11-store-and-
   async-opcua and open62541, RFC 0001 §3.3).
 - **Requirements:**
   - `opcua_server.enabled` is false by default; the default endpoint is
-    `opc.tcp://127.0.0.1:4840/opencap`.
+    `opc.tcp://127.0.0.1:4840/opentag`.
   - Address space `Objects/<channel>/<device>/<group…>/<tag>` plus per-device `_System` nodes;
     NodeIds `ns=2;s=<path>`.
   - Variables have AccessLevel CurrentRead; Write, HistoryUpdate, Call and node management are
@@ -277,7 +277,7 @@ tags (pp. 49–55), which are planned in [11-store-and-forward.md](11-store-and-
   - Recipes for AVEVA InTouch/System Platform (OI Gateway over OPC UA instead of SuiteLink
     topics), GE iFIX (OPC UA client or DA bridge instead of the native link) and ThingWorx
     (MQTT, marked *verify*), with unverified steps marked *verify* until an owner-run L2 check.
-  - `opencap import-kep` reports which of these interfaces the KEPServerEX project enabled, so
+  - `opentag import-kep` reports which of these interfaces the KEPServerEX project enabled, so
     the site knows which recipe applies (proposed; summary key in `reports/import_summary.json`).
 - **Acceptance:** importer unit test with a synthetic project fixture (no site data) that enables
   each interface; recipe review; L2 owner-run.

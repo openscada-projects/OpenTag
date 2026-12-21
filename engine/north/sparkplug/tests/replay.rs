@@ -7,10 +7,10 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::*;
-use opencap_north_sparkplug::message::encode_payload;
-use opencap_north_sparkplug::proto::payload::metric::Value as MV;
-use opencap_north_sparkplug::topic::{MessageType, Topic};
-use opencap_north_sparkplug::{DataType, Metric, Payload};
+use opentag_north_sparkplug::message::encode_payload;
+use opentag_north_sparkplug::proto::payload::metric::Value as MV;
+use opentag_north_sparkplug::topic::{MessageType, Topic};
+use opentag_north_sparkplug::{DataType, Metric, Payload};
 
 fn history(rig: &Rig) -> Vec<i64> {
     rig.wire().iter().filter(|m| m.historical()).filter_map(Msg::id).collect()

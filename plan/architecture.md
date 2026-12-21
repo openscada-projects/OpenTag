@@ -17,7 +17,7 @@ If this file and one of those disagree, **they win**; fix this file.
 
 | KEPServerEX (manual) | OpenTag | Where it is decided | Plan file |
 |---|---|---|---|
-| Runtime service (polls devices, serves clients) | the `opencap-engine` process (Rust; the Python reference engine was removed, D-159) | ADR-0002, RFC 0001 | [01](features/01-runtime-and-process-modes.md) |
+| Runtime service (polls devices, serves clients) | the `opentag-engine` process (Rust; the Python reference engine was removed, D-159) | ADR-0002, RFC 0001 | [01](features/01-runtime-and-process-modes.md) |
 | Process modes (service / interactive), service ports, application data folders | systemd unit / Windows service / container / desktop sidecar; node settings in `poller.yaml` (`node.yaml` in the project) | 02 §2.5, ADR-0013 | [01](features/01-runtime-and-process-modes.md) |
 | Configuration client (Windows GUI) | One static web UI served at `/ui` by the engine, wrapped by the Tauri desktop app | ADR-0010 | [14](features/14-ui-and-tools.md) |
 | Administration menu (system tray), settings pages | Web UI settings pages + authenticated API; service manager of the OS | ADR-0010, 03 §3.6 | [09](features/09-administration-and-security.md) |

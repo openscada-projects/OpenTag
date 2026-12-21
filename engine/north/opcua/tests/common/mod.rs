@@ -14,14 +14,14 @@ use opcua::client::{ClientBuilder, IdentityToken, Session};
 use opcua::types::{AttributeId, DataValue, MessageSecurityMode, NodeId, ReadValueId, StatusCode, TimestampsToReturn};
 use tokio_util::sync::CancellationToken;
 
-use opencap_alarms::{Now, Record, Service};
-use opencap_core::config::alarms::{AlarmKind, AlarmSpec, AlarmsNodeCfg, LimitSpec, Limits};
-use opencap_core::config::{Channel, DType, Device, OpcUaServerCfg, Scale, Tag};
-use opencap_core::health::{HealthStatus, State};
-use opencap_core::store::{DeviceWriter, TagStore};
-use opencap_core::value::{now_utc, Quality, TagValue, Value};
-use opencap_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
-use opencap_north_opcua::{OpcUaNorth, OpcUaStatus};
+use opentag_alarms::{Now, Record, Service};
+use opentag_core::config::alarms::{AlarmKind, AlarmSpec, AlarmsNodeCfg, LimitSpec, Limits};
+use opentag_core::config::{Channel, DType, Device, OpcUaServerCfg, Scale, Tag};
+use opentag_core::health::{HealthStatus, State};
+use opentag_core::store::{DeviceWriter, TagStore};
+use opentag_core::value::{now_utc, Quality, TagValue, Value};
+use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north_opcua::{OpcUaNorth, OpcUaStatus};
 
 pub struct Rig {
     pub port: u16,
@@ -70,7 +70,7 @@ pub async fn rig_full(
     n: usize,
     edit: impl FnOnce(&mut OpcUaServerCfg),
     env: &dyn Fn(&str) -> Option<String>,
-    alarms: Option<Arc<opencap_alarms::Service>>,
+    alarms: Option<Arc<opentag_alarms::Service>>,
 ) -> Rig {
     rig_with(vec![device(n)], edit, env, alarms, |north| north).await
 }
@@ -81,7 +81,7 @@ pub async fn rig_with(
     devices: Vec<Device>,
     edit: impl FnOnce(&mut OpcUaServerCfg),
     env: &dyn Fn(&str) -> Option<String>,
-    alarms: Option<Arc<opencap_alarms::Service>>,
+    alarms: Option<Arc<opentag_alarms::Service>>,
     configure: impl FnOnce(OpcUaNorth) -> OpcUaNorth,
 ) -> Rig {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -96,7 +96,7 @@ pub async fn rig_with(
     }
     let mut cfg = OpcUaServerCfg {
         enabled: true,
-        endpoint: format!("opc.tcp://127.0.0.1:{port}/opencap"),
+        endpoint: format!("opc.tcp://127.0.0.1:{port}/opentag"),
         anonymous: true,
         update_ms: 20,
         min_publishing_interval_ms: 100,
@@ -159,7 +159,7 @@ async fn wait_until_acknowledging(port: u16) {
 }
 
 pub fn url(port: u16) -> String {
-    format!("opc.tcp://127.0.0.1:{port}/opencap")
+    format!("opc.tcp://127.0.0.1:{port}/opentag")
 }
 
 /// An anonymous session on `SecurityPolicy::None`; the session's event loop runs until the handle is aborted.
@@ -237,7 +237,7 @@ pub struct Dir(pub PathBuf);
 
 impl Dir {
     pub fn new(name: &str) -> Dir {
-        let d = std::env::temp_dir().join(format!("opencap-opcua-cond-{}-{name}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("opentag-opcua-cond-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         Dir(d)

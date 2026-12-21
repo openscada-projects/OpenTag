@@ -4,7 +4,7 @@ Measured with `tests/stress/stress.py` (the script is in the repository, so you 
 **2026-12-16** and again on **2026-12-17** after three changes: the MQTT drain became a sliding window (D-620 to D-623), the
 north agents stopped keeping a copy of every tag (D-630 to D-633), and `Tag` got smaller. Both are shown where both were measured.
 **These are one machine's numbers**: a 4 vCPU Intel Xeon at 2.3 GHz with 15 GB of RAM, Linux, the release build of
-`opencap-engine`. The broker (Mosquitto 2.0.18 at its defaults, Nagle's algorithm on), the Modbus slave and the measuring script
+`opentag-engine`. The broker (Mosquitto 2.0.18 at its defaults, Nagle's algorithm on), the Modbus slave and the measuring script
 ran on the **same machine**, so they took CPU from the engine. A bigger machine, a real network and real devices will give
 different numbers; no PLC was involved.
 
@@ -13,9 +13,9 @@ then measures 20 s. A step is marked **broken** when the engine dies, does not g
 serves tags that are not good quality, falls behind on MQTT publishing (the outbox grows) or needs more RAM than the limit set.
 
 ```bash
-python3 tests/stress/stress.py <opencap-engine> --kind sim --tags-per-device 1000 --steps 100000,250000,500000,1000000
-python3 tests/stress/stress.py <opencap-engine> --kind modbus --tags-per-device 500 --steps 25000,100000,250000
-tests/stress/memory_guard.sh <opencap-engine>        # 50,000 tags, fails above the memory per tag it allows
+python3 tests/stress/stress.py <opentag-engine> --kind sim --tags-per-device 1000 --steps 100000,250000,500000,1000000
+python3 tests/stress/stress.py <opentag-engine> --kind modbus --tags-per-device 500 --steps 25000,100000,250000
+tests/stress/memory_guard.sh <opentag-engine>        # 50,000 tags, fails above the memory per tag it allows
 ```
 
 ## Where it breaks, in short
@@ -110,8 +110,8 @@ The load is 64 REST workers over 22 endpoints, 100 WebSocket subscribers, 4 Chro
 additions through the API. **Everything, browsers included, ran on the one 4 vCPU machine above**, so the browsers took CPU from the engine.
 
 ```bash
-node tests/stress/load_ui.js engine/target/release/opencap-engine /tmp/load --http 64 --ws 100 --browsers 4 --secs 120
-node tests/stress/load_ui.js engine/target/release/opencap-engine /tmp/load20k --plant-devices 200 --secs 90
+node tests/stress/load_ui.js engine/target/release/opentag-engine /tmp/load --http 64 --ws 100 --browsers 4 --secs 120
+node tests/stress/load_ui.js engine/target/release/opentag-engine /tmp/load20k --plant-devices 200 --secs 90
 ```
 
 Before D-655 to D-657 every API read of the configuration read, hashed and parsed `project.json` again (0.7 to 1.9 s a request

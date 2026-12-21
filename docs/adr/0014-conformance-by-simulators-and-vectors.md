@@ -19,7 +19,7 @@ behave identically.
    quality mapping, config validation, derived-tag expressions). Generated from the Python
    reference, checked by a Python test, consumed by Rust tests.
 3. **Engine-agnostic acceptance suites**: the phase acceptance tests drive an engine only
-   through its config directory, API and the wire, selected by `OPENCAP_ENGINE=python|rust`.
+   through its config directory, API and the wire, selected by `OPENTAG_ENGINE=python|rust`.
 4. **North conformance** with OSS clients (SCADA matrix L1).
 5. Real-device findings are recorded in `docs/decisions.md` and then reproduced in a simulator
    before the fix merges.

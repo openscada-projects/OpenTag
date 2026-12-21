@@ -1,5 +1,5 @@
 // Browser test of the North servers page (docs/northbound/, D-610), against a real engine with a simulator device only:
-//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/north_servers.js <opencap-engine binary> [screenshot-dir]
+//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/north_servers.js <opentag-engine binary> [screenshot-dir]
 // The Modbus TCP server, the IEC 60870-5-104 server and the DNP3 outstation are on, each with a small map. The page shows the
 // first two listening on their ports, with the points they serve and the one map entry that does not resolve, and the third
 // failing to start because its port is taken (the error in red). A raw client on each (a Modbus read and a write, an IEC 104
@@ -92,7 +92,7 @@ function dnp3(control, user) {
 }
 
 async function main() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencap-ui-north-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opentag-ui-north-"));
   fs.mkdirSync(path.join(dir, "cfg"));
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   const port = await w.freePort();

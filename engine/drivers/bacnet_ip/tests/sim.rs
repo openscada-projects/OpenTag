@@ -3,15 +3,15 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use opencap_bacnet::names::{self, property};
-use opencap_bacnet::service::segmentation;
-use opencap_bacnet::{BacValue, ObjectId};
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{BrowseRequest, Driver, DriverError, Plan};
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_driver_bacnet_ip::BacnetDriver;
-use opencap_testkit::bacnet::Prop;
-use opencap_testkit::{BacnetOptions, BacnetSim};
+use opentag_bacnet::names::{self, property};
+use opentag_bacnet::service::segmentation;
+use opentag_bacnet::{BacValue, ObjectId};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{BrowseRequest, Driver, DriverError, Plan};
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_driver_bacnet_ip::BacnetDriver;
+use opentag_testkit::bacnet::Prop;
+use opentag_testkit::{BacnetOptions, BacnetSim};
 use serde_json::{json, Value as Json};
 
 const DEGREES: u32 = 62;
@@ -658,7 +658,7 @@ async fn identity_comes_from_the_device_object() {
     let sim = sim().await;
     let mut d = connected(&device("t/identity", &sim, json!({}))).await;
     let i = d.identity().await;
-    assert_eq!(i["vendor"], "opencap testkit");
+    assert_eq!(i["vendor"], "opentag testkit");
     assert_eq!(i["model"], "bacnet-sim");
     assert_eq!(i["firmware"], "1.0");
     assert_eq!(i["object_name"], "SimDevice");

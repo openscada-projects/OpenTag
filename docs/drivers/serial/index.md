@@ -37,5 +37,5 @@ virtual COM ports that the virtual-COM software maps to router serial-over-TCP g
 address and TCP port there (or in the router), then set them on the device (`transport: tcp`, `host`, `port`; or
 `transport: rfc2217` for an RFC 2217 COM-port server, `ab_df1` only; or `transport: serial` and the local device path).
 
-Check with `opencap-engine check --config DIR` and `opencap-engine read "Plant/PLC1" --config DIR`; on failure `read`
+Check with `opentag-engine check --config DIR` and `opentag-engine read "Plant/PLC1" --config DIR`; on failure `read`
 prints why.

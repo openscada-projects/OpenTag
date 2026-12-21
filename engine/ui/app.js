@@ -1,16 +1,16 @@
-/* opencap web UI: a static page that talks only to the public API under /api/v1 (ADR-0010).
+/* opentag web UI: a static page that talks only to the public API under /api/v1 (ADR-0010).
  *
  * No build step: plain JS plus the vendored Alpine.js CSP build, so the page runs under a strict
  * Content-Security-Policy (no inline script, no eval). Expressions in index.html therefore stay
  * simple: property access, comparisons and calls of the component methods defined here.
  * The API token is kept in this tab's sessionStorage and sent as `Authorization: Bearer`.
- * opencap is read-only towards PLCs: nothing here can write a PLC value.
+ * opentag is read-only towards PLCs: nothing here can write a PLC value.
  */
 (function () {
   "use strict";
 
-  var TOKEN_KEY = "opencap.token";
-  var BASE = (window.OPENCAP_API_BASE || "").replace(/\/$/, "");   // set by the desktop shell for remote nodes
+  var TOKEN_KEY = "opentag.token";
+  var BASE = (window.OPENTAG_API_BASE || "").replace(/\/$/, "");   // set by the desktop shell for remote nodes
   var DTYPES = ["bool", "int16", "uint16", "int32", "uint32", "int64", "uint64", "float32", "float64", "string", "int8", "uint8", "bcd16", "bcd32", "date"];
   var DEVICE_INTS = ["port", "scan_ms", "min_scan_ms", "timeout_ms", "retries", "demote_after", "demote_for_ms"];
 
@@ -47,7 +47,7 @@
     return send(method, path, opts);
   }
   function send(method, path, opts) {
-    var headers = { "X-Opencap-Client": "ui" };
+    var headers = { "X-OpenTag-Client": "ui" };
     var token = opts.token !== undefined ? opts.token : readToken();
     if (token) headers.Authorization = "Bearer " + token;
     var body;
@@ -69,9 +69,9 @@
     });
   }
 
-  // Live values: the WebSocket /api/v1/ws (protocol opencap.v1). A browser cannot set headers on a
-  // WebSocket, so the token goes in the subprotocol "opencap.bearer.<base64url(token)>"; the server
-  // answers with "opencap.v1" and never echoes it.
+  // Live values: the WebSocket /api/v1/ws (protocol opentag.v1). A browser cannot set headers on a
+  // WebSocket, so the token goes in the subprotocol "opentag.bearer.<base64url(token)>"; the server
+  // answers with "opentag.v1" and never echoes it.
   var LIVE_PATH = "/api/v1/ws";
   function b64url(text) {
     var bytes = new TextEncoder().encode(text), bin = "";
@@ -80,12 +80,12 @@
   }
   function openLive() {
     var origin = BASE || (location.protocol + "//" + location.host);
-    var protocols = ["opencap.v1"], token = readToken();
-    if (token) protocols.push("opencap.bearer." + b64url(token));
+    var protocols = ["opentag.v1"], token = readToken();
+    if (token) protocols.push("opentag.bearer." + b64url(token));
     return new WebSocket(origin.replace(/^http/, "ws") + LIVE_PATH, protocols);
   }
 
-  var STAGED_KEY = "opencap.import";      // a staged import's id, to reopen the review (#33)
+  var STAGED_KEY = "opentag.import";      // a staged import's id, to reopen the review (#33)
   function readStaged() { try { return sessionStorage.getItem(STAGED_KEY) || ""; } catch (e) { return ""; } }
   function writeStaged(id) {
     try { if (id) { sessionStorage.setItem(STAGED_KEY, id); } else { sessionStorage.removeItem(STAGED_KEY); } } catch (e) { /* private mode */ }
@@ -150,7 +150,7 @@
   // the header is kept for this tab (sessionStorage). A key missing from a table falls back to
   // English; a key missing from English shows itself. Templates use t('key', {name: value}) for
   // text ("{name}" is replaced) and x-rich="rich('key', {...})" for text with a little markup.
-  var LANG_KEY = "opencap.lang";
+  var LANG_KEY = "opentag.lang";
   var I18N_DIR = "i18n/";
   var I18N = { lang: "en", table: {}, languages: { en: "English" } };    // copied into Alpine.store("i18n")
 
@@ -248,7 +248,7 @@
   }
   function href(name, arg) { return "#/" + name + (arg ? "/" + encId(arg) : ""); }
   function go(name, arg) { location.hash = href(name, arg); }
-  function changed() { window.dispatchEvent(new Event("opencap:changed")); }
+  function changed() { window.dispatchEvent(new Event("opentag:changed")); }
 
   // ---------------------------------------------------------------- shared helpers (mixed into views)
   var helpers = {
@@ -333,8 +333,8 @@
 
   // poll fn() every `ms` while the tab is visible; returns a stop function
   // Per-browser preferences (theme, pane sizes). localStorage can be blocked: the page works without it.
-  var THEME_KEY = "opencap.theme";
-  var SIZES_KEY = "opencap.ws.sizes";
+  var THEME_KEY = "opentag.theme";
+  var SIZES_KEY = "opentag.ws.sizes";
   function readPref(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
   function writePref(k, v) { try { if (v) { localStorage.setItem(k, v); } else { localStorage.removeItem(k); } } catch (e) { /* blocked */ } }
   function applyTheme(t) {
@@ -358,7 +358,7 @@
 
 
   // ---------------------------------------------------------------- output streams (RFC 0006): the page's model and summaries
-  var SCRIPT_TEMPLATE = "/** @type {typeof import(\"opencap-script\").default} */\nexport default function shape(frame, ctx) {\n  const out = {};\n  for (const s of frame.samples) out[s.path] = s.value;\n  return { payload: out, key: frame.stream };\n}\n";
+  var SCRIPT_TEMPLATE = "/** @type {typeof import(\"opentag-script\").default} */\nexport default function shape(frame, ctx) {\n  const out = {};\n  for (const s of frame.samples) out[s.path] = s.value;\n  return { payload: out, key: frame.stream };\n}\n";
   var STREAM_ID = /^[a-z0-9][a-z0-9-]*$/;
   function lines(text) { return String(text || "").split("\n").map(function (l) { return l.trim(); }).filter(Boolean); }
   function period(ms) { return ms % 1000 === 0 ? (ms / 1000) + " s" : ms + " ms"; }
@@ -595,7 +595,7 @@
     return t ? t === "dark" : !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
   }
 
-  // dialogs that live in their own files (browse.js, derived.js): each registers `window.opencapMixins.<name>(ui)`, which returns
+  // dialogs that live in their own files (browse.js, derived.js): each registers `window.opentagMixins.<name>(ui)`, which returns
   // the state and methods to merge into a page component; `ui` is the little of this file they need
   // One line of a tag box ("name, address[, data type]") as its fields. A tab separates when there is one. Otherwise a comma or
   // semicolon does, except inside "double quotes" ("" is a quote) and inside (), [] and {}: RAMP(10000,0,100,1) is one address.
@@ -621,7 +621,7 @@
   // a field for such a line: quoted when it holds a separator or a quote
   function tagField(v) { v = String(v); return /[,;"\t]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
   function mixin(name, more) {
-    var make = window.opencapMixins && window.opencapMixins[name];
+    var make = window.opentagMixins && window.opentagMixins[name];
     return make ? make(Object.assign({ call: call, tr: tr, hasText: hasText, encId: encId, enc: enc, changed: changed, ApiError: ApiError, DTYPES: DTYPES, go: go, splitTagLine: splitTagLine, tagField: tagField,
                                        poll: poll, toEditor: toEditor, fromEditor: fromEditor, makeEditorFrame: makeEditorFrame, darkNow: darkNow,
                                        isAdmin: function () { return Alpine.store("app").role === "admin"; } }, more)) : {};
@@ -641,7 +641,7 @@
         init: function () {
           var self = this;
           window.addEventListener("hashchange", function () { self.route(); });
-          window.addEventListener("opencap:changed", function () { self.loadPending(); });
+          window.addEventListener("opentag:changed", function () { self.loadPending(); });
           // the page shows once the strings and the caller are known (no flash of empty labels)
           Promise.all([this.whoami(), STRINGS_READY]).then(function (r) { self.signIn(r[0]); self.language = strings().lang; self.route(); });
           this.stopPending = poll(function () { self.loadPending(); }, 30000);
@@ -688,7 +688,7 @@
           if (!s.setupNeeded && r.name === "setup") { go("tree"); return; }
           if (!s.name && r.name !== "login") { go("login"); return; }
           s.route = r;
-          window.dispatchEvent(new Event("opencap:route"));
+          window.dispatchEvent(new Event("opentag:route"));
           if (s.name) this.loadPending();
         },
         loadPending: function () {
@@ -778,10 +778,10 @@
     // a view reloads when the route changes while it stays on screen (e.g. device A -> device B)
     function routed(self, load) {
       self._onRoute = function () { load.call(self); };
-      window.addEventListener("opencap:route", self._onRoute);
+      window.addEventListener("opentag:route", self._onRoute);
     }
     function unrouted(self) {
-      if (self._onRoute) window.removeEventListener("opencap:route", self._onRoute);
+      if (self._onRoute) window.removeEventListener("opentag:route", self._onRoute);
       if (self._stop) self._stop();
     }
 
@@ -1801,7 +1801,7 @@
         wrDisabled: function () { return this.wr.busy || (this.wr.mode === "new" && !this.wr.name.trim()); },
         // the message for a refused change: what the engine said, or that it does not serve the route
         // the loader's message names the probe copy of devices.json it validated; the person needs only what is wrong
-        clean: function (text) { return String(text || "").replace(/(^|\s)\S*opencap-probe[^\s:]*\/devices\.json: /g, "$1"); },
+        clean: function (text) { return String(text || "").replace(/(^|\s)\S*opentag-probe[^\s:]*\/devices\.json: /g, "$1"); },
         failText: function (e) {
           var d404 = e.data && typeof e.data.detail === "string" ? e.data.detail : "";
           // the engine's own words, verbatim, when it gives them; the generic line only when it says nothing
@@ -3454,7 +3454,7 @@
             var blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
             var a = document.createElement("a");
             a.href = URL.createObjectURL(blob);
-            a.download = "opencap-config-" + data.revision + ".json";
+            a.download = "opentag-config-" + data.revision + ".json";
             document.body.appendChild(a);
             a.click();
             setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);

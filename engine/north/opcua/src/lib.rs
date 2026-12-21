@@ -1,4 +1,4 @@
-//! OPC UA server for the opencap tag store (#50, D-123): the tags as a read-only, KEPServerEX-style
+//! OPC UA server for the opentag tag store (#50, D-123): the tags as a read-only, KEPServerEX-style
 //! address space, on async-opcua (MPL-2.0).
 //!
 //! ```text

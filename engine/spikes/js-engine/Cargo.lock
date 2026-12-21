@@ -785,7 +785,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cfe21416a02c693fb9f980befcb230ecc70b0b3d1cc4abf88b9675c4c1457f0c"
 
 [[package]]
-name = "opencap-js-spike"
+name = "opentag-js-spike"
 version = "0.0.0"
 dependencies = [
  "boa_engine",

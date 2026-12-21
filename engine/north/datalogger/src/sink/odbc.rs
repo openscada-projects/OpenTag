@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use odbc_api::sys::TransactionCapable;
 use odbc_api::{BindParamDesc, Connection, ConnectionOptions, Cursor, Error as OdbcError, IntoParameter};
 
-use opencap_core::config::logger::{DestinationCfg, OdbcDialect, OdbcTextEncoding};
+use opentag_core::config::logger::{DestinationCfg, OdbcDialect, OdbcTextEncoding};
 
 use super::odbc_dialect::{self as sql, Create};
 use super::{blocking, Entry, Env, Pruner, Retention, Sink, SinkError};

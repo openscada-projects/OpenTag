@@ -20,14 +20,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use opencap_core::config::derived::{
+use opentag_core::config::derived::{
     order, split_tag_path, DerivedKind, DerivedSpec, DerivedTrigger, Per, QualityMode, WindowAgg, WindowMode,
     DEFAULT_INTERVAL_MS,
 };
-use opencap_core::config::streams::ScriptLimits;
-use opencap_core::config::DType;
-use opencap_core::store::{Change, DeviceWriter, TagLayout, TagStore};
-use opencap_core::value::{Clock, Quality, TagValue, Value};
+use opentag_core::config::streams::ScriptLimits;
+use opentag_core::config::DType;
+use opentag_core::store::{Change, DeviceWriter, TagLayout, TagStore};
+use opentag_core::value::{Clock, Quality, TagValue, Value};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
@@ -1039,14 +1039,14 @@ impl Reading {
     /// The reading as the API shows an input.
     pub fn to_json(&self) -> serde_json::Value {
         serde_json::json!({"value": self.value.as_ref().map(Value::to_json), "quality": self.quality.as_str(),
-                           "source_ts": self.ts.map(opencap_core::value::py_isoformat)})
+                           "source_ts": self.ts.map(opentag_core::value::py_isoformat)})
     }
 }
 
 impl Out {
     pub fn to_json(&self) -> serde_json::Value {
         serde_json::json!({"value": self.value.as_ref().map(Value::to_json), "quality": self.quality.as_str(),
-                           "source_ts": self.ts.map(opencap_core::value::py_isoformat), "error": self.error})
+                           "source_ts": self.ts.map(opentag_core::value::py_isoformat), "error": self.error})
     }
 }
 

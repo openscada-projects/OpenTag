@@ -18,13 +18,13 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
 
-use opencap_core::config::dnp3_server::Dnp3ServerCfg;
-use opencap_core::config::Device;
-use opencap_core::store::{Change, TagStoreReader};
-use opencap_core::value::now_utc;
-use opencap_dnp3::request::function;
-use opencap_north::plugin::{NorthContext, NorthError, NorthPlugin};
-use opencap_north::server_status::{unresolved_of, ConnGuard, ServerStatus, NO_MASTER};
+use opentag_core::config::dnp3_server::Dnp3ServerCfg;
+use opentag_core::config::Device;
+use opentag_core::store::{Change, TagStoreReader};
+use opentag_core::value::now_utc;
+use opentag_dnp3::request::function;
+use opentag_north::plugin::{NorthContext, NorthError, NorthPlugin};
+use opentag_north::server_status::{unresolved_of, ConnGuard, ServerStatus, NO_MASTER};
 use serde_json::{json, Value as Json};
 
 use crate::link::{Event, Link};
@@ -92,7 +92,7 @@ pub struct Dnp3Status {
 /// refused; the other functions the outstation refuses (unsolicited reporting, class assignment, application and file
 /// control, authentication) are refused but are not counted as commands.
 pub fn is_command_function(f: u8) -> bool {
-    use opencap_dnp3::request::function as fc;
+    use opentag_dnp3::request::function as fc;
     matches!(
         f,
         fc::WRITE

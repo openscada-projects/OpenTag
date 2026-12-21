@@ -1,14 +1,14 @@
-//! opencap tag dtype -> Sparkplug datatype, and tag values <-> the metric `value` oneof
+//! opentag tag dtype -> Sparkplug datatype, and tag values <-> the metric `value` oneof
 //! (docs/spec/payload-sparkplug.md §3).
 //!
 //! Integers: the Sparkplug spec gives Int8/Int16/Int32 the protobuf type `uint32` without
 //! saying how a negative value is stored, and the two Eclipse Tahu libraries differ (Java
-//! sign-extends to 32 bits, Python adds 2^width). opencap writes the value modulo 2^width
+//! sign-extends to 32 bits, Python adds 2^width). opentag writes the value modulo 2^width
 //! (Tahu Python), which Tahu Java's decoder (`(short) getIntValue()`) reads back as the same
 //! number, and reads either form. UInt32 goes into `int_value`, the spec's field; Tahu Java
 //! writes `long_value` and its decoder accepts both, so the decoder here does too.
 
-use opencap_core::value::Value;
+use opentag_core::value::Value;
 
 use crate::proto::payload::metric::Value as MValue;
 use crate::proto::DataType;
@@ -107,7 +107,7 @@ pub fn encode(dt: DataType, v: &Value) -> Result<MValue, CodecError> {
         // a date tag's value is ISO 8601 text (D-470); a number is taken as the milliseconds it already is
         D::DateTime => match v {
             Value::Str(s) => {
-                let t = opencap_core::dtypes::parse_date(s)
+                let t = opentag_core::dtypes::parse_date(s)
                     .ok_or_else(|| CodecError::new(format!("DateTime needs an ISO 8601 date and time, got {s:?}")))?;
                 let ms = u64::try_from(t.timestamp_millis())
                     .map_err(|_| CodecError::new(format!("{s} is before 1970 and has no Sparkplug DateTime")))?;
@@ -128,7 +128,7 @@ pub fn encode(dt: DataType, v: &Value) -> Result<MValue, CodecError> {
             }
         },
         _ if element_of(dt).is_some() => MValue::BytesValue(encode_array(dt, v)?),
-        _ => return Err(CodecError::new(format!("opencap does not publish {} metrics", dt.as_str_name()))),
+        _ => return Err(CodecError::new(format!("opentag does not publish {} metrics", dt.as_str_name()))),
     })
 }
 

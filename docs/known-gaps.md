@@ -18,7 +18,7 @@ Recorded when PR #431 (redundancy, SQL stream sinks, JS shapes, crash harness) w
 ## Not tested
 
 - **Clock steps** (NTP jump, manual change, DST): still not run with a stepped clock of the whole engine (no libfaketime in the test
-  environment). Audited by reading instead, and held by `engine/crates/opencap-engine/tests/clock_audit.rs`, which fails when
+  environment). Audited by reading instead, and held by `engine/crates/opentag-engine/tests/clock_audit.rs`, which fails when
   wall-clock time enters the timing code: the redundancy leases, the witness table and the alarm delays and rate windows run on the
   monotonic clock; the wall clock only stamps records, alarm events and the "last synced" labels. The one wall-clock decision, the
   data logger's retention cutoff (`now - retain_days`), is guarded (D-551): a pass is refused when the wall clock has moved against
@@ -29,7 +29,7 @@ Recorded when PR #431 (redundancy, SQL stream sinks, JS shapes, crash harness) w
   the logger reads a condition's tags when the store reports a change, so a pulse shorter than its reaction time can be missed.
 - **ODBC** data-logger destination: run on the development machine for the first time with the change that added its retention
   (D-550), against SQLite through the SQLite3 ODBC driver and PostgreSQL through psqlodbc 16 (`tests/odbc.rs`, `tests/odbc_pg.rs`,
-  `cargo test -p opencap-datalogger --features odbc`; unixODBC from apt). **Never run against SQL Server, MySQL, Oracle or a
+  `cargo test -p opentag-datalogger --features odbc`; unixODBC from apt). **Never run against SQL Server, MySQL, Oracle or a
   `generic` driver:** their column types, their text encodings and the `DELETE` of their retention (`TOP`, `LIMIT`, `ROWNUM`, the
   casts) are generated text, checked by unit tests in `odbc_dialect.rs` only. The `logger-postgres` CI job runs the PostgreSQL and
   SQLite ODBC tests and passes on `main`. The SQL Server and MariaDB stream-sink job, the mosquitto redundancy step and the

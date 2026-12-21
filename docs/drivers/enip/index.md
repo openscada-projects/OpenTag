@@ -70,7 +70,7 @@ An address that asks for anything but a read (`write:`, `set:`, `svc:`, `reset:`
 
 One request reads a whole object, so **all the tags of one assembly or attribute are one request per scan**, whatever their
 offsets. Tags of different objects are different requests (one after the other: the driver sends no Multiple Service
-Packet). `opencap-engine check --verbose` shows them: `Get_Attribute_Single 0x04/100/3 (3 tags, 13 bytes)`. A tag that
+Packet). `opentag-engine check --verbose` shows them: `Get_Attribute_Single 0x04/100/3 (3 tags, 13 bytes)`. A tag that
 reaches past `max_reply_bytes` is refused at planning.
 
 ### Where the numbers are
@@ -97,7 +97,7 @@ points:
 
 ## Identity
 
-`opencap-engine identity <device>` (and the web UI) read the Identity object (class 0x01, instance 1) with
+`opentag-engine identity <device>` (and the web UI) read the Identity object (class 0x01, instance 1) with
 Get_Attributes_All: vendor id (and its name for Rockwell/Allen-Bradley), product name as `model`, revision as `firmware`,
 device type, product code, serial number and status.
 

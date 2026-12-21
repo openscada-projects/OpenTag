@@ -4,10 +4,10 @@
 
 use std::path::Path;
 
-use opencap_core::value::Value;
-use opencap_driver_ads::address::{parse_ads_address, Target};
-use opencap_driver_ads::codec::{self, AmsAddr, Answer, Request};
-use opencap_driver_ads::value::{decode, raw_of_base, raw_of_dtype};
+use opentag_core::value::Value;
+use opentag_driver_ads::address::{parse_ads_address, Target};
+use opentag_driver_ads::codec::{self, AmsAddr, Answer, Request};
+use opentag_driver_ads::value::{decode, raw_of_base, raw_of_dtype};
 use serde_json::{json, Value as Json};
 
 fn check(area: &str, file: &str, least: usize, run: impl Fn(&Json) -> Json) {
@@ -42,7 +42,7 @@ fn address(input: &Json) -> Json {
     match parse_ads_address(input["address"].as_str().expect("address")) {
         Err(e) => json!({"error": e.reason.as_str()}),
         Ok(a) => {
-            // the text opencap writes reads back as the same address
+            // the text opentag writes reads back as the same address
             // (the width of %MW10 is a hint for the data type and is not part of the text)
             let again = parse_ads_address(&a.text()).expect("round trip");
             assert_eq!(again.text(), a.text());
@@ -85,7 +85,7 @@ fn every_value_vector_matches() {
         let raw = match source.strip_prefix("type:") {
             Some(t) => raw_of_base(t.parse().expect("an ADS data type"), &bytes),
             // a bit of a byte at an index group address: the byte is a number
-            None if dtype == "bool" && bit.is_some() => raw_of_base(opencap_driver_ads::symbols::adst::UINT8, &bytes),
+            None if dtype == "bool" && bit.is_some() => raw_of_base(opentag_driver_ads::symbols::adst::UINT8, &bytes),
             None => raw_of_dtype(dtype, &bytes),
         };
         match raw.and_then(|r| decode(&r, dtype, bit)) {

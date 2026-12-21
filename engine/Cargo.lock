@@ -2323,26 +2323,38 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 
 [[package]]
-name = "opencap-ab-server"
+name = "openssl-probe"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d05e27ee213611ffe7d6348b942e8f942b37114c00cc03cec254295a4a17852e"
+
+[[package]]
+name = "openssl-probe"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
+
+[[package]]
+name = "opentag-ab-server"
 version = "1.1.0"
 dependencies = [
  "cc",
- "opencap-core",
- "opencap-driver-ab-logix",
- "opencap-driver-ab-pccc-eip",
- "opencap-plctag-sys",
+ "opentag-core",
+ "opentag-driver-ab-logix",
+ "opentag-driver-ab-pccc-eip",
+ "opentag-plctag-sys",
  "serde_json",
  "tokio",
 ]
 
 [[package]]
-name = "opencap-alarms"
+name = "opentag-alarms"
 version = "1.1.0"
 dependencies = [
  "async-trait",
  "chrono",
- "opencap-core",
- "opencap-north",
+ "opentag-core",
+ "opentag-north",
  "proptest",
  "rusqlite",
  "serde",
@@ -2354,7 +2366,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-api"
+name = "opentag-api"
 version = "1.1.0"
 dependencies = [
  "async-trait",
@@ -2362,9 +2374,9 @@ dependencies = [
  "chrono",
  "futures-util",
  "http-body-util",
- "opencap-alarms",
- "opencap-core",
- "opencap-streams",
+ "opentag-alarms",
+ "opentag-core",
+ "opentag-streams",
  "serde_json",
  "tokio",
  "tokio-tungstenite",
@@ -2374,30 +2386,30 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-bacnet"
+name = "opentag-bacnet"
 version = "1.1.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
-name = "opencap-conformance"
+name = "opentag-conformance"
 version = "1.1.0"
 dependencies = [
  "chrono",
- "opencap-core",
- "opencap-driver-ab-df1",
- "opencap-driver-ab-logix",
- "opencap-driver-ab-pccc",
- "opencap-driver-melsec-mc",
- "opencap-driver-modbus-tcp",
- "opencap-driver-s7",
- "opencap-north",
+ "opentag-core",
+ "opentag-driver-ab-df1",
+ "opentag-driver-ab-logix",
+ "opentag-driver-ab-pccc",
+ "opentag-driver-melsec-mc",
+ "opentag-driver-modbus-tcp",
+ "opentag-driver-s7",
+ "opentag-north",
  "serde_json",
 ]
 
 [[package]]
-name = "opencap-core"
+name = "opentag-core"
 version = "1.1.0"
 dependencies = [
  "async-trait",
@@ -2421,15 +2433,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-datalogger"
+name = "opentag-datalogger"
 version = "1.1.0"
 dependencies = [
  "async-trait",
  "chrono",
  "odbc-api",
- "opencap-core",
- "opencap-north",
- "opencap-streams",
+ "opentag-core",
+ "opentag-north",
+ "opentag-streams",
  "rand 0.9.5",
  "rusqlite",
  "rustls 0.23.46",
@@ -2445,18 +2457,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-dnp3"
+name = "opentag-dnp3"
 version = "1.1.0"
 
 [[package]]
-name = "opencap-driver-ab-df1"
+name = "opentag-driver-ab-df1"
 version = "1.1.0"
 dependencies = [
  "async-trait",
  "chrono",
- "opencap-core",
- "opencap-driver-ab-pccc",
- "opencap-serial",
+ "opentag-core",
+ "opentag-driver-ab-pccc",
+ "opentag-serial",
  "rand 0.9.5",
  "serde_json",
  "tokio",
@@ -2464,13 +2476,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-driver-ab-logix"
+name = "opentag-driver-ab-logix"
 version = "1.1.0"
 dependencies = [
  "async-trait",
  "indexmap",
- "opencap-core",
- "opencap-testkit",
+ "opentag-core",
+ "opentag-testkit",
  "rand 0.9.5",
  "regex",
  "serde_json",
@@ -2479,95 +2491,95 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-driver-ab-pccc"
+name = "opentag-driver-ab-pccc"
 version = "1.1.0"
 dependencies = [
  "indexmap",
- "opencap-core",
- "opencap-driver-ab-logix",
+ "opentag-core",
+ "opentag-driver-ab-logix",
  "regex",
  "serde_json",
 ]
 
 [[package]]
-name = "opencap-driver-ab-pccc-eip"
+name = "opentag-driver-ab-pccc-eip"
 version = "1.1.0"
 dependencies = [
  "async-trait",
- "opencap-core",
- "opencap-driver-ab-pccc",
- "opencap-plctag-sys",
+ "opentag-core",
+ "opentag-driver-ab-pccc",
+ "opentag-plctag-sys",
  "serde_json",
  "tokio",
  "tracing",
 ]
 
 [[package]]
-name = "opencap-driver-ads"
+name = "opentag-driver-ads"
 version = "1.1.0"
 dependencies = [
  "ads",
  "async-trait",
  "chrono",
- "opencap-core",
- "opencap-testkit",
+ "opentag-core",
+ "opentag-testkit",
  "serde_json",
  "tokio",
  "tracing",
 ]
 
 [[package]]
-name = "opencap-driver-bacnet-ip"
+name = "opentag-driver-bacnet-ip"
 version = "1.1.0"
 dependencies = [
  "async-trait",
  "chrono",
- "opencap-bacnet",
- "opencap-core",
- "opencap-testkit",
+ "opentag-bacnet",
+ "opentag-core",
+ "opentag-testkit",
  "serde_json",
  "tokio",
  "tracing",
 ]
 
 [[package]]
-name = "opencap-driver-dnp3"
+name = "opentag-driver-dnp3"
 version = "1.1.0"
 dependencies = [
  "async-trait",
  "chrono",
- "opencap-core",
- "opencap-dnp3",
- "opencap-testkit",
+ "opentag-core",
+ "opentag-dnp3",
+ "opentag-testkit",
  "serde_json",
  "tokio",
  "tracing",
 ]
 
 [[package]]
-name = "opencap-driver-enip"
+name = "opentag-driver-enip"
 version = "1.1.0"
 dependencies = [
  "async-trait",
  "chrono",
- "opencap-core",
- "opencap-testkit",
+ "opentag-core",
+ "opentag-testkit",
  "serde_json",
  "tokio",
  "tracing",
 ]
 
 [[package]]
-name = "opencap-driver-iec104"
+name = "opentag-driver-iec104"
 version = "1.1.0"
 dependencies = [
  "async-trait",
  "chrono",
  "chrono-tz",
- "opencap-conformance",
- "opencap-core",
- "opencap-iec104",
- "opencap-testkit",
+ "opentag-conformance",
+ "opentag-core",
+ "opentag-iec104",
+ "opentag-testkit",
  "proptest",
  "serde_json",
  "tokio",
@@ -2575,12 +2587,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-driver-melsec-mc"
+name = "opentag-driver-melsec-mc"
 version = "1.1.0"
 dependencies = [
  "async-trait",
- "opencap-core",
- "opencap-testkit",
+ "opentag-core",
+ "opentag-testkit",
  "regex",
  "serde_json",
  "tokio",
@@ -2588,14 +2600,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-driver-modbus-rtu"
+name = "opentag-driver-modbus-rtu"
 version = "1.1.0"
 dependencies = [
  "async-trait",
- "opencap-core",
- "opencap-driver-modbus-tcp",
- "opencap-serial",
- "opencap-testkit",
+ "opentag-core",
+ "opentag-driver-modbus-tcp",
+ "opentag-serial",
+ "opentag-testkit",
  "rand 0.9.5",
  "serde_json",
  "tokio",
@@ -2604,13 +2616,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-driver-modbus-tcp"
+name = "opentag-driver-modbus-tcp"
 version = "1.1.0"
 dependencies = [
  "async-trait",
  "indexmap",
- "opencap-core",
- "opencap-testkit",
+ "opentag-core",
+ "opentag-testkit",
  "rand 0.9.5",
  "regex",
  "serde_json",
@@ -2620,11 +2632,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-driver-omron-fins"
+name = "opentag-driver-omron-fins"
 version = "1.1.0"
 dependencies = [
  "async-trait",
- "opencap-core",
+ "opentag-core",
  "regex",
  "serde_json",
  "tokio",
@@ -2632,7 +2644,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-driver-opcua-client"
+name = "opentag-driver-opcua-client"
 version = "1.1.0"
 dependencies = [
  "async-opcua",
@@ -2640,9 +2652,9 @@ dependencies = [
  "chrono",
  "futures-util",
  "indexmap",
- "opencap-core",
- "opencap-north",
- "opencap-north-opcua",
+ "opentag-core",
+ "opentag-north",
+ "opentag-north-opcua",
  "serde_json",
  "tokio",
  "tokio-util",
@@ -2650,12 +2662,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-driver-s7"
+name = "opentag-driver-s7"
 version = "1.1.0"
 dependencies = [
  "async-trait",
  "chrono",
- "opencap-core",
+ "opentag-core",
  "regex",
  "serde_json",
  "tokio",
@@ -2663,26 +2675,26 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-driver-simulator"
+name = "opentag-driver-simulator"
 version = "1.1.0"
 dependencies = [
  "async-trait",
  "chrono",
- "opencap-conformance",
- "opencap-core",
+ "opentag-conformance",
+ "opentag-core",
  "regex",
  "serde_json",
  "tokio",
 ]
 
 [[package]]
-name = "opencap-driver-snmp"
+name = "opentag-driver-snmp"
 version = "1.1.0"
 dependencies = [
  "async-trait",
  "chrono",
- "opencap-core",
- "opencap-testkit",
+ "opentag-core",
+ "opentag-testkit",
  "serde_json",
  "snmp2",
  "tokio",
@@ -2690,32 +2702,32 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-drivers"
+name = "opentag-drivers"
 version = "1.1.0"
 dependencies = [
- "opencap-core",
- "opencap-driver-ab-df1",
- "opencap-driver-ab-logix",
- "opencap-driver-ab-pccc-eip",
- "opencap-driver-ads",
- "opencap-driver-bacnet-ip",
- "opencap-driver-dnp3",
- "opencap-driver-enip",
- "opencap-driver-iec104",
- "opencap-driver-melsec-mc",
- "opencap-driver-modbus-rtu",
- "opencap-driver-modbus-tcp",
- "opencap-driver-omron-fins",
- "opencap-driver-opcua-client",
- "opencap-driver-s7",
- "opencap-driver-simulator",
- "opencap-driver-snmp",
- "opencap-serial",
+ "opentag-core",
+ "opentag-driver-ab-df1",
+ "opentag-driver-ab-logix",
+ "opentag-driver-ab-pccc-eip",
+ "opentag-driver-ads",
+ "opentag-driver-bacnet-ip",
+ "opentag-driver-dnp3",
+ "opentag-driver-enip",
+ "opentag-driver-iec104",
+ "opentag-driver-melsec-mc",
+ "opentag-driver-modbus-rtu",
+ "opentag-driver-modbus-tcp",
+ "opentag-driver-omron-fins",
+ "opentag-driver-opcua-client",
+ "opentag-driver-s7",
+ "opentag-driver-simulator",
+ "opentag-driver-snmp",
+ "opentag-serial",
  "serde_json",
 ]
 
 [[package]]
-name = "opencap-engine"
+name = "opentag-engine"
 version = "1.1.0"
 dependencies = [
  "anyhow",
@@ -2729,21 +2741,21 @@ dependencies = [
  "hmac 0.12.1",
  "indexmap",
  "mysql_async",
- "opencap-alarms",
- "opencap-api",
- "opencap-bacnet",
- "opencap-core",
- "opencap-datalogger",
- "opencap-dnp3",
- "opencap-drivers",
- "opencap-north",
- "opencap-north-dnp3",
- "opencap-north-iec104",
- "opencap-north-modbus",
- "opencap-north-opcua",
- "opencap-north-sparkplug",
- "opencap-streams",
- "opencap-testkit",
+ "opentag-alarms",
+ "opentag-api",
+ "opentag-bacnet",
+ "opentag-core",
+ "opentag-datalogger",
+ "opentag-dnp3",
+ "opentag-drivers",
+ "opentag-north",
+ "opentag-north-dnp3",
+ "opentag-north-iec104",
+ "opentag-north-modbus",
+ "opentag-north-opcua",
+ "opentag-north-sparkplug",
+ "opentag-streams",
+ "opentag-testkit",
  "rand 0.9.5",
  "rskafka",
  "rumqttc",
@@ -2765,14 +2777,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-iec104"
+name = "opentag-iec104"
 version = "1.1.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
-name = "opencap-north"
+name = "opentag-north"
 version = "1.1.0"
 dependencies = [
  "async-trait",
@@ -2782,8 +2794,8 @@ dependencies = [
  "fs4",
  "futures-util",
  "indexmap",
- "opencap-core",
- "opencap-testkit",
+ "opentag-core",
+ "opentag-testkit",
  "prometheus",
  "rumqttc",
  "rusqlite",
@@ -2797,15 +2809,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-north-dnp3"
+name = "opentag-north-dnp3"
 version = "1.1.0"
 dependencies = [
  "async-trait",
  "chrono",
- "opencap-core",
- "opencap-dnp3",
- "opencap-driver-dnp3",
- "opencap-north",
+ "opentag-core",
+ "opentag-dnp3",
+ "opentag-driver-dnp3",
+ "opentag-north",
  "serde_json",
  "tokio",
  "tokio-util",
@@ -2813,16 +2825,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-north-iec104"
+name = "opentag-north-iec104"
 version = "1.1.0"
 dependencies = [
  "async-trait",
  "chrono",
  "chrono-tz",
- "opencap-core",
- "opencap-driver-iec104",
- "opencap-iec104",
- "opencap-north",
+ "opentag-core",
+ "opentag-driver-iec104",
+ "opentag-iec104",
+ "opentag-north",
  "serde_json",
  "tokio",
  "tokio-util",
@@ -2830,12 +2842,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-north-modbus"
+name = "opentag-north-modbus"
 version = "1.1.0"
 dependencies = [
  "async-trait",
- "opencap-core",
- "opencap-north",
+ "opentag-core",
+ "opentag-north",
  "serde_json",
  "tokio",
  "tokio-modbus",
@@ -2844,16 +2856,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-north-opcua"
+name = "opentag-north-opcua"
 version = "1.1.0"
 dependencies = [
  "async-opcua",
  "async-trait",
  "chrono",
  "futures-util",
- "opencap-alarms",
- "opencap-core",
- "opencap-north",
+ "opentag-alarms",
+ "opentag-core",
+ "opentag-north",
  "prometheus",
  "serde_json",
  "tokio",
@@ -2862,15 +2874,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-north-sparkplug"
+name = "opentag-north-sparkplug"
 version = "1.1.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
  "chrono",
- "opencap-core",
- "opencap-north",
- "opencap-testkit",
+ "opentag-core",
+ "opentag-north",
+ "opentag-testkit",
  "prometheus",
  "prost",
  "prost-build",
@@ -2883,17 +2895,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-plctag-sys"
+name = "opentag-plctag-sys"
 version = "1.1.0"
 dependencies = [
  "cc",
 ]
 
 [[package]]
-name = "opencap-serial"
+name = "opentag-serial"
 version = "1.1.0"
 dependencies = [
- "opencap-core",
+ "opentag-core",
  "serde_json",
  "tokio",
  "tokio-serial",
@@ -2901,7 +2913,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-streams"
+name = "opentag-streams"
 version = "1.1.0"
 dependencies = [
  "async-trait",
@@ -2911,8 +2923,8 @@ dependencies = [
  "jaq-core",
  "jaq-json",
  "jaq-std",
- "opencap-core",
- "opencap-north",
+ "opentag-core",
+ "opentag-north",
  "rquickjs",
  "serde_json",
  "tokio",
@@ -2921,24 +2933,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-testkit"
+name = "opentag-testkit"
 version = "1.1.0"
 dependencies = [
- "opencap-bacnet",
+ "opentag-bacnet",
  "tokio",
 ]
-
-[[package]]
-name = "openssl-probe"
-version = "0.1.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d05e27ee213611ffe7d6348b942e8f942b37114c00cc03cec254295a4a17852e"
-
-[[package]]
-name = "openssl-probe"
-version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
 name = "parking_lot"

@@ -5,11 +5,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{BrowseNode, BrowseRequest, Driver, DriverError};
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_driver_snmp::{EnvFn, SnmpDriver};
-use opencap_testkit::{SimValue, SnmpOptions, SnmpSim};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{BrowseNode, BrowseRequest, Driver, DriverError};
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_driver_snmp::{EnvFn, SnmpDriver};
+use opentag_testkit::{SimValue, SnmpOptions, SnmpSim};
 use serde_json::json;
 
 /// Every device has an id of its own: what an agent has told a driver (`tooBig`) is kept per device id.

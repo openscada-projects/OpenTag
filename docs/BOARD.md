@@ -32,7 +32,7 @@ is green. The item-by-item status is in [ROADMAP.md](../ROADMAP.md); its last se
 8. OPC DA client and bridge on Windows (the bridge waits on the owner, below).
 
 ## Waiting on the owner
-- Phoenix Contact PLC: the port probe (`nc -zv PLC_IP 502`, `4840`, `44818`, `uname -m`) and then the first `opencap-engine field-check` run.
+- Phoenix Contact PLC: the port probe (`nc -zv PLC_IP 502`, `4840`, `44818`, `uname -m`) and then the first `opentag-engine field-check` run.
 - The live write check on a real PLC (`docs/plan/writes-live-check.md`).
 - SCADA L2 runs against real products (`docs/scada/l2-checklist.md`).
 - RFC 0004 §9 answers for the OPC DA bridge.

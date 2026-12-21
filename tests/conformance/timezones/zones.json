@@ -1,5 +1,5 @@
 {
-  "description": "Zone names both engines must accept (valid) or refuse (invalid) for payload.timezone (LOG-21). Used by tests/unit/test_name_rules.py and engine/crates/opencap-core/tests/config_conformance.rs.",
+  "description": "Zone names both engines must accept (valid) or refuse (invalid) for payload.timezone (LOG-21). Used by tests/unit/test_name_rules.py and engine/crates/opentag-core/tests/config_conformance.rs.",
   "valid": [
     "Asia/Kolkata",
     "Asia/Calcutta",

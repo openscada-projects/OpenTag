@@ -1,7 +1,7 @@
 // Browser test of the web UI with a BACnet/IP device (the bacnet_ip driver), against a live engine.
 //
-//   cargo build -p opencap-engine && cargo build -p opencap-testkit --example bacnet_sim
-//   node tests/ui/bacnet.js <opencap-engine> <bacnet_sim> [screenshot-dir]
+//   cargo build -p opentag-engine && cargo build -p opentag-testkit --example bacnet_sim
+//   node tests/ui/bacnet.js <opentag-engine> <bacnet_sim> [screenshot-dir]
 //
 // It reads a polled and a COV tag in the project tree, browses the device (object-type folders, object names, units),
 // adds the ticked objects with their descriptions, checks addresses in the address help, and makes a second device

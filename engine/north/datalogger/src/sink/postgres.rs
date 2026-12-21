@@ -14,7 +14,7 @@ use tokio_postgres::types::ToSql;
 use tokio_postgres::{Client, Config, NoTls};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
-use opencap_core::config::logger::{DestinationCfg, STATE_TABLE};
+use opentag_core::config::logger::{DestinationCfg, STATE_TABLE};
 
 use super::{quoted, quoted_table, Entry, Env, Sink, SinkError};
 use crate::record::{ColType, Record};
@@ -159,7 +159,7 @@ impl PostgresSink {
         };
         let mut result = Ok(());
         'rules: for r in self.pruner.rules() {
-            let cutoff = opencap_core::value::iso_utc(now - chrono::Duration::days(i64::from(r.days)));
+            let cutoff = opentag_core::value::iso_utc(now - chrono::Duration::days(i64::from(r.days)));
             let (t, c) = (quoted_table(&r.table), quoted(&r.time_column));
             let sql = format!(
                 "DELETE FROM {t} WHERE ctid IN (SELECT ctid FROM {t} WHERE {c} < $1::text::timestamptz LIMIT {})",
@@ -212,7 +212,7 @@ impl PostgresSink {
             .dbname(database)
             .user(variable(user_env)?)
             .connect_timeout(CONNECT_TIMEOUT)
-            .application_name("opencap-logger");
+            .application_name("opentag-logger");
         if let Some(name) = password_env {
             config.password(variable(name)?);
         }

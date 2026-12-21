@@ -2,7 +2,7 @@
 
 Which driver has been checked against which real device. Every driver is tested against simulators and, where one
 exists, an independent implementation of its protocol; this page is about the step after that, on real equipment, with
-[`opencap-engine field-check`](../commissioning/field-check.md).
+[`opentag-engine field-check`](../commissioning/field-check.md).
 
 **No driver has been validated on field equipment yet.** Every row below starts as "not yet validated" and stays that
 way until a field report for it has been reviewed.
@@ -43,7 +43,7 @@ Checked against other implementations but not on equipment (D-509, 2026-12-10); 
    file, and opens a **Field report** issue with the Markdown report
    ([how to submit](../commissioning/field-check.md#submit-a-report)).
 2. A maintainer reads the report and checks that:
-    - it was made by `opencap-engine field-check` of a released version or a named commit, with the redaction on, and
+    - it was made by `opentag-engine field-check` of a released version or a named commit, with the redaction on, and
       nothing in the issue names a site, an address or a person;
     - the device is real equipment (not a simulator, not a soft PLC unless the row says so), and its model and firmware
       are given, by the identity step or by the reporter;

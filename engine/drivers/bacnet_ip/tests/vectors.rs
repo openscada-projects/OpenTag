@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use opencap_bacnet::{BacValue, BitString};
-use opencap_driver_bacnet_ip::decode::{error_quality, quality, Flags};
-use opencap_driver_bacnet_ip::parse_bacnet_address;
+use opentag_bacnet::{BacValue, BitString};
+use opentag_driver_bacnet_ip::decode::{error_quality, quality, Flags};
+use opentag_driver_bacnet_ip::parse_bacnet_address;
 use serde_json::{json, Value as Json};
 
 fn check(area: &str, file: &str, least: usize, run: impl Fn(&Json) -> Json) {
@@ -30,7 +30,7 @@ fn address(input: &Json) -> Json {
     match parse_bacnet_address(input["address"].as_str().expect("address"), input["dtype"].as_str()) {
         Err(e) => json!({"error": e.reason.as_str()}),
         Ok(a) => {
-            // the text opencap writes reads back as the same address
+            // the text opentag writes reads back as the same address
             assert_eq!(parse_bacnet_address(&a.text(), input["dtype"].as_str()).expect("round trip"), a);
             json!({
                 "object_type": a.object.object_type,

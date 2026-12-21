@@ -6,7 +6,7 @@ before planning a migration; the matrix lists the minimum version as *to verify*
 ## OPC UA
 
 - **WinCC V7.x / V8:** use the OPC UA channel of the version you run, where one exists. Create a connection with the
-  endpoint `opc.tcp://<opencap host>:4840/opencap`, security `Basic256Sha256` `Sign & Encrypt`, and a user. Trust the
+  endpoint `opc.tcp://<opentag host>:4840/opentag`, security `Basic256Sha256` `Sign & Encrypt`, and a user. Trust the
   certificates on both sides as on the [index page](index.md#connection-settings-that-apply-to-every-opc-ua-client).
   Tag addresses use the NodeId form `ns=2;s=Channel.Device.Tag`.
 - **WinCC Unified:** add an **OPC UA** connection in the device's connections and select tags from the server browse.

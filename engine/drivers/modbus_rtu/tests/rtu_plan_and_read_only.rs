@@ -5,10 +5,10 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{Block, Driver, DriverError, Plan};
-use opencap_driver_modbus_rtu::ModbusRtuDriver;
-use opencap_driver_modbus_tcp::{ModbusBlock, ModbusTcpDriver};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{Block, Driver, DriverError, Plan};
+use opentag_driver_modbus_rtu::ModbusRtuDriver;
+use opentag_driver_modbus_tcp::{ModbusBlock, ModbusTcpDriver};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use serde_json::{json, Value as Json};
@@ -85,7 +85,7 @@ fn driver_sources_never_name_a_write_api() {
             // (a Windows checkout has CRLF line ends)
             let text = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
             // the one accessor the feature adds to the driver (`Driver::as_writer`), behind its cfg
-            let text = text.replace("    #[cfg(feature = \"writes\")]\n    fn as_writer(&mut self) -> Option<&mut dyn opencap_core::writes::Writer> {\n        Some(self)\n    }\n\n", "");
+            let text = text.replace("    #[cfg(feature = \"writes\")]\n    fn as_writer(&mut self) -> Option<&mut dyn opentag_core::writes::Writer> {\n        Some(self)\n    }\n\n", "");
             for needle in ["Writer", "write_", "masked_write", "Client::call", "Request::Write", "ReadWrite"] {
                 assert!(!text.contains(needle), "{} mentions {needle:?}", path.display());
             }

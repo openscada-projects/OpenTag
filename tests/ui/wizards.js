@@ -1,6 +1,6 @@
 // Browser test of the New Channel and New Device wizards (UI-04, UI-05; D-242), against a live engine.
 //
-//   node tests/ui/wizards.js <opencap-engine> <logix_browse_sim> [screenshot-dir]
+//   node tests/ui/wizards.js <opentag-engine> <logix_browse_sim> [screenshot-dir]
 //
 // Same world as browse_dialogs.js (tests/ui/live_world.js): a Logix simulator, an OPC UA server and the engine under test.
 // It walks the channel wizard page by page (the per-page checks, Back keeping what was typed, Test connection against the

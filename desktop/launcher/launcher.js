@@ -1,4 +1,4 @@
-// opencap desktop launcher: connection profiles and engine health. Talks only to the app's
+// opentag desktop launcher: connection profiles and engine health. Talks only to the app's
 // own Rust commands (window.__TAURI__.core.invoke); nothing here reaches the network itself.
 (function () {
   "use strict";
@@ -180,7 +180,7 @@
   document.getElementById("add").addEventListener("click", function () { openEditor(null); });
 
   if (!invoke) {
-    showError(document.getElementById("error"), "This page runs inside the opencap desktop app.");
+    showError(document.getElementById("error"), "This page runs inside the opentag desktop app.");
     return;
   }
   document.getElementById("local-start").addEventListener("click", function () { localAction("start_local_engine", "starting…"); });
@@ -195,7 +195,7 @@
     document.getElementById("pref-engine-row").hidden = !st.available;
   });
   invoke("app_info").then(function (info) {
-    document.getElementById("foot").textContent = "opencap desktop " + info.version + " · profiles: " + info.profiles_path +
+    document.getElementById("foot").textContent = "opentag desktop " + info.version + " · profiles: " + info.profiles_path +
       " (tokens: system keychain) · read-only towards PLCs";
   });
   load();

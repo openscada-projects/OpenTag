@@ -20,18 +20,18 @@ how the desktop apps are packaged, and the plan to reach KEPServerEX feature par
 
 The PR that carries this RFC also delivers the first vertical slice in `engine/`:
 
-- a Cargo workspace (`opencap-core`, `opencap-drivers`, `opencap-north`, `opencap-api`,
-  `opencap-engine`);
+- a Cargo workspace (`opentag-core`, `opentag-drivers`, `opentag-north`, `opentag-api`,
+  `opentag-engine`);
 - the Rust `Driver` trait, the channel worker with the Python fault rules, the cache, health,
   scheduler and metrics;
 - the Modbus TCP driver (same address parser, block planner and word-order decoder as
-  `src/opencap/drivers/modbus_tcp.py`) on tokio-modbus;
+  `src/opentag/drivers/modbus_tcp.py`) on tokio-modbus;
 - the SubDevice JSON payload, **byte-for-byte identical** to Python's, the SQLite outbox
   (same file format), the MQTT link on rumqttc (LWT, status topics, `mqtt.topic_prefix`);
 - the admin API on axum (same routes, auth and status codes);
-- the `opencap-engine` binary (`run`, `check`, `read`, `identity`);
+- the `opentag-engine` binary (`run`, `check`, `read`, `identity`);
 - conformance: the **Phase 1 acceptance suite passes against the Rust binary** with the same
-  simulators, broker and assertions (`OPENCAP_ENGINE=rust`), plus golden payloads,
+  simulators, broker and assertions (`OPENTAG_ENGINE=rust`), plus golden payloads,
   `check -v` and `read` output parity and outbox interchange in both directions.
 
 ## 1. Goals and non-goals
@@ -58,7 +58,7 @@ The PR that carries this RFC also delivers the first vertical slice in `engine/`
 ### 2.1 Process model
 
 ```
-                         opencap-engine (one process, tokio multi-thread runtime)
+                         opentag-engine (one process, tokio multi-thread runtime)
  ┌───────────────────────────────────────────────────────────────────────────────────────┐
  │ config loader ──► Registry (DevicePlan per device: rate groups → Plan{blocks,invalid}) │
  │                                                                                        │
@@ -87,18 +87,18 @@ mechanism for the same rule, §2.9 lists it.
 
 | Crate | Python counterpart | Contents |
 |---|---|---|
-| `opencap-core` | `config/`, `core/`, `drivers/base.py`, `metrics.py` | serde config models and loader, `Value`/`Quality`/`TagValue`, `ValueCache`, `DeviceHealth`/`Backoff`, `DeviceSchedule`, `Driver`/`Block`/`Plan`/`DriverError`, `Registry`/`DevicePlan`, `ChannelWorker`, Prometheus metrics, Python-compatible formatting (`pyfmt`) |
-| `opencap-drivers` | `drivers/__init__.py` | the driver registry: one static `DRIVERS` table, one Cargo feature per driver crate, the driver factory; a driver whose feature is off is "not compiled in", a Python driver name with no crate is "not implemented yet in the Rust engine" (#67) |
-| `drivers/modbus_tcp` (`opencap-driver-modbus-tcp`) | `drivers/modbus_tcp.py` | params, address, plan, decode, tokio-modbus I/O |
-| `opencap-north` | `north/` | `payload` (SubDevice JSON), `saf` (outbox), `mqtt` (link), `publisher` |
-| `opencap-api` | `api/server.py` | axum router, bearer auth, the `EngineView` trait the engine implements |
-| `opencap-engine` | `__main__.py`, `core/runtime.py`, `core/check.py` | the binary, the runtime (`Poller`), `check` |
+| `opentag-core` | `config/`, `core/`, `drivers/base.py`, `metrics.py` | serde config models and loader, `Value`/`Quality`/`TagValue`, `ValueCache`, `DeviceHealth`/`Backoff`, `DeviceSchedule`, `Driver`/`Block`/`Plan`/`DriverError`, `Registry`/`DevicePlan`, `ChannelWorker`, Prometheus metrics, Python-compatible formatting (`pyfmt`) |
+| `opentag-drivers` | `drivers/__init__.py` | the driver registry: one static `DRIVERS` table, one Cargo feature per driver crate, the driver factory; a driver whose feature is off is "not compiled in", a Python driver name with no crate is "not implemented yet in the Rust engine" (#67) |
+| `drivers/modbus_tcp` (`opentag-driver-modbus-tcp`) | `drivers/modbus_tcp.py` | params, address, plan, decode, tokio-modbus I/O |
+| `opentag-north` | `north/` | `payload` (SubDevice JSON), `saf` (outbox), `mqtt` (link), `publisher` |
+| `opentag-api` | `api/server.py` | axum router, bearer auth, the `EngineView` trait the engine implements |
+| `opentag-engine` | `__main__.py`, `core/runtime.py`, `core/check.py` | the binary, the runtime (`Poller`), `check` |
 
 [ADR-0004](../adr/0004-driver-contract-and-plugin-model.md) §2 says drivers are crates in
-`engine/drivers/<name>` behind Cargo features. The first slice kept one `opencap-drivers` crate
+`engine/drivers/<name>` behind Cargo features. The first slice kept one `opentag-drivers` crate
 with one module per driver. **As built (#67, PR #100):** every driver is its own crate in
 `engine/drivers/<name>` behind the feature `driver-<name>` (`default` = every crate), and
-`opencap-drivers` is the registry only, so heavy dependencies (OPC UA, TLS stacks) stay
+`opentag-drivers` is the registry only, so heavy dependencies (OPC UA, TLS stacks) stay
 optional and parallel ports never edit the same crate. `engine/README.md` → "How to add a
 driver crate".
 
@@ -110,7 +110,7 @@ driver crate".
 - **One request on the wire per channel.** Each device has its own task; every `connect`,
   `read` and `close` takes the channel's wire lock (`tokio::sync::Mutex`, which is FIFO), so
   devices interleave request by request exactly as in Python. Tested with a concurrency
-  probe (`crates/opencap-core/tests/worker.rs`: max 1 in flight per channel, 2 across two
+  probe (`crates/opentag-core/tests/worker.rs`: max 1 in flight per channel, 2 across two
   channels).
 - **Safety net** on every driver call: `timeout_ms × 1.25 + 0.1 s` (`× block.wire_requests()`
   for reads). When it fires, the future is dropped, the call counts as a CommError and the
@@ -128,7 +128,7 @@ driver crate".
 
 ### 2.4 Channel, device and rate-group model, and the fault rules
 
-Ported rule by rule from `src/opencap/core/channel_worker.py`, `health.py` and
+Ported rule by rule from `src/opentag/core/channel_worker.py`, `health.py` and
 `scheduler.py` (D-015):
 
 | Rule | Implementation |
@@ -151,7 +151,7 @@ Ported rule by rule from `src/opencap/core/channel_worker.py`, `health.py` and
 
 ### 2.5 Driver trait
 
-`crates/opencap-core/src/driver.rs` mirrors `drivers/base.py` and the target contract of
+`crates/opentag-core/src/driver.rs` mirrors `drivers/base.py` and the target contract of
 [03 §3.3](../architecture/03-deep-dive.md#33-driver-contract):
 
 ```rust
@@ -198,16 +198,16 @@ snapshots are copies in tag order. One short-held mutex replaces "one event loop
 
 [ADR-0005](../adr/0005-north-plugins-tag-store-event-bus.md)'s tag store (one slot per device,
 one writer, bounded broadcast of `ChangeBatch` with conflation) replaced it in #41 without
-changing any rule above (`opencap-core::store`, 03 §3.2, D-066); the publisher subscribes
+changing any rule above (`opentag-core::store`, 03 §3.2, D-066); the publisher subscribes
 instead of being woken by `on_cycle`. The second timestamp (`server_ts`,
 [ADR-0006](../adr/0006-quality-and-timestamps.md)) arrived with the store. Timestamps are truncated to microseconds, Python's precision, so the two
 engines report identical `last_good` and `source_ts` strings.
 
 ### 2.7 North side
 
-- **Payload** (`opencap-north::payload`): same keys, order and rules as
+- **Payload** (`opentag-north::payload`): same keys, order and rules as
   `north/payload.py` (D-017). Byte identity needs CPython's float rules, implemented in
-  `opencap-core::pyfmt`: `round(x, n)` (exact decimal rounding, ties to even; Rust's exact
+  `opentag-core::pyfmt`: `round(x, n)` (exact decimal rounding, ties to even; Rust's exact
   `{:.n}` formatting has the same semantics, including negative `n`), `float.__repr__`
   (shortest round-trip digits, exponent form outside `1e-4 ≤ |x| < 1e16`, two-digit
   exponents), and `json.dumps(..., ensure_ascii=False)` string escaping. `DateTime` uses
@@ -255,7 +255,7 @@ These are recorded in `docs/decisions.md` (D-032) as well.
 | `POST /devices/{id}/read-once` on an unusable device | uncaught RuntimeError → 500 | 500 with `{"detail": …}` | same status, readable body |
 | `/metrics` | prometheus_client (also `_created` samples) | `prometheus` crate, same names, labels and buckets | `_created` samples are not used |
 | Log lines | structlog JSON (`event` key) | tracing JSON (`message` key), same event names | consumers key on the event name |
-| Test-only `OPENCAP_PUBLISH_TAP` | — | appends every message handed to the link to a file | the conformance adapter's equivalent of the Python spy on `link.publish` |
+| Test-only `OPENTAG_PUBLISH_TAP` | — | appends every message handed to the link to a file | the conformance adapter's equivalent of the Python spy on `link.publish` |
 | Body on an open path (`/health`, `/metrics`, `/api/v1/auth-info`, UI) or `OPTIONS` | ignored (no open route reads one) | 413 at once, unread (D-062) | an anonymous caller cannot make the server buffer or drain anything |
 | `poller.yaml` `opcua_server.enabled: true` | the OPC UA server starts (D-046) | the section is read and validated like Python's; `opcua_server_start_failed` is logged and polling and MQTT carry on | the Rust OPC UA server is #46; until then a node that needs it runs the Python engine |
 
@@ -448,12 +448,12 @@ Modbus TCP server → DNP3 / IEC 104 → OPC DA bridge (Windows-only, R5 in §8)
 
 ```
  ┌─────────────── node (Linux or Windows) ───────────────┐      ┌──── engineer's PC ────┐
- │ system service: opencap-engine run                    │      │ opencap desktop app   │
+ │ system service: opentag-engine run                    │      │ opentag desktop app   │
  │   systemd unit / Windows service (SCM, #57)           │◄─────┤ (Tauri 2: web UI +    │
- │   config: /etc/opencap or %ProgramData%\opencap       │ HTTPS│  connection profiles, │
- │   data:   /var/lib/opencap or %ProgramData%\…\data    │  or  │  tokens in the OS     │
+ │   config: /etc/opentag or %ProgramData%\opentag       │ HTTPS│  connection profiles, │
+ │   data:   /var/lib/opentag or %ProgramData%\…\data    │  or  │  tokens in the OS     │
  │   API on 127.0.0.1:8080 (token from a 0600 file, *planned*; today an env var, D-019)       │ VPN  │  keychain)            │
- │ opencap desktop app (same machine) ── loopback ──────►│      └───────────────────────┘
+ │ opentag desktop app (same machine) ── loopback ──────►│      └───────────────────────┘
  └───────────────────────────────────────────────────────┘
 ```
 
@@ -464,7 +464,7 @@ Modbus TCP server → DNP3 / IEC 104 → OPC DA bridge (Windows-only, R5 in §8)
 - **Sidecar mode** for single-user installs and demos: the app can start a bundled engine
   binary as a Tauri sidecar with a private config directory (portable mode), and stop it on
   exit.
-- **Service integration**: Linux: a systemd unit (hardened like `deploy/opencap.service`,
+- **Service integration**: Linux: a systemd unit (hardened like `deploy/opentag.service`,
   `ExecReload` = SIGHUP). Windows: a native service through the `windows-service` crate
   (Service Control Manager stop → the same clean stop as SIGTERM; reload = `POST /reload`),
   replacing WinSW for the Rust engine (#57).
@@ -486,11 +486,11 @@ uninstall removes the service but keeps config and data.
 | Level | What | Where |
 |---|---|---|
 | Unit (Rust) | ported Python unit tests: Modbus address (15), planner (18, including the determinism and coverage property tests), decoder (24), payload, outbox, cache, health, scheduler, loader warnings, API routes and auth, channel-worker fault rules (16, fake driver) | `engine/crates/*/src`, `engine/crates/*/tests` |
-| Golden payloads | 229 payload cases (random devices, all dtypes, arrays, qualities, time zones, rounding ties, repr edge cases) + status bodies, generated by Python, compared byte for byte; mutation-checked (changing the exponent threshold or the `\u` hex case fails it) | `engine/crates/opencap-north/tests/payload_golden.rs`, `tests/helpers/payload_golden.py`, `tests/unit/test_payload_golden.py` |
+| Golden payloads | 229 payload cases (random devices, all dtypes, arrays, qualities, time zones, rounding ties, repr edge cases) + status bodies, generated by Python, compared byte for byte; mutation-checked (changing the exponent threshold or the `\u` hex case fails it) | `engine/crates/opentag-north/tests/payload_golden.rs`, `tests/helpers/payload_golden.py`, `tests/unit/test_payload_golden.py` |
 | CLI parity | `check -v` (every block of every device, warnings, rate groups, invalid-tag reasons, load) and `read` against live simulators: identical stdout and exit codes | `tests/integration/test_rust_engine_cli.py` |
 | Outbox interchange | a Python-written outbox drains from the Rust engine in order; a Rust-written outbox is read by Python | `tests/integration/test_rust_engine_outbox.py` |
 | API and reload | bearer auth on every protected route, open `/health` and `/metrics`, 404 texts, refusal of a public bind without a token, `POST /reload` and SIGHUP restart only the changed channels, an invalid config keeps the old one; named tokens and roles, read-only loopback-only open mode, 401 before the body and the 1 MiB cap, run against both engines (D-062) | `tests/integration/test_rust_engine_api.py` |
-| Acceptance | every acceptance suite with `--engine=rust` / `OPENCAP_ENGINE=rust`; today Phase 1 runs (30 simulated Modbus devices, 1,590 tags: publish interval, payload values, kill-one demotion and resume, API, network outage with no loss) and the suites for drivers not ported yet (Phase 2 `ab_logix`, Phase 3 `ab_pccc`, serial, S7/MC, OPC UA) skip as "driver not ported" (D-069) | the existing suites, through `tests/helpers/engine.py` |
+| Acceptance | every acceptance suite with `--engine=rust` / `OPENTAG_ENGINE=rust`; today Phase 1 runs (30 simulated Modbus devices, 1,590 tags: publish interval, payload values, kill-one demotion and resume, API, network outage with no loss) and the suites for drivers not ported yet (Phase 2 `ab_logix`, Phase 3 `ab_pccc`, serial, S7/MC, OPC UA) skip as "driver not ported" (D-069) | the existing suites, through `tests/helpers/engine.py` |
 
 The adapter (`tests/helpers/engine.py`) gives the test the same `Poller` surface for both
 engines: it starts the binary with the test's config directory, answers `device_detail`,
@@ -517,7 +517,7 @@ Status: ✅ done, 🚧 in progress, 📋 planned. Python = reference engine, Rus
 | KEPServerEX feature | OpenTag equivalent | Python | Rust | Milestone | Acceptance criteria |
 |---|---|---|---|---|---|
 | Modbus TCP/IP Ethernet | `modbus_tcp` | ✅ | ✅ (this PR) | M2 | Phase 1 suite green on both engines; vectors (#40) |
-| Allen-Bradley ControlLogix / Micro800 / model 23 | `ab_logix`, `ab_pccc` | ✅ | `ab_logix` ✅ (#43, D-076), `ab_pccc` 📋 #48 | M3 | Phase 2 acceptance and the AB simulator suites (`test_ab_logix_sim.py`, `test_ab_pccc_sim.py`) green with `OPENCAP_ENGINE=rust`; Micro800 batching probe identical (D-025); writes refused |
+| Allen-Bradley ControlLogix / Micro800 / model 23 | `ab_logix`, `ab_pccc` | ✅ | `ab_logix` ✅ (#43, D-076), `ab_pccc` 📋 #48 | M3 | Phase 2 acceptance and the AB simulator suites (`test_ab_logix_sim.py`, `test_ab_pccc_sim.py`) green with `OPENTAG_ENGINE=rust`; Micro800 batching probe identical (D-025); writes refused |
 | Siemens, Mitsubishi, OPC UA client, Modbus serial, DF1 | `s7`, `melsec_mc`, `opcua_client`, `modbus_rtu`, `ab_df1` | 🚧 | `melsec_mc` ✅ (#45, D-080), `s7` ✅ (#44, D-085), 📋 #46, #47, #53 | M3 | each driver's Python simulator suite green on Rust |
 | FINS, BACnet, DNP3, IEC 104, ADS, SNMP, MQTT/ODBC/OPC DA clients | Rust-first drivers | 📋 | 📋 | M5 | simulator + vectors + read-only guard (ADR-0004 §5) |
 | **Advanced Tags** (derived) | derived tags on virtual devices | 📋 | 📋 #55 | M5 | `docs/spec/derived-tags.md` vectors pass; DAG check rejects cycles at load; values in OPC UA, MQTT and the API |
@@ -539,7 +539,7 @@ Status: ✅ done, 🚧 in progress, 📋 planned. Python = reference engine, Rus
 
 | Phase | Scope | Acceptance criteria | Issues |
 |---|---|---|---|
-| **R0 — this PR** (M2 start) | RFC; workspace; driver trait; worker with the Python fault rules; cache; Modbus TCP; payload; outbox; MQTT link; publisher; admin API; `run`/`check`/`read`/`identity`; CI | Phase 1 acceptance green with `OPENCAP_ENGINE=rust` (30 devices, interval, kill-one demotion and resume, API, outage with no loss, also with a 60 s outage); 229 golden payloads identical; `check -v` and `read` identical; outbox interchange both ways; API auth and reload on the binary; fmt, clippy `-D warnings`, tests and `cargo deny` green | — |
+| **R0 — this PR** (M2 start) | RFC; workspace; driver trait; worker with the Python fault rules; cache; Modbus TCP; payload; outbox; MQTT link; publisher; admin API; `run`/`check`/`read`/`identity`; CI | Phase 1 acceptance green with `OPENTAG_ENGINE=rust` (30 devices, interval, kill-one demotion and resume, API, outage with no loss, also with a 60 s outage); 229 golden payloads identical; `check -v` and `read` identical; outbox interchange both ways; API auth and reload on the binary; fmt, clippy `-D warnings`, tests and `cargo deny` green | — |
 | **R1** (M2 complete) | config from the shared schema; conformance-vector harness; tag store + event bus; quality module; simulator/memory driver; benchmark | config fixtures pass (#39); 100 % of vectors (#40); store benchmark recorded and NFR-2 met on ARM64 (10k tags @ 1 s, ≤ 10 % of a core, ≤ 64 MB RSS) (#41, #7); dual-engine CI for every Python-only suite that applies (#42) | #39, #40, #41, #42, #7 |
 | **R2** (M3a) | plugin protocol + Python driver host; AB Logix/Micro800, PCCC, Modbus RTU, DF1 ports | Phase 2 acceptance and the AB simulator suites green on Rust; any unported Python driver runs under the Rust engine through the driver host with its own suite green (#49) | #43, #48, #47, #53, #49 |
 | **R3** (M3b) | S7, MC, OPC UA client ports; OPC UA server; Sparkplug B; Modbus TCP server | each port's simulator suite green; SCADA L1 green for OPC UA, Sparkplug, Modbus (NFR-15) | #44, #45, #46, #50, #51, #52 |
@@ -554,11 +554,11 @@ Status: ✅ done, 🚧 in progress, 📋 planned. Python = reference engine, Rus
 | rumqttc's packet-id model changes | the PUBACK matching is isolated in `MqttLink::send`; the acceptance outage test fails on any loss |
 | tokio-modbus behaviour on malformed replies differs from pymodbus | decoder is ours and pure; protocol errors map to CommError; the Modbus simulator's fault switches go into the dual-engine suite (#42) |
 | Float formatting edge cases | `pyfmt` is tested against CPython and the golden file covers ties, exponents and extremes |
-| Big PR | crates map 1:1 to Python modules; this RFC lists every deliberate difference; suggested review order: `opencap-core::driver`, `worker`, `drivers::modbus_tcp`, `north::payload`/`mqtt`, then the tests |
+| Big PR | crates map 1:1 to Python modules; this RFC lists every deliberate difference; suggested review order: `opentag-core::driver`, `worker`, `drivers::modbus_tcp`, `north::payload`/`mqtt`, then the tests |
 
 ## 10. Open questions for the lead
 
-1. Crate layout: keep `opencap-drivers` with one module per driver until #43, or split now
+1. Crate layout: keep `opentag-drivers` with one module per driver until #43, or split now
    into `engine/drivers/<name>` (ADR-0004 §2)? **Answered:** split now (#67, PR #100); see §2.2.
 2. Metrics crate: `prometheus` (this PR, Python-identical exposition) or `prometheus-client`
    (oss-reuse.md)?

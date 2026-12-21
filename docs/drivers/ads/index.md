@@ -177,22 +177,22 @@ scan. The default, `poll`, is unchanged.
 - A symbol's place (index group, offset, size) comes from the symbol table, and the value is a plain Read of that place.
   Tags of one index group whose places are within `max_gap` bytes are merged into one Read (at most `max_read_bytes`); a
   merged Read that the PLC refuses is asked again in parts, so one bad address does not take its neighbours with it.
-  Symbols are planned in blocks of 50 (`opencap-engine check` shows them).
+  Symbols are planned in blocks of 50 (`opentag-engine check` shows them).
 - The symbol table is read once and kept. Every `symbol_check_s` the driver reads the PLC's symbol version and reads the
   table again when it changed (an online change, a download); it also reads it again after an error that says an address is
   gone.
 - A request has `timeout_ms` to be answered. After a timeout the connection is closed and opened again by the next scan
   (a late answer could not be told from the next one).
 - On connecting the driver reads the device information, so a wrong NetId or port shows at once.
-- `opencap-engine check` shows the reads without touching the network (`Read symbols MAIN.nCounter .. MAIN.stPump.rSpeed (2
+- `opentag-engine check` shows the reads without touching the network (`Read symbols MAIN.nCounter .. MAIN.stPump.rSpeed (2
   symbols)`, `Read 0x4020:10..14 (4 bytes)`).
-- `opencap-engine identity` (and **Test connection**) returns `vendor` (Beckhoff), `model` (the device name, such as
+- `opentag-engine identity` (and **Test connection**) returns `vendor` (Beckhoff), `model` (the device name, such as
   `Plc30 App`), `firmware` (version and build), `ads_state` (`Run`, `Stop`, `Config` ...), `device_state`, `ams_net_id`
   and `ams_port`.
 
 ## Browsing and generating tags
 
-**Browse tags** (and **Auto-generate tags**) in the web UI, or `opencap-engine browse PLC/T1`, list the symbol table as a
+**Browse tags** (and **Auto-generate tags**) in the web UI, or `opentag-engine browse PLC/T1`, list the symbol table as a
 tree: programs and global variable lists (`MAIN`, `GVL`) are folders, structures and arrays open (an array shows up to
 `max_array` elements as `[1]`, `[2]`), and a variable is a tag. The tag's address is the symbol path, its type follows the
 PLC's type, and its description is the IEC type and the comment of the variable in the program (`UDINT: counts every

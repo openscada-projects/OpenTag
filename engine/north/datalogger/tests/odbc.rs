@@ -8,9 +8,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use opencap_core::config::logger::{DestinationCfg, OdbcDialect, OdbcTextEncoding};
-use opencap_datalogger::sink::{self, Entry, Env, Retention, SinkError};
-use opencap_datalogger::{Cell, ColType, Column, Record};
+use opentag_core::config::logger::{DestinationCfg, OdbcDialect, OdbcTextEncoding};
+use opentag_datalogger::sink::{self, Entry, Env, Retention, SinkError};
+use opentag_datalogger::{Cell, ColType, Column, Record};
 
 mod clock;
 use clock::{control, t0, ManualClock, HOUR};
@@ -19,7 +19,7 @@ struct Dir(PathBuf);
 
 impl Dir {
     fn new(name: &str) -> Dir {
-        let d = std::env::temp_dir().join(format!("opencap-odbc-{}-{name}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("opentag-odbc-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         Dir(d)
@@ -102,7 +102,7 @@ async fn odbc_writes_typed_rows_once_and_tells_refused_rows_apart() {
             "b|null|1|18446744073709551615|null|2026-12-03T10:00:00.123456Z"
         ]
     );
-    assert_eq!(rows(&db, "SELECT writer || ':' || last_id FROM opencap_logger_state"), ["w:2"]);
+    assert_eq!(rows(&db, "SELECT writer || ':' || last_id FROM opentag_logger_state"), ["w:2"]);
 
     // a constraint refuses one row: nothing of the batch is kept and it is not "unavailable"
     rusqlite::Connection::open(&db)
@@ -115,7 +115,7 @@ async fn odbc_writes_typed_rows_once_and_tells_refused_rows_apart() {
     let e = s.write("w", &batch).await.unwrap_err();
     assert!(matches!(e, SinkError::Rejected(_)), "{e:?}");
     assert!(rows(&db, "SELECT tag FROM u").is_empty());
-    assert_eq!(rows(&db, "SELECT writer || ':' || last_id FROM opencap_logger_state"), ["w:2"]);
+    assert_eq!(rows(&db, "SELECT writer || ':' || last_id FROM opentag_logger_state"), ["w:2"]);
     s.write("w", &batch[..1]).await.unwrap();
     assert_eq!(rows(&db, "SELECT tag FROM u"), ["ok"]);
 
@@ -124,7 +124,7 @@ async fn odbc_writes_typed_rows_once_and_tells_refused_rows_apart() {
     missing.record.create = false;
     let e = s.write("w", &[missing]).await.unwrap_err();
     assert!(matches!(e, SinkError::Unavailable(_)), "{e:?}");
-    assert_eq!(rows(&db, "SELECT writer || ':' || last_id FROM opencap_logger_state"), ["w:3"]);
+    assert_eq!(rows(&db, "SELECT writer || ':' || last_id FROM opentag_logger_state"), ["w:3"]);
 }
 
 /// The array insert goes in chunks of `batch_rows`: a firing of 23 rows is whole at 1, 4, 500 and the default, and
@@ -209,7 +209,7 @@ async fn a_refused_row_in_the_middle_of_an_array_fails_the_whole_firing() {
     let err = s.write("w", &[e.clone()]).await.unwrap_err();
     assert!(matches!(err, SinkError::Rejected(_)), "{err:?}");
     assert!(rows(&db, "SELECT tag FROM u").is_empty(), "rows of a refused firing are kept");
-    assert!(rows(&db, "SELECT last_id FROM opencap_logger_state").is_empty(), "the position moved");
+    assert!(rows(&db, "SELECT last_id FROM opentag_logger_state").is_empty(), "the position moved");
     // the same firing without the bad row goes in whole
     e.record.rows.remove(2);
     s.write("w", &[e]).await.unwrap();

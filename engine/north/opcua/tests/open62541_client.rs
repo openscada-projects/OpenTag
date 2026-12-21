@@ -5,8 +5,8 @@
 //! `build.sh` next to it, a separate process that is never linked). It browses, reads, subscribes and tries to write;
 //! each test judges the one JSON line it prints.
 //!
-//! Where the binary is: `OPENCAP_OPEN62541_CLIENT`, else the build directory of the script. Without it the tests print
-//! that they are skipped and pass, unless `OPENCAP_REQUIRE_OPCUA_PEER` is set: `.github/workflows/opcua-clients.yml`
+//! Where the binary is: `OPENTAG_OPEN62541_CLIENT`, else the build directory of the script. Without it the tests print
+//! that they are skipped and pass, unless `OPENTAG_REQUIRE_OPCUA_PEER` is set: `.github/workflows/opcua-clients.yml`
 //! builds the client and sets it, so the peer is never silently missing in CI.
 
 mod common;
@@ -17,20 +17,20 @@ use std::time::Duration;
 
 use serde_json::Value as Json;
 
-use opencap_core::value::Value;
+use opentag_core::value::Value;
 
 use common::*;
 
 fn binary() -> Option<PathBuf> {
-    let path = std::env::var_os("OPENCAP_OPEN62541_CLIENT").map(PathBuf::from).unwrap_or_else(|| {
+    let path = std::env::var_os("OPENTAG_OPEN62541_CLIENT").map(PathBuf::from).unwrap_or_else(|| {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/scada/open62541-client/build/scada_l1_open62541")
     });
     if cfg!(unix) && path.is_file() {
         return Some(path);
     }
     assert!(
-        std::env::var_os("OPENCAP_REQUIRE_OPCUA_PEER").is_none(),
-        "OPENCAP_REQUIRE_OPCUA_PEER is set and the open62541 client is not built at {} (tests/scada/open62541-client/build.sh)",
+        std::env::var_os("OPENTAG_REQUIRE_OPCUA_PEER").is_none(),
+        "OPENTAG_REQUIRE_OPCUA_PEER is set and the open62541 client is not built at {} (tests/scada/open62541-client/build.sh)",
         path.display()
     );
     eprintln!("skipped: the open62541 client is not built (tests/scada/open62541-client/build.sh)");
@@ -60,7 +60,7 @@ async fn run(bin: PathBuf, port: u16, scenario: &str, extra: Vec<(String, String
 }
 
 fn nodes_file(tag: &str, ids: &[&str]) -> (String, String) {
-    let path = std::env::temp_dir().join(format!("opencap-o62541-{}-{tag}.txt", std::process::id()));
+    let path = std::env::temp_dir().join(format!("opentag-o62541-{}-{tag}.txt", std::process::id()));
     std::fs::write(&path, ids.join("\n")).unwrap();
     ("nodes".into(), path.to_string_lossy().into_owned())
 }

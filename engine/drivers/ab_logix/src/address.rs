@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use opencap_core::pyfmt::py_repr_str;
+use opentag_core::pyfmt::py_repr_str;
 
 pub const MAX_BIT: u32 = 63;
 

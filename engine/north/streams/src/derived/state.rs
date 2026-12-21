@@ -27,7 +27,7 @@ use serde_json::{json, Value as Json};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
-use opencap_core::config::derived::{DerivedKind, DerivedSpec};
+use opentag_core::config::derived::{DerivedKind, DerivedSpec};
 
 use super::{totalizer_fingerprint, TotState, TotalStore};
 
@@ -54,7 +54,7 @@ impl PersistStatus {
     pub fn to_json(&self) -> Json {
         json!({"running": self.running, "file": self.file.as_ref().map(|p| p.display().to_string()), "interval_s": self.interval_s,
                "restored": self.restored,
-               "last_saved": self.last_saved.map(opencap_core::value::iso_utc),
+               "last_saved": self.last_saved.map(opentag_core::value::iso_utc),
                "last_error": self.last_error, "problem": self.problem})
     }
 }
@@ -268,7 +268,7 @@ impl Persister {
                 return Ok(false);
             }
         }
-        let doc = json!({"format": FORMAT, "saved_at": opencap_core::value::iso_utc(now), "totals": current});
+        let doc = json!({"format": FORMAT, "saved_at": opentag_core::value::iso_utc(now), "totals": current});
         let text = format!("{}\n", serde_json::to_string_pretty(&doc).unwrap_or_default());
         let result = write_atomic(&self.path, &text);
         let mut st = self.status.lock().unwrap_or_else(|e| e.into_inner());

@@ -14,10 +14,10 @@ use opcua::types::{
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
-use opencap_core::config::{Device, OpcUaServerCfg};
-use opencap_core::store::Change;
-use opencap_core::value::TagValue;
-use opencap_north::plugin::{NorthContext, NorthError, NorthPlugin};
+use opentag_core::config::{Device, OpcUaServerCfg};
+use opentag_core::store::Change;
+use opentag_core::value::TagValue;
+use opentag_north::plugin::{NorthContext, NorthError, NorthPlugin};
 
 use crate::address::{plan_device, DevicePlan, VarPlan};
 use crate::auth::Authenticator;
@@ -56,13 +56,13 @@ pub struct OpcUaNorth {
     /// high on the active node, low on the standby, RFC 0003 §9). 255 without a pair.
     service_level: std::sync::Arc<std::sync::atomic::AtomicU8>,
     /// The alarms of the node, shown as Alarms and Conditions events (`None`: no alarms are served).
-    alarms: Option<std::sync::Arc<opencap_alarms::Service>>,
+    alarms: Option<std::sync::Arc<opentag_alarms::Service>>,
     /// The retained conditions; the core node manager's method calls answer from them.
     conditions: std::sync::Arc<Conditions>,
     /// TranslateBrowsePathsToNodeIds answered from an index of the children of a big folder (D-600)
     path_index: bool,
     /// Dynamic tags (TAG-13, D-650): the engine's registry. `None`: this server has none, whatever the devices say.
-    dynamic: Option<std::sync::Arc<opencap_core::dynamic::DynamicTags>>,
+    dynamic: Option<std::sync::Arc<opentag_core::dynamic::DynamicTags>>,
     /// Is a device worth waiting for (not demoted, not fenced)? A Read of a new dynamic tag waits only when it is.
     dynamic_gate: Option<crate::dynamic::Gate>,
 }
@@ -94,7 +94,7 @@ impl OpcUaNorth {
 
     /// Serve dynamic tags (TAG-13, D-650): a NodeId `Channel.Device.<address>[@type]` that is not in the address space makes a
     /// tag in `registry` on a device that has `dynamic_tags.enabled`. The registry is emptied when the server starts and stops.
-    pub fn with_dynamic_tags(mut self, registry: std::sync::Arc<opencap_core::dynamic::DynamicTags>) -> Self {
+    pub fn with_dynamic_tags(mut self, registry: std::sync::Arc<opentag_core::dynamic::DynamicTags>) -> Self {
         self.dynamic = Some(registry);
         self
     }
@@ -116,7 +116,7 @@ impl OpcUaNorth {
     /// Serve the alarms of the node to OPC UA clients as Alarms and Conditions events (`docs/northbound/opcua-server`):
     /// `AlarmConditionType` events on the Server object and on the device folders, and `ConditionRefresh`. Read-only:
     /// the methods that would acknowledge or change a condition are refused.
-    pub fn with_alarms(mut self, alarms: std::sync::Arc<opencap_alarms::Service>) -> Self {
+    pub fn with_alarms(mut self, alarms: std::sync::Arc<opentag_alarms::Service>) -> Self {
         self.alarms = Some(alarms);
         self
     }
@@ -198,7 +198,7 @@ impl OpcUaNorth {
             .max_session_timeout_ms(u64::try_from(cfg.max_session_timeout_s).unwrap_or(60).saturating_mul(1000))
             .with_node_manager(tag_node_manager(
                 NamespaceMetadata { namespace_uri: cfg.namespace_uri.clone(), ..Default::default() },
-                "opencap",
+                "opentag",
                 self.status.clone(),
                 usize::try_from(cfg.max_monitored_items).unwrap_or(usize::MAX),
                 self.path_index,
@@ -506,7 +506,7 @@ impl OpcUaNorth {
         };
         let load = |pending: &mut HashMap<NodeId, (DataTypeId, TagValue)>,
                     device: &str,
-                    store: &opencap_core::store::TagStoreReader| {
+                    store: &opentag_core::store::TagStoreReader| {
             if let Some(vars) = map.get(device) {
                 let snap = store.snapshot(device);
                 for (name, tv) in snap.iter() {
@@ -522,7 +522,7 @@ impl OpcUaNorth {
             for v in vars.values() {
                 pending.insert(
                     v.node.clone(),
-                    (v.data_type, TagValue::new(None, opencap_core::value::Quality::Stale, None)),
+                    (v.data_type, TagValue::new(None, opentag_core::value::Quality::Stale, None)),
                 );
             }
         }

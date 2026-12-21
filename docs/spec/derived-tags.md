@@ -1,7 +1,7 @@
 # Derived tags (the KEPServerEX Advanced Tags equivalent)
 
 Status: draft v1 (D-260), extended with the `window` kind (D-570), persisted totalizers (D-571) and the reset of a total (D-601). Engine:
-`opencap-streams::derived` (RFC 0006 §9.4). Vectors: `tests/conformance/derived/`.
+`opentag-streams::derived` (RFC 0006 §9.4). Vectors: `tests/conformance/derived/`.
 
 A **derived tag** is a tag whose value is computed from other tags of the same node. It exists in the tag store only: it is
 never written to a PLC (ADR-0008, RFC 0002 §14: link tags that copy a value to a device stay forbidden, so KEPServerEX's
@@ -95,7 +95,7 @@ ctx.state.max = Math.max(ctx.state.max ?? r, r);
 return ctx.state.max;           // a number, string or boolean; or {value, quality}
 ```
 
-`ctx` is the subset of the script API (`schema/opencap-script.d.ts`) that makes sense without a frame: `ctx.now` (the
+`ctx` is the subset of the script API (`schema/opentag-script.d.ts`) that makes sense without a frame: `ctx.now` (the
 evaluation time), `ctx.state` (kept between calls, lost at a reload) and `ctx.log` (does nothing yet); `ctx.units.convert`
 throws. There is no way to read another tag by path (so the
 dependency graph is exactly `inputs`) and no way to write anything.

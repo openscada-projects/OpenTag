@@ -88,7 +88,7 @@ first refusal is reported.
 
 | Layer | Where it lives | Default | Who can change it |
 |---|---|---|---|
-| Build | Cargo feature `writes` / Python extra `opencap[writes]` | absent from every published build until phase 1 is approved | release process |
+| Build | Cargo feature `writes` / Python extra `opentag[writes]` | absent from every published build until phase 1 is approved | release process |
 | Node | `node.yaml` → `writes.enabled` | `false` | someone with file access on the node; never the API |
 | Kill switch | a `writes.disabled` file next to `node.yaml` (§13) | absent | file access, CLI on the node, or API (to stop, never to start) |
 | North interface | `node.yaml` → `writes.interfaces: [rest, opcua_server, ...]` | empty | file access on the node |
@@ -237,7 +237,7 @@ listed last in the rollout (§15).
 **Separate capability.**
 - A write is a separate trait or interface (`Writer`), not a method every driver inherits. In
   Rust it is compiled only with the `writes` feature. In Python it lives in a module that is
-  imported only when `opencap[writes]` is installed and the node enables writes.
+  imported only when `opentag[writes]` is installed and the node enables writes.
 - Without the feature, `Driver.write()` keeps raising, and the existing write-service guards
   stay. Today these are: Modbus sends no write FCs; CIP `WRITE_SERVICES` are refused; PCCC
   `check_read_only`; the S7 and MC client subclasses refuse every PDU or command except their reads
@@ -313,7 +313,7 @@ critical event.
 
 ## 13. Incident response: the kill switch
 
-- **Stop:** `opencap writes off` on the node, `POST /api/v1/writes/off` (any write role or
+- **Stop:** `opentag writes off` on the node, `POST /api/v1/writes/off` (any write role or
   admin), creating the file `writes.disabled`, or SIGUSR2 (POSIX only). Each one cancels pending and
   two-person requests, refuses new ones, raises a critical event and is audited.
 - **Stays stopped:** the file survives restarts and config reloads. Upgrades never remove it.

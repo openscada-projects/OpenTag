@@ -6,12 +6,12 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{BrowseRequest, Driver, DriverError};
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_driver_ads::AdsDriver;
-use opencap_testkit::ads::*;
-use opencap_testkit::{AdsOptions, AdsSim, SimField, SimSymbol, SimType};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{BrowseRequest, Driver, DriverError};
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_driver_ads::AdsDriver;
+use opentag_testkit::ads::*;
+use opentag_testkit::{AdsOptions, AdsSim, SimField, SimSymbol, SimType};
 use serde_json::json;
 
 /// Every device has an id of its own.

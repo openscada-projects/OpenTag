@@ -10,7 +10,7 @@
 //!   a number as its decimal digits;
 //! - a REAL that is not a number (NaN, infinity) is `bad_decode`.
 
-use opencap_core::value::{Quality, Value};
+use opentag_core::value::{Quality, Value};
 
 use crate::symbols::adst;
 
@@ -183,7 +183,7 @@ pub fn date_units(type_name: &str) -> Option<u64> {
 
 /// The bytes of a DT, DATE (4 bytes) or LDT, LDATE (8 bytes) variable as a `date` value. The PLC's count is in the
 /// device's own clock (`device_timezone`, UTC when it is not set).
-pub fn date_of(bytes: &[u8], zone: &opencap_core::device_time::DeviceZone) -> Result<Value, Rejected> {
+pub fn date_of(bytes: &[u8], zone: &opentag_core::device_time::DeviceZone) -> Result<Value, Rejected> {
     let (secs, nanos) = match bytes.len() {
         4 => (i64::from(u32::from_le_bytes(bytes.try_into().expect("4 bytes"))), 0),
         8 => {
@@ -195,7 +195,7 @@ pub fn date_of(bytes: &[u8], zone: &opencap_core::device_time::DeviceZone) -> Re
     let local = chrono::DateTime::from_timestamp(secs, nanos)
         .ok_or_else(|| rejected("the date is outside the calendar"))?
         .naive_utc();
-    Ok(opencap_core::dtypes::date_value(zone.local_to_utc(local).0))
+    Ok(opentag_core::dtypes::date_value(zone.local_to_utc(local).0))
 }
 
 /// The elements of an array variable of ADS data type `base`, each as the tag's `dtype`, in the shape the tag says:
@@ -244,7 +244,7 @@ pub fn decode(raw: &Raw, dtype: &str, bit: Option<u8>) -> Result<Value, Rejected
             Raw::Text(t) => t,
             Raw::Bool(b) => b.to_string(),
             Raw::Int(n) => n.to_string(),
-            Raw::Float(f) => opencap_core::pyfmt::py_float_repr(f),
+            Raw::Float(f) => opentag_core::pyfmt::py_float_repr(f),
         })),
         "float32" | "float64" => match raw {
             Raw::Float(f) => Ok(Value::Float(f)),
@@ -354,14 +354,14 @@ mod tests {
             (Some(1), Some(1), Some(1_000_000_000))
         );
         assert_eq!((date_units("TIME"), date_units("UDINT")), (None, None));
-        let utc = opencap_core::device_time::DeviceZone::Utc;
+        let utc = opentag_core::device_time::DeviceZone::Utc;
         // 2026-11-16 10:15:00
         assert_eq!(date_of(&1_794_824_100u32.to_le_bytes(), &utc), Ok(Value::Str("2026-11-16T10:15:00.000Z".into())));
         assert_eq!(
             date_of(&(1_794_824_100u64 * 1_000_000_000 + 250_000_000).to_le_bytes(), &utc),
             Ok(Value::Str("2026-11-16T10:15:00.250Z".into()))
         );
-        let berlin = opencap_core::device_time::DeviceZone::parse("Europe/Berlin").unwrap();
+        let berlin = opentag_core::device_time::DeviceZone::parse("Europe/Berlin").unwrap();
         assert_eq!(
             date_of(&1_794_824_100u32.to_le_bytes(), &berlin),
             Ok(Value::Str("2026-11-16T09:15:00.000Z".into())),

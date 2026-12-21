@@ -4,7 +4,7 @@
 //! are templated like the payload. The levels 2 (`jq`) and 3 (script) return the same type, so a stream can move up a
 //! level without touching its trigger, sink or delivery.
 
-use opencap_core::config::streams::ContentType;
+use opentag_core::config::streams::ContentType;
 use serde_json::Value as Json;
 
 use crate::template::{RenderError, Rendered, Template, TemplateError, DEFAULT_OUTPUT_MAX};
@@ -78,8 +78,8 @@ pub enum TargetKind {
 }
 
 impl TargetKind {
-    pub fn of(sink: &opencap_core::config::streams::SinkSpec) -> TargetKind {
-        use opencap_core::config::streams::SinkSpec as S;
+    pub fn of(sink: &opentag_core::config::streams::SinkSpec) -> TargetKind {
+        use opentag_core::config::streams::SinkSpec as S;
         match sink {
             S::Mqtt { .. } | S::Sql { .. } => TargetKind::Topic,
             S::Http { .. } => TargetKind::HttpPath,
@@ -138,7 +138,7 @@ impl Default for ShapeLimits {
 }
 
 impl ShapeLimits {
-    pub fn from_node(s: &opencap_core::config::streams::ScriptLimits) -> ShapeLimits {
+    pub fn from_node(s: &opentag_core::config::streams::ScriptLimits) -> ShapeLimits {
         ShapeLimits {
             wall_ms: u64::try_from(s.wall_ms).unwrap_or(50).max(1),
             output_max_bytes: usize::try_from(s.output_max_bytes).unwrap_or(DEFAULT_OUTPUT_MAX),
@@ -169,11 +169,11 @@ enum Level {
 impl Shaper {
     /// Compile the stream's shape for its sink. The presets are not built here.
     pub fn build(
-        shape: &opencap_core::config::streams::ShapeSpec,
-        sink: &opencap_core::config::streams::SinkSpec,
+        shape: &opentag_core::config::streams::ShapeSpec,
+        sink: &opentag_core::config::streams::SinkSpec,
         limits: ShapeLimits,
     ) -> Result<Shaper, ShapeError> {
-        use opencap_core::config::streams::{ShapeSpec, SinkSpec};
+        use opentag_core::config::streams::{ShapeSpec, SinkSpec};
         let kind = TargetKind::of(sink);
         let level = match shape {
             ShapeSpec::Template { content_type, template } => {
@@ -335,14 +335,14 @@ pub fn check_target(kind: TargetKind, t: &str) -> Result<(), &'static str> {
             }
         }
         TargetKind::KafkaTopic => {
-            if opencap_core::config::streams::kafka_topic_ok(t) {
+            if opentag_core::config::streams::kafka_topic_ok(t) {
                 Ok(())
             } else {
                 Err("the topic is not a Kafka topic name (1 to 249 characters of a-z A-Z 0-9 . _ -, not . or ..)")
             }
         }
         TargetKind::NatsSubject => {
-            if opencap_core::config::streams::nats_subject_ok(t) {
+            if opentag_core::config::streams::nats_subject_ok(t) {
                 Ok(())
             } else {
                 Err("the subject is empty, has an empty token, a wildcard, a space or a control character, starts with '$' or is longer than 255 bytes")
@@ -401,8 +401,8 @@ mod tests {
     }
 
     fn shaper(shape: serde_json::Value, sink: serde_json::Value) -> Shaper {
-        let shape: opencap_core::config::streams::ShapeSpec = serde_json::from_value(shape).unwrap();
-        let sink: opencap_core::config::streams::SinkSpec = serde_json::from_value(sink).unwrap();
+        let shape: opentag_core::config::streams::ShapeSpec = serde_json::from_value(shape).unwrap();
+        let sink: opentag_core::config::streams::SinkSpec = serde_json::from_value(sink).unwrap();
         Shaper::build(&shape, &sink, ShapeLimits::default()).unwrap()
     }
 
@@ -540,7 +540,7 @@ mod tests {
         assert!(matches!(s.shape(&frame("t")), Err(ShapeError::Render(m)) if m.contains("larger than the limit")));
     }
 
-    /// Speed, recorded in D-216: `cargo test -p opencap-streams --release -- --ignored --nocapture template_speed`.
+    /// Speed, recorded in D-216: `cargo test -p opentag-streams --release -- --ignored --nocapture template_speed`.
     #[test]
     #[ignore = "a measurement, not a check"]
     fn template_speed() {

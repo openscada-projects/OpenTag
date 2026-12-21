@@ -11,13 +11,13 @@ use tokio_modbus::client::{tcp, Context, Reader, Writer};
 use tokio_modbus::prelude::{ExceptionCode, Slave, SlaveContext};
 use tokio_util::sync::CancellationToken;
 
-use opencap_core::config::modbus_server::ModbusServerCfg;
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::health::{HealthStatus, State};
-use opencap_core::store::{DeviceWriter, TagStore};
-use opencap_core::value::{now_utc, Quality, TagValue, Value};
-use opencap_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
-use opencap_north_modbus::{ModbusNorth, ModbusStatus};
+use opentag_core::config::modbus_server::ModbusServerCfg;
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::health::{HealthStatus, State};
+use opentag_core::store::{DeviceWriter, TagStore};
+use opentag_core::value::{now_utc, Quality, TagValue, Value};
+use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north_modbus::{ModbusNorth, ModbusStatus};
 
 struct Rig {
     port: u16,
@@ -167,7 +167,7 @@ async fn addresses_counts_and_quality_are_answered_with_the_right_exception() {
 #[tokio::test]
 async fn zero_and_fill_gaps_modes() {
     let r = rig(|c| {
-        c.on_bad_quality = opencap_core::config::modbus_server::OnBadQuality::Zero;
+        c.on_bad_quality = opentag_core::config::modbus_server::OnBadQuality::Zero;
         c.fill_gaps = true;
     })
     .await;

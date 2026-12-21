@@ -122,7 +122,7 @@ pub struct EnipAddress {
 pub const MAX_OFFSET: usize = 65_535;
 
 impl EnipAddress {
-    /// The text opencap writes back; it parses as the same address.
+    /// The text opentag writes back; it parses as the same address.
     pub fn text(&self) -> String {
         let mut out = match self.target {
             Target::Assembly { instance } => format!("asm:{instance}"),

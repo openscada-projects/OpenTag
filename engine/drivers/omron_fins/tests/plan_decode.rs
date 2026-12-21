@@ -1,8 +1,8 @@
 //! Planner and decoder of the omron_fins driver, without a socket.
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::value::Value;
-use opencap_driver_omron_fins::{decode_range, FinsBlock, FinsDriver, Request};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::value::Value;
+use opentag_driver_omron_fins::{decode_range, FinsBlock, FinsDriver, Request};
 use serde_json::{json, Value as Json};
 
 fn driver(params: Json) -> FinsDriver {

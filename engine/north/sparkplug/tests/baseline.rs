@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use opencap_north_sparkplug::topic::MessageType;
+use opentag_north_sparkplug::topic::MessageType;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn births_come_before_the_history_and_seq_runs_without_a_gap() {

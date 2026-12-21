@@ -29,9 +29,9 @@ use async_trait::async_trait;
 use serde_json::{Map, Value as Json};
 use tracing::{debug, info, warn};
 
-use opencap_core::config::{Device, Tag};
-use opencap_core::driver::{Block, BlockRef, Driver, DriverError, Plan, ReadResult};
-use opencap_core::value::{now_utc, Quality, TagValue};
+use opentag_core::config::{Device, Tag};
+use opentag_core::driver::{Block, BlockRef, Driver, DriverError, Plan, ReadResult};
+use opentag_core::value::{now_utc, Quality, TagValue};
 
 pub use address::{parse_fins_address, AddressError, Area, FinsAddress, Kind, Reason};
 pub use decode::{decode_range, DecodeError};
@@ -237,7 +237,7 @@ impl Driver for FinsDriver {
 
     fn plan(&self, tags: &[&Tag]) -> Plan {
         // an `array` field means the same as the address suffix (D-471)
-        let shaped: Vec<_> = tags.iter().map(|t| opencap_core::config::arrays::planned_tag("omron_fins", t)).collect();
+        let shaped: Vec<_> = tags.iter().map(|t| opentag_core::config::arrays::planned_tag("omron_fins", t)).collect();
         self.plan_tags(shaped.iter().map(|t| t.as_ref()))
     }
 

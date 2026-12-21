@@ -3,19 +3,19 @@
  "proto_sha256": "4432c5c483b7fb9732d0594c98a2e97dca5e517e39c5374a8b918d837f0b4a19",
  "valid": [
   {
-   "topic": "spBv1.0/Plant A/NBIRTH/opencap-1",
+   "topic": "spBv1.0/Plant A/NBIRTH/opentag-1",
    "parsed": {
     "group": "Plant A",
     "kind": "NBIRTH",
-    "edge_node": "opencap-1"
+    "edge_node": "opentag-1"
    }
   },
   {
-   "topic": "spBv1.0/Plant A/NDEATH/opencap-1",
+   "topic": "spBv1.0/Plant A/NDEATH/opentag-1",
    "parsed": {
     "group": "Plant A",
     "kind": "NDEATH",
-    "edge_node": "opencap-1"
+    "edge_node": "opentag-1"
    }
   },
   {
@@ -35,11 +35,11 @@
    }
   },
   {
-   "topic": "spBv1.0/Plant A/DBIRTH/opencap-1/Line 1.PLC1",
+   "topic": "spBv1.0/Plant A/DBIRTH/opentag-1/Line 1.PLC1",
    "parsed": {
     "group": "Plant A",
     "kind": "DBIRTH",
-    "edge_node": "opencap-1",
+    "edge_node": "opentag-1",
     "device": "Line 1.PLC1"
    }
   },
@@ -95,16 +95,16 @@
   {
    "group": "Plant A",
    "kind": "NBIRTH",
-   "edge_node": "opencap-1",
+   "edge_node": "opentag-1",
    "device": null,
-   "topic": "spBv1.0/Plant A/NBIRTH/opencap-1"
+   "topic": "spBv1.0/Plant A/NBIRTH/opentag-1"
   },
   {
    "group": "Plant A",
    "kind": "DDATA",
-   "edge_node": "opencap-1",
+   "edge_node": "opentag-1",
    "device": "Line 1.PLC1",
-   "topic": "spBv1.0/Plant A/DDATA/opencap-1/Line 1.PLC1"
+   "topic": "spBv1.0/Plant A/DDATA/opentag-1/Line 1.PLC1"
   },
   {
    "group": "G",

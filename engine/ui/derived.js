@@ -1,6 +1,6 @@
 // Derived tags in the Configuration window (docs/spec/derived-tags.md): the "Derived Tags" branch of the project tree, its
 // table, and the tag dialog with the expression editor, the input picker, the live preview and the error list.
-// This file is a mixin of the tree view (`treeView`): app.js calls `window.opencapMixins.derived(ui)` with the helpers it
+// This file is a mixin of the tree view (`treeView`): app.js calls `window.opentagMixins.derived(ui)` with the helpers it
 // owns (`ui`) and merges what comes back into the view, so everything here is a method or state of the tree.
 (function () {
   "use strict";
@@ -16,8 +16,8 @@
              quality: "propagate", trigger: "on_change", every: "1000" };
   }
 
-  window.opencapMixins = window.opencapMixins || {};
-  window.opencapMixins.derived = function (ui) {
+  window.opentagMixins = window.opentagMixins || {};
+  window.opentagMixins.derived = function (ui) {
     var tr = ui.tr, call = ui.call, enc = ui.enc;
     var pvToken = 0, pvTimer = 0;
 
@@ -309,7 +309,7 @@
         var edit = this.dd.mode === "edit", req = edit ? call("PUT", "/api/v1/derived/" + enc(this.dd.orig), { body: spec, rev: this.drv.revision }) : call("POST", "/api/v1/derived", { body: spec, rev: this.drv.revision });
         req.then(function () {
           self.dd.busy = false; self.dd.open = false; ui.shellFlash(tr(edit ? "derived.saved" : "derived.created", { id: spec.id }), "ok");
-          window.dispatchEvent(new Event("opencap:changed"));
+          window.dispatchEvent(new Event("opentag:changed"));
           self.drvLoad();
         }).catch(function (e) {
           self.dd.busy = false;
@@ -353,7 +353,7 @@
         this.drv.busy = true;
         call("DELETE", "/api/v1/derived/" + enc(id), { rev: this.drv.revision }).then(function () {
           self.drv.busy = false; self.drv.ask = ""; ui.shellFlash(tr("derived.deleted", { id: id }), "ok");
-          window.dispatchEvent(new Event("opencap:changed"));
+          window.dispatchEvent(new Event("opentag:changed"));
           self.drvLoad();
         }).catch(function (e) {
           self.drv.busy = false; self.drv.ask = "";

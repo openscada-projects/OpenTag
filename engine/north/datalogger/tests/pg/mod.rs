@@ -1,6 +1,6 @@
 //! A real PostgreSQL server for the tests that need one (`#[ignore]`: run them with `-- --ignored`). Either
 //!
-//! - an external server, from `OPENCAP_TEST_PG_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_DB` and the shell commands
+//! - an external server, from `OPENTAG_TEST_PG_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_DB` and the shell commands
 //!   `_STOP` and `_START` that stop and start it (CI: the job's service container, `docker stop` / `docker start`), or
 //! - a throwaway cluster made with the machine's own `initdb` and `pg_ctl`, on a free loopback port.
 //!
@@ -41,7 +41,7 @@ fn server_bin() -> PathBuf {
     versions.sort();
     versions.pop().map(|v| v.1).unwrap_or_else(|| {
         panic!(
-            "this test needs a PostgreSQL server: set OPENCAP_TEST_PG_HOST (and _STOP, _START) or install the server"
+            "this test needs a PostgreSQL server: set OPENTAG_TEST_PG_HOST (and _STOP, _START) or install the server"
         )
     })
 }
@@ -63,12 +63,12 @@ fn shell(line: &str) {
 impl Pg {
     /// The external server of the environment, or a new local cluster.
     pub fn from_env_or_local(name: &str) -> Pg {
-        let var = |n: &str| std::env::var(format!("OPENCAP_TEST_PG_{n}")).ok().filter(|v| !v.is_empty());
+        let var = |n: &str| std::env::var(format!("OPENTAG_TEST_PG_{n}")).ok().filter(|v| !v.is_empty());
         let Some(host) = var("HOST") else { return Pg::local(name, "") };
-        let need = |n: &str| var(n).unwrap_or_else(|| panic!("OPENCAP_TEST_PG_{n} is not set"));
+        let need = |n: &str| var(n).unwrap_or_else(|| panic!("OPENTAG_TEST_PG_{n} is not set"));
         let pg = Pg {
             host,
-            port: need("PORT").parse().expect("OPENCAP_TEST_PG_PORT"),
+            port: need("PORT").parse().expect("OPENTAG_TEST_PG_PORT"),
             user: need("USER"),
             password: var("PASSWORD"),
             database: need("DB"),
@@ -163,10 +163,10 @@ impl Pg {
     }
 
     /// The server dies without a clean shutdown (`pg_ctl stop -m immediate`: connections are cut mid-statement and
-    /// recovery runs at the next start). An external server uses `OPENCAP_TEST_PG_CRASH` when it is set, else `_STOP`.
+    /// recovery runs at the next start). An external server uses `OPENTAG_TEST_PG_CRASH` when it is set, else `_STOP`.
     pub fn crash(&mut self) {
         match &self.control {
-            Control::External { stop, .. } => shell(&std::env::var("OPENCAP_TEST_PG_CRASH").unwrap_or(stop.clone())),
+            Control::External { stop, .. } => shell(&std::env::var("OPENTAG_TEST_PG_CRASH").unwrap_or(stop.clone())),
             Control::Local { bin, dir } => run(Command::new(bin.join("pg_ctl"))
                 .args(["stop", "-w", "-m", "immediate", "-D"])
                 .arg(dir.join("data"))

@@ -1,5 +1,5 @@
 [package]
-name = "opencap-alarms"
+name = "opentag-alarms"
 description = "Alarms (docs/spec/alarms.md): state machine, evaluation, persistence and engine; reads the tag store only, no driver, no write path"
 version.workspace = true
 edition.workspace = true
@@ -10,10 +10,10 @@ authors.workspace = true
 publish.workspace = true
 
 # Read-only toward PLCs (ADR-0008): this crate must never depend, directly or not, on a driver crate,
-# `opencap-plctag-sys` or the `writes` feature. `tests/no_write_path.rs` walks `cargo metadata` and fails otherwise.
+# `opentag-plctag-sys` or the `writes` feature. `tests/no_write_path.rs` walks `cargo metadata` and fails otherwise.
 [dependencies]
-opencap-core.workspace = true
-opencap-north.workspace = true
+opentag-core.workspace = true
+opentag-north.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 rusqlite.workspace = true

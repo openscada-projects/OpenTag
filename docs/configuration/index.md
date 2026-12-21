@@ -7,8 +7,8 @@
 *Most of this configuration can also be changed in the Project window.*
 
 
-OpenTag reads one config directory (`--config DIR`, default `./config`): a **project**, two files. `opencap-engine
-init --config DIR` writes an empty one; `opencap-engine check --config DIR -v` validates it and prints the read plan.
+OpenTag reads one config directory (`--config DIR`, default `./config`): a **project**, two files. `opentag-engine
+init --config DIR` writes an empty one; `opentag-engine check --config DIR -v` validates it and prints the read plan.
 
 | File | Holds |
 |---|---|
@@ -23,25 +23,25 @@ whose config changed. The web UI and the config API write `project.json` (atomic
 `project.json.bak`, with an audit line), so the directory must be writable by the user that runs the engine.
 
 A directory with the files of the old layout (`poller.yaml`, `devices.json`, `devices_map.yaml`, `overrides.yaml`)
-is not read: the engine says so and names `opencap-engine init`. Import your KEPServerEX export again
+is not read: the engine says so and names `opentag-engine init`. Import your KEPServerEX export again
 ([import](../import/index.md)) or recreate the devices in the web UI.
 
 ## `node.yaml`: this node
 
-Every key is optional; a missing file means all defaults. `opencap-engine init` writes a starting file; the keys below are the whole list.
+Every key is optional; a missing file means all defaults. `opentag-engine init` writes a starting file; the keys below are the whole list.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `instance` | `opencap-1` | name of this server; used in the LWT topic and as the MQTT client id |
+| `instance` | `opentag-1` | name of this server; used in the LWT topic and as the MQTT client id |
 | `log_level` | `INFO` | `DEBUG` logs every request |
 | `stats_interval_s` | `300` | one `device.stats` INFO line per device (cycle times); `0` = off |
 | `mqtt.host` / `port` | `localhost` / `1883` | broker (8883 with TLS) |
 | `mqtt.tls` / `ca_file` | `false` / `null` | TLS on, and an optional CA bundle; sets `isSecure` in the payload |
-| `mqtt.username` / `password_env` | `null` / `OPENCAP_MQTT_PASSWORD` | user, and the **name** of the env var with the password |
+| `mqtt.username` / `password_env` | `null` / `OPENTAG_MQTT_PASSWORD` | user, and the **name** of the env var with the password |
 | `mqtt.client_id` | `null` | `null` = `instance` |
 | `mqtt.qos` / `keepalive_s` | `1` / `30` | |
 | `mqtt.max_inflight` | `64` | QoS 1 messages the outbox drain keeps sent and unacknowledged at once, 1 to 1024. The drain's rate is at most `max_inflight` / round trip time (64 over a 50 ms link: about 1,280 messages a second). A broker or cloud service may allow fewer: AWS IoT Core allows 100 unacknowledged QoS 1 messages per connection ([how it drains](../northbound/index.md#how-fast-it-drains)) |
-| `mqtt.topic_prefix` | `opencap` | first level(s) of every derived topic, e.g. `acme/plant-1` ([topics](../northbound/index.md)) |
+| `mqtt.topic_prefix` | `opentag` | first level(s) of every derived topic, e.g. `acme/plant-1` ([topics](../northbound/index.md)) |
 | `saf.path` | `data/saf.sqlite` | outbox file, relative to the working directory |
 | `saf.max_bytes` | 2 GiB | cap on queued topic + payload bytes; the oldest messages are dropped first |
 | `sparkplug.replay_rate` | `1000` | messages per second the Sparkplug node hands the held history to the broker after the births, 0 to 100,000; `0` is unlimited. The default is a guess: use what your primary host can consume (a broker drops QoS 0 messages it cannot queue; [Sparkplug replay](../spec/payload-sparkplug.md#84-holding-data-while-the-host-is-offline-adr-0011)) |
@@ -49,20 +49,20 @@ Every key is optional; a missing file means all defaults. `opencap-engine init` 
 | `saf.min_free_bytes` | 500 MiB | free disk to keep; below it an outbox stops growing |
 | `saf.disk_policy` | `drop_oldest` | below the reserve: `drop_oldest` or `refuse` |
 | `saf.memory_max_messages` | 10000 | messages held in memory while the outbox file cannot be used |
-| `check.outage_hours` | 24 | outage the outboxes are sized for in `opencap check` |
+| `check.outage_hours` | 24 | outage the outboxes are sized for in `opentag check` |
 
 The outbox settings are explained in [Northbound: store-and-forward](../northbound/index.md#store-and-forward).
 | `api.bind` / `port` | `127.0.0.1` / `8080` | admin API; bind to localhost or a VPN address only |
-| `api.token_env` | `OPENCAP_API_TOKEN` | **name** of the env var holding the bearer token |
+| `api.token_env` | `OPENTAG_API_TOKEN` | **name** of the env var holding the bearer token |
 | `api.tokens` | `[]` | named tokens `{name, role: viewer\|admin, token_env}` ([tokens and roles](../web-ui.md#tokens-and-roles)) |
-| `api.audit_log` | `data/audit.jsonl` | audit log of config changes (JSON lines, hash-chained: each line has `seq` and `prev`; it rotates to `<file>.<UTC time>` at 16 MiB and rotated files are kept; `opencap-engine audit-verify` checks the chain) |
+| `api.audit_log` | `data/audit.jsonl` | audit log of config changes (JSON lines, hash-chained: each line has `seq` and `prev`; it rotates to `<file>.<UTC time>` at 16 MiB and rotated files are kept; `opentag-engine audit-verify` checks the chain) |
 | `api.cors_origins` | `[]` | other web origins allowed to call the API (desktop app) |
 | `api.max_import_bytes` | `67108864` (64 MiB) | largest request body of the project import routes (`POST /api/v1/project/import…`); every other route keeps 1 MiB. 1 MiB to 1 GiB. A KEPServerEX export of a plant is several MiB |
 | `payload.float_decimals` | `4` | floats rounded to this many decimal places |
 | `payload.bad_tags_field` | `true` | add `BadTags` for tags without good quality |
 | `payload.timezone` | `Asia/Kolkata` | zone of the payload's `DateTime`; set your own (any IANA name, e.g. `UTC`) |
 | `defaults.*` | see template | defaults for device fields a device does not set (`scan_ms`, `min_scan_ms`, `timeout_ms`, `retries`, `demote_after`, `demote_for_ms`) |
-| `check.est_rtt_ms` | `60` | assumed round trip per request in `opencap-engine check` estimates |
+| `check.est_rtt_ms` | `60` | assumed round trip per request in `opentag-engine check` estimates |
 | `derived.state_file` | `derived-state.json` next to `saf.path` | where totalizers keep their totals across restarts ([spec](../spec/derived-tags.md)) |
 | `derived.persist_interval_s` | `10` | how often the totals are written (1 to 3600); a crash loses at most this much counting, a clean stop loses none |
 | `opcua_server.dynamic_tags_anonymous` | `false` | may an anonymous OPC UA session make or read a dynamic tag (a device's `dynamic_tags`, [OPC UA server](../northbound/opcua-server/index.md#dynamic-tags))? Off: `BadUserAccessDenied`; a user name or certificate session is served. Left out of the file while `false` |
@@ -151,12 +151,12 @@ disabled group is refused at load, as one on a disabled tag is.
 A tag is read at its own `scan_ms` if it has one; else at the `scan_ms` of the **nearest group above it that sets one**; else at
 the device's `scan_ms`. The device's `min_scan_ms` still applies to the result, as it does to a tag's own rate. The tags that
 end up with the same rate are read together, as before, and a push driver takes the rate as the sampling or publishing interval
-of its subscription. The web UI's tag table shows the rate in effect and which group it comes from; `opencap-engine check`
+of its subscription. The web UI's tag table shows the rate in effect and which group it comes from; `opentag-engine check`
 counts the groups that set a rate and the groups that are switched off, and the tags that are not read because of them
 (JSON: `groups_with_scan_rate`, `groups_disabled`, `tags_in_disabled_groups`). Nothing is written to the file from this: the
 fold is made in memory when the project loads.
 
-Checked when the project is loaded and by `opencap-engine check` (an error; the project does not load):
+Checked when the project is loaded and by `opentag-engine check` (an error; the project does not load):
 
 - a `path` that is empty or has an empty level (`Pump..Motor`), or a level that breaks the naming rules of tags (it starts
   with `_`, has leading or trailing spaces, or contains `"`);
@@ -279,8 +279,8 @@ Secrets are never stored in config files. `node.yaml` and `project.json` hold on
 
 | Variable | Used for |
 |---|---|
-| `OPENCAP_MQTT_PASSWORD` | broker password (the name is `mqtt.password_env`) |
-| `OPENCAP_API_TOKEN` | admin API bearer token (the name is `api.token_env`); required when `api.bind` is not loopback |
-| any name in `api.tokens[].token_env` | one named API/UI token each (e.g. `OPENCAP_TOKEN_ALICE`) |
+| `OPENTAG_MQTT_PASSWORD` | broker password (the name is `mqtt.password_env`) |
+| `OPENTAG_API_TOKEN` | admin API bearer token (the name is `api.token_env`); required when `api.bind` is not loopback |
+| any name in `api.tokens[].token_env` | one named API/UI token each (e.g. `OPENTAG_TOKEN_ALICE`) |
 | the names in an OPC UA device's `params.username_env` / `password_env` | OPC UA client credentials |
-| `OPENCAP_HEALTH_URL` | Docker health check URL (default `http://127.0.0.1:8080/health/live`) |
+| `OPENTAG_HEALTH_URL` | Docker health check URL (default `http://127.0.0.1:8080/health/live`) |

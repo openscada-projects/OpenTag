@@ -12,11 +12,11 @@ use std::sync::Arc;
 
 use chrono::{NaiveDate, NaiveDateTime};
 
-use opencap_core::config::{DType, Tag};
-use opencap_core::driver::{Block, BlockRef, Plan};
-use opencap_core::dtypes::{bcd_decode, bcd_digits, date_value};
-use opencap_core::pyfmt::py_repr_str;
-use opencap_core::value::Value;
+use opentag_core::config::{DType, Tag};
+use opentag_core::driver::{Block, BlockRef, Plan};
+use opentag_core::dtypes::{bcd_decode, bcd_digits, date_value};
+use opentag_core::pyfmt::py_repr_str;
+use opentag_core::value::Value;
 
 use crate::address::{parse_s7_address, AddrKey, Area, Kind, S7Address};
 use crate::params::{S7Params, READ_OVERHEAD};

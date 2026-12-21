@@ -1,6 +1,6 @@
 [package]
-name = "opencap-driver-bacnet-ip"
-description = "opencap engine driver (read-only): BACnet/IP client (Who-Is, ReadProperty, ReadPropertyMultiple, COV, segmentation, foreign device registration)"
+name = "opentag-driver-bacnet-ip"
+description = "opentag engine driver (read-only): BACnet/IP client (Who-Is, ReadProperty, ReadPropertyMultiple, COV, segmentation, foreign device registration)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,8 +10,8 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
-opencap-bacnet.workspace = true
-opencap-core.workspace = true
+opentag-bacnet.workspace = true
+opentag-core.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 serde_json.workspace = true
@@ -19,7 +19,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-opencap-testkit = { path = "../../crates/opencap-testkit" }
+opentag-testkit = { path = "../../crates/opentag-testkit" }
 
 [lints]
 workspace = true

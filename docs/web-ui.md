@@ -12,13 +12,13 @@ Name your tokens in `node.yaml`; each secret lives in an environment variable:
 ```yaml
 api:
   tokens:
-    - {name: alice, role: admin, token_env: OPENCAP_TOKEN_ALICE}      # may change the configuration
-    - {name: grafana, role: viewer, token_env: OPENCAP_TOKEN_GRAFANA} # read-only
+    - {name: alice, role: admin, token_env: OPENTAG_TOKEN_ALICE}      # may change the configuration
+    - {name: grafana, role: viewer, token_env: OPENTAG_TOKEN_GRAFANA} # read-only
   audit_log: data/audit.jsonl
 ```
 
 `viewer` can read everything. `admin` can also change the configuration, reload and run a one-off read. The single
-variable `OPENCAP_API_TOKEN` (`api.token_env`) is an admin token named `default`. Log in to the UI with a token; it is kept
+variable `OPENTAG_API_TOKEN` (`api.token_env`) is an admin token named `default`. Log in to the UI with a token; it is kept
 in that browser tab only and sent as a bearer token. With no token configured, the UI answers only on localhost and
 is read-only. Bind the API to localhost or a VPN address only.
 
@@ -31,14 +31,14 @@ When the engine starts with **no token at all** and has a config folder it can w
 2. Check the MQTT broker: host, port, TLS, user name, password and topic prefix.
 3. Press **Save and log in**. You are logged in as the admin `default` at once.
 
-The token and the broker password are written to **`opencap.ui.env`** next to `node.yaml` (mode 0600), never to
+The token and the broker password are written to **`opentag.ui.env`** next to `node.yaml` (mode 0600), never to
 `node.yaml`, which gets only the broker's host, port, user name and the *name* of the password variable. The engine reads
-`opencap.ui.env` when it starts; a variable that is already set (your own `opencap.env`, the service environment) wins over
+`opentag.ui.env` when it starts; a variable that is already set (your own `opentag.env`, the service environment) wins over
 it, and the file you manage yourself is never rewritten. The broker link is built when the engine starts, so **restart the
 engine** after changing the broker; the page tells you when that is needed. **Skip for now** keeps the UI read-only.
 
 The setup is open only while no token exists and only to requests for `localhost` that carry the UI's own header, so
-nobody else can claim the token of a node that already has one (409). To change the token later, edit `opencap.ui.env`
+nobody else can claim the token of a node that already has one (409). To change the token later, edit `opentag.ui.env`
 (or set the environment variable) and restart.
 
 ## The Project (Configuration) window
@@ -151,7 +151,7 @@ them; an address only to the tag you edited. Double-click any other cell to open
 
 Every change is validated the way the engine will load it (each error is shown next to its field), written atomically,
 and recorded in the audit log. The previous file is kept as `project.json.bak`. The engine does not parse a tag's address
-when saving: a wrong address shows as `bad_config` and `opencap-engine check` lists it.
+when saving: a wrong address shows as `bad_config` and `opentag-engine check` lists it.
 
 !!! note
     A change is written to the files but not applied until you **reload** (Runtime menu, `POST /api/v1/reload`, or SIGHUP);
@@ -200,7 +200,7 @@ Admins also see, for a running stream, **Pause** (it becomes **Resume**) and **S
 ## Script editor (preview)
 
 `#/script` (not in the navigation yet) opens the script editor that output streams will use: Monaco, with the script API's
-typing (`schema/opencap-script.d.ts`) checked as you type, so a wrong `ctx` method, an unknown `frame` field or a call to
+typing (`schema/opentag-script.d.ts`) checked as you type, so a wrong `ctx` method, an unknown `frame` field or a call to
 `fetch` is underlined and listed under the editor. **Ctrl+S** or **Format** formats the script. It is a scratch editor: nothing
 is stored until streams exist. The editor is its own document with its own, slightly wider, content security policy (inline
 styles only); the rest of the UI keeps the strict policy. Monaco's own menus are English only.

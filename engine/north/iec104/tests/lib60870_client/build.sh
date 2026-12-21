@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the lib60870-C test master (test client only: separate process, never shipped, linked into or vendored in opencap).
+# Build the lib60870-C test master (test client only: separate process, never shipped, linked into or vendored in opentag).
 #
 #   build.sh <work dir>        -> <work dir>/iec104-client
 #

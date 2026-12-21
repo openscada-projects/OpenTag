@@ -15,7 +15,7 @@
 //!
 //! The numbers are printed as one JSON line (`scale-report: {...}`), the bounds are asserted. Two tests share the code:
 //! `ten_thousand_tags` runs by default (debug build, a few seconds) and `hundred_thousand_tags` is `#[ignore]`d
-//! (`cargo test --release -p opencap-north-opcua --test scale -- --ignored --nocapture`). The client and the server run
+//! (`cargo test --release -p opentag-north-opcua --test scale -- --ignored --nocapture`). The client and the server run
 //! in one process, so the memory figures include the client's browse results; the one taken before the first session
 //! is the server's alone.
 
@@ -35,12 +35,12 @@ use opcua::types::{
 use serde_json::{json, Value as Json};
 use tokio_util::sync::CancellationToken;
 
-use opencap_core::config::{DType, Device, OpcUaServerCfg, Scale, Tag};
-use opencap_core::health::{HealthStatus, State};
-use opencap_core::store::{DeviceWriter, TagStore};
-use opencap_core::value::{now_utc, Quality, TagValue, Value};
-use opencap_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
-use opencap_north_opcua::OpcUaNorth;
+use opentag_core::config::{DType, Device, OpcUaServerCfg, Scale, Tag};
+use opentag_core::health::{HealthStatus, State};
+use opentag_core::store::{DeviceWriter, TagStore};
+use opentag_core::value::{now_utc, Quality, TagValue, Value};
+use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north_opcua::OpcUaNorth;
 
 use common::{connect, nid, rv};
 
@@ -370,12 +370,12 @@ async fn scenario(l: Layout, p: Params) -> Json {
     let port = listener.local_addr().unwrap().port();
     let cfg = OpcUaServerCfg {
         enabled: true,
-        endpoint: format!("opc.tcp://127.0.0.1:{port}/opencap"),
+        endpoint: format!("opc.tcp://127.0.0.1:{port}/opentag"),
         anonymous: true,
         ..OpcUaServerCfg::default()
     };
     let mut north = OpcUaNorth::new(cfg, devs, &|_| None).unwrap().with_listener(listener);
-    if std::env::var_os("OPENCAP_SCALE_PLAIN_TRANSLATE").is_some() {
+    if std::env::var_os("OPENTAG_SCALE_PLAIN_TRANSLATE").is_some() {
         // the stack's own walk over every child for TranslateBrowsePaths, to measure what the index (D-600) saves; a walk
         // of 200 paths into 100,000 tags takes 13 s, so the bound of the flat test is lifted with it
         north = north.without_path_index();
@@ -449,7 +449,7 @@ async fn scenario(l: Layout, p: Params) -> Json {
     assert!(ms(built) < lim.built_ms, "address space built in {:?}", built);
     assert!(ms(first_values) < lim.first_values_ms, "first values after {:?}", first_values);
     assert!(num(&report["browse"]["ms"]) < lim.browse_ms, "browse: {}", report["browse"]);
-    let plain = std::env::var_os("OPENCAP_SCALE_PLAIN_TRANSLATE").is_some();
+    let plain = std::env::var_os("OPENTAG_SCALE_PLAIN_TRANSLATE").is_some();
     let translate_ms = if plain { 120_000.0 } else { lim.translate_ms };
     assert!(num(&report["translate"]["ms"]) < translate_ms, "translate: {}", report["translate"]);
     assert!(num(&report["read"]["ms"]) < lim.read_ms, "read: {}", report["read"]);
@@ -641,7 +641,7 @@ async fn ten_thousand_tags() {
     .await;
 }
 
-/// 5 channels x 20 devices x 1,000 tags = 100,000 tags: `cargo test --release -p opencap-north-opcua --test scale --
+/// 5 channels x 20 devices x 1,000 tags = 100,000 tags: `cargo test --release -p opentag-north-opcua --test scale --
 /// --ignored --nocapture hundred_thousand_tags`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore]

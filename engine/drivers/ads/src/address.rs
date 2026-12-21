@@ -83,7 +83,7 @@ fn err(reason: Reason, message: impl Into<String>) -> AddressError {
 const MAX_ADDRESS: usize = 512;
 
 impl AdsAddress {
-    /// The form opencap writes. It parses back to the same address.
+    /// The form opentag writes. It parses back to the same address.
     pub fn text(&self) -> String {
         match &self.target {
             Target::Symbol { parts } => {

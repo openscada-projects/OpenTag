@@ -7,7 +7,7 @@
 //! stops the ones after it that need its result; the earlier ones are still reported.
 
 use chrono::{DateTime, Utc};
-use opencap_core::config::streams::{ContentType, QualityFilter, ShapeSpec, StreamSpec, TriggerSpec, STREAM_EVENTS};
+use opentag_core::config::streams::{ContentType, QualityFilter, ShapeSpec, StreamSpec, TriggerSpec, STREAM_EVENTS};
 use serde_json::{json, Value as Json};
 
 use crate::catalog::{Catalog, CatalogTag, Selector};

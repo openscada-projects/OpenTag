@@ -163,8 +163,8 @@ mod tests {
     #[test]
     fn round_trips() {
         for t in [
-            Topic::node("Plant A", MessageType::NBirth, "opencap-1").unwrap(),
-            Topic::device("Plant A", MessageType::DData, "opencap-1", "Line 1.PLC1").unwrap(),
+            Topic::node("Plant A", MessageType::NBirth, "opentag-1").unwrap(),
+            Topic::device("Plant A", MessageType::DData, "opentag-1", "Line 1.PLC1").unwrap(),
             Topic::state("ignition-primary").unwrap(),
         ] {
             assert_eq!(Topic::parse(&t.to_string()).unwrap(), t);

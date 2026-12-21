@@ -29,7 +29,7 @@ use opcua::types::{
 };
 use tracing::{debug, info};
 
-use opencap_core::driver::{DriverError, PushSink, PushUpdate, SubscribeRequest, Subscribed};
+use opentag_core::driver::{DriverError, PushSink, PushUpdate, SubscribeRequest, Subscribed};
 
 use crate::params::{OpcUaParams, DEFAULT_PUBLISHING_MAX_MS};
 use crate::values::{data_value_to_tag, Reading};
@@ -307,7 +307,7 @@ pub(crate) async fn establish(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use opencap_core::config::{DType, Device};
+    use opentag_core::config::{DType, Device};
     use serde_json::json;
 
     fn params(p: serde_json::Value) -> OpcUaParams {
@@ -379,7 +379,7 @@ mod tests {
         }
     }
 
-    fn notifier(queue: &Arc<opencap_core::push::PushQueue>) -> Notifier {
+    fn notifier(queue: &Arc<opentag_core::push::PushQueue>) -> Notifier {
         let handles = vec![
             vec![("a".to_string(), DType::Int32.into()), ("a_text".to_string(), DType::String.into())],
             vec![("b".to_string(), DType::Int32.into())],
@@ -387,14 +387,14 @@ mod tests {
         Notifier { handles: Arc::new(handles), sink: queue.open(), last_seq: None }
     }
 
-    fn ints(updates: Vec<PushUpdate>) -> Vec<(String, Option<opencap_core::value::Value>)> {
+    fn ints(updates: Vec<PushUpdate>) -> Vec<(String, Option<opentag_core::value::Value>)> {
         updates.into_iter().map(|u| (u.tag, u.value.value)).collect()
     }
 
     #[test]
     fn a_notification_becomes_one_update_per_tag_of_the_item_in_the_servers_order() {
-        use opencap_core::value::Value;
-        let queue = opencap_core::push::PushQueue::new(64);
+        use opentag_core::value::Value;
+        let queue = opentag_core::push::PushQueue::new(64);
         let mut n = notifier(&queue);
         // item 2, then item 1 twice (two queued samples), and a handle this client never gave
         n.handle(data(1, &[(2, 7), (1, 1), (1, 2), (99, 5), (0, 5)]));
@@ -414,7 +414,7 @@ mod tests {
 
     #[test]
     fn a_keep_alive_is_a_sign_of_life_and_a_status_change_ends_the_subscription() {
-        let queue = opencap_core::push::PushQueue::with_clock(8, None);
+        let queue = opentag_core::push::PushQueue::with_clock(8, None);
         let mut n = notifier(&queue);
         n.handle(keep_alive(1));
         assert!(queue.is_empty() && queue.lost().is_none());
@@ -432,7 +432,7 @@ mod tests {
 
     #[test]
     fn a_gap_in_the_sequence_numbers_of_data_messages_is_reported_as_lost() {
-        let queue = opencap_core::push::PushQueue::new(64);
+        let queue = opentag_core::push::PushQueue::new(64);
         let mut n = notifier(&queue);
         n.handle(data(1, &[(2, 1)]));
         n.handle(keep_alive(2)); // carries the next number, uses none
@@ -445,7 +445,7 @@ mod tests {
         assert!(queue.take().is_empty(), "nothing is delivered across the gap: the subscription is made again");
 
         // after the largest number comes 1
-        let queue = opencap_core::push::PushQueue::new(64);
+        let queue = opentag_core::push::PushQueue::new(64);
         let mut n = notifier(&queue);
         n.handle(data(u32::MAX, &[(2, 1)]));
         n.handle(data(1, &[(2, 2)]));

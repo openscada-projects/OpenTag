@@ -1,7 +1,7 @@
-//! ADR-0008: nothing in `opencap-north-dnp3` can reach a PLC, a driver or the tag store's write side (a master of the
+//! ADR-0008: nothing in `opentag-north-dnp3` can reach a PLC, a driver or the tag store's write side (a master of the
 //! DNP3 outstation can only read). The crate depends, directly or not, on no driver crate (the master driver is a
-//! dev-dependency of its tests only), not on `opencap-plctag-sys`, not on the serial crate, and not on the `writes`
-//! feature of `opencap-core`; and its sources name nothing with which a tag could be written.
+//! dev-dependency of its tests only), not on `opentag-plctag-sys`, not on the serial crate, and not on the `writes`
+//! feature of `opentag-core`; and its sources name nothing with which a tag could be written.
 
 use std::collections::{HashMap, HashSet};
 use std::process::Command;
@@ -34,7 +34,7 @@ fn no_driver_serial_or_ffi_crate_in_the_dependency_tree() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|p| p["name"] == "opencap-north-dnp3")
+        .find(|p| p["name"] == "opentag-north-dnp3")
         .expect("the crate is in the workspace");
     let mut seen: HashSet<&str> = HashSet::new();
     let mut stack = vec![root["id"].as_str().unwrap()];
@@ -51,18 +51,18 @@ fn no_driver_serial_or_ffi_crate_in_the_dependency_tree() {
         }
     }
     let forbidden = |n: &str| {
-        n.starts_with("opencap-driver-")
-            || n == "opencap-drivers"
-            || n == "opencap-plctag-sys"
-            || n == "opencap-serial"
-            || n == "opencap-ab-server"
-            || n == "opencap-testkit"
+        n.starts_with("opentag-driver-")
+            || n == "opentag-drivers"
+            || n == "opentag-plctag-sys"
+            || n == "opentag-serial"
+            || n == "opentag-ab-server"
+            || n == "opentag-testkit"
     };
     let found: Vec<&str> = seen.iter().map(|id| names[id]).filter(|n| forbidden(n)).collect();
-    assert!(found.is_empty(), "opencap-north-dnp3 must not depend on {found:?}");
-    // sanity: the walk reached opencap-core and the codec
-    assert!(seen.iter().any(|id| names[id] == "opencap-core"));
-    assert!(seen.iter().any(|id| names[id] == "opencap-dnp3"));
+    assert!(found.is_empty(), "opentag-north-dnp3 must not depend on {found:?}");
+    // sanity: the walk reached opentag-core and the codec
+    assert!(seen.iter().any(|id| names[id] == "opentag-core"));
+    assert!(seen.iter().any(|id| names[id] == "opentag-dnp3"));
 }
 
 #[test]
@@ -74,8 +74,8 @@ fn the_manifest_never_names_the_writes_feature() {
     // the driver is a dev-dependency, below the [dev-dependencies] header and nowhere else
     let at = manifest.find("[dev-dependencies]").expect("dev-dependencies");
     let (normal, dev) = manifest.split_at(at);
-    assert!(!normal.lines().filter(|l| !l.trim_start().starts_with('#')).any(|l| l.contains("opencap-driver")));
-    assert!(dev.contains("opencap-driver-dnp3"));
+    assert!(!normal.lines().filter(|l| !l.trim_start().starts_with('#')).any(|l| l.contains("opentag-driver")));
+    assert!(dev.contains("opentag-driver-dnp3"));
 }
 
 /// The source of the crate without comments (a line comment ends the line; the sources have no `//` in a string).
@@ -101,13 +101,13 @@ fn the_sources_name_nothing_with_which_a_tag_or_a_device_could_be_written() {
         "TagStore::",
         "TagStore {",
         ".register(",
-        "opencap_core::driver",
-        "opencap_core::push",
+        "opentag_core::driver",
+        "opentag_core::push",
         "PushSink",
-        "opencap_core::config::grants",
-        "opencap_drivers",
-        "opencap_driver_",
-        "opencap_serial",
+        "opentag_core::config::grants",
+        "opentag_drivers",
+        "opentag_driver_",
+        "opentag_serial",
         "plctag",
         "writes",
         "DemandReader",

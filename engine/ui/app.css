@@ -1,4 +1,4 @@
-/* opencap web UI. No inline styles anywhere (Content-Security-Policy: style-src 'self'). */
+/* opentag web UI. No inline styles anywhere (Content-Security-Policy: style-src 'self'). */
 [x-cloak] { display: none !important; }
 :root {
   --bg: #f0f0f0; --panel: #ffffff; --text: #1b1b1b; --muted: #5b5b5b; --line: #cfcfcf; --line-strong: #8c8c8c;

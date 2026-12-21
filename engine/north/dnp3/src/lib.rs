@@ -1,6 +1,6 @@
-//! DNP3 outstation for the opencap tag store (ROADMAP "DNP3 outstation (north)", ADR-0015).
+//! DNP3 outstation for the opentag tag store (ROADMAP "DNP3 outstation (north)", ADR-0015).
 //!
-//! A configurable point map ([`opencap_core::config::dnp3_server`]) puts tags at point indices of binary inputs, analog
+//! A configurable point map ([`opentag_core::config::dnp3_server`]) puts tags at point indices of binary inputs, analog
 //! inputs, counters and frozen counters. A utility SCADA master reads them over TCP: class 0, 1, 2 and 3 polls, range
 //! reads, events with time and a bounded event buffer per connection, confirms, multi-fragment responses.
 //!
@@ -11,7 +11,7 @@
 //! and authentication functions are IIN2.0, as are ENABLE and DISABLE_UNSOLICITED unless `dnp3_server.unsolicited` is on (then a
 //! master that enables a class is sent its events, see [`session`]). Pure parts: [`map`], [`value`], [`events`], [`session`] (one
 //! request fragment to one response fragment) and [`link`] (frames and transport segments); the socket loop is
-//! [`server`]. The codec is [`opencap_dnp3`].
+//! [`server`]. The codec is [`opentag_dnp3`].
 
 pub mod events;
 pub mod link;

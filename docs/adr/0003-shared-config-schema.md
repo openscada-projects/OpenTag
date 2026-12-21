@@ -6,7 +6,7 @@
 
 ## Context
 Two engines must read the same configuration. The Python Pydantic models
-(`src/opencap/config/models.py`) are the de-facto contract today: `extra="forbid"`,
+(`src/opentag/config/models.py`) are the de-facto contract today: `extra="forbid"`,
 validators for unique ids and tag names, defaults that match KEPServerEX. The config API and
 UI (`web-ui` PR) need a machine-readable schema for validation and form generation.
 
@@ -17,7 +17,7 @@ UI (`web-ui` PR) need a machine-readable schema for validation and form generati
   committed, and drift-tested in CI (a test regenerates and compares).
 - Each document carries `version` (already in `devices.json`). Additive changes (new
   optional field with a default) keep the version; anything else bumps it and ships a
-  migration (`opencap config migrate`) plus fixtures of both versions.
+  migration (`opentag config migrate`) plus fixtures of both versions.
 - Semantic rules that JSON Schema cannot express (unique ids across channels, rate rules)
   are listed in `schema/README.md` and have conformance fixtures in
   `tests/conformance/config/` (valid and invalid documents with the expected error),

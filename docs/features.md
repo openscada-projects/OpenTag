@@ -5,7 +5,7 @@ What is planned is on the [roadmap](roadmap.md).
 
 !!! warning "Early release"
     Every driver is tested against simulators and, where one exists, an independent implementation of the protocol.
-    No driver has been validated on field equipment yet. Run [`opencap-engine field-check`](commissioning/field-check.md)
+    No driver has been validated on field equipment yet. Run [`opentag-engine field-check`](commissioning/field-check.md)
     against your device before you rely on the numbers.
 
 ## Collect
@@ -72,9 +72,9 @@ simulators; run the live check before you use them on a real PLC.
 
 | Feature | What it does | Page |
 |---|---|---|
-| **One binary** | `opencap-engine` for Linux and Windows with the web UI built in; no language runtime | [Install and run](install.md) |
+| **One binary** | `opentag-engine` for Linux and Windows with the web UI built in; no language runtime | [Install and run](install.md) |
 | **Windows service and MSI** | Installs the service as LocalService with restricted ACLs and a Start menu entry | [Install on Windows](install-windows.md) |
-| **Container image** | `ghcr.io/openscada-projects/opencap` | [Install and run](install.md) |
+| **Container image** | `ghcr.io/openscada-projects/opentag` | [Install and run](install.md) |
 | **Desktop app** | A native window with connection profiles for local and remote engines, tray icon and start at login | [Web UI guide](web-ui.md#desktop-app) |
 | **Build from source** | A plain `cargo build`, with drivers you can leave out | [Build from source](build.md) |
 

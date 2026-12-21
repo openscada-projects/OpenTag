@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Build the open62541 peer server for the OPC UA client driver's tests.
 #
-#   tests/scada/open62541-server/build.sh        # -> tests/scada/open62541-server/build/opencap_peer_server
+#   tests/scada/open62541-server/build.sh        # -> tests/scada/open62541-server/build/opentag_peer_server
 #
 # The same open62541 as the L1 client (../open62541-client/build.sh: v1.4.22, commit-checked, OpenSSL encryption, MPL-2.0,
-# test-only, a separate process, never linked into opencap) is built into $OPEN62541_PREFIX (default
+# test-only, a separate process, never linked into opentag) is built into $OPEN62541_PREFIX (default
 # ../open62541-client/.deps/, git-ignored; cached in CI) unless it is already there. Needs git, cmake, a C compiler,
 # pthreads and the OpenSSL headers (libssl-dev).
 set -euo pipefail
@@ -34,4 +34,4 @@ fi
 
 cmake -S "$HERE" -B "$HERE/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PREFIX" > /dev/null
 cmake --build "$HERE/build" -j "$JOBS"
-echo "built $HERE/build/opencap_peer_server (open62541 $VERSION)"
+echo "built $HERE/build/opentag_peer_server (open62541 $VERSION)"

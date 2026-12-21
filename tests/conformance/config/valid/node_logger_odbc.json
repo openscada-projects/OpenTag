@@ -15,7 +15,7 @@
         },
         "erp": {
           "type": "odbc",
-          "connection_string_env": "OPENCAP_ERP_CONNECTION"
+          "connection_string_env": "OPENTAG_ERP_CONNECTION"
         }
       }
     }

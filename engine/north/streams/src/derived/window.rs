@@ -16,8 +16,8 @@
 
 use std::collections::VecDeque;
 
-use opencap_core::config::derived::{WindowAgg, WindowMode};
-use opencap_core::value::Quality;
+use opentag_core::config::derived::{WindowAgg, WindowMode};
+use opentag_core::value::Quality;
 
 /// One reading of the input, as the window sees it.
 #[derive(Debug, Clone, Copy, PartialEq)]

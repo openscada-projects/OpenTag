@@ -1,6 +1,6 @@
 // Browser test of the publishing settings in the Edit device dialog (project v2: `publish` in project.json holds what the old
 // devices_map.yaml and overrides.yaml held), against a real engine with simulator devices only:
-//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/publish_settings.js <opencap-engine binary> [screenshot-dir]
+//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/publish_settings.js <opentag-engine binary> [screenshot-dir]
 // The dialog has a Publishing section: SubDeviceId, topic, env, mode, interval, heartbeat and deadband (on-change mode only), message
 // format and the system tags. Opening and closing it changes nothing; saving a device without touching them sets none of them; a changed value is saved as a merge patch (the engine's own answer and project.json show it) and
 // survives a reload of the page; an empty field takes the default again; the page refuses a value that
@@ -21,7 +21,7 @@ function project() {
 }
 
 async function main() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencap-ui-publish-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opentag-ui-publish-"));
   fs.mkdirSync(path.join(dir, "cfg"));
   const file = path.join(dir, "cfg/project.json");
   fs.writeFileSync(file, JSON.stringify(project()));

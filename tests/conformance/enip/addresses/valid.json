@@ -1,7 +1,7 @@
 {
  "format": 1,
  "area": "enip/addresses",
- "description": "EtherNet/IP tag addresses that parse, with the canonical text opencap writes back.",
+ "description": "EtherNet/IP tag addresses that parse, with the canonical text opentag writes back.",
  "generated_by": "written by hand from ODVA's public description of EtherNet/IP encapsulation and the CIP common services; frames built by make_vectors.py with struct.pack, independent of the driver. Not captured from a device.",
  "vectors": [
  {"id":"asm","description":"an assembly instance","input":{"address":"asm:100"},"expected":{"kind":"assembly","text":"asm:100","offset":0,"bit":null,"text_kind":null,"instance":100}},

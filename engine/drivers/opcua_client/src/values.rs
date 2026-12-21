@@ -7,8 +7,8 @@
 
 use opcua::types::{DataValue, StatusCode, Variant};
 
-use opencap_core::config::DType;
-use opencap_core::value::{Quality, TagValue, Value};
+use opentag_core::config::DType;
+use opentag_core::value::{Quality, TagValue, Value};
 
 /// "This node, as configured, cannot be read": BadNodeIdUnknown, BadNodeIdInvalid,
 /// BadAttributeIdInvalid, BadNotReadable, BadUserAccessDenied.
@@ -143,12 +143,12 @@ pub fn decode_value(dtype: DType, v: &Variant) -> Result<Value, String> {
     if dtype == DType::Date {
         // a DateTime, or a string that is one (ISO 8601); a number is not a date
         return match v {
-            Variant::DateTime(t) => Ok(opencap_core::dtypes::date_value(t.as_chrono())),
+            Variant::DateTime(t) => Ok(opentag_core::dtypes::date_value(t.as_chrono())),
             Variant::String(s) => s
                 .value()
                 .as_deref()
-                .and_then(opencap_core::dtypes::parse_date)
-                .map(opencap_core::dtypes::date_value)
+                .and_then(opentag_core::dtypes::parse_date)
+                .map(opentag_core::dtypes::date_value)
                 .ok_or_else(|| "the string is not an ISO 8601 date and time".to_string()),
             other => Err(format!("cannot read {} as a date: the node is not a DateTime", variant_name(other))),
         };

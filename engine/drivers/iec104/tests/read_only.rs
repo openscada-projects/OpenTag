@@ -1,12 +1,12 @@
-//! The read-only guard of the driver (ADR-0008, ADR-0017, D-341). The codec's own guard (`opencap-iec104/tests/read_only.rs`)
+//! The read-only guard of the driver (ADR-0008, ADR-0017, D-341). The codec's own guard (`opentag-iec104/tests/read_only.rs`)
 //! shows that only C_IC_NA_1, C_CI_NA_1 (FRZ = 0) and C_RD_NA_1 can be framed. Here: no driver source names a command,
 //! a set-point, a clock synchronisation, a reset or a parameter ASDU, an address with a write prefix is refused, and the
 //! one place that writes to the socket is `conn.rs`, once, with a frame the APCI encoder made.
 
 use std::path::Path;
 
-use opencap_core::config::DType;
-use opencap_driver_iec104::{parse_address, Reason};
+use opentag_core::config::DType;
+use opentag_driver_iec104::{parse_address, Reason};
 
 fn sources() -> Vec<(String, String)> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");

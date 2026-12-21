@@ -22,9 +22,9 @@
 use std::time::Instant;
 
 use async_trait::async_trait;
-use opencap_core::config::DType;
-use opencap_core::value::Value;
-use opencap_core::writes::{WriteFrame, WriteOutcome, Writer};
+use opentag_core::config::DType;
+use opentag_core::value::Value;
+use opentag_core::writes::{WriteFrame, WriteOutcome, Writer};
 use serde_json::{Map, Value as Json};
 use tokio_modbus::client::Writer as ModbusWrite;
 use tracing::debug;
@@ -229,7 +229,7 @@ pub fn plan_write(
 
 #[async_trait]
 impl Writer for ModbusTcpDriver {
-    fn refusal(&self, tag: &opencap_core::config::Tag) -> Option<String> {
+    fn refusal(&self, tag: &opentag_core::config::Tag) -> Option<String> {
         match WriteOptions::from_map(&self.device.params) {
             Ok(o) => address_refusal(&tag.address, tag.dtype, &self.params, &o),
             Err(e) => Some(e),

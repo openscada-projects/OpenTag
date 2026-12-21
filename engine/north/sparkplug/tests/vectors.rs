@@ -2,7 +2,7 @@
 //! independent Python reference in that folder, on Google's protobuf runtime): the Rust codec
 //! must produce the same bytes and accept and reject the same inputs.
 //!
-//! `OPENCAP_BLESS=1 cargo test -p opencap-north-sparkplug --test vectors descriptor` rewrites
+//! `OPENTAG_BLESS=1 cargo test -p opentag-north-sparkplug --test vectors descriptor` rewrites
 //! the descriptor set the Python reference loads, after the vendored .proto changed.
 
 use std::path::PathBuf;
@@ -15,26 +15,26 @@ fn vectors_dir() -> PathBuf {
 fn descriptor_set_is_the_vendored_proto() {
     let built: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sparkplug_b.desc"));
     let path = vectors_dir().join("sparkplug_b.desc");
-    if std::env::var_os("OPENCAP_BLESS").is_some() {
+    if std::env::var_os("OPENTAG_BLESS").is_some() {
         std::fs::write(&path, built).unwrap();
     }
     let committed = std::fs::read(&path).expect("tests/conformance/sparkplug/sparkplug_b.desc");
-    assert!(committed == built, "{} is stale: rerun with OPENCAP_BLESS=1", path.display());
+    assert!(committed == built, "{} is stale: rerun with OPENTAG_BLESS=1", path.display());
 }
 
 // --- replaying the vectors ----------------------------------------------------------------------
 
 use base64::Engine as _;
-use opencap_core::value::{Quality, Value};
-use opencap_north_sparkplug::command::{classify, NOT_TRUE, READ_ONLY};
-use opencap_north_sparkplug::datatype::{datatype_for, decode, element_of};
-use opencap_north_sparkplug::message::{
+use opentag_core::value::{Quality, Value};
+use opentag_north_sparkplug::command::{classify, NOT_TRUE, READ_ONLY};
+use opentag_north_sparkplug::datatype::{datatype_for, decode, element_of};
+use opentag_north_sparkplug::message::{
     birth_metric, data_metric, dbirth, ddata, ddeath, encode_payload, metric_name, nbirth, ndeath, AliasAllocator,
     BdSeq, NodeAliases, Sample, Seq, TagMeta,
 };
-use opencap_north_sparkplug::state::HostState;
-use opencap_north_sparkplug::topic::{MessageType, Topic};
-use opencap_north_sparkplug::{CodecError, DataType, Metric};
+use opentag_north_sparkplug::state::HostState;
+use opentag_north_sparkplug::topic::{MessageType, Topic};
+use opentag_north_sparkplug::{CodecError, DataType, Metric};
 use prost::Message as _;
 use serde_json::Value as J;
 
@@ -334,7 +334,7 @@ fn state_vectors() {
 
 #[test]
 fn quality_matches_the_shared_vectors() {
-    use opencap_north_sparkplug::quality::{is_null, quality_code};
+    use opentag_north_sparkplug::quality::{is_null, quality_code};
     let path = vectors_dir().join("../quality/map.json");
     let doc: J = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let mut n = 0;

@@ -1,5 +1,5 @@
 // Browser test of the Streams page (RFC 0006), against a real engine with a simulator device and a broker that is not there:
-//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/streams.js <opencap-engine binary> [screenshot-dir]
+//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/streams.js <opentag-engine binary> [screenshot-dir]
 // The stream's status (running, counters, queued for the broker), pause and resume, a test message, the delivery fields of the
 // editor including the dead-letter limit, a viewer who sees and cannot touch, and the pseudo language. Fails on any assertion,
 // console error or Content-Security-Policy violation. No PLC, no broker, no real data.
@@ -23,7 +23,7 @@ function project() {
 }
 
 async function main() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencap-ui-streams-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opentag-ui-streams-"));
   fs.mkdirSync(path.join(dir, "cfg"));
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   const port = await w.freePort();

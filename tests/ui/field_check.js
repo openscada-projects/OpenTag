@@ -1,6 +1,6 @@
 // Browser test of the field check dialog of a device (docs/commissioning/field-check.md), against a real engine with simulator
 // devices only:
-//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/field_check.js <opencap-engine binary> [screenshot-dir]
+//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/field_check.js <opentag-engine binary> [screenshot-dir]
 // The tags pane of a device has a "Field check" button. The dialog asks for the read cycles and the expected values, refuses a cycle
 // count outside 1 to 100 before any request, runs the check through POST /devices/{id}/field-check and shows one row per step with
 // its verdict, the result, and downloads of the report as Markdown and JSON. Matching expected values give "pass"; a value that does
@@ -20,7 +20,7 @@ function project() {
 }
 
 async function main() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencap-ui-fieldcheck-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opentag-ui-fieldcheck-"));
   fs.mkdirSync(path.join(dir, "cfg"));
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   const port = await w.freePort();
@@ -88,10 +88,10 @@ async function main() {
       const [md] = await Promise.all([page.waitForEvent("download"), page.click("button[name=fc-download-md]")]);
       check(md.suggestedFilename() === "Sim_S1-field-check.md", "the Markdown file is named for the device: " + md.suggestedFilename());
       const mdText = fs.readFileSync(await md.path(), "utf8");
-      check(mdText.includes("opencap field check") || mdText.toLowerCase().includes("field check"), "the Markdown is the report");
+      check(mdText.includes("opentag field check") || mdText.toLowerCase().includes("field check"), "the Markdown is the report");
       const [js] = await Promise.all([page.waitForEvent("download"), page.click("button[name=fc-download-json]")]);
       const report = JSON.parse(fs.readFileSync(await js.path(), "utf8"));
-      check(report.report === "opencap-field-check" && report.result === "pass" && report.steps.length === 7, "the JSON is the report: " + report.result);
+      check(report.report === "opentag-field-check" && report.result === "pass" && report.steps.length === 7, "the JSON is the report: " + report.result);
 
       // ---- an expected value that is wrong fails the check, and the page says so
       await page.fill("textarea[name=fc-expect]", "K,99\n");

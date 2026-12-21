@@ -1,14 +1,14 @@
-//! The dtypes of D-470 read from the ControlLogix simulator (`opencap-testkit`) over a counting proxy: a SINT and a
+//! The dtypes of D-470 read from the ControlLogix simulator (`opentag-testkit`) over a counting proxy: a SINT and a
 //! USINT as `int8` / `uint8`, an INT and a DINT as packed BCD, a LINT as a date, an invalid BCD digit as `bad_decode`,
 //! and nothing but reads on the wire.
 
 use std::collections::HashMap;
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::Driver;
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_driver_ab_logix::AbLogixDriver;
-use opencap_testkit::{Atomic, CountingProxy, LogixSim};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::Driver;
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_driver_ab_logix::AbLogixDriver;
+use opentag_testkit::{Atomic, CountingProxy, LogixSim};
 
 async fn read_all(driver: &mut AbLogixDriver, tags: &[Tag]) -> HashMap<String, TagValue> {
     let refs: Vec<&Tag> = tags.iter().collect();

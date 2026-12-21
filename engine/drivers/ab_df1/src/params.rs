@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value as Json};
 
-use opencap_core::pyfmt::{py_repr_json, py_repr_str};
+use opentag_core::pyfmt::{py_repr_json, py_repr_str};
 
 use crate::frame::Check;
 use crate::request::{FNC_TYPED_READ_2, FNC_TYPED_READ_3};
@@ -122,7 +122,7 @@ impl Df1Params {
 }
 
 /// Load-time check: an explicit `ack_timeout_ms` that leaves no room for the ENQ retries.
-pub fn timing_warning(device: &opencap_core::config::Device) -> Option<String> {
+pub fn timing_warning(device: &opentag_core::config::Device) -> Option<String> {
     let p = Df1Params::from_map(&device.params).ok()?;
     let ack = p.ack_timeout_ms?;
     if p.enq_retries == 0 {

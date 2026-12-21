@@ -1,6 +1,6 @@
 [package]
-name = "opencap-driver-iec104"
-description = "opencap engine driver (read-only): IEC 60870-5-104 controlling station over TCP"
+name = "opentag-driver-iec104"
+description = "opentag engine driver (read-only): IEC 60870-5-104 controlling station over TCP"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,8 +10,8 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
-opencap-core.workspace = true
-opencap-iec104.workspace = true
+opentag-core.workspace = true
+opentag-iec104.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
@@ -20,8 +20,8 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-opencap-testkit = { path = "../../crates/opencap-testkit" }
-opencap-conformance = { path = "../../crates/opencap-conformance" }
+opentag-testkit = { path = "../../crates/opentag-testkit" }
+opentag-conformance = { path = "../../crates/opentag-conformance" }
 proptest = { version = "1", default-features = false, features = ["std"] }
 
 [lints]

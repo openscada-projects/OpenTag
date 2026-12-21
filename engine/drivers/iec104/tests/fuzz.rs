@@ -1,7 +1,7 @@
 //! Property tests: the address parser and the session's decoders never panic, and what an address parses to is stable.
 
-use opencap_core::config::DType;
-use opencap_driver_iec104::{parse_address, Reason};
+use opentag_core::config::DType;
+use opentag_driver_iec104::{parse_address, Reason};
 use proptest::prelude::*;
 
 const DTYPES: [DType; 5] = [DType::Bool, DType::Int32, DType::Float32, DType::Uint16, DType::String];

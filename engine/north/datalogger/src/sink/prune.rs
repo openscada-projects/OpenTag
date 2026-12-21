@@ -19,7 +19,7 @@ use serde_json::{json, Value as Json};
 use tracing::warn;
 
 use super::Retention;
-use opencap_core::value::iso_utc;
+use opentag_core::value::iso_utc;
 
 /// How often a sink prunes (at most).
 pub const PRUNE_EVERY: Duration = Duration::from_secs(3600);

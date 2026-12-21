@@ -22,13 +22,13 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
 
-use opencap_core::config::iec104_server::Iec104ServerCfg;
-use opencap_core::config::Device;
-use opencap_core::store::{Change, ChangeReceiver};
-use opencap_core::value::now_utc;
-use opencap_iec104::asdu::{cot, parse_header, Element};
-use opencap_north::plugin::{NorthContext, NorthError, NorthPlugin};
-use opencap_north::server_status::{unresolved_of, ConnGuard, ServerStatus};
+use opentag_core::config::iec104_server::Iec104ServerCfg;
+use opentag_core::config::Device;
+use opentag_core::store::{Change, ChangeReceiver};
+use opentag_core::value::now_utc;
+use opentag_iec104::asdu::{cot, parse_header, Element};
+use opentag_north::plugin::{NorthContext, NorthError, NorthPlugin};
+use opentag_north::server_status::{unresolved_of, ConnGuard, ServerStatus};
 use serde_json::{json, Value as Json};
 
 use crate::link::{Link, LinkCfg, LinkError};
@@ -320,7 +320,7 @@ async fn follow(
         let Some(change) = change else { return };
         let now = now_utc();
         let mut messages: Vec<PointMsg> = Vec::new();
-        let mut consider = |i: usize, tv: Option<&opencap_core::value::TagValue>| {
+        let mut consider = |i: usize, tv: Option<&opentag_core::value::TagValue>| {
             let Some(p) = station.points.get(i) else { return };
             // counters are read on a counter interrogation, not pushed at every increment
             if p.kind.is_counter() {

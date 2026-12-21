@@ -3,10 +3,10 @@
 //! module behind the `writes` feature with its own door on the connection; the checks below keep every write command out
 //! of everything else, and the last two pin what that module may send.
 
-use opencap_driver_melsec_mc::frame::{
+use opentag_driver_melsec_mc::frame::{
     batch_read_words, check_read_only, read_cpu_model, request_command, READ_COMMANDS, WRITE_COMMANDS,
 };
-use opencap_driver_melsec_mc::McParams;
+use opentag_driver_melsec_mc::McParams;
 
 #[test]
 fn every_buildable_request_is_a_read() {

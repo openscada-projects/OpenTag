@@ -4,10 +4,10 @@ use std::path::PathBuf;
 
 use chrono::{TimeZone, Utc};
 
-use opencap_alarms::{AckError, AckFailure, ActiveQuery, AlarmState, Event, Filter, HistoryQuery, Now, Service, Sort};
-use opencap_core::config::alarms::{AlarmKind, AlarmSpec, AlarmsNodeCfg, ConditionKind, LimitSpec, Limits};
-use opencap_core::config::{Channel, DType, Device, Tag};
-use opencap_core::value::{Quality, TagValue, Value};
+use opentag_alarms::{AckError, AckFailure, ActiveQuery, AlarmState, Event, Filter, HistoryQuery, Now, Service, Sort};
+use opentag_core::config::alarms::{AlarmKind, AlarmSpec, AlarmsNodeCfg, ConditionKind, LimitSpec, Limits};
+use opentag_core::config::{Channel, DType, Device, Tag};
+use opentag_core::value::{Quality, TagValue, Value};
 
 const D: &str = "Plant/PLC1";
 
@@ -15,7 +15,7 @@ struct Dir(PathBuf);
 
 impl Dir {
     fn new(name: &str) -> Self {
-        let d = std::env::temp_dir().join(format!("opencap-alarms-{}-{name}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("opentag-alarms-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         Dir(d)
@@ -74,7 +74,7 @@ fn standing(s: &Service) -> Vec<(String, AlarmState)> {
     s.standing().into_iter().map(|r| (r.key, r.state)).collect()
 }
 
-fn ok_audit(_: &opencap_alarms::Record) -> Result<(), String> {
+fn ok_audit(_: &opentag_alarms::Record) -> Result<(), String> {
     Ok(())
 }
 
@@ -146,7 +146,7 @@ fn refusals_change_nothing() {
     let dir = Dir::new("refuse");
     let s = open(&dir, &[level()]);
     level_to(&s, 85.0, 1);
-    let no = |r: Result<opencap_alarms::Record, AckFailure>| r.unwrap_err();
+    let no = |r: Result<opentag_alarms::Record, AckFailure>| r.unwrap_err();
     assert!(matches!(no(s.ack("nope:hi", None, "a", None, at(2), ok_audit)), AckFailure::NotFound(_)));
     assert!(matches!(no(s.ack("level:lo", None, "a", None, at(2), ok_audit)), AckFailure::NotFound(_)));
     assert!(matches!(
@@ -353,8 +353,8 @@ fn a_copy_of_the_active_nodes_alarm_state_keeps_a_standing_alarm_acknowledged_af
     let standby = open(&db, &[level(), trip()]);
     assert!(standing(&standby).is_empty());
     let wire: Vec<serde_json::Value> = active.snapshot().iter().map(|r| r.to_state()).collect();
-    let copy: Vec<opencap_alarms::Record> =
-        wire.iter().map(|v| opencap_alarms::Record::from_state(v).expect("a record reads back")).collect();
+    let copy: Vec<opentag_alarms::Record> =
+        wire.iter().map(|v| opentag_alarms::Record::from_state(v).expect("a record reads back")).collect();
     assert_eq!(copy, active.snapshot(), "nothing is lost on the way");
     standby.replace_state(copy).unwrap();
     assert_eq!(standing(&standby), [("level:hi".to_string(), AlarmState::Acknowledged)]);
@@ -380,7 +380,7 @@ fn a_copy_of_the_active_nodes_alarm_state_keeps_a_standing_alarm_acknowledged_af
 
 #[test]
 fn a_record_that_this_version_cannot_read_is_not_taken_for_a_copy() {
-    assert!(opencap_alarms::Record::from_state(&serde_json::json!({"key": "x"})).is_none());
-    assert!(opencap_alarms::Record::from_state(&serde_json::json!({"key": "a:hi", "alarm": "a", "condition": "nope"}))
+    assert!(opentag_alarms::Record::from_state(&serde_json::json!({"key": "x"})).is_none());
+    assert!(opentag_alarms::Record::from_state(&serde_json::json!({"key": "a:hi", "alarm": "a", "condition": "nope"}))
         .is_none());
 }

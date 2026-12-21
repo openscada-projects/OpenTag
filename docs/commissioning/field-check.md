@@ -1,12 +1,12 @@
 # Field check: the first run against a real device
 
-Every OpenTag driver is tested against simulators. `opencap-engine field-check` is the tool for the step after that: the
+Every OpenTag driver is tested against simulators. `opentag-engine field-check` is the tool for the step after that: the
 first time a driver talks to a real PLC, RTU or server. It runs a fixed sequence of steps against one device, gives each
 step a verdict, compares what it read with values you know, and writes a report you can keep with the commissioning
 notes or [send to the project](#submit-a-report).
 
-**It only reads.** The check uses the same read path as `opencap-engine read` and the same list service as
-`opencap-engine browse`: what goes on the wire is what the running engine sends when it polls the device. It never uses
+**It only reads.** The check uses the same read path as `opentag-engine read` and the same list service as
+`opentag-engine browse`: what goes on the wire is what the running engine sends when it polls the device. It never uses
 the engine's write path, whatever the build and whatever `writes.enabled` says. It holds one connection at a time.
 
 ## Before you start
@@ -16,20 +16,20 @@ the engine's write path, whatever the build and whatever `writes.enabled` says. 
    programming software, on a panel meter. Cover what the site uses: a 16-bit integer, a 32-bit integer or a float (they
    show a wrong word order), a boolean, a string if you read strings. A value that stays put for a minute is easier to
    compare than one that moves.
-3. Run `opencap-engine check --config DIR -v`. It finds configuration errors before anything touches the network.
+3. Run `opentag-engine check --config DIR -v`. It finds configuration errors before anything touches the network.
 4. Stop anything else that holds the device's only connection (some PLCs allow one or very few).
 
 ## Run it
 
 ```bash
-opencap-engine field-check "Plant A/PLC1" --config DIR \
+opentag-engine field-check "Plant A/PLC1" --config DIR \
     --expect expected.csv --cycles 100 \
     --report plc1-field-check.md --json plc1-field-check.json
 ```
 
 | Option | Meaning |
 |---|---|
-| `"<channel>/<device>"` | the device to check, as `opencap-engine read` takes it |
+| `"<channel>/<device>"` | the device to check, as `opentag-engine read` takes it |
 | `-c`, `--config DIR` | the config directory (default `config`) |
 | `--expect FILE` | the [expected values](#the-expected-values-file); without it the comparison step is skipped |
 | `--cycles N` | read cycles to run and time, 1 to 100000 (default 10) |
@@ -45,7 +45,7 @@ few hundred cycles at the scan rate the site will use.
 The command prints each step as it finishes:
 
 ```text
-opencap field check: Plant A/PLC1 (modbus_tcp); opencap 1.0.1 on Linux x86_64
+opentag field check: Plant A/PLC1 (modbus_tcp); opentag 1.0.1 on Linux x86_64
 redaction: on: host names, addresses, serial numbers and credentials are replaced; channel, device and tag names are kept (--redact-names replaces them)
 
 pass     config     5 tags in 3 blocks, 3 wire requests per pass; check estimates 180 ms per pass at 60 ms per request (load 18%)
@@ -247,7 +247,7 @@ so. Do not post such a report.
 ## What the check does not cover
 
 - **A cable pull or a power cycle.** The reconnect step closes the connection itself. How the device and the engine
-  behave when the link drops under them needs a hand on the cable while `opencap-engine run` is polling; the device's
+  behave when the link drops under them needs a hand on the cable while `opentag-engine run` is polling; the device's
   diagnostics page and the Event Log show the demotion and the recovery.
 - **Long runs.** A few hundred cycles do not find a connection the device drops after an hour.
 - **Data that arrives without a read**: BACnet COV, IEC 104 spontaneous values, DNP3 events. The check reads; it does not
@@ -285,14 +285,14 @@ Two things were checked against other implementations and the simulators only (D
 Example files are in `docs/commissioning/examples/`; OpenTag does not write to the device, so the values are entered at
 the controller's own programming tool first.
 
-**Two-dimensional array order (`ab_logix`).** Create `OpencapGrid` as `DINT[3,4]` (3 rows, 4 columns), all zero, then set
-`OpencapGrid[1,2]` to 99 and `OpencapGrid[2,0]` to 7 (first index = row). Use `logix-2d-array-order.tags.json` (or `.csv`) with
+**Two-dimensional array order (`ab_logix`).** Create `OpenTagGrid` as `DINT[3,4]` (3 rows, 4 columns), all zero, then set
+`OpenTagGrid[1,2]` to 99 and `OpenTagGrid[2,0]` to 7 (first index = row). Use `logix-2d-array-order.tags.json` (or `.csv`) with
 your device's address and an expected file that says `GRID,"[[0,0,0,0],[0,0,99,0],[7,0,0,0]]"`, `ELEMENT_1_2,99`, and
 `FROM_ROW_1,"[[0,0,99,0],[7,0,0,0]]"`. A pass means the controller stores the last index fastest as the driver assumes, and that a
 sub-range starts where its address says. A fail on `GRID` with 99 and 7 elsewhere means the order is not what the driver
 assumes: report it, do not work around it.
 
-**Logix `date`.** Set `OpencapStamp` (LINT) to `1794824100123456` and expect `2026-11-16T10:15:00.123Z`
+**Logix `date`.** Set `OpenTagStamp` (LINT) to `1794824100123456` and expect `2026-11-16T10:15:00.123Z`
 (`logix-date.tags.json`). To compare with the controller's clock instead, read `WallClockTime` with GSV into a LINT and
 expect the UTC time its programming tool shows, not the local time. A shift by whole hours means a zone is being applied
 somewhere; a shift of 30 years means the epoch is wrong.

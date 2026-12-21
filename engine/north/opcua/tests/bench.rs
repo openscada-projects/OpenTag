@@ -1,19 +1,19 @@
 //! The stack benchmark gate (docs/architecture/04-scale-reliability.md section 4.1): address-space
 //! memory per node and build time for 250k tags, and the cost of copying a full update into it.
 //! `#[ignore]`d (it takes seconds and 100s of MB):
-//! `cargo test --release -p opencap-north-opcua --test bench -- --ignored --nocapture`.
+//! `cargo test --release -p opentag-north-opcua --test bench -- --ignored --nocapture`.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
 
-use opencap_core::config::{DType, Device, OpcUaServerCfg, Tag};
-use opencap_core::health::{HealthStatus, State};
-use opencap_core::store::TagStore;
-use opencap_core::value::{now_utc, Quality, TagValue, Value};
-use opencap_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
-use opencap_north_opcua::OpcUaNorth;
+use opentag_core::config::{DType, Device, OpcUaServerCfg, Tag};
+use opentag_core::health::{HealthStatus, State};
+use opentag_core::store::TagStore;
+use opentag_core::value::{now_utc, Quality, TagValue, Value};
+use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north_opcua::OpcUaNorth;
 
 fn rss_mb() -> f64 {
     let s = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
@@ -48,7 +48,7 @@ async fn address_space_memory_and_update_cost_at_250k_tags() {
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let cfg = OpcUaServerCfg {
         enabled: true,
-        endpoint: format!("opc.tcp://127.0.0.1:{port}/opencap"),
+        endpoint: format!("opc.tcp://127.0.0.1:{port}/opentag"),
         anonymous: true,
         update_ms: 250,
         ..Default::default()

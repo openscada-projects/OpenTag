@@ -8,13 +8,13 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value as Json;
 
-use opencap_alarms::{AlarmEngine, Now, Publish, Service};
-use opencap_core::config::alarms::{AlarmKind, AlarmSpec, AlarmsNodeCfg, LimitSpec, Limits, OnBadQuality};
-use opencap_core::config::{Channel, DType, Device, PayloadCfg, PublishCfg, Tag};
-use opencap_core::store::{DeviceWriter, TagStore};
-use opencap_core::value::{now_utc, Quality, TagValue, Value};
-use opencap_north::plugin::{self, DeviceStatusReader, NorthContext, NorthHandle};
-use opencap_north::publisher::Sink;
+use opentag_alarms::{AlarmEngine, Now, Publish, Service};
+use opentag_core::config::alarms::{AlarmKind, AlarmSpec, AlarmsNodeCfg, LimitSpec, Limits, OnBadQuality};
+use opentag_core::config::{Channel, DType, Device, PayloadCfg, PublishCfg, Tag};
+use opentag_core::store::{DeviceWriter, TagStore};
+use opentag_core::value::{now_utc, Quality, TagValue, Value};
+use opentag_north::plugin::{self, DeviceStatusReader, NorthContext, NorthHandle};
+use opentag_north::publisher::Sink;
 
 const D: &str = "Plant A/PLC1";
 const STATE: &str = "oc/plant_a/plc1/alarms/state";
@@ -88,7 +88,7 @@ struct Rig {
 
 impl Rig {
     fn new(name: &str, defs: &[AlarmSpec]) -> Rig {
-        let dir = std::env::temp_dir().join(format!("opencap-alarm-engine-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("opentag-alarm-engine-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let store = Arc::new(TagStore::new());

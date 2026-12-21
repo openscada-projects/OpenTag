@@ -1,4 +1,4 @@
-/* opencap web UI: the field check dialog of a device (the first-contact check of `opencap-engine field-check`, in the browser).
+/* opentag web UI: the field check dialog of a device (the first-contact check of `opentag-engine field-check`, in the browser).
  * A mixin of the project tree page (`treeView` in app.js), in its own file so the page file stays readable. It talks only to
  * /api/v1: POST /devices/{id}/field-check runs the check (connect, identity, read cycles with timing, the expected values you
  * type or load, reconnect, a browse probe) and answers the report, its Markdown copy and the progress lines. The check only
@@ -6,8 +6,8 @@
  */
 (function () {
   "use strict";
-  window.opencapMixins = window.opencapMixins || {};
-  window.opencapMixins.fieldcheck = function (ui) {
+  window.opentagMixins = window.opentagMixins || {};
+  window.opentagMixins.fieldcheck = function (ui) {
     var call = ui.call, tr = ui.tr, encId = ui.encId;
     var MAX_CYCLES = 100;
     // the label of each step and of each verdict; the engine's step and verdict ids are the cases

@@ -116,7 +116,7 @@ for this station, or accept the alarm. There is no setting that turns a command 
 ## Check it
 
 ```bash
-opencap-engine check --config /etc/opencap          # the map is validated with the rest of node.yaml
+opentag-engine check --config /etc/opentag          # the map is validated with the rest of node.yaml
 ```
 
 With the IEC 104 client of another stack, for example lib60870's `simple_client`, or OpenTag's own `iec104` driver on a second

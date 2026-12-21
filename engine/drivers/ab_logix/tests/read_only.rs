@@ -1,7 +1,7 @@
 //! Read-only guard (ADR-0004 section 5, ADR-0008, CONTRIBUTING rule 1): no CIP write service can
 //! be built or sent by this driver. Mirrors the Python `WRITE_SERVICES` refusal tests.
 
-use opencap_driver_ab_logix::cip::{self, ObjectService, WRITE_SERVICES};
+use opentag_driver_ab_logix::cip::{self, ObjectService, WRITE_SERVICES};
 
 #[test]
 fn every_buildable_service_is_a_read() {
@@ -74,6 +74,6 @@ fn the_write_module_is_feature_gated_and_carries_one_service() {
     assert!(code.contains("request.first() != Some(&WRITE_TAG)"), "send_write refuses every other service");
     // the read path's own guard is untouched
     let conn = norm("conn.rs");
-    assert!(conn.contains("opencap is read-only: CIP service"));
+    assert!(conn.contains("opentag is read-only: CIP service"));
     assert!(!conn.contains("0x4D") && !conn.contains("0x4d"));
 }

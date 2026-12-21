@@ -582,7 +582,7 @@ async fn the_task_runs_a_window_tag_on_its_interval_and_chains_it() {
 use super::state::{load_into, write_atomic, PersistStatus, Persister};
 
 fn tmp_dir(name: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("opencap-derived-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("opentag-derived-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -1040,7 +1040,7 @@ async fn the_task_shows_a_reset_total_at_once_whatever_its_trigger() {
 
 // ------------------------------------------------------------------------------------------- the task, live
 
-use opencap_core::config::{Device, Tag as CfgTag};
+use opentag_core::config::{Device, Tag as CfgTag};
 
 struct World {
     store: Arc<TagStore>,

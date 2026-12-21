@@ -13,7 +13,7 @@
 
 use std::path::Path;
 
-use opencap_driver_ads::codec::{self, AmsAddr, NetId, Request};
+use opentag_driver_ads::codec::{self, AmsAddr, NetId, Request};
 
 fn sources() -> Vec<(String, String)> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");

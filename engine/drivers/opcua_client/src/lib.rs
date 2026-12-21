@@ -30,12 +30,12 @@ use serde_json::{Map, Value as Json};
 use tokio::task::JoinHandle;
 use tracing::debug;
 
-use opencap_core::config::{Device, Tag};
-use opencap_core::driver::{
+use opentag_core::config::{Device, Tag};
+use opentag_core::driver::{
     Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, PushSink, ReadResult, SubscribeRequest,
     Subscribed,
 };
-use opencap_core::value::{Quality, TagValue};
+use opentag_core::value::{Quality, TagValue};
 
 pub use params::OpcUaParams;
 use values::{data_value_to_tag, Reading};
@@ -118,7 +118,7 @@ pub fn plan_tags<'a>(params: &OpcUaParams, tags: impl IntoIterator<Item = &'a Ta
             continue;
         }
         // an array tag (D-472): the node's value is an array of this shape
-        let dims = match opencap_core::config::arrays::tag_dims("opcua_client", tag) {
+        let dims = match opentag_core::config::arrays::tag_dims("opcua_client", tag) {
             Ok(d) => d,
             Err(e) => {
                 plan.invalid.insert(tag.name.clone(), e);
@@ -295,7 +295,7 @@ impl Driver for OpcUaClientDriver {
                 .map_err(|e| lost(self, e))?;
         }
         let mut b = ClientBuilder::new()
-            .application_name("opencap")
+            .application_name("opentag")
             .application_uri(p.application_uri.clone())
             .product_uri(p.application_uri.clone())
             .pki_dir(pki)

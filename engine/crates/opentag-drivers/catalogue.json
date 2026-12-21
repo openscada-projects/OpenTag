@@ -1,0 +1,2072 @@
+{
+  "drivers": [
+    {
+      "address_examples": [
+        "400001",
+        "300010",
+        "000005",
+        "100002",
+        "400001.5",
+        "400001[8]",
+        "400010.10H"
+      ],
+      "arrays": true,
+      "dtypes": [
+        "bool",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "int64",
+        "uint64",
+        "float32",
+        "float64",
+        "string",
+        "bcd16",
+        "bcd32"
+      ],
+      "name": "modbus_tcp",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": true,
+        "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/.",
+        "properties": {
+          "byte_order_big": {
+            "default": true,
+            "description": "big-endian bytes in a register (the Modbus standard)",
+            "type": "boolean"
+          },
+          "close_on_timeout": {
+            "default": true,
+            "description": "close the TCP socket after a timeout",
+            "type": "boolean"
+          },
+          "first_dword_low": {
+            "default": true,
+            "description": "the first dword of a 64-bit value is the low dword",
+            "type": "boolean"
+          },
+          "first_word_low": {
+            "default": true,
+            "description": "the first word of a 32-bit value is the low word",
+            "type": "boolean"
+          },
+          "max_coils": {
+            "default": 64,
+            "description": "coils (FC01 bits) per request (capped at the protocol limit of 2000)",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_discrete": {
+            "default": 64,
+            "description": "discrete inputs (FC02 bits) per request (capped at the protocol limit of 2000)",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_gap": {
+            "default": 4,
+            "description": "unused registers allowed between merged tags",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_gap_bits": {
+            "description": "unused bits allowed between merged coil/discrete tags (null: max_gap x 16)",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "max_holding": {
+            "default": 64,
+            "description": "holding registers (FC03) per request (capped at the protocol limit of 125)",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_input": {
+            "default": 64,
+            "description": "input registers (FC04) per request (capped at the protocol limit of 125)",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "modicon_bit_order": {
+            "default": false,
+            "description": "bit 0 is the most significant bit of the register",
+            "type": "boolean"
+          },
+          "nonnormal_float": {
+            "default": "zero",
+            "description": "NaN, Inf and denormal floats: replace with zero or pass unmodified",
+            "enum": [
+              "zero",
+              "unmodified"
+            ],
+            "type": "string"
+          },
+          "unit_id": {
+            "default": 0,
+            "description": "Modbus unit (slave) id",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "zero_based": {
+            "default": true,
+            "description": "addresses are 0-based (false: the first register is 1)",
+            "type": "boolean"
+          },
+          "zero_based_bit": {
+            "default": true,
+            "description": "bit-in-register numbers start at 0",
+            "type": "boolean"
+          }
+        },
+        "title": "modbus_tcp params",
+        "type": "object"
+      },
+      "supports_browse": false,
+      "supports_identity": true,
+      "transport": "tcp"
+    },
+    {
+      "address_examples": [
+        "Pump1_Speed",
+        "Program:MainProgram.Counter",
+        "Recipe[3]",
+        "Motor1.Status.Running",
+        "Flags.5"
+      ],
+      "arrays": true,
+      "dtypes": [
+        "bool",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "int64",
+        "uint64",
+        "float32",
+        "float64",
+        "string",
+        "int8",
+        "uint8",
+        "bcd16",
+        "bcd32",
+        "date"
+      ],
+      "name": "ab_logix",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": true,
+        "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/.",
+        "properties": {
+          "batching": {
+            "default": "auto",
+            "description": "Multiple Service Packet batching (Micro800): auto probes on connect",
+            "enum": [
+              "auto",
+              "on",
+              "off",
+              true,
+              false
+            ],
+            "type": [
+              "string",
+              "boolean"
+            ]
+          },
+          "connection_size": {
+            "description": "CIP connection size in bytes (wire estimate)",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "max_batch": {
+            "default": 40,
+            "description": "tags per read call",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "micro800": {
+            "default": false,
+            "description": "the device is a Micro800 (no backplane, no tag-list upload)",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "CIP route after the IP address, as port,link pairs, e.g. 1,0",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slot": {
+            "description": "backplane slot of the controller",
+            "maximum": 255,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "title": "ab_logix params",
+        "type": "object"
+      },
+      "supports_browse": true,
+      "supports_identity": true,
+      "transport": "tcp (EtherNet/IP)"
+    },
+    {
+      "address_examples": [
+        "N7:0",
+        "F8:3",
+        "L9:2",
+        "B3:0/5",
+        "T4:0.ACC",
+        "ST10:0",
+        "I:0/3"
+      ],
+      "arrays": true,
+      "dtypes": [
+        "bool",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "int64",
+        "uint64",
+        "float32",
+        "float64",
+        "string",
+        "bcd16",
+        "bcd32"
+      ],
+      "name": "ab_pccc",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": true,
+        "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/.",
+        "properties": {
+          "file_check": {
+            "default": true,
+            "description": "accepted but has no effect: the processor file directory is not read (the PLC rejects a block for a missing or short file itself); an explicit true warns at load",
+            "enum": [
+              true,
+              false,
+              "on",
+              "off",
+              "true",
+              "false"
+            ],
+            "type": [
+              "boolean",
+              "string"
+            ]
+          },
+          "max_elements": {
+            "default": 100,
+            "description": "elements per file-block read",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_gap": {
+            "default": 4,
+            "description": "unused elements allowed between merged tags",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "description": "CIP route after the IP address, if any",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_size": {
+            "default": 232,
+            "description": "maximum data bytes per read (clamped to 255, the PCCC limit)",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "title": "ab_pccc params",
+        "type": "object"
+      },
+      "supports_browse": false,
+      "supports_identity": true,
+      "transport": "tcp (EtherNet/IP)"
+    },
+    {
+      "address_examples": [
+        "DB1,REAL8",
+        "DB100,W04",
+        "DB1,X5.6",
+        "DB1,STRING0.20",
+        "M10.3",
+        "I0.0",
+        "QW4",
+        "T1",
+        "C2"
+      ],
+      "arrays": true,
+      "dtypes": [
+        "bool",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "int64",
+        "uint64",
+        "float32",
+        "float64",
+        "string",
+        "int8",
+        "uint8",
+        "bcd16",
+        "bcd32",
+        "date"
+      ],
+      "name": "s7",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": true,
+        "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/.",
+        "properties": {
+          "byte_order_big": {
+            "default": true,
+            "description": "false = Kepware 'Little Endian': the bytes of 16/32/64-bit values reversed",
+            "type": "boolean"
+          },
+          "link_type": {
+            "description": "connection type of the remote TSAP: 1 or PG, 2 or OP, 3 or PC (null: 3, Kepware's default)",
+            "type": [
+              "integer",
+              "string",
+              "null"
+            ]
+          },
+          "max_gap": {
+            "default": 16,
+            "description": "unused bytes allowed between merged tags",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_pdu": {
+            "default": 480,
+            "description": "PDU size requested at connect; blocks are planned for it",
+            "maximum": 960,
+            "minimum": 240,
+            "type": "integer"
+          },
+          "nonnormal_float": {
+            "default": "zero",
+            "description": "NaN, Inf and denormal floats: replace with zero or pass unmodified",
+            "enum": [
+              "zero",
+              "unmodified"
+            ],
+            "type": "string"
+          },
+          "rack": {
+            "default": 0,
+            "description": "CPU rack",
+            "maximum": 7,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "slot": {
+            "default": 1,
+            "description": "CPU slot",
+            "maximum": 31,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "title": "s7 params",
+        "type": "object"
+      },
+      "supports_browse": false,
+      "supports_identity": true,
+      "transport": "tcp (ISO-on-TCP)"
+    },
+    {
+      "address_examples": [
+        "D100",
+        "D0000002",
+        "M10",
+        "X1F",
+        "D100.05",
+        "DSH100.020",
+        "ZR500"
+      ],
+      "arrays": true,
+      "dtypes": [
+        "bool",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "int64",
+        "uint64",
+        "float32",
+        "float64",
+        "string",
+        "bcd16",
+        "bcd32"
+      ],
+      "name": "melsec_mc",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": true,
+        "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/.",
+        "properties": {
+          "dest_moduleio": {
+            "default": 1023,
+            "description": "3E header: destination module I/O (1023 = own CPU)",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "dest_modulesta": {
+            "default": 0,
+            "description": "3E header: destination module station",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_word_low": {
+            "default": true,
+            "description": "the first word of a 32/64-bit value is the low word",
+            "type": "boolean"
+          },
+          "frame": {
+            "default": "3E",
+            "description": "MC protocol frame (only 3E, binary)",
+            "enum": [
+              "3E"
+            ],
+            "type": "string"
+          },
+          "max_gap": {
+            "default": 16,
+            "description": "unused words allowed between merged tags",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_words": {
+            "default": 960,
+            "description": "words per batch read (the MC 3E limit is 960)",
+            "maximum": 960,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "network": {
+            "default": 0,
+            "description": "3E header: network number (0 = local)",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "nonnormal_float": {
+            "default": "zero",
+            "description": "NaN, Inf and denormal floats: replace with zero or pass unmodified",
+            "enum": [
+              "zero",
+              "unmodified"
+            ],
+            "type": "string"
+          },
+          "pc": {
+            "default": 255,
+            "description": "3E header: PC number (255 = the connected station)",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "plc_type": {
+            "default": "Q",
+            "description": "PLC family; only iQ-R changes the frames",
+            "enum": [
+              "Q",
+              "L",
+              "QnA",
+              "iQ-L",
+              "iQ-R"
+            ],
+            "type": "string"
+          },
+          "protocol": {
+            "default": "tcp",
+            "description": "transport",
+            "enum": [
+              "tcp",
+              "udp"
+            ],
+            "type": "string"
+          }
+        },
+        "title": "melsec_mc params",
+        "type": "object"
+      },
+      "supports_browse": false,
+      "supports_identity": true,
+      "transport": "tcp or udp (MC protocol 3E)"
+    },
+    {
+      "address_examples": [
+        "ns=2;s=Pump1.Speed",
+        "i=2258",
+        "ns=4;g=09087e75-8e5e-499b-954f-f2a9603db28a",
+        "nsu=urn:example:plant;s=Tank1.Level"
+      ],
+      "arrays": true,
+      "dtypes": [
+        "bool",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "int64",
+        "uint64",
+        "float32",
+        "float64",
+        "string",
+        "int8",
+        "uint8",
+        "date"
+      ],
+      "name": "opcua_client",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": true,
+        "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/.",
+        "properties": {
+          "allow_insecure_password": {
+            "default": false,
+            "description": "send a user name and password over security policy None",
+            "type": "boolean"
+          },
+          "application_uri": {
+            "default": "urn:opentag:client",
+            "description": "must match the client certificate's URI",
+            "minLength": 1,
+            "type": "string"
+          },
+          "certificate": {
+            "description": "client certificate path, DER or PEM",
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "endpoint": {
+            "description": "server endpoint URL (default: opc.tcp://<host>:<port>)",
+            "minLength": 1,
+            "type": "string"
+          },
+          "keepalive_ms": {
+            "default": 5000,
+            "description": "update_mode subscribe: a subscription without changes sends a keep-alive about this often",
+            "minimum": 100,
+            "type": "integer"
+          },
+          "max_items": {
+            "default": 100,
+            "description": "monitored items per request, nodes per read, tags per block",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_items_per_subscription": {
+            "description": "update_mode subscribe: monitored items per subscription (null: one subscription for the device)",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "message_mode": {
+            "default": "None",
+            "description": "message security mode",
+            "enum": [
+              "None",
+              "Sign",
+              "SignAndEncrypt"
+            ],
+            "type": "string"
+          },
+          "password_env": {
+            "description": "NAME of the environment variable holding the password (never the password itself)",
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "private_key": {
+            "description": "client private key path",
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "private_key_password_env": {
+            "description": "NAME of the environment variable holding the key password",
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "publishing_interval_ms": {
+            "description": "update_mode subscribe: subscription publishing interval (null: the fastest rate group, at most 5000)",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "queue_size": {
+            "description": "update_mode subscribe: monitored item queue size, the oldest is discarded (null: the samples of one publishing interval and one more)",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sampling_interval_ms": {
+            "description": "update_mode subscribe: monitored item sampling interval (null: each tag's rate, 0: as fast as the server samples, -1: the publishing interval)",
+            "minimum": -1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "security_policy": {
+            "default": "None",
+            "description": "security policy; anything but None needs certificate and private_key",
+            "enum": [
+              "None",
+              "Basic256Sha256",
+              "Aes128_Sha256_RsaOaep",
+              "Aes256_Sha256_RsaPss",
+              "Basic256",
+              "Basic128Rsa15"
+            ],
+            "type": "string"
+          },
+          "server_certificate": {
+            "description": "pin the server certificate (null: take it from GetEndpoints)",
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "channel_lifetime_ms": {
+            "description": "requested lifetime of the secure channel's security token, renewed after three quarters of it (null: 60000)",
+            "minimum": 1000,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "session_timeout_ms": {
+            "default": 60000,
+            "description": "requested session timeout",
+            "minimum": 1000,
+            "type": "integer"
+          },
+          "update_mode": {
+            "default": "poll",
+            "description": "poll: the Read service at the scan rate; subscribe: monitored items, changes arrive between scans",
+            "enum": [
+              "poll",
+              "subscribe"
+            ],
+            "type": "string"
+          },
+          "username_env": {
+            "description": "NAME of the environment variable holding the user name",
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "opcua_client params",
+        "type": "object"
+      },
+      "supports_browse": true,
+      "supports_identity": true,
+      "transport": "tcp (opc.tcp)"
+    },
+    {
+      "address_examples": [
+        "400001",
+        "300010",
+        "000005",
+        "100002",
+        "400001.5",
+        "400001[8]",
+        "400010.10H"
+      ],
+      "arrays": true,
+      "dtypes": [
+        "bool",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "int64",
+        "uint64",
+        "float32",
+        "float64",
+        "string",
+        "bcd16",
+        "bcd32"
+      ],
+      "name": "modbus_rtu",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": true,
+        "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/.",
+        "properties": {
+          "baudrate": {
+            "default": 19200,
+            "description": "line speed (serial and rfc2217)",
+            "maximum": 4000000,
+            "minimum": 50,
+            "type": "integer"
+          },
+          "byte_order_big": {
+            "default": true,
+            "description": "big-endian bytes in a register (the Modbus standard)",
+            "type": "boolean"
+          },
+          "bytesize": {
+            "default": 8,
+            "description": "data bits",
+            "enum": [
+              5,
+              6,
+              7,
+              8
+            ],
+            "type": "integer"
+          },
+          "close_on_timeout": {
+            "default": true,
+            "description": "close the TCP socket after a timeout",
+            "type": "boolean"
+          },
+          "com_port": {
+            "description": "the KEPServerEX COM port this device used (COM3), for the serial_ports mapping",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "first_dword_low": {
+            "default": true,
+            "description": "the first dword of a 64-bit value is the low dword",
+            "type": "boolean"
+          },
+          "first_word_low": {
+            "default": true,
+            "description": "the first word of a 32-bit value is the low word",
+            "type": "boolean"
+          },
+          "inter_frame_ms": {
+            "description": "silence kept between frames (null: 3.5 characters at the baud rate)",
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "local_echo": {
+            "default": false,
+            "description": "drop the echo of our own request (2-wire RS-485 adapters)",
+            "type": "boolean"
+          },
+          "max_coils": {
+            "default": 64,
+            "description": "coils (FC01 bits) per request (capped at the protocol limit of 2000)",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_discrete": {
+            "default": 64,
+            "description": "discrete inputs (FC02 bits) per request (capped at the protocol limit of 2000)",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_gap": {
+            "default": 4,
+            "description": "unused registers allowed between merged tags",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_gap_bits": {
+            "description": "unused bits allowed between merged coil/discrete tags (null: max_gap x 16)",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "max_holding": {
+            "default": 64,
+            "description": "holding registers (FC03) per request (capped at the protocol limit of 125)",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_input": {
+            "default": 64,
+            "description": "input registers (FC04) per request (capped at the protocol limit of 125)",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "modicon_bit_order": {
+            "default": false,
+            "description": "bit 0 is the most significant bit of the register",
+            "type": "boolean"
+          },
+          "nonnormal_float": {
+            "default": "zero",
+            "description": "NaN, Inf and denormal floats: replace with zero or pass unmodified",
+            "enum": [
+              "zero",
+              "unmodified"
+            ],
+            "type": "string"
+          },
+          "parity": {
+            "default": "N",
+            "description": "none, even, odd, mark or space (or N, E, O, M, S)",
+            "type": "string"
+          },
+          "stopbits": {
+            "default": 1,
+            "description": "stop bits",
+            "enum": [
+              1,
+              1.5,
+              2
+            ],
+            "type": "number"
+          },
+          "transport": {
+            "default": "tcp",
+            "description": "how the line is reached: tcp = a serial-over-TCP gateway at host:port; serial = a local port (host is the device path); rfc2217 = a COM-port server; unmapped = a KEPServerEX COM port not mapped yet (the device stays disabled)",
+            "enum": [
+              "tcp",
+              "serial",
+              "unmapped"
+            ],
+            "type": "string"
+          },
+          "unit_id": {
+            "default": 0,
+            "description": "Modbus unit (slave) id",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "zero_based": {
+            "default": true,
+            "description": "addresses are 0-based (false: the first register is 1)",
+            "type": "boolean"
+          },
+          "zero_based_bit": {
+            "default": true,
+            "description": "bit-in-register numbers start at 0",
+            "type": "boolean"
+          }
+        },
+        "title": "modbus_rtu params",
+        "type": "object"
+      },
+      "supports_browse": false,
+      "supports_identity": true,
+      "transport": "serial, tcp"
+    },
+    {
+      "address_examples": [
+        "N7:0",
+        "F8:3",
+        "B3:0/5",
+        "T4:0.ACC",
+        "ST10:0"
+      ],
+      "arrays": true,
+      "dtypes": [
+        "bool",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "int64",
+        "uint64",
+        "float32",
+        "float64",
+        "string",
+        "bcd16",
+        "bcd32"
+      ],
+      "name": "ab_df1",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": true,
+        "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/.",
+        "properties": {
+          "ack_timeout_ms": {
+            "default": 1000,
+            "description": "wait for the link-level ACK",
+            "maximum": 60000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "baudrate": {
+            "default": 19200,
+            "description": "line speed (serial and rfc2217)",
+            "maximum": 4000000,
+            "minimum": 50,
+            "type": "integer"
+          },
+          "bytesize": {
+            "default": 8,
+            "description": "data bits",
+            "enum": [
+              5,
+              6,
+              7,
+              8
+            ],
+            "type": "integer"
+          },
+          "close_on_timeout": {
+            "default": false,
+            "description": "close the line after a timeout",
+            "type": "boolean"
+          },
+          "com_port": {
+            "description": "the KEPServerEX COM port this device used (COM3), for the serial_ports mapping",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duplicate_detect": {
+            "default": true,
+            "description": "drop a retransmitted reply with the same TNS",
+            "type": "boolean"
+          },
+          "enq_retries": {
+            "default": 3,
+            "description": "ENQs sent when no ACK arrives",
+            "maximum": 20,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error_check": {
+            "default": "crc",
+            "description": "frame check: crc or bcc",
+            "enum": [
+              "crc",
+              "bcc"
+            ],
+            "type": "string"
+          },
+          "max_elements": {
+            "default": 100,
+            "description": "elements per file-block read",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_gap": {
+            "default": 4,
+            "description": "unused elements allowed between merged tags",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "nak_retries": {
+            "default": 3,
+            "description": "resends after a NAK",
+            "maximum": 20,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "parity": {
+            "default": "N",
+            "description": "none, even, odd, mark or space (or N, E, O, M, S)",
+            "type": "string"
+          },
+          "read_fnc": {
+            "default": "a2",
+            "description": "typed read function: a2 (default) or a1",
+            "enum": [
+              "a2",
+              "a1"
+            ],
+            "type": "string"
+          },
+          "request_size": {
+            "default": 232,
+            "description": "maximum data bytes per read (clamped to 255, the PCCC limit)",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "src_station": {
+            "default": 0,
+            "description": "our own station number on the link",
+            "maximum": 254,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "station": {
+            "default": 1,
+            "description": "destination station of the PLC on the link",
+            "maximum": 254,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stopbits": {
+            "default": 1,
+            "description": "stop bits",
+            "enum": [
+              1,
+              1.5,
+              2
+            ],
+            "type": "number"
+          },
+          "transport": {
+            "default": "tcp",
+            "description": "how the line is reached: tcp = a serial-over-TCP gateway at host:port; serial = a local port (host is the device path); rfc2217 = a COM-port server; unmapped = a KEPServerEX COM port not mapped yet (the device stays disabled)",
+            "enum": [
+              "tcp",
+              "serial",
+              "rfc2217",
+              "unmapped"
+            ],
+            "type": "string"
+          }
+        },
+        "title": "ab_df1 params",
+        "type": "object"
+      },
+      "supports_browse": false,
+      "supports_identity": true,
+      "transport": "serial, tcp, rfc2217"
+    },
+    {
+      "address_examples": [
+        "RAMP(10000,0,100)",
+        "SINE(60000,-1,1)",
+        "RANDOM(1000,0,10,42)",
+        "SQUARE(2000,0,1)",
+        "CONST(5)",
+        "K1",
+        "TIME",
+        "COUNTER"
+      ],
+      "arrays": true,
+      "dtypes": [
+        "bool",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "int64",
+        "uint64",
+        "float32",
+        "float64",
+        "string",
+        "int8",
+        "uint8",
+        "bcd16",
+        "bcd32",
+        "date"
+      ],
+      "name": "simulator",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": true,
+        "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/.",
+        "properties": {
+          "bad_decode_tags": {
+            "description": "tag names whose value cannot be decoded",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "epoch": {
+            "description": "time zero of the waveforms: ms since the Unix epoch, or an ISO 8601 time with a zone (null: the Unix epoch)",
+            "type": [
+              "integer",
+              "string",
+              "null"
+            ]
+          },
+          "fail_connect": {
+            "default": false,
+            "description": "every connect attempt fails",
+            "type": "boolean"
+          },
+          "fail_every_n_reads": {
+            "default": 0,
+            "description": "every Nth read fails (0 = never)",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "latency_ms": {
+            "default": 0,
+            "description": "added delay per read",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "memory": {
+            "description": "memory registers: {\"K1\": value, ...}",
+            "type": "object"
+          }
+        },
+        "title": "simulator params",
+        "type": "object"
+      },
+      "supports_browse": false,
+      "supports_identity": true,
+      "transport": "none (computed values)"
+    },
+    {
+      "address_examples": [
+        "D100",
+        "CIO10.05",
+        "W3",
+        "H5",
+        "E00:00100",
+        "T5",
+        "D200.10H",
+        "D300[4]"
+      ],
+      "arrays": true,
+      "dtypes": [
+        "bool",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "int64",
+        "uint64",
+        "float32",
+        "float64",
+        "string",
+        "bcd16",
+        "bcd32"
+      ],
+      "name": "omron_fins",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": true,
+        "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/omron-fins/index.md.",
+        "properties": {
+          "dest_network": {
+            "default": 0,
+            "description": "DNA",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "dest_node": {
+            "description": "DA1, the CPU's Ethernet unit node (null: last octet of host)",
+            "maximum": 254,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "dest_unit": {
+            "default": 0,
+            "description": "DA2 (0 = CPU unit)",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_word_low": {
+            "default": true,
+            "description": "32/64-bit values: low word at the lower address",
+            "type": "boolean"
+          },
+          "gateway_count": {
+            "default": 2,
+            "description": "GCT (7 for 8-level networks)",
+            "maximum": 7,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "local_port": {
+            "default": 0,
+            "description": "UDP: local port to bind",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_gap": {
+            "default": 8,
+            "description": "unused elements a read may span to merge two tags",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "model": {
+            "default": "CJ1",
+            "description": "address ranges of the CPU family",
+            "enum": [
+              "CS1",
+              "CJ1",
+              "CJ2"
+            ],
+            "type": "string"
+          },
+          "multi_read": {
+            "default": true,
+            "description": "read single-element ranges with one MULTIPLE MEMORY AREA READ",
+            "type": "boolean"
+          },
+          "request_size": {
+            "default": 512,
+            "description": "bytes per read request",
+            "enum": [
+              32,
+              64,
+              128,
+              256,
+              512,
+              1024,
+              1984
+            ],
+            "type": "integer"
+          },
+          "src_network": {
+            "default": 0,
+            "description": "SNA",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "src_node": {
+            "description": "SA1 (null: UDP last octet of the local address; TCP allocated by the unit)",
+            "maximum": 254,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "src_unit": {
+            "default": 0,
+            "description": "SA2",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tc_bcd": {
+            "default": true,
+            "description": "timer/counter present values are BCD",
+            "type": "boolean"
+          },
+          "transport": {
+            "default": "udp",
+            "description": "FINS/TCP runs the node address handshake",
+            "enum": [
+              "udp",
+              "tcp"
+            ],
+            "type": "string"
+          }
+        },
+        "title": "omron_fins params",
+        "type": "object"
+      },
+      "supports_browse": false,
+      "supports_identity": true,
+      "transport": "udp or tcp (FINS)"
+    },
+    {
+      "address_examples": [
+        "AI:12",
+        "BI:3",
+        "CNT:0",
+        "DBI:1",
+        "FCNT:2",
+        "BO:0",
+        "AO:4",
+        "AI:4.FLAGS",
+        "BI:3.TIME",
+        "30.0.12.Value"
+      ],
+      "arrays": false,
+      "dtypes": [
+        "bool",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "int64",
+        "uint64",
+        "float32",
+        "float64",
+        "string",
+        "int8",
+        "uint8",
+        "date"
+      ],
+      "name": "dnp3",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": true,
+        "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/dnp3/index.md.",
+        "properties": {
+          "analog_variation": {
+            "default": 0,
+            "description": "also read analog inputs as g30 variation 1-6 (5: float, 6: double); 0: the outstation's default",
+            "enum": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "type": "integer"
+          },
+          "class1_events": {
+            "default": true,
+            "description": "poll class 1 events",
+            "type": "boolean"
+          },
+          "class2_events": {
+            "default": true,
+            "description": "poll class 2 events",
+            "type": "boolean"
+          },
+          "class3_events": {
+            "default": true,
+            "description": "poll class 3 events",
+            "type": "boolean"
+          },
+          "device_time": {
+            "default": "auto",
+            "description": "time stamp of events: the outstation's (auto: unless its clock is not set), always, or never (arrival time)",
+            "enum": [
+              "auto",
+              "always",
+              "never"
+            ],
+            "type": "string"
+          },
+          "event_poll_ms": {
+            "default": 1000,
+            "description": "update_mode subscribe: milliseconds between event polls (class 1/2/3 reads) between scans; 0: none, unsolicited reports only (needs unsolicited)",
+            "type": "integer"
+          },
+          "integrity_interval_s": {
+            "default": 3600,
+            "description": "seconds between integrity polls; 0: only at connect, restart and overflow",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "master_address": {
+            "default": 3,
+            "description": "data link address of opentag (the master)",
+            "maximum": 65519,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "outstation_address": {
+            "default": 4,
+            "description": "data link address of the outstation",
+            "maximum": 65519,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unsolicited": {
+            "default": false,
+            "description": "ask the outstation for unsolicited reports (ENABLE_UNSOLICITED)",
+            "type": "boolean"
+          },
+          "update_mode": {
+            "default": "poll",
+            "description": "poll: events are read at each scan; subscribe: every event reaches the tags as it is reported (event polls of their own and unsolicited responses), each with its own time",
+            "enum": [
+              "poll",
+              "subscribe"
+            ],
+            "type": "string"
+          }
+        },
+        "title": "dnp3 params",
+        "type": "object"
+      },
+      "supports_browse": true,
+      "supports_identity": true,
+      "transport": "tcp (DNP3, IEEE 1815)"
+    },
+    {
+      "address_examples": [
+        "AI:1",
+        "AV:3.PV",
+        "BI:2",
+        "MV:4",
+        "AI:1.Units",
+        "AO:1.PriorityArray[8]",
+        "AI:7 COV",
+        "AnalogValue.100.PresentValue",
+        "2.100.85"
+      ],
+      "arrays": true,
+      "dtypes": [
+        "bool",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "int64",
+        "uint64",
+        "float32",
+        "float64",
+        "string",
+        "int8",
+        "uint8"
+      ],
+      "name": "bacnet_ip",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": true,
+        "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/bacnet-ip/index.md.",
+        "properties": {
+          "bbmd": {
+            "description": "a BBMD to register with as a foreign device: host or host:port (null: none)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bbmd_ttl": {
+            "description": "foreign device time-to-live, s (renewed at half)",
+            "type": "integer",
+            "default": 600,
+            "minimum": 10,
+            "maximum": 65535
+          },
+          "cov_lifetime": {
+            "description": "SubscribeCOV lifetime of COV tags, s (renewed at half)",
+            "type": "integer",
+            "default": 300,
+            "minimum": 10,
+            "maximum": 86400
+          },
+          "cov_poll": {
+            "description": "read a COV object anyway after this long without news, s (0: never)",
+            "type": "integer",
+            "default": 60,
+            "minimum": 0,
+            "maximum": 86400
+          },
+          "device_instance": {
+            "description": "the device object instance (null: ask the device at host)",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 4194302
+          },
+          "discover": {
+            "default": false,
+            "description": "find the device with Who-Is: host is a broadcast address (not used with bbmd)",
+            "type": "boolean"
+          },
+          "local_port": {
+            "description": "local UDP port (0: any; devices that name the same port share it)",
+            "type": "integer",
+            "default": 0,
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "mac": {
+            "description": "the device's address on its network behind a router, hex (null: learned with Who-Is)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "max_apdu": {
+            "description": "largest APDU accepted and planned for, bytes",
+            "type": "integer",
+            "default": 1476,
+            "minimum": 50,
+            "maximum": 1476
+          },
+          "max_per_request": {
+            "description": "properties per ReadPropertyMultiple",
+            "type": "integer",
+            "default": 20,
+            "minimum": 1,
+            "maximum": 200
+          },
+          "network": {
+            "description": "network number of a device behind a router (host is the router)",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 65534
+          },
+          "read_method": {
+            "default": "auto",
+            "description": "auto: ReadPropertyMultiple, ReadProperty for a device without it",
+            "enum": [
+              "auto",
+              "multiple",
+              "single"
+            ],
+            "type": "string"
+          },
+          "read_reliability": {
+            "default": false,
+            "description": "read Reliability with every present value, not only when in fault",
+            "type": "boolean"
+          },
+          "segmentation": {
+            "default": true,
+            "description": "accept segmented replies",
+            "type": "boolean"
+          }
+        },
+        "title": "bacnet_ip params",
+        "type": "object"
+      },
+      "supports_browse": true,
+      "supports_identity": true,
+      "transport": "udp (BACnet/IP)"
+    },
+    {
+      "address_examples": [
+        "1.3.6.1.2.1.1.3.0",
+        "sysUpTime.0",
+        "ifInOctets.2",
+        "ifHCInOctets.1",
+        "next:ifDescr",
+        "1.3.6.1.4.1.2021.10.1.3.1",
+        "trap.last_oid",
+        "trap.count"
+      ],
+      "arrays": false,
+      "dtypes": [
+        "bool",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "int64",
+        "uint64",
+        "float32",
+        "float64",
+        "string",
+        "int8",
+        "uint8"
+      ],
+      "name": "snmp",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": true,
+        "description": "Unknown keys are ignored by the driver; a null value means the default. Secrets are never parameters: name the environment variable that holds them. See docs/drivers/snmp/index.md.",
+        "properties": {
+          "auth_password_env": {
+            "description": "v3: the name of the environment variable that holds the authentication password",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "auth_protocol": {
+            "default": "sha",
+            "description": "v3 authentication protocol",
+            "enum": [
+              "md5",
+              "sha",
+              "sha224",
+              "sha256",
+              "sha384",
+              "sha512"
+            ],
+            "type": "string"
+          },
+          "browse_root": {
+            "description": "where a browse starts, an OID or a name (null: mib-2, 1.3.6.1.2.1)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bulk_repetitions": {
+            "default": 10,
+            "description": "GETBULK max-repetitions of a walk",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "community_env": {
+            "description": "v1, v2c: the name of the environment variable that holds the community (null: public)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "context": {
+            "description": "v3 context name (null: the default context)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key_extension": {
+            "default": "reeder",
+            "description": "v3: key extension for AES-192 and AES-256 with a short authentication key",
+            "enum": [
+              "reeder",
+              "blumenthal"
+            ],
+            "type": "string"
+          },
+          "max_per_request": {
+            "default": 10,
+            "description": "objects in one GET (fewer from then on when the agent says tooBig)",
+            "maximum": 60,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_walk": {
+            "default": 20000,
+            "description": "the most objects one browse reads from the agent",
+            "maximum": 1000000,
+            "minimum": 100,
+            "type": "integer"
+          },
+          "priv_password_env": {
+            "description": "v3: the name of the environment variable that holds the privacy password",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "priv_protocol": {
+            "default": "aes",
+            "description": "v3 privacy protocol (aes is AES-128)",
+            "enum": [
+              "des",
+              "aes",
+              "aes192",
+              "aes256"
+            ],
+            "type": "string"
+          },
+          "security_level": {
+            "default": "authPriv",
+            "description": "v3 security level",
+            "enum": [
+              "noAuthNoPriv",
+              "authNoPriv",
+              "authPriv"
+            ],
+            "type": "string"
+          },
+          "trap_bind": {
+            "description": "address the listener binds (null or auto: the local address used to reach the agent; 0.0.0.0: every interface)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trap_community_env": {
+            "description": "the name of the environment variable that holds the community the agent's notifications carry (null: community_env, else public)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trap_port": {
+            "default": 1162,
+            "description": "UDP port of the notification listener (1162 needs no privilege; 162 does, see the driver page); 0 = the system chooses, one listener for this device",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "traps": {
+            "default": false,
+            "description": "receive SNMPv1 traps, v2c traps and informs from this agent on the push path (the tags stay polled; a notification brings a value sooner). Version 1 and 2c only. Opens a UDP listener, shared by the devices that name the same address and port",
+            "type": "boolean"
+          },
+          "use_bulk": {
+            "default": true,
+            "description": "walk (browse) with GETBULK on v2c and v3; false: GETNEXT",
+            "type": "boolean"
+          },
+          "username_env": {
+            "description": "v3: the name of the environment variable that holds the user name",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "default": "2c",
+            "description": "SNMP version",
+            "enum": [
+              "1",
+              "2c",
+              "3"
+            ],
+            "type": [
+              "string",
+              "integer"
+            ]
+          }
+        },
+        "title": "snmp params",
+        "type": "object"
+      },
+      "supports_browse": true,
+      "supports_identity": true,
+      "transport": "udp (SNMP v1, v2c, v3)"
+    },
+    {
+      "address_examples": [
+        "MAIN.nCounter",
+        "GVL.rTemperature",
+        "MAIN.stPump.rSpeed",
+        "MAIN.aLevels[2]",
+        "MAIN.wStatus.3",
+        "0x4020:100",
+        "M:100.2",
+        "%MW50"
+      ],
+      "arrays": true,
+      "dtypes": [
+        "bool",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "int64",
+        "uint64",
+        "float32",
+        "float64",
+        "string",
+        "int8",
+        "uint8",
+        "date"
+      ],
+      "name": "ads",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": true,
+        "description": "Unknown keys are ignored by the driver; a null value means the default. ADS has no password: the PLC needs a route for this client's AMS NetId. See docs/drivers/ads/index.md.",
+        "properties": {
+          "ams_net_id": {
+            "description": "the PLC's AMS NetId, six numbers such as 192.168.1.10.1.1 (null: the host's IPv4 address and .1.1)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ams_port": {
+            "default": 851,
+            "description": "the PLC runtime's AMS port (TwinCAT 3: 851, 852 ...; TwinCAT 2: 801)",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "keepalive_s": {
+            "default": 10,
+            "description": "subscribe: seconds between checks that the PLC answers and has not restarted (0: never)",
+            "maximum": 86400,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_array": {
+            "default": 1000,
+            "description": "the most elements of an array that a browse lists",
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_gap": {
+            "default": 16,
+            "description": "variables of one index group this many bytes apart or less share a Read",
+            "maximum": 1024,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_read_bytes": {
+            "default": 4096,
+            "description": "the most bytes one Read asks for",
+            "maximum": 65536,
+            "minimum": 16,
+            "type": "integer"
+          },
+          "max_upload_bytes": {
+            "default": 16777216,
+            "description": "the most bytes of symbol or data type table read from the PLC",
+            "maximum": 268435456,
+            "minimum": 65536,
+            "type": "integer"
+          },
+          "notify_check_s": {
+            "default": 60,
+            "description": "subscribe: seconds between reads that compare the notified values with the last notification; a difference is reported and the notifications are added again (0: never)",
+            "maximum": 86400,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "notify_cycle_ms": {
+            "default": 100,
+            "description": "subscribe: the shortest time between two notifications of one variable, in milliseconds",
+            "maximum": 3600000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "notify_max_bytes": {
+            "default": 4096,
+            "description": "subscribe: the most bytes one notification covers; a larger tag stays polled",
+            "maximum": 65536,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "notify_max_delay_ms": {
+            "default": 0,
+            "description": "subscribe: the longest time the PLC may hold a change back to batch it, in milliseconds (0: send at once)",
+            "maximum": 3600000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "source_net_id": {
+            "description": "this client's AMS NetId, as the PLC's route table has it (null: the local IPv4 address and .1.1)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_port": {
+            "default": 32905,
+            "description": "this client's AMS port",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "symbol_check_s": {
+            "default": 30,
+            "description": "seconds between checks of the PLC's symbol table version (0: never; the table is also read again after a stale-address error)",
+            "maximum": 86400,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "update_mode": {
+            "default": "poll",
+            "enum": [
+              "poll",
+              "subscribe"
+            ],
+            "description": "poll: the scan group reads the tags; subscribe: the PLC sends device notifications on change (opentag only adds and deletes notifications, it never writes to the PLC)",
+            "type": "string"
+          }
+        },
+        "title": "ads params",
+        "type": "object"
+      },
+      "supports_browse": true,
+      "supports_identity": true,
+      "transport": "tcp (Beckhoff ADS / AMS, port 48898)"
+    },
+    {
+      "address_examples": [
+        "47.1001",
+        "47.1001.M_ME_NC_1",
+        "1001.SP",
+        "47.1001.NT",
+        "47.1001.TIME"
+      ],
+      "arrays": false,
+      "dtypes": [
+        "bool",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "int64",
+        "uint64",
+        "float32",
+        "float64",
+        "string",
+        "int8",
+        "uint8",
+        "date"
+      ],
+      "name": "iec104",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": true,
+        "description": "Unknown keys are ignored by the driver; a null value means the default. The timers and windows are those of IEC 60870-5-104 (k, w, t0 to t3). Read only: the client only interrogates. See docs/drivers/iec104/index.md.",
+        "properties": {
+          "common_addresses": {
+            "default": [
+              1
+            ],
+            "description": "the stations (common addresses) that are interrogated; the common addresses the tags name are added, and an address without one means the first of this list",
+            "items": {
+              "maximum": 65534,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "counter_interval_s": {
+            "default": 0,
+            "description": "seconds between counter interrogations (0: only at connect); sent only when a tag reads integrated totals, always FRZ 0 (read, never freeze or reset)",
+            "maximum": 2592000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gi_interval_s": {
+            "default": 3600,
+            "description": "seconds between general interrogations (0: only at connect and after an end of initialisation)",
+            "maximum": 2592000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gi_timeout_s": {
+            "default": 30,
+            "description": "an interrogation must be confirmed and terminated within this many seconds",
+            "maximum": 3600,
+            "minimum": 0.05,
+            "type": "number"
+          },
+          "k": {
+            "default": 12,
+            "description": "k: most I frames sent and not yet acknowledged",
+            "maximum": 32767,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "originator_address": {
+            "default": 0,
+            "description": "originator address sent in every request",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "t0_s": {
+            "default": 30,
+            "description": "t0: seconds to establish the TCP connection",
+            "maximum": 255,
+            "minimum": 0.05,
+            "type": "number"
+          },
+          "t1_s": {
+            "default": 15,
+            "description": "t1: seconds to wait for an acknowledgement (I frame, STARTDT, TESTFR); the connection is closed after it",
+            "maximum": 255,
+            "minimum": 0.05,
+            "type": "number"
+          },
+          "t2_s": {
+            "default": 10,
+            "description": "t2: seconds before received I frames are acknowledged with an S frame (smaller than t1)",
+            "maximum": 255,
+            "minimum": 0.05,
+            "type": "number"
+          },
+          "t3_s": {
+            "default": 20,
+            "description": "t3: idle seconds before a TESTFR is sent",
+            "maximum": 172800,
+            "minimum": 0.05,
+            "type": "number"
+          },
+          "time_zone": {
+            "default": "UTC",
+            "description": "the IANA zone the station's CP24/CP56 time tags are in (UTC, or Europe/Berlin for a station on local time)",
+            "type": "string"
+          },
+          "use_device_time": {
+            "default": true,
+            "description": "use the station's valid time tag as the value's time (false: the arrival time)",
+            "type": "boolean"
+          },
+          "w": {
+            "default": 8,
+            "description": "w: acknowledge after this many received I frames (at most k)",
+            "maximum": 32767,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "title": "iec104 params",
+        "type": "object"
+      },
+      "supports_browse": true,
+      "supports_identity": true,
+      "transport": "tcp (IEC 60870-5-104, port 2404)"
+    },
+    {
+      "address_examples": [
+        "asm:100",
+        "asm:100+2",
+        "asm:100+12.3",
+        "attr:0x01/1/7:short",
+        "attr:0x0F/7/2",
+        "all:0x01/1+14:short"
+      ],
+      "arrays": false,
+      "dtypes": [
+        "bool",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "int64",
+        "uint64",
+        "float32",
+        "float64",
+        "string",
+        "int8",
+        "uint8"
+      ],
+      "name": "enip",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": true,
+        "description": "Unknown keys are ignored by the driver; a null value means the default. EtherNet/IP explicit messaging has no password: access control is the device's. See docs/drivers/enip/index.md.",
+        "properties": {
+          "max_reply_bytes": {
+            "default": 4096,
+            "description": "the most data bytes one reply may hold: a tag that reaches past it is refused when it is planned, a longer frame is not read",
+            "maximum": 65000,
+            "minimum": 16,
+            "type": "integer"
+          }
+        },
+        "title": "enip params",
+        "type": "object"
+      },
+      "supports_browse": false,
+      "supports_identity": true,
+      "transport": "tcp (EtherNet/IP CIP explicit messaging, port 44818)"
+    }
+  ]
+}

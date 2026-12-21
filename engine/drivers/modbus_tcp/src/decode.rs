@@ -3,8 +3,8 @@
 
 use indexmap::IndexMap;
 
-use opencap_core::dtypes::bcd_decode;
-use opencap_core::value::Value;
+use opentag_core::dtypes::bcd_decode;
+use opentag_core::value::Value;
 
 use super::address::{regs_per_dtype, ModbusAddress};
 use super::params::ModbusParams;

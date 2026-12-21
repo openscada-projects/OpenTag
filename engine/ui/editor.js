@@ -1,11 +1,11 @@
-// The script editor document (D-200): Monaco with the script API's typing (schema/opencap-script.d.ts), in an iframe of the
+// The script editor document (D-200): Monaco with the script API's typing (schema/opentag-script.d.ts), in an iframe of the
 // pages that edit scripts. It owns no strings and no data: the page around it opens a source, gets the changes, the saves
 // and the problems back, over postMessage (same origin only). Step 1: highlighting, diagnostics, format on save.
 (function () {
   "use strict";
   var m = window.monaco, ts = m.typescript;
   var ORIGIN = location.origin;
-  var MODULE = "opencap-script";
+  var MODULE = "opentag-script";
   var FILE = "file:///stream.js";
 
   // same-origin file workers: no blob: worker is needed, so the CSP of this document has no blob: source
@@ -99,5 +99,5 @@
     }
   });
 
-  fetch("editor/opencap-script.d.ts").then(function (r) { return r.text(); }).then(start);
+  fetch("editor/opentag-script.d.ts").then(function (r) { return r.text(); }).then(start);
 })();

@@ -3,14 +3,14 @@
 //!
 //! ```bash
 //! drivers/dnp3/tests/opendnp3_peer/build.sh /tmp/dnp3-peer-build
-//! OPENCAP_DNP3_PEER=/tmp/dnp3-peer-build/dnp3-peer cargo test -p opencap-driver-dnp3 --test opendnp3_peer -- --ignored
+//! OPENTAG_DNP3_PEER=/tmp/dnp3-peer-build/dnp3-peer cargo test -p opentag-driver-dnp3 --test opendnp3_peer -- --ignored
 //! ```
 //!
 //! CI runs it in the job "dnp3 against opendnp3". The tests are `#[ignore]`d for a plain `cargo test`, which has no
 //! C++ toolchain to rely on; asked for without the peer they fail, they never pass by doing nothing.
 //!
 //! Between the two sits a relay that decodes what the master sends, so "only READ, CONFIRM and ENABLE_UNSOLICITED"
-//! is checked on the wire as well as by the outstation's own handlers. With `OPENCAP_DNP3_CAPTURE=<file>` the relay
+//! is checked on the wire as well as by the outstation's own handlers. With `OPENTAG_DNP3_CAPTURE=<file>` the relay
 //! appends every response fragment of the outstation as hex (the source of `tests/conformance/dnp3/decode`).
 
 use std::collections::HashMap;
@@ -24,12 +24,12 @@ use serde_json::{json, Value as Json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{BlockRef, BrowseRequest, Driver};
-use opencap_core::value::{now_utc, Quality, TagValue, Value};
-use opencap_dnp3::link::Decoder;
-use opencap_dnp3::transport::Reassembler;
-use opencap_driver_dnp3::DnpDriver;
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{BlockRef, BrowseRequest, Driver};
+use opentag_core::value::{now_utc, Quality, TagValue, Value};
+use opentag_dnp3::link::Decoder;
+use opentag_dnp3::transport::Reassembler;
+use opentag_driver_dnp3::DnpDriver;
 
 const T0: i64 = 1_767_323_045_678;
 
@@ -68,8 +68,8 @@ impl Peer {
     /// nothing within `READY_TIMEOUT` is killed and started again on a new port. Its stderr is kept and
     /// reported if every attempt fails.
     fn start(events: u16, fragment: u32) -> Self {
-        let binary = std::env::var("OPENCAP_DNP3_PEER")
-            .expect("set OPENCAP_DNP3_PEER to the binary built by tests/opendnp3_peer/build.sh");
+        let binary = std::env::var("OPENTAG_DNP3_PEER")
+            .expect("set OPENTAG_DNP3_PEER to the binary built by tests/opendnp3_peer/build.sh");
         Self::start_binary(&binary, events, fragment)
     }
 
@@ -203,7 +203,7 @@ async fn pump(
                     if from_master {
                         w.master.push(apdu[1]);
                     } else {
-                        if let Ok(path) = std::env::var("OPENCAP_DNP3_CAPTURE") {
+                        if let Ok(path) = std::env::var("OPENTAG_DNP3_CAPTURE") {
                             let hex: String = apdu.iter().map(|b| format!("{b:02X}")).collect();
                             let file = std::fs::OpenOptions::new().append(true).create(true).open(path);
                             writeln!(file.unwrap(), "{hex}").unwrap();
@@ -333,7 +333,7 @@ fn load(peer: &mut Peer) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the opendnp3 peer (tests/opendnp3_peer/build.sh) in OPENCAP_DNP3_PEER"]
+#[ignore = "needs the opendnp3 peer (tests/opendnp3_peer/build.sh) in OPENTAG_DNP3_PEER"]
 async fn opendnp3_static_values_flags_and_every_variation() {
     let mut peer = Peer::start(50, 2048);
     load(&mut peer);
@@ -386,7 +386,7 @@ async fn opendnp3_static_values_flags_and_every_variation() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the opendnp3 peer (tests/opendnp3_peer/build.sh) in OPENCAP_DNP3_PEER"]
+#[ignore = "needs the opendnp3 peer (tests/opendnp3_peer/build.sh) in OPENTAG_DNP3_PEER"]
 async fn opendnp3_events_times_and_confirms() {
     let mut peer = Peer::start(50, 2048);
     load(&mut peer);
@@ -455,7 +455,7 @@ async fn opendnp3_events_times_and_confirms() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the opendnp3 peer (tests/opendnp3_peer/build.sh) in OPENCAP_DNP3_PEER"]
+#[ignore = "needs the opendnp3 peer (tests/opendnp3_peer/build.sh) in OPENTAG_DNP3_PEER"]
 async fn opendnp3_multi_fragment_responses_overflow_and_link_keep_alive() {
     // a small fragment size forces many confirmed fragments; a small buffer overflows
     let mut peer = Peer::start(5, 249);
@@ -489,7 +489,7 @@ async fn opendnp3_multi_fragment_responses_overflow_and_link_keep_alive() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the opendnp3 peer (tests/opendnp3_peer/build.sh) in OPENCAP_DNP3_PEER"]
+#[ignore = "needs the opendnp3 peer (tests/opendnp3_peer/build.sh) in OPENTAG_DNP3_PEER"]
 async fn opendnp3_unsolicited_reports_when_asked_for() {
     let mut peer = Peer::start(50, 2048);
     load(&mut peer);
@@ -506,7 +506,7 @@ async fn opendnp3_unsolicited_reports_when_asked_for() {
     peer.apply(&format!("bi 0 0 1 {}", T0 + 200_000));
     wait_for("an unsolicited report", || reports() > before).await;
     // read without the driver polling for it: the value was pushed
-    let v = station.lock().unwrap().read(&opencap_driver_dnp3::parse_point("BI:0").unwrap(), DType::Bool);
+    let v = station.lock().unwrap().read(&opentag_driver_dnp3::parse_point("BI:0").unwrap(), DType::Bool);
     assert_eq!((v.value, v.source_ts), (Some(Value::Bool(false)), Some(t(T0 + 200_000))));
     // confirmed in time: opendnp3 does not send it again
     let count = reports();
@@ -520,17 +520,17 @@ async fn subscribed(
     port: u16,
     params: Json,
     list: &[(&str, DType)],
-) -> (DnpDriver, Arc<opencap_core::push::PushQueue>) {
+) -> (DnpDriver, Arc<opentag_core::push::PushQueue>) {
     let mut params = params;
     params.as_object_mut().unwrap().insert("update_mode".into(), json!("subscribe"));
     let mut d = driver(port, params);
     d.connect().await.unwrap();
     let block = plan(&d, &tags(list));
     assert!(block.subscribed());
-    let request = opencap_core::driver::SubscribeRequest {
-        groups: vec![opencap_core::driver::SubscribeGroup { rate_ms: 60_000, blocks: vec![block] }],
+    let request = opentag_core::driver::SubscribeRequest {
+        groups: vec![opentag_core::driver::SubscribeGroup { rate_ms: 60_000, blocks: vec![block] }],
     };
-    let queue = opencap_core::push::PushQueue::new(1024);
+    let queue = opentag_core::push::PushQueue::new(1024);
     let outcome = d.subscribe(&request, queue.open()).await.unwrap();
     assert!(outcome.refused.is_empty(), "{outcome:?}");
     (d, queue)
@@ -539,10 +539,10 @@ async fn subscribed(
 /// Call `service` as the worker would until `done` accepts what the queue delivered.
 async fn serve_until(
     d: &mut DnpDriver,
-    queue: &opencap_core::push::PushQueue,
+    queue: &opentag_core::push::PushQueue,
     what: &str,
-    mut done: impl FnMut(&[opencap_core::push::PushUpdate]) -> bool,
-) -> Vec<opencap_core::push::PushUpdate> {
+    mut done: impl FnMut(&[opentag_core::push::PushUpdate]) -> bool,
+) -> Vec<opentag_core::push::PushUpdate> {
     let mut got = Vec::new();
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -560,7 +560,7 @@ async fn serve_until(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the opendnp3 peer (tests/opendnp3_peer/build.sh) in OPENCAP_DNP3_PEER"]
+#[ignore = "needs the opendnp3 peer (tests/opendnp3_peer/build.sh) in OPENTAG_DNP3_PEER"]
 async fn opendnp3_events_between_scans_are_delivered_in_order_with_their_times() {
     let mut peer = Peer::start(50, 2048);
     load(&mut peer);
@@ -602,7 +602,7 @@ async fn opendnp3_events_between_scans_are_delivered_in_order_with_their_times()
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the opendnp3 peer (tests/opendnp3_peer/build.sh) in OPENCAP_DNP3_PEER"]
+#[ignore = "needs the opendnp3 peer (tests/opendnp3_peer/build.sh) in OPENTAG_DNP3_PEER"]
 async fn opendnp3_unsolicited_events_reach_the_sink_without_a_request_of_ours() {
     let mut peer = Peer::start(50, 2048);
     load(&mut peer);
@@ -642,7 +642,7 @@ async fn opendnp3_unsolicited_events_reach_the_sink_without_a_request_of_ours() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the opendnp3 peer (tests/opendnp3_peer/build.sh) in OPENCAP_DNP3_PEER"]
+#[ignore = "needs the opendnp3 peer (tests/opendnp3_peer/build.sh) in OPENTAG_DNP3_PEER"]
 async fn opendnp3_event_buffer_overflow_leads_to_an_integrity_poll() {
     let mut peer = Peer::start(5, 2048);
     load(&mut peer);
@@ -682,7 +682,7 @@ async fn opendnp3_event_buffer_overflow_leads_to_an_integrity_poll() {
 #[test]
 fn a_peer_that_dies_before_ready_is_started_again() {
     use std::os::unix::fs::PermissionsExt;
-    let dir = std::env::temp_dir().join(format!("opencap-dnp3-peer-retry-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("opentag-dnp3-peer-retry-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let script = dir.join("peer.sh");

@@ -6,8 +6,8 @@
 
 use std::collections::HashMap;
 
-use opencap_core::config::streams::{QualityFilter, SelectSpec};
-use opencap_core::config::{Channel, DType, Device};
+use opentag_core::config::streams::{QualityFilter, SelectSpec};
+use opentag_core::config::{Channel, DType, Device};
 
 use crate::pattern::Pattern;
 
@@ -212,7 +212,7 @@ impl SelectionIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use opencap_core::config::streams::SelectSpec;
+    use opentag_core::config::streams::SelectSpec;
 
     fn catalog() -> Catalog {
         let mut c = Catalog::new();

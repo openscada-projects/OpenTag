@@ -1,6 +1,6 @@
 ---
 name: Field report (a driver against a real device)
-about: The report of `opencap-engine field-check` on real equipment, passed or failed
+about: The report of `opentag-engine field-check` on real equipment, passed or failed
 labels: ''
 ---
 
@@ -21,7 +21,7 @@ How to run the check and read the report: docs/commissioning/field-check.md
 <!-- directly on Ethernet, through a gateway or a serial converter (which kind), over a routed or a slow link -->
 
 ### Report
-<!-- paste the Markdown file written by: opencap-engine field-check "<channel>/<device>" --expect FILE --cycles N --report OUT.md -->
+<!-- paste the Markdown file written by: opentag-engine field-check "<channel>/<device>" --expect FILE --cycles N --report OUT.md -->
 
 ### Where the expected values came from
 <!-- the PLC's display, the vendor's programming software, a panel meter, another SCADA ... -->

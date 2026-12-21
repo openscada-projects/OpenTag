@@ -145,13 +145,13 @@ accepted for tests. The device's `timeout_ms` is not used by the link: t1 is.
   closes the connection.
 - A station that refuses every common address blocks the device (a configuration error). One that refuses a common address
   makes that station's tags `bad_config`.
-- `opencap-engine identity` (and **Test connection**) returns the common addresses, the number of objects known, and counters:
+- `opentag-engine identity` (and **Test connection**) returns the common addresses, the number of objects known, and counters:
   `asdus`, `spontaneous`, `periodic`, `interrogations`, `counter_interrogations`, `initialisations`, `unknown_types`,
   `undecodable`, `device_time_rejected`.
 
 ## Browsing and generating tags
 
-**Browse tags** (and **Auto-generate tags**), or `opencap-engine browse RTU/Feeder1`, list what the station reported in its
+**Browse tags** (and **Auto-generate tags**), or `opentag-engine browse RTU/Feeder1`, list what the station reported in its
 general interrogation: a folder per common address, an entry per information object with its type, current value and
 quality in the description. A tag generated from it has the address `CA.IOA` and a dtype that follows the family (`bool`,
 `uint16` for a double point, `int16`, `uint32`, `float32`, `int16`, `int32`). Browsing asks for a counter interrogation too,

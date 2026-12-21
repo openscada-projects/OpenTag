@@ -17,7 +17,7 @@ hour. Read all of it once before you start.
 
 You need:
 
-- the OpenTag node build that says `plc writes: built in` in `opencap-engine info` (any release build does);
+- the OpenTag node build that says `plc writes: built in` in `opentag-engine info` (any release build does);
 - the ILC 151 reachable at `192.168.11.1`, Modbus TCP port 502, unit 1, from the node;
 - **a spare holding register**: one that no program on the PLC reads, no output, no setpoint and no interlock uses,
   that accepts Modbus writes, and that you can also see on the PLC side (PC WORX online, or another Modbus client such
@@ -37,8 +37,8 @@ In the node's configuration directory (`node.yaml`, `project.json`; a project v2
 # node.yaml: tokens as usual, and writes switched OFF (this is also the default)
 api:
   tokens:
-    - {name: olga, role: operator, token_env: OPENCAP_TOKEN_OLGA}
-    - {name: ada,  role: admin,    token_env: OPENCAP_TOKEN_ADA}
+    - {name: olga, role: operator, token_env: OPENTAG_TOKEN_OLGA}
+    - {name: ada,  role: admin,    token_env: OPENTAG_TOKEN_ADA}
   audit_log: data/audit.jsonl
 writes:
   enabled: false
@@ -52,7 +52,7 @@ writes:
 ```
 
 Replace `4XXXXX` with the spare register in OpenTag's notation (holding register 40121 is `400121`). Run
-`opencap-engine check --config <dir>` and then start the node.
+`opentag-engine check --config <dir>` and then start the node.
 
 **Expect:** `GET /api/v1/devices/Phoenix%2FILC151/values` shows `SPARE` with good quality and the value you wrote down.
 If the value is off by one register (it shows the neighbour's value), the PLC numbers from 0 or 1 differently from the
@@ -80,7 +80,7 @@ writes:
                     "min": 0, "max": 100, "max_step": 10, "confirm": "single", "read_back": true}}]
 ```
 
-(`"writes"` goes in the device object, next to `"host"`; the grant is inside the tag.) Run `opencap-engine check`, then
+(`"writes"` goes in the device object, next to `"host"`; the grant is inside the tag.) Run `opentag-engine check`, then
 restart the node. In a shell:
 
 ```bash
@@ -134,11 +134,11 @@ Write the original value back with the same two calls, so the register ends as i
 
 ## 4. Finish
 
-1. `opencap-engine audit-verify --config <dir>`: every line chained. The log has a `write.request`, `write.sending` and
+1. `opentag-engine audit-verify --config <dir>`: every line chained. The log has a `write.request`, `write.sending` and
    `write.done` line for each write, with who made it.
 2. Switch writes off again unless you mean to keep them: `writes.enabled: false` in `node.yaml` (or remove the tag's
    `write` block) and reload or restart.
-3. Send back: the node version (`opencap-engine info`), the `/api/v1/writes/status` output, the audit file, the capture if you
+3. Send back: the node version (`opentag-engine info`), the `/api/v1/writes/status` output, the audit file, the capture if you
    took one, and what you saw against each "Expect". Anything different from the expected result is the finding.
 
 ## Abort list: stop and pull the kill switch when
@@ -153,21 +153,21 @@ Write the original value back with the same two calls, so the register ends as i
 
 **How to stop:** `POST /api/v1/writes/off` (any operator or admin); if the API does not answer, create the file
 `writes.disabled` next to `node.yaml` on the node (`touch <dir>/writes.disabled`; it is checked on every request, no restart
-needed); if that is not possible, stop the node (`opencap-engine` process) or pull the Ethernet cable. Do not retry a write
+needed); if that is not possible, stop the node (`opentag-engine` process) or pull the Ethernet cable. Do not retry a write
 that ended `unknown`: first look at the PLC.
 
 ## What the simulators already showed
 
 The rest of this page is the record of the simulator runs (not a real PLC): the same flows run on every change in
-`engine/crates/opencap-engine/tests/` (`writes_e2e.rs`, `writes_modbus_e2e.rs`, `writes_logix_e2e.rs`).
+`engine/crates/opentag-engine/tests/` (`writes_e2e.rs`, `writes_modbus_e2e.rs`, `writes_logix_e2e.rs`).
 
 ### Simulator run: REST on simulator devices
 
-Run on 2026-12-01 against a real `opencap-engine run` (debug build, `--features writes`) on a copy of
+Run on 2026-12-01 against a real `opentag-engine run` (debug build, `--features writes`) on a copy of
 `quickstart/config-sim` turned into a project v2 (`project.json` + `node.yaml`): simulator devices, an admin `ada`,
 operators `olga` and `omar`, a viewer `vera`, `api.audit_log`, `writes: {enabled: true, interfaces: [rest]}`, grants on
 `Tank1/Setpoint_pct` (`single`) and `Pump1/RunHours` (`two_person`), driven with `curl`. The same flow runs on every PR
-as `engine/crates/opencap-engine/tests/writes_e2e.rs`. Simulators only: nothing here reached a PLC.
+as `engine/crates/opentag-engine/tests/writes_e2e.rs`. Simulators only: nothing here reached a PLC.
 
 | Check | Seen |
 |---|---|
@@ -183,18 +183,18 @@ as `engine/crates/opencap-engine/tests/writes_e2e.rs`. Simulators only: nothing 
 | `POST /api/v1/writes/off` by an operator | `writes.disabled` created, pending requests cancelled, next request 403 `write.killswitch` |
 | restart, then `POST /api/v1/reload` | still 403 `write.killswitch`; no route turns writes on (404/405) |
 | delete `writes.disabled` on the node | writes work again |
-| `opencap-engine audit-verify` | 15 lines, 15 chained; `write.request`, `write.sending`, `write.done`, `write.refused`, `write.killswitch` with who and role |
+| `opentag-engine audit-verify` | 15 lines, 15 chained; `write.request`, `write.sending`, `write.done`, `write.refused`, `write.killswitch` with who and role |
 | engine log | one `error` line (the kill switch), none otherwise |
 
-Not covered here (later steps): Modbus TCP and Logix on the wire through the counting proxy, the web UI, `opencap writes`
+Not covered here (later steps): Modbus TCP and Logix on the wire through the counting proxy, the web UI, `opentag writes`
 on the command line, a failover. **Nothing is validated on a real PLC**: commissioning there is on site, by the owner.
 
 ### Simulator run: Modbus TCP on the wire
 
-Run on 2026-12-01 against a real `opencap-engine run` (`--features writes`) polling a Modbus slave **through a counting TCP
-proxy** (`cargo run -p opencap-testkit --example modbus_slave` starts both and prints the function codes it saw; a
+Run on 2026-12-01 against a real `opentag-engine run` (`--features writes`) polling a Modbus slave **through a counting TCP
+proxy** (`cargo run -p opentag-testkit --example modbus_slave` starts both and prints the function codes it saw; a
 `modbus_tcp` device points at the proxy). The same checks run on every PR in
-`engine/crates/opencap-engine/tests/writes_modbus_e2e.rs` and `engine/drivers/modbus_tcp/tests/modbus_write.rs`.
+`engine/crates/opentag-engine/tests/writes_modbus_e2e.rs` and `engine/drivers/modbus_tcp/tests/modbus_write.rs`.
 
 | Check | Seen |
 |---|---|
@@ -209,15 +209,15 @@ proxy** (`cargo run -p opencap-testkit --example modbus_slave` starts both and p
 | a slave that answers a write with an exception | 502 `write.device_rejected`, the slave keeps its value, one frame |
 | a slave that stores a write and never answers | one frame, no retry; the read-back shows the value, so the outcome is `written` ("unknown, confirmed by the read-back") |
 | a slave that neither stores nor answers | one frame, no retry; outcome `unknown`, not `failed` |
-| `opencap-engine audit-verify` | 11 lines, 11 chained |
+| `opentag-engine audit-verify` | 11 lines, 11 chained |
 
 Not covered: a real PLC (nothing is validated on one; on-site commissioning is the owner's), Logix (step 6), the web UI.
 
 ### Simulator run: Logix on the wire
 
-Run on 2026-12-01 against a real `opencap-engine run` (`--features writes`) polling a small ControlLogix simulator **through a
-counting proxy** (`cargo run -p opencap-testkit --example logix_sim` starts both and prints the CIP services it saw; an `ab_logix`
-device points at the proxy). The same checks run on every PR in `engine/crates/opencap-engine/tests/writes_logix_e2e.rs` and
+Run on 2026-12-01 against a real `opentag-engine run` (`--features writes`) polling a small ControlLogix simulator **through a
+counting proxy** (`cargo run -p opentag-testkit --example logix_sim` starts both and prints the CIP services it saw; an `ab_logix`
+device points at the proxy). The same checks run on every PR in `engine/crates/opentag-engine/tests/writes_logix_e2e.rs` and
 `engine/drivers/ab_logix/tests/logix_write.rs`. The device identity is pinned to the controller's own (`1756-L83E/B`, `32.11`).
 
 | Check | Seen |
@@ -234,16 +234,16 @@ device points at the proxy). The same checks run on every PR in `engine/crates/o
 | a CIP error status (permission denied) | 502 `write.device_rejected`, the controller keeps its value, one frame |
 | a controller that stores a write and never answers | one frame, no retry; the read-back shows the value, so the outcome is `written` ("unknown, confirmed by the read-back") |
 | a controller that neither stores nor answers | one frame, no retry; outcome `unknown`, not `failed` |
-| `opencap-engine audit-verify` | 11 lines, 11 chained |
+| `opentag-engine audit-verify` | 11 lines, 11 chained |
 
 Not covered: a real controller (nothing is validated on one; on-site commissioning is the owner's), Micro800, the web UI.
 
 ### Simulator run: Modbus RTU on the wire
 
-Run on 2026-12-16 (phase 3, D-590 and D-591) against a real `opencap-engine run` polling a Modbus RTU slave (RTU frames on a TCP socket,
+Run on 2026-12-16 (phase 3, D-590 and D-591) against a real `opentag-engine run` polling a Modbus RTU slave (RTU frames on a TCP socket,
 as a serial gateway in transparent mode carries them) **through a counting proxy that parses the RTU frames**; the slave and the proxy are
-in `opencap-testkit` (`ModbusSlave::start_rtu`, `CountingProxy::start_rtu`). The same checks run on every PR in
-`engine/crates/opencap-engine/tests/writes_rtu_e2e.rs` and `engine/drivers/modbus_rtu/tests/rtu_write.rs`. The device pins its identity
+in `opentag-testkit` (`ModbusSlave::start_rtu`, `CountingProxy::start_rtu`). The same checks run on every PR in
+`engine/crates/opentag-engine/tests/writes_rtu_e2e.rs` and `engine/drivers/modbus_rtu/tests/rtu_write.rs`. The device pins its identity
 to what the slave reports through FC43/14. **This is not a serial port and not a real device.** This page's procedure (section 0 to 4) is for
 Modbus TCP; for an RTU device the same steps apply with the RTU device in place of `Phoenix/ILC151`, `unit_id` set to the device's own
 number (1 to 247) and a serial capture instead of Wireshark on port 502, and nobody has run it.
@@ -262,15 +262,15 @@ number (1 to 247) and a serial capture instead of Wireshark on port 502, and nob
 | a slave that answers "done" and keeps the old value | one frame; the read-back differs: state `read_back_mismatch` |
 | two units on one line, written in turn | each frame carries its own unit id; one unit's unanswered write closes the line for both |
 | two-person write, kill switch then a restart | the requester cannot approve; nothing goes out after the kill switch, also after a restart |
-| `opencap-engine audit-verify` | every line chained; the done lines list `failed`, `written`, `unknown`, `read_back_mismatch` in order |
+| `opentag-engine audit-verify` | every line chained; the done lines list `failed`, `written`, `unknown`, `read_back_mismatch` in order |
 
 Not covered: a real device or serial port (nothing is validated on one; on-site commissioning is the owner's), `transport: serial`, a gateway.
 
 ### Simulator run: MELSEC MC on the wire
 
-Run on 2026-12-16 (phase 3, D-590 and D-592) against a real `opencap-engine run` polling a simulated MELSEC PLC (MC protocol, 3E binary frame, over TCP) **through a counting
-proxy that parses the 3E frames and records each request's command and subcommand**; the PLC and the proxy are in `opencap-testkit` (`McSim`, `CountingProxy::start_mc`). The
-same checks run on every PR in `engine/crates/opencap-engine/tests/writes_melsec_e2e.rs` and `engine/drivers/melsec_mc/tests/mc_write.rs`. The device pins its identity to the
+Run on 2026-12-16 (phase 3, D-590 and D-592) against a real `opentag-engine run` polling a simulated MELSEC PLC (MC protocol, 3E binary frame, over TCP) **through a counting
+proxy that parses the 3E frames and records each request's command and subcommand**; the PLC and the proxy are in `opentag-testkit` (`McSim`, `CountingProxy::start_mc`). The
+same checks run on every PR in `engine/crates/opentag-engine/tests/writes_melsec_e2e.rs` and `engine/drivers/melsec_mc/tests/mc_write.rs`. The device pins its identity to the
 CPU the PLC reports (`cpu_type`). **This is not a real PLC.** This page's procedure is for Modbus TCP; nobody has run it for a MELSEC PLC.
 
 | Check | Seen |
@@ -285,7 +285,7 @@ CPU the PLC reports (`cpu_type`). **This is not a real PLC.** This page's proced
 | a PLC that neither stores nor answers | one command, no retry; outcome `unknown`, not `failed` |
 | a PLC that answers "done" and keeps the old value | one command; the read-back differs: state `read_back_mismatch` |
 | two-person write, kill switch then a restart | the requester cannot approve; nothing goes out after the kill switch, also after a restart |
-| `opencap-engine audit-verify` | every line chained; the done lines list `failed`, `written`, `unknown`, `read_back_mismatch` in order |
+| `opentag-engine audit-verify` | every line chained; the done lines list `failed`, `written`, `unknown`, `read_back_mismatch` in order |
 
 Not covered: a real PLC (nothing is validated on one; on-site commissioning is the owner's), UDP, a PLC whose Ethernet module refuses writes.
 

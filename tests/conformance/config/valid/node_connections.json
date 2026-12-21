@@ -7,13 +7,13 @@
         "host": "192.0.2.30",
         "port": 8883,
         "tls": true,
-        "username": "opencap",
+        "username": "opentag",
         "password_env": "HISTORIAN_PASSWORD"
       },
       "erp-broker": {
         "type": "mqtt",
         "host": "192.0.2.31",
-        "client_id": "opencap-erp"
+        "client_id": "opentag-erp"
       },
       "erp": {
         "type": "http",
@@ -24,7 +24,7 @@
       },
       "exports": {
         "type": "file",
-        "directory": "/var/lib/opencap/exports"
+        "directory": "/var/lib/opentag/exports"
       }
     },
     "streams": {

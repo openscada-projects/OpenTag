@@ -24,8 +24,8 @@ use opcua::types::{
 };
 use serde_json::json;
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_north_opcua::OpcUaNorth;
+use opentag_core::config::{DType, Device, Tag};
+use opentag_north_opcua::OpcUaNorth;
 
 use common::{connect, nid, rig_with};
 
@@ -385,7 +385,7 @@ async fn two_hundred_paths_into_a_flat_device_of_ten_thousand_tags_are_fast() {
     rig.stop().await;
 }
 
-/// The same with the stack's own walk, for the comparison (`cargo test -p opencap-north-opcua --test translate -- --ignored
+/// The same with the stack's own walk, for the comparison (`cargo test -p opentag-north-opcua --test translate -- --ignored
 /// --nocapture walk_of_the_stack`; add `--release` for the number in the docs).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore]

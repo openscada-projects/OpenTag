@@ -1,7 +1,7 @@
 // Browser test of the web UI with a TwinCAT device (the ads driver), against a live engine.
 //
-//   cargo build -p opencap-engine && cargo build -p opencap-testkit --example ads_sim
-//   node tests/ui/ads.js <opencap-engine> <ads_sim> [screenshot-dir]
+//   cargo build -p opentag-engine && cargo build -p opentag-testkit --example ads_sim
+//   node tests/ui/ads.js <opentag-engine> <ads_sim> [screenshot-dir]
 //
 // It reads values in the project tree, browses the PLC's symbol table (programs, a structure, an array, comments and types),
 // adds the ticked symbols, checks addresses in the address help (a write is refused), and makes a second device with the New

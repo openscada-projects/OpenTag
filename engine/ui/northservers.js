@@ -2,7 +2,7 @@
 // one card each, in the manner of the OPC UA Server page: that it listens (or why it does not), the port, the points it serves,
 // the connections of SCADA clients, the requests answered and refused (a control, command or write that arrives is refused
 // and counted on its own), and the counters of the protocol. This file is a mixin: app.js calls
-// `window.opencapMixins.north(ui)` for the page. `ui` is the little of app.js it needs.
+// `window.opentagMixins.north(ui)` for the page. `ui` is the little of app.js it needs.
 //
 // Read only. The settings of these servers stay in node.yaml (modbus_server, iec104_server, dnp3_server) and apply at the next
 // reload; the OPC UA server has its own page and shows here as a line.
@@ -28,9 +28,9 @@
   function num(v) { return v === undefined || v === null ? "—" : String(v); }
   function count(o, key) { return o && o[key] !== undefined && o[key] !== null ? o[key] : 0; }
 
-  window.opencapMixins = window.opencapMixins || {};
+  window.opentagMixins = window.opentagMixins || {};
 
-  window.opencapMixins.north = function (ui) {
+  window.opentagMixins.north = function (ui) {
     var tr = ui.tr, call = ui.call;
 
     return {

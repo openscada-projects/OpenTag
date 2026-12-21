@@ -13,14 +13,14 @@ use std::time::Duration;
 use chrono::{DateTime, TimeZone, Utc};
 use serde_json::json;
 
-use opencap_core::config::logger::{LogGroup, LoggerNodeCfg};
-use opencap_core::config::{Channel, DType, Device, Tag};
-use opencap_core::store::TagStore;
-use opencap_datalogger::sink::csv::{CsvSink, Rotation};
-use opencap_datalogger::sink::sqlite::SqliteSink;
-use opencap_datalogger::sink::{Entry, PruneGuard, Retention, Sink, Verdict};
-use opencap_datalogger::{Backoff, Cell, ColType, Column, LoggerPlugin, Record};
-use opencap_north::plugin::{self, DeviceStatusReader, NorthContext};
+use opentag_core::config::logger::{LogGroup, LoggerNodeCfg};
+use opentag_core::config::{Channel, DType, Device, Tag};
+use opentag_core::store::TagStore;
+use opentag_datalogger::sink::csv::{CsvSink, Rotation};
+use opentag_datalogger::sink::sqlite::SqliteSink;
+use opentag_datalogger::sink::{Entry, PruneGuard, Retention, Sink, Verdict};
+use opentag_datalogger::{Backoff, Cell, ColType, Column, LoggerPlugin, Record};
+use opentag_north::plugin::{self, DeviceStatusReader, NorthContext};
 
 mod clock;
 use clock::{control, t0, ManualClock, HOUR};
@@ -29,7 +29,7 @@ struct Dir(PathBuf);
 
 impl Dir {
     fn new(name: &str) -> Dir {
-        let d = std::env::temp_dir().join(format!("opencap-logger-retention-{}-{name}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("opentag-logger-retention-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         Dir(d)

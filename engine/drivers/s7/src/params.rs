@@ -4,8 +4,8 @@
 
 use serde_json::{Map, Value as Json};
 
-use opencap_core::device_time::DeviceZone;
-use opencap_core::pyfmt::py_repr_json;
+use opentag_core::device_time::DeviceZone;
+use opentag_core::pyfmt::py_repr_json;
 
 /// S7 response overhead: 12 header + 2 parameter + 4 data item header.
 pub const READ_OVERHEAD: usize = 18;
@@ -109,7 +109,7 @@ impl S7Params {
             max_gap: max_gap as usize,
             nonnormal_float,
             // the device's validation has refused a bad zone already; here it is only read
-            zone: opencap_core::device_time::check_param(params.get("device_timezone"))
+            zone: opentag_core::device_time::check_param(params.get("device_timezone"))
                 .map_err(|e| format!("s7 param device_timezone {e}"))?
                 .unwrap_or(DeviceZone::Utc),
         })

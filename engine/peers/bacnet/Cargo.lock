@@ -520,12 +520,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
-name = "opencap-bacnet"
-version = "1.0.1"
+name = "opentag-bacnet"
+version = "1.1.0"
 
 [[package]]
-name = "opencap-core"
-version = "1.0.1"
+name = "opentag-core"
+version = "1.1.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -547,29 +547,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "opencap-driver-bacnet-ip"
-version = "1.0.1"
+name = "opentag-driver-bacnet-ip"
+version = "1.1.0"
 dependencies = [
  "async-trait",
  "chrono",
- "opencap-bacnet",
- "opencap-core",
+ "opentag-bacnet",
+ "opentag-core",
  "serde_json",
  "tokio",
  "tracing",
 ]
 
 [[package]]
-name = "opencap-peer-bacnet"
+name = "opentag-peer-bacnet"
 version = "0.0.0"
 dependencies = [
  "bacnet-objects",
  "bacnet-server",
  "bacnet-transport",
  "bacnet-types",
- "opencap-bacnet",
- "opencap-core",
- "opencap-driver-bacnet-ip",
+ "opentag-bacnet",
+ "opentag-core",
+ "opentag-driver-bacnet-ip",
  "serde_json",
  "tokio",
 ]

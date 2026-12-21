@@ -40,7 +40,7 @@ igs-iec104:
 3. **Quality:** spike §5 maps IV/NT/SB/BL/OV to and from the five qualities; this is the mapping
    table ADR-0006 asks for. A device `time_zone` setting converts CP56Time2a to `source_ts`.
 4. **Test peers:**
-   - our own server simulator (Rust, in `opencap-testkit`, with an encoder of its own),
+   - our own server simulator (Rust, in `opentag-testkit`, with an encoder of its own),
      validated against the lib60870 peer;
    - lib60870-C (GPL-3.0) is test-only, built from source by a separate CI job as a separate
      process (decision 6), never vendored; the first plan, c104 (its Python wrapper), was dropped
@@ -59,7 +59,7 @@ igs-iec104:
    - `NOTICE` and `docs/architecture/oss-reuse.md` say so. The Python wrapper c104 is not used;
      the peer is lib60870-C itself, which is what both wrap.
    - The test fails, instead of skipping, when the peer is missing in CI
-     (`OPENCAP_REQUIRE_IEC104_PEER`).
+     (`OPENTAG_REQUIRE_IEC104_PEER`).
 
 ## Consequences
 - The product needs 5 PRs, plus 2 for the harness (spike §8).
@@ -67,8 +67,8 @@ igs-iec104:
 - We own the APCI state machine and redundancy. Both are tested against two independent stacks.
 - The KEPServerEX "IEC 60870-5-104 Client" address syntax is still to be checked (import
   follow-up); the importer keeps tag addresses as they are and says so.
-- Built (D-340 to D-351): the codec `opencap-iec104`, the driver `opencap-driver-iec104`, the
-  testkit station and the lib60870 peer test. The server (north), `opencap-north-iec104`, is built
+- Built (D-340 to D-351): the codec `opentag-iec104`, the driver `opentag-driver-iec104`, the
+  testkit station and the lib60870 peer test. The server (north), `opentag-north-iec104`, is built
   too (D-530 to D-532, [docs](../northbound/iec104-server.md)), tested against the client driver, raw
   frames and a lib60870-C master in CI. Nothing has run against a real RTU or a commercial master.
 

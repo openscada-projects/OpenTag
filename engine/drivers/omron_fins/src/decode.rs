@@ -4,7 +4,7 @@
 //! first; BCD as KEPServerEX (the `D` suffix: Word/DWord unsigned, Short/Long signed with the
 //! most significant bit as sign; timer/counter present values when `tc_bcd`).
 
-use opencap_core::value::Value;
+use opentag_core::value::Value;
 
 use crate::address::{Area, Kind};
 use crate::params::FinsParams;

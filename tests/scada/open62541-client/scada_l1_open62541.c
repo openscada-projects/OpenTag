@@ -210,9 +210,9 @@ static UA_Client *new_client(const char *policyUri, UA_MessageSecurityMode mode)
     else
         UA_ClientConfig_setDefault(&cfg);
     UA_String_clear(&cfg.clientDescription.applicationUri);
-    cfg.clientDescription.applicationUri = UA_STRING_ALLOC(arg("app-uri", "urn:opencap:scada-l1:client"));
+    cfg.clientDescription.applicationUri = UA_STRING_ALLOC(arg("app-uri", "urn:opentag:scada-l1:client"));
     UA_LocalizedText_clear(&cfg.clientDescription.applicationName);
-    cfg.clientDescription.applicationName = UA_LOCALIZEDTEXT_ALLOC("en", "opencap scada-l1 open62541 client");
+    cfg.clientDescription.applicationName = UA_LOCALIZEDTEXT_ALLOC("en", "opentag scada-l1 open62541 client");
     cfg.securityMode = mode;
     if(policyUri) cfg.securityPolicyUri = UA_STRING_ALLOC(policyUri);
     cfg.timeout = 10000;

@@ -6,9 +6,9 @@
 
 use std::collections::BTreeMap;
 
-use opencap_bacnet::names::{self, property};
-use opencap_bacnet::service::{PropertyRef, ReadSpec};
-use opencap_bacnet::ObjectId;
+use opentag_bacnet::names::{self, property};
+use opentag_bacnet::service::{PropertyRef, ReadSpec};
+use opentag_bacnet::ObjectId;
 
 use crate::address::BacnetAddress;
 use crate::params::BacnetParams;

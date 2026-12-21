@@ -1,11 +1,11 @@
 "use strict";
-// Heavy-load run of opencap: engine A (simulator plant, MQTT, OPC UA server, alarms, derived, logger) + engine B (OPC UA
+// Heavy-load run of opentag: engine A (simulator plant, MQTT, OPC UA server, alarms, derived, logger) + engine B (OPC UA
 // client of A) + mosquitto, then concurrent REST workers, WebSocket subscribers and Playwright browsers on A's web UI.
 // Measures whether data collection (poll cycles, scan overruns, MQTT rate and backlog) holds while the API and the UI are busy,
 // and the latency of every endpoint, the WebSocket lag and the time each UI page takes to settle. Results and the numbers of
 // 2026-12-19 are in docs/stress-test.md ("API and UI under load"); D-655 to D-657.
 //
-//   node tests/stress/load_ui.js <opencap-engine> <out-dir> [--plant-devices 2000] [--tags 100] [--fast-devices 20]
+//   node tests/stress/load_ui.js <opentag-engine> <out-dir> [--plant-devices 2000] [--tags 100] [--fast-devices 20]
 //        [--http 64] [--ws 100] [--browsers 4] [--secs 90] [--ua-devices 10] [--exclude <regex of endpoints>] [--mosquitto <path>]
 //
 // Needs Node.js 22 (fetch, WebSocket), `playwright` with Chromium, and mosquitto. <out-dir>/report.json has the results,
@@ -103,7 +103,7 @@ function uaClientProject(uaPort) {
   for (let i = 0; i < UA_DEV; i++) {
     const src = `D${String(i).padStart(4, "0")}`;
     devs.push({ id: `UA/${src}`, channel: "UA", name: src, driver: "opcua_client", host: "127.0.0.1", port: uaPort, scan_ms: 500, min_scan_ms: 100,
-      timeout_ms: 5000, retries: 1, params: { endpoint: `opc.tcp://127.0.0.1:${uaPort}/opencap`, security_policy: "None", message_mode: "None" },
+      timeout_ms: 5000, retries: 1, params: { endpoint: `opc.tcp://127.0.0.1:${uaPort}/opentag`, security_policy: "None", message_mode: "None" },
       tags: Array.from({ length: TAGS }, (_, t) => ({ name: `T${t}`, address: `ns=2;s=Plant.${src}.T${t}`, dtype: "float32" })) });
   }
   return { version: 2, revision: 1, name: "ua-client", channels: [{ name: "UA", devices: devs }] };
@@ -147,7 +147,7 @@ async function httpLoad(port, until_, stats) {
 function wsLoad(port, until_, ws) {
   const b64 = Buffer.from(VIEWER).toString("base64url");
   return Promise.all(Array.from({ length: WSN }, (_, i) => new Promise((resolve) => {
-    const sock = new WebSocket(`ws://127.0.0.1:${port}/api/v1/ws`, ["opencap.v1", "opencap.bearer." + b64]);
+    const sock = new WebSocket(`ws://127.0.0.1:${port}/api/v1/ws`, ["opentag.v1", "opentag.bearer." + b64]);
     const devices = Array.from({ length: 20 }, rdev);
     sock.onopen = () => { ws.open++; sock.send(JSON.stringify({ subscribe: { devices } })); };
     sock.onmessage = (ev) => {
@@ -171,7 +171,7 @@ const ROUTES = ["#/dashboard", "#/tree", "#/tree/ch/Plant", "#/tree/dev/Plant/D0
   "#/opcua/security", "#/audit", "#/check", "#/import"];
 async function browserLoad(browser, port, until_, ui, idx) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await ctx.addInitScript((t) => sessionStorage.setItem("opencap.token", t), ADMIN);
+  await ctx.addInitScript((t) => sessionStorage.setItem("opentag.token", t), ADMIN);
   const page = await ctx.newPage();
   page.on("console", (m) => { if (m.type() === "error") ui.console.push(`[b${idx}] ${page.url().split("#")[1] || ""} ${m.text().slice(0, 250)}`); });
   page.on("pageerror", (e) => ui.pageerr.push(`[b${idx}] ${page.url().split("#")[1] || ""} ${e.message.slice(0, 250)}`));
@@ -210,7 +210,7 @@ async function browserLoad(browser, port, until_, ui, idx) {
   const A = `${work}/a`, B = `${work}/b`; fs.mkdirSync(A); fs.mkdirSync(B);
   fs.writeFileSync(`${A}/project.json`, JSON.stringify(plantProject()));
   fs.writeFileSync(`${A}/node.yaml`, nodeYaml(A, "loadA", apiA, mq,
-    `opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:${ua}/opencap\n  anonymous: true\n  security_policies: [None]\n  pki_dir: ${A}/pki\n  max_sessions: 50\n` +
+    `opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:${ua}/opentag\n  anonymous: true\n  security_policies: [None]\n  pki_dir: ${A}/pki\n  max_sessions: 50\n` +
     `logger:\n  outbox_dir: ${A}/logout\n  destinations:\n    db: {type: sqlite, path: ${A}/log.sqlite}\n`));
   fs.writeFileSync(`${B}/project.json`, JSON.stringify(uaClientProject(ua)));
   fs.writeFileSync(`${B}/node.yaml`, nodeYaml(B, "loadB", apiB, mq, ""));

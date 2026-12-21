@@ -15,10 +15,10 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
-use opencap_core::config::streams::{QualityFilter, StreamSpec, TriggerSpec, STREAM_EVENTS};
-use opencap_core::store::{Change, ChangeBatch, DeviceId, TagLayout, TagStoreReader};
-use opencap_core::value::{Quality, TagValue};
-use opencap_north::plugin::{NorthContext, NorthError, NorthPlugin};
+use opentag_core::config::streams::{QualityFilter, StreamSpec, TriggerSpec, STREAM_EVENTS};
+use opentag_core::store::{Change, ChangeBatch, DeviceId, TagLayout, TagStoreReader};
+use opentag_core::value::{Quality, TagValue};
+use opentag_north::plugin::{NorthContext, NorthError, NorthPlugin};
 use serde_json::{Map, Value as Json};
 use tokio::sync::broadcast;
 use tracing::warn;

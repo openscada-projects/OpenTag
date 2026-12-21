@@ -4,16 +4,16 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use opencap_bacnet::names;
-use opencap_bacnet::{BacValue, ObjectId};
-use opencap_core::config::{Channel, DType, Device, Tag};
-use opencap_core::driver::{Driver, DriverFactory};
-use opencap_core::registry::plan_device;
-use opencap_core::store::TagStore;
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_core::worker::{ChannelWorker, WorkerOptions};
-use opencap_driver_bacnet_ip::BacnetDriver;
-use opencap_testkit::{BacnetOptions, BacnetSim};
+use opentag_bacnet::names;
+use opentag_bacnet::{BacValue, ObjectId};
+use opentag_core::config::{Channel, DType, Device, Tag};
+use opentag_core::driver::{Driver, DriverFactory};
+use opentag_core::registry::plan_device;
+use opentag_core::store::TagStore;
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_core::worker::{ChannelWorker, WorkerOptions};
+use opentag_driver_bacnet_ip::BacnetDriver;
+use opentag_testkit::{BacnetOptions, BacnetSim};
 use serde_json::{json, Value as Json};
 
 const DEGREES: u32 = 62;
@@ -381,8 +381,8 @@ async fn an_array_tag_stays_polled_next_to_a_cov_tag() {
     assert_eq!((push.subscribed_tags, push.refused.len()), (1, 0), "only the COV tag is subscribed: {push:?}");
     rig.sim.set(
         ObjectId::new(names::MULTI_STATE_VALUE, 4),
-        opencap_bacnet::names::property::STATE_TEXT,
-        opencap_testkit::bacnet::Prop::Array(vec![BacValue::Text("Mild".into()), BacValue::Text("Hot".into())]),
+        opentag_bacnet::names::property::STATE_TEXT,
+        opentag_testkit::bacnet::Prop::Array(vec![BacValue::Text("Mild".into()), BacValue::Text("Hot".into())]),
     );
     wait_for("the changed array, with a scan", 10.0, || rig.get("states").value == Some(text(&["Mild", "Hot"]))).await;
     rig.stop().await;

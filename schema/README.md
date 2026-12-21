@@ -1,8 +1,8 @@
 # Configuration JSON Schema
 
 Committed, **frozen** schemas of the configuration files (ADR-0003). They were generated from the Python models; since
-D-157 they are edited by hand together with the Rust models in `engine/crates/opencap-core/src/config/models.rs`.
-`engine/crates/opencap-core/tests/schema_drift.rs` loads every valid conformance fixture with the Rust models, writes it
+D-157 they are edited by hand together with the Rust models in `engine/crates/opentag-core/src/config/models.rs`.
+`engine/crates/opentag-core/tests/schema_drift.rs` loads every valid conformance fixture with the Rust models, writes it
 out again and fails when the result has a key the schema does not list, or lacks a required one.
 
 | File | Model | Document |
@@ -46,7 +46,7 @@ substring of the error message from the Python engine; other engines match on th
 
 | File | What | Served at |
 |---|---|---|
-| `opencap-script.d.ts` | the TypeScript definition of the stream and derived-tag script API (RFC 0006 section 9.3, D-211): the source of truth for the IDE's IntelliSense and for the script host's allow-list | `GET /api/v1/scripts/api.d.ts` (with the script host, P3) |
+| `opentag-script.d.ts` | the TypeScript definition of the stream and derived-tag script API (RFC 0006 section 9.3, D-211): the source of truth for the IDE's IntelliSense and for the script host's allow-list | `GET /api/v1/scripts/api.d.ts` (with the script host, P3) |
 
-`engine/crates/opencap-core/tests/script_api_dts.rs` keeps the file honest: it declares the entry point, lists the
+`engine/crates/opentag-core/tests/script_api_dts.rs` keeps the file honest: it declares the entry point, lists the
 trigger kinds of RFC 0006 section 4, and has no member that could change a tag.

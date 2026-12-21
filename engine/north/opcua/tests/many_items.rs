@@ -15,7 +15,7 @@ use opcua::types::{
 };
 
 use common::*;
-use opencap_core::value::Value;
+use opentag_core::value::Value;
 
 /// client handle -> (values seen, last value)
 type Seen = Arc<Mutex<HashMap<u32, (u32, Option<u16>)>>>;

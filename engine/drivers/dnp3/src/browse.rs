@@ -1,8 +1,8 @@
 //! Browse: the points the outstation reported in its integrity poll, grouped by point type, so that tags can be
 //! generated from them. Pure over the [`Station`].
 
-use opencap_core::driver::{BrowseNode, BrowseRequest, BrowseResult, BrowseSink, BROWSE_MAX_DEPTH};
-use opencap_dnp3::response::{PointKind, PointValue};
+use opentag_core::driver::{BrowseNode, BrowseRequest, BrowseResult, BrowseSink, BROWSE_MAX_DEPTH};
+use opentag_dnp3::response::{PointKind, PointValue};
 
 use crate::address::{prefix, title, KINDS};
 use crate::station::{quality_of, Point, Station};

@@ -5,17 +5,17 @@
 //! What this peer does not do: pyads' symbol upload is a stub, so symbol tables and datatypes are not tested against it
 //! (they are tested against the testkit simulator and the ads-rs decoder, `tests/oracle.rs`).
 //!
-//! Without Python and pyads the tests print that they are skipped and pass, unless `OPENCAP_REQUIRE_ADS_PEER` is set:
-//! `.github/workflows/ads-peer.yml` installs pyads 3.6.0 and sets it. `OPENCAP_ADS_PYTHON` names the interpreter.
+//! Without Python and pyads the tests print that they are skipped and pass, unless `OPENTAG_REQUIRE_ADS_PEER` is set:
+//! `.github/workflows/ads-peer.yml` installs pyads 3.6.0 and sets it. `OPENTAG_ADS_PYTHON` names the interpreter.
 
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::Driver;
-use opencap_core::value::{Quality, Value};
-use opencap_driver_ads::AdsDriver;
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::Driver;
+use opentag_core::value::{Quality, Value};
+use opentag_driver_ads::AdsDriver;
 use serde_json::json;
 
 struct Peer {
@@ -43,11 +43,11 @@ impl Peer {
 }
 
 fn required() -> bool {
-    std::env::var_os("OPENCAP_REQUIRE_ADS_PEER").is_some()
+    std::env::var_os("OPENTAG_REQUIRE_ADS_PEER").is_some()
 }
 
 fn python() -> Option<String> {
-    let mut candidates: Vec<String> = std::env::var("OPENCAP_ADS_PYTHON").into_iter().collect();
+    let mut candidates: Vec<String> = std::env::var("OPENTAG_ADS_PYTHON").into_iter().collect();
     candidates.extend(["python3".to_string(), "python".to_string()]);
     candidates.into_iter().find(|p| {
         Command::new(p)
@@ -65,12 +65,12 @@ fn free_port() -> u16 {
 
 fn start() -> Option<Peer> {
     let Some(python) = python() else {
-        assert!(!required(), "OPENCAP_REQUIRE_ADS_PEER is set but Python with pyads is not available");
+        assert!(!required(), "OPENTAG_REQUIRE_ADS_PEER is set but Python with pyads is not available");
         eprintln!("skipped: no Python with pyads (pip install pyads==3.6.0)");
         return None;
     };
     let port = free_port();
-    let log = std::env::temp_dir().join(format!("opencap-ads-peer-{}-{port}.log", std::process::id()));
+    let log = std::env::temp_dir().join(format!("opentag-ads-peer-{}-{port}.log", std::process::id()));
     let _ = std::fs::remove_file(&log);
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/peer_server.py");
     let child = Command::new(python)
@@ -102,7 +102,7 @@ fn device(port: u16, tags: Vec<Tag>) -> Device {
     d
 }
 
-async fn read(d: &mut AdsDriver, tags: &[Tag]) -> std::collections::HashMap<String, opencap_core::value::TagValue> {
+async fn read(d: &mut AdsDriver, tags: &[Tag]) -> std::collections::HashMap<String, opentag_core::value::TagValue> {
     let refs: Vec<&Tag> = tags.iter().collect();
     let plan = d.plan(&refs);
     assert!(plan.invalid.is_empty(), "{:?}", plan.invalid);
@@ -166,7 +166,7 @@ async fn a_peer_that_stays_silent_costs_the_connection_not_the_process() {
     let refs: Vec<&Tag> = tags.iter().collect();
     let plan = d.plan(&refs);
     let err = d.read(plan.blocks[0].as_ref()).await.expect_err("no answer");
-    assert!(matches!(err, opencap_core::driver::DriverError::ConnectionLost(_)), "{err:?}");
+    assert!(matches!(err, opentag_core::driver::DriverError::ConnectionLost(_)), "{err:?}");
     d.close().await;
     assert!(peer.commands().iter().all(|c| [1, 2, 4].contains(c)));
 }
@@ -179,8 +179,8 @@ async fn a_peer_that_stays_silent_costs_the_connection_not_the_process() {
 /// here: `tests/oracle.rs` checks it against ads-rs, which is the only independent decoder.
 #[tokio::test]
 async fn the_peer_accepts_the_add_and_delete_of_a_subscribing_driver() {
-    use opencap_core::driver::{SubscribeGroup, SubscribeRequest};
-    use opencap_core::push::PushQueue;
+    use opentag_core::driver::{SubscribeGroup, SubscribeRequest};
+    use opentag_core::push::PushQueue;
     let Some(peer) = start() else { return };
     let tags = vec![
         Tag::new("A", "0x4020:16", DType::Uint16),
@@ -240,9 +240,9 @@ async fn date_and_time_values_written_by_pyads_are_read_as_pyads_wrote_them() {
     assert_eq!(val("TOD"), Value::Int(86_399_999), "the last millisecond of a day");
     assert_eq!(val("TIME"), Value::Int(90_000), "milliseconds");
     let Value::Int(secs) = val("DT") else { unreachable!() };
-    let utc = opencap_core::device_time::DeviceZone::Utc;
+    let utc = opentag_core::device_time::DeviceZone::Utc;
     assert_eq!(
-        opencap_driver_ads::value::date_of(&u32::try_from(secs).unwrap().to_le_bytes(), &utc),
+        opentag_driver_ads::value::date_of(&u32::try_from(secs).unwrap().to_le_bytes(), &utc),
         Ok(Value::Str("2026-11-16T10:15:00.000Z".into()))
     );
     d.close().await;

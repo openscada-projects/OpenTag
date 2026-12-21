@@ -1,7 +1,7 @@
 // OPC UA Server (docs/northbound/opcua-server/index.md), the page in the manner of the KEPServerEX Project Properties "OPC UA"
 // group: what the server is doing against its limits (sessions, subscriptions, monitored items), the limits themselves, the
 // security settings and the trusted client certificates ("Trusted Clients"). This file is a mixin: app.js calls
-// `window.opencapMixins.opcua(ui)` for the page. `ui` is the little of app.js it needs.
+// `window.opentagMixins.opcua(ui)` for the page. `ui` is the little of app.js it needs.
 //
 // Limits are written to node.yaml (PUT /api/v1/opcua-server/limits) and apply at the next reload. The security settings are
 // a node setting, shown here and not changed here; secrets (user names and passwords) are never shown, only how many users.
@@ -26,9 +26,9 @@
   // "ab12…" groups of two, as KEPServerEX shows a thumbprint
   function grouped(t) { return SHORT.test(t || "") ? t.toUpperCase().replace(/(..)(?=.)/g, "$1 ") : String(t || "—"); }
 
-  window.opencapMixins = window.opencapMixins || {};
+  window.opentagMixins = window.opentagMixins || {};
 
-  window.opencapMixins.opcua = function (ui) {
+  window.opentagMixins.opcua = function (ui) {
     var tr = ui.tr, call = ui.call;
 
     function blank() { return LIMITS.map(function (l) { return { key: l[0], lo: l[1], hi: l[2], value: "", error: "" }; }); }

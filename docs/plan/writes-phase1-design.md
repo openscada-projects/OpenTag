@@ -38,14 +38,14 @@ binary contains no write code (RFC §3 "Build", §10, §12).
 
 | Crate | Always built (inert) | Only with `--features writes` |
 |---|---|---|
-| `opencap-core` | config models for `writes` and `write` blocks (parse and validate, so a project loads the same on every build); `reasons` for the write refusals; the audit chain (§6) | `writes::` module: `Writer` trait, `pipeline`, `validate`, `limits`, `confirm`, `interlock`, `maintenance`, `killswitch`, `Idempotency` |
-| `opencap-api` | nothing (the routes do not exist) | the write routes (§7) |
-| `opencap-engine` | `writes status` in `_System`/support text says `built: false` | wiring, `opencap writes on\|off\|status`, SIGUSR2, start-up check |
+| `opentag-core` | config models for `writes` and `write` blocks (parse and validate, so a project loads the same on every build); `reasons` for the write refusals; the audit chain (§6) | `writes::` module: `Writer` trait, `pipeline`, `validate`, `limits`, `confirm`, `interlock`, `maintenance`, `killswitch`, `Idempotency` |
+| `opentag-api` | nothing (the routes do not exist) | the write routes (§7) |
+| `opentag-engine` | `writes status` in `_System`/support text says `built: false` | wiring, `opentag writes on\|off\|status`, SIGUSR2, start-up check |
 | `drivers/modbus_tcp` | the read-only guard tests (D-162 stays) | `write.rs` (FC05, FC06, FC15, FC16, FC22 builders), allow-list guard |
 | `drivers/ab_logix` | read-only guard | `write.rs` (Write Tag 0x4D, Write Tag Fragmented 0x53), allow-list guard |
 
 - `Driver` gains **no** method. A driver that can write also implements `Writer` (a separate trait in
-  `opencap-core::writes`, `#[cfg(feature = "writes")]`): `async fn write(&mut self, req: &WriteFrame) ->
+  `opentag-core::writes`, `#[cfg(feature = "writes")]`): `async fn write(&mut self, req: &WriteFrame) ->
   WriteOutcome`. The registry returns `Option<&mut dyn Writer>`. The test `no_write_in_driver_trait` (D-162)
   keeps passing on the default build.
 - **Guards become allow-lists** inside the feature (RFC §10): a driver builds a write frame only from a
@@ -55,7 +55,7 @@ binary contains no write code (RFC §3 "Build", §10, §12).
   built through `Writer`.
 - **No libplctag.** Logix is native CIP, Modbus is native; the FFI allow-list (`plc_tag_*`) is untouched and
   `plc_tag_write` stays forbidden. PCCC, S7, MC, FINS are phase 3.
-- `WriteFrame` has no public constructor outside `opencap-core::writes::pipeline`.
+- `WriteFrame` has no public constructor outside `opentag-core::writes::pipeline`.
 
 ## 3. Config keys
 
@@ -111,7 +111,7 @@ Outcomes: `written`, `refused(reason)`, `unknown` (timeout after send, or connec
 read-back decides and the line says `unknown` until then), `read_back_mismatch` (warning event with both
 values). Writes to one device go out one at a time, in request order, between poll blocks, on the channel's
 wire lock (D-015). A **timeout never becomes failed**. Reason codes are added to the closed list in
-`opencap-core::reasons` (`write.*`), with a test that every refusal in the pipeline has one.
+`opentag-core::reasons` (`write.*`), with a test that every refusal in the pipeline has one.
 
 Modbus TCP (phase 1): coil FC05, holding register FC06 for 16-bit, FC16 for 32-bit and float32 (word order from
 the tag's existing parameters), FC22 for a bit in a register **only when the device is configured to support
@@ -151,7 +151,7 @@ Same file and `AuditLog` writer as the config audit (D-118), entries with `actio
 Changes to the log itself, all made before any write code:
 
 1. **Hash chain.** Every line gets `seq` and `prev` (SHA-256 of the previous line's bytes). Old lines without
-   them stay valid; the chain starts at the first line that has `seq`. An `opencap audit verify` command
+   them stay valid; the chain starts at the first line that has `seq`. An `opentag audit verify` command
    walks it. A test deletes and edits a line and expects the break to be found.
 2. **Rotation without loss.** At the size limit the file is renamed to `audit-<seq>.jsonl` (then gzip), never
    over an existing file; the new file's first line carries `prev` of the last line. Files are deleted only
@@ -175,7 +175,7 @@ Changes to the log itself, all made before any write code:
 | `GET /api/v1/writes?state=pending` · `GET /api/v1/writes/status` | pending list · node state (built, enabled, kill switch, interfaces, counters) |
 | `POST /api/v1/writes/off` | kill switch (any principal that can write, or admin): creates `writes.disabled` |
 
-There is **no route that turns writes on** (RFC §13, §14.10); `opencap writes on --reason "…"` runs only on the
+There is **no route that turns writes on** (RFC §13, §14.10); `opentag writes on --reason "…"` runs only on the
 node, needs file access, and writes an audit line. Status codes: 403 role, layer or standby, 409 state (token
 used or changed, pending expired), 422 validation with the reason code, 429 rate limit, 503 audit unavailable.
 The UI never shows write controls unless `GET /api/v1/writes/status` says built and enabled; the guard test
@@ -184,8 +184,8 @@ The UI never shows write controls unless `GET /api/v1/writes/status` says built 
 ## 8. Tests (Rust only, simulators only)
 
 All tests run against local simulators and `192.0.2.x`; with the feature enabled, a test configuration accepts
-only loopback and documentation addresses (RFC §12, §14.1). New dev crate `opencap-testkit` (also the first
-step of the Python removal plan): a Modbus TCP slave and a CIP/EtherNet-IP responder (or `opencap-ab-server`)
+only loopback and documentation addresses (RFC §12, §14.1). New dev crate `opentag-testkit` (also the first
+step of the Python removal plan): a Modbus TCP slave and a CIP/EtherNet-IP responder (or `opentag-ab-server`)
 **behind a counting TCP proxy** that records every request's function or service code, so "zero write frames"
 is measured on the wire, not inferred.
 
@@ -212,14 +212,14 @@ is measured on the wire, not inferred.
 ## 9. Order of work (each its own small PR; the first three change no behaviour)
 
 1. This note (docs). **Stop for the lead's OK.**
-2. Audit chain and no-loss rotation (`AuditLog`), `opencap audit verify`, tests. No write code.
-3. Config models and conformance cases for `writes` / `write` (inert), load warnings, `opencap-testkit` with
+2. Audit chain and no-loss rotation (`AuditLog`), `opentag audit verify`, tests. No write code.
+3. Config models and conformance cases for `writes` / `write` (inert), load warnings, `opentag-testkit` with
    the counting proxy and the two simulators.
 4. `writes` feature skeleton: `Writer` trait, reasons, validation and scaling vectors, limits, interlocks,
    maintenance, kill switch. No driver implements it yet; nothing can send.
 5. Modbus TCP `Writer` + layer matrix + round trips.
 6. Logix `Writer` + the same.
-7. REST routes, confirmation state machine, `opencap writes` CLI, UI gating.
+7. REST routes, confirmation state machine, `opentag writes` CLI, UI gating.
 8. Kill-switch acceptance, runbook (RFC §13), the owner's on-site commissioning checklist.
 
 Enabling a write path in any build the owner can run (step 5 onward) needs the lead's OK again; the release

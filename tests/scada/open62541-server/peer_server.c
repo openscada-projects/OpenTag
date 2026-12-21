@@ -2,15 +2,15 @@
  * open62541 OPC UA server for the OPC UA client driver's peer tests
  * (engine/drivers/opcua_client/tests/open62541_peer.rs, .github/workflows/opcua-peer.yml).
  *
- * A separate process written against a stack that shares no code with opencap's own (async-opcua): the driver's
+ * A separate process written against a stack that shares no code with opentag's own (async-opcua): the driver's
  * subscriptions are tested against what this stack answers. Test-only; open62541 is MPL-2.0 and is never linked
- * into opencap (ADR-0007, docs/architecture/oss-reuse.md).
+ * into opentag (ADR-0007, docs/architecture/oss-reuse.md).
  *
- *   opencap_peer_server --port N [--counter-ms 100] [--many 150]
+ *   opentag_peer_server --port N [--counter-ms 100] [--many 150]
  *       [--min-publish MS] [--min-sample MS] [--max-items-per-subscription N] [--max-token-lifetime MS]
  *       [--cert cert.der --key key.pem [--trust client.der]... [--user NAME:PASSWORD]]
  *
- * Address space, namespace "urn:opencap:peer" (the line `ready` says its index), string NodeIds:
+ * Address space, namespace "urn:opentag:peer" (the line `ready` says its index), string NodeIds:
  *   Bool SByte Byte Int16 UInt16 Int32 UInt32 Int64 UInt64 Float Double String Time  one scalar of each type
  *   Ints (Int32[4]) Doubles (Double[3]) Strings (String[2])                         arrays
  *   Text                                                                            a string
@@ -23,7 +23,7 @@
  * and takes the --user login only; without it, anonymous on policy None.
  *
  * Side channel, one command per line on stdin, one answer line on stdout (`ok ...` or `error ...`); the server writes
- * the value itself, with the source timestamp of that moment (opencap never writes to a server, so the test drives
+ * the value itself, with the source timestamp of that moment (opentag never writes to a server, so the test drives
  * the values through this process instead):
  *   set NODE INTEGER            the node's own integer type (Boolean: 0 or 1)
  *   setd NODE NUMBER            Float or Double
@@ -218,7 +218,7 @@ static void add_var(UA_Server *server, const char *name, const UA_Variant *value
          add_var(server, NAME, &var_, 0); } while(0)
 
 static void build(UA_Server *server, size_t many, UA_Int32 counter_ms) {
-    ns = UA_Server_addNamespace(server, "urn:opencap:peer");
+    ns = UA_Server_addNamespace(server, "urn:opentag:peer");
     SCALAR("Bool", UA_Boolean, UA_TYPES_BOOLEAN, true);
     SCALAR("SByte", UA_SByte, UA_TYPES_SBYTE, -5);
     SCALAR("Byte", UA_Byte, UA_TYPES_BYTE, 200);

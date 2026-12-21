@@ -1,6 +1,6 @@
 // Browser test of tag groups in the project tree (TAG-15, docs/configuration.md "Tag groups"), against a real engine with a
 // simulator device only:
-//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright> node tests/ui/tag_groups.js <opencap-engine binary> [screenshot-dir]
+//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright> node tests/ui/tag_groups.js <opentag-engine binary> [screenshot-dir]
 // The tree shows groups from group objects and from dotted names together (an empty group too, with its description); a group's
 // context menu makes a tag and a group in it, renames it (the tags and what names them follow), edits its description and
 // deletes it (a group with tags asks first; one that something names is refused with the list). After a reload the renamed
@@ -52,7 +52,7 @@ function project() {
 const holder = { page: null };
 
 async function main() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencap-ui-groups-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opentag-ui-groups-"));
   fs.mkdirSync(path.join(dir, "cfg"));
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   const port = await freePort();

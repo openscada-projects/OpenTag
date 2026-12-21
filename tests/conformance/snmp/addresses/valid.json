@@ -1,7 +1,7 @@
 {
  "format": 1,
  "area": "snmp/addresses",
- "description": "SNMP tag addresses that read, with the canonical text opencap writes back.",
+ "description": "SNMP tag addresses that read, with the canonical text opentag writes back.",
  "generated_by": "written by hand from RFC 3416 (object identifiers: two to 128 sub-identifiers, the first 0 to 2, the second at most 39 under 0 and 1) and the names of SNMPv2-MIB, IF-MIB, IP-MIB and UCD-SNMP-MIB",
  "vectors": [
  {"id":"sysuptime","description":"a numeric OID","input":{"address":"1.3.6.1.2.1.1.3.0"},"expected":{"text":"1.3.6.1.2.1.1.3.0","next":false}},

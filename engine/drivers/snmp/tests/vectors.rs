@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use opencap_core::value::Value;
-use opencap_driver_snmp::conn::parse_reply;
-use opencap_driver_snmp::{decode, parse_snmp_address, Raw};
+use opentag_core::value::Value;
+use opentag_driver_snmp::conn::parse_reply;
+use opentag_driver_snmp::{decode, parse_snmp_address, Raw};
 use serde_json::{json, Value as Json};
 
 fn check(area: &str, file: &str, least: usize, run: impl Fn(&Json) -> Json) {
@@ -30,7 +30,7 @@ fn address(input: &Json) -> Json {
     match parse_snmp_address(input["address"].as_str().expect("address")) {
         Err(e) => json!({"error": e.reason.as_str()}),
         Ok(a) => {
-            // the text opencap writes reads back as the same address
+            // the text opentag writes reads back as the same address
             assert_eq!(parse_snmp_address(&a.text()).expect("round trip"), a);
             json!({"text": a.text(), "next": a.next})
         }
@@ -160,7 +160,7 @@ fn every_frame_vector_matches() {
 /// v2 form of RFC 3584 (D-500): the receiver against a second stack's sender.
 #[test]
 fn every_notification_vector_matches() {
-    use opencap_driver_snmp::trap::{parse, Kind};
+    use opentag_driver_snmp::trap::{parse, Kind};
     check("frames", "notifications.json", 4, |input| {
         let n = parse(&hex(input["datagram"].as_str().expect("datagram"))).expect("a notification");
         let varbinds: Vec<Json> = n

@@ -1,6 +1,6 @@
 //! Where the client keeps its certificate store when the device sets no `pki_dir` (D-658).
 //!
-//! It used to be `<temp>/opencap-opcua-client-pki`: one folder for every user of the machine, in a directory anyone can write to,
+//! It used to be `<temp>/opentag-opcua-client-pki`: one folder for every user of the machine, in a directory anyone can write to,
 //! so another local user could create it first and put a certificate in `trusted/` (the client would then trust a server it should
 //! refuse), and a clean-up of the temporary directory lost the trust list. The default is now a folder of the user's own state
 //! directory (`$XDG_STATE_HOME` or `~/.local/state` on Unix, `%LOCALAPPDATA%` on Windows), kept across restarts; only a process
@@ -24,16 +24,16 @@ fn default_dir_from(env: impl Fn(&str) -> Option<PathBuf>) -> PathBuf {
         env("XDG_STATE_HOME").or_else(|| env("HOME").map(|h| h.join(".local").join("state")))
     };
     match base {
-        Some(b) => b.join("opencap").join(NAME),
+        Some(b) => b.join("opentag").join(NAME),
         // no home: the temporary directory, one folder per user (the ownership check below still applies)
-        None => std::env::temp_dir().join(format!("opencap-{NAME}-{}", user_tag())),
+        None => std::env::temp_dir().join(format!("opentag-{NAME}-{}", user_tag())),
     }
 }
 
 #[cfg(unix)]
 fn user_tag() -> String {
     // the owner of a file this process creates is its effective user
-    let probe = std::env::temp_dir().join(format!(".opencap-uid-{}", std::process::id()));
+    let probe = std::env::temp_dir().join(format!(".opentag-uid-{}", std::process::id()));
     let uid = std::fs::write(&probe, b"").and_then(|()| std::fs::metadata(&probe)).map(|m| {
         use std::os::unix::fs::MetadataExt;
         m.uid()
@@ -96,21 +96,21 @@ mod tests {
         };
         let d = default_dir_from(env);
         if cfg!(windows) {
-            assert_eq!(d, PathBuf::from(r"C:\Users\ada\AppData\Local").join("opencap").join(NAME));
+            assert_eq!(d, PathBuf::from(r"C:\Users\ada\AppData\Local").join("opentag").join(NAME));
         } else {
-            assert_eq!(d, PathBuf::from("/home/ada/.local/state/opencap").join(NAME));
+            assert_eq!(d, PathBuf::from("/home/ada/.local/state/opentag").join(NAME));
             let x = default_dir_from(|k| (k == "XDG_STATE_HOME").then(|| PathBuf::from("/var/lib/s")));
-            assert_eq!(x, PathBuf::from("/var/lib/s/opencap").join(NAME));
+            assert_eq!(x, PathBuf::from("/var/lib/s/opentag").join(NAME));
         }
         let none = default_dir_from(|_| None);
-        assert!(none.starts_with(std::env::temp_dir()) && none.to_string_lossy().contains("opencap-opcua-client-pki-"));
+        assert!(none.starts_with(std::env::temp_dir()) && none.to_string_lossy().contains("opentag-opcua-client-pki-"));
     }
 
     #[cfg(unix)]
     #[test]
     fn a_folder_others_can_write_to_is_refused() {
         use std::os::unix::fs::PermissionsExt;
-        let root = std::env::temp_dir().join(format!("opencap-pki-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("opentag-pki-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let d = root.join("store");
         ensure_private(&d).expect("a new folder is made private");

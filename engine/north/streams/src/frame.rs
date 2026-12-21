@@ -2,8 +2,8 @@
 //! programs and scripts see. A frame is built from what a trigger fired and the catalog; nothing here reads a device.
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use opencap_core::config::streams::QualityFilter;
-use opencap_core::value::{Quality, TagValue, Value};
+use opentag_core::config::streams::QualityFilter;
+use opentag_core::value::{Quality, TagValue, Value};
 use serde_json::{json, Map, Value as Json};
 
 use crate::catalog::Catalog;

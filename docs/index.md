@@ -3,18 +3,18 @@
 **OpenTag** is an industrial connectivity server. It polls PLCs over their native protocols,
 publishes one JSON message per device to an MQTT broker, and can serve the same values to SCADA
 clients over OPC UA. A local outbox keeps messages while the broker is unreachable, so a broker
-outage loses no data. It is a single program (`opencap-engine`) with a built-in web UI.
+outage loses no data. It is a single program (`opentag-engine`) with a built-in web UI.
 
 !!! note "Formerly opencap"
-    OpenTag was called opencap. The program, packages, services, paths and settings keep their `opencap` names
-    (`opencap-engine`, `opencapd`, `/etc/opencap`, `OPENCAP_*`), so existing installations and scripts carry on unchanged.
+    OpenTag was called opencap, and every name changed with it: `opentag-engine`, `opentagd`, `/etc/opentag`,
+    `OPENTAG_*`. To upgrade an opencap installation, see [Upgrading from opencap](install.md#upgrading-from-opencap).
 
 - **Install and run:** unpack a tarball, or run the container image, or install the desktop app.
   No language runtime is needed.
 - **Many protocols:** Modbus TCP and RTU, Allen-Bradley (Logix, PCCC, DF1), Siemens S7,
   Mitsubishi MELSEC MC, Omron FINS, DNP3, BACnet/IP, SNMP, IEC 60870-5-104, Beckhoff ADS and OPC UA, plus a
   built-in simulator for trying things out. See the [roadmap](roadmap.md) for what is built and what is next.
-- **Checked before it runs:** `opencap-engine check` validates your configuration and prints each
+- **Checked before it runs:** `opentag-engine check` validates your configuration and prints each
   device's read plan and estimated cycle time before anything goes on the wire.
 - **Operated from a browser:** the web UI shows channels, devices, tags and live values, and
   edits channels and devices.

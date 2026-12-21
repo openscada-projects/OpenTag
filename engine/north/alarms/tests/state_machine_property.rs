@@ -4,9 +4,9 @@
 use chrono::Utc;
 use proptest::prelude::*;
 
-use opencap_alarms::{AlarmState, Event, Monitor, Transition};
-use opencap_core::config::alarms::{AlarmKind, AlarmSpec, ConditionKind, LimitSpec, Limits, OnBadQuality};
-use opencap_core::value::{Quality, TagValue, Value};
+use opentag_alarms::{AlarmState, Event, Monitor, Transition};
+use opentag_core::config::alarms::{AlarmKind, AlarmSpec, ConditionKind, LimitSpec, Limits, OnBadQuality};
+use opentag_core::value::{Quality, TagValue, Value};
 
 #[derive(Debug, Clone)]
 enum Op {
@@ -16,7 +16,7 @@ enum Op {
     Wait { dt: i64 },
     /// Acknowledge; `behind` > 0 names an occurrence the operator saw earlier.
     Ack { bad: bool, named: bool, behind: u64 },
-    /// opencap stops and starts: states survive, running delays do not.
+    /// opentag stops and starts: states survive, running delays do not.
     Restart,
 }
 

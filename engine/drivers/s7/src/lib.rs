@@ -1,5 +1,5 @@
 //! Siemens S7 driver (S7-300/400/1200/1500) over ISO-on-TCP, with Kepware "Siemens TCP/IP
-//! Ethernet" address semantics. Port of the Python `src/opencap/drivers/s7.py` (D-048 to D-052)
+//! Ethernet" address semantics. Port of the Python `src/opentag/drivers/s7.py` (D-048 to D-052)
 //! with a native S7comm client instead of python-snap7 (D-085).
 //!
 //! The pure part (address parser, block planner, decoder, frame builders and reply checks)
@@ -29,9 +29,9 @@ use async_trait::async_trait;
 use serde_json::{json, Map, Value as Json};
 use tracing::{debug, info, warn};
 
-use opencap_core::config::{Device, Tag};
-use opencap_core::driver::{Block, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult};
-use opencap_core::value::{now_utc, Quality, TagValue};
+use opentag_core::config::{Device, Tag};
+use opentag_core::driver::{Block, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult};
+use opentag_core::value::{now_utc, Quality, TagValue};
 
 pub use address::{parse_s7_address, S7Address};
 pub use params::S7Params;
@@ -265,7 +265,7 @@ impl Driver for S7Driver {
 
     fn plan(&self, tags: &[&Tag]) -> Plan {
         // an `array` field means the same as the address suffix (D-471)
-        let shaped: Vec<_> = tags.iter().map(|t| opencap_core::config::arrays::planned_tag("s7", t)).collect();
+        let shaped: Vec<_> = tags.iter().map(|t| opentag_core::config::arrays::planned_tag("s7", t)).collect();
         self.plan_tags(shaped.iter().map(|t| t.as_ref()))
     }
 
