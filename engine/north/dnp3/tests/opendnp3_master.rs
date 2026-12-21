@@ -470,6 +470,112 @@ async fn opendnp3_with_its_default_start_up_polls_and_clears_the_restart_bit() {
     r.stop().await;
 }
 
+/// Unsolicited responses sent, confirmed and not confirmed in time, as the status counts them.
+fn unsolicited(r: &Rig) -> (u64, u64, u64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let c = &r.status.counters;
+    (c.unsolicited_sent.load(Relaxed), c.unsolicited_confirmed.load(Relaxed), c.unsolicited_timeouts.load(Relaxed))
+}
+
+/// Wait until the status counts `want` unsolicited responses confirmed (the peer's CONFIRM reaches the outstation a moment
+/// after the peer printed the data).
+fn wait_confirmed(r: &Rig, want: u64) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while unsolicited(r).1 < want && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs the opendnp3 master peer: OPENCAP_DNP3_MASTER, see the module documentation"]
+async fn opendnp3_with_unsolicited_on_enables_it_at_start_up_and_is_sent_events_without_polling() {
+    let r = rig(|c| c.unsolicited = true).await;
+    // opendnp3's own settings: DISABLE_UNSOLICITED, a write of IIN1.7, an integrity poll, ENABLE_UNSOLICITED. With the
+    // setting on, none of them is refused, so none of the tasks fails
+    let mut peer = Peer::start(r.port, "defaults");
+    let seen = peer.wait_for("ENABLE_UNSOLICITED answered", |l| l.starts_with("task ENABLE_UNSOLICITED"));
+    assert!(seen.iter().any(|l| l == "task DISABLE_UNSOLICITED SUCCESS"), "{seen:?}");
+    assert!(seen.iter().any(|l| l == "task CLEAR_RESTART SUCCESS"), "{seen:?}");
+    assert!(seen.iter().any(|l| l == "task ENABLE_UNSOLICITED SUCCESS"), "{seen:?}");
+    assert!(
+        r.status.refusals.lock().unwrap().is_empty(),
+        "nothing is refused: {:?}",
+        r.status.refusals.lock().unwrap()
+    );
+    peer.open();
+
+    // an event of class 2 (the Alarm point) arrives on its own: the master never polls for it
+    r.set_at("Alarm", Value::Bool(true), T0 + 1000);
+    let seen = peer.wait_for("the unsolicited event", |l| l.starts_with("bi 1 1 ") && l.ends_with(" 1"));
+    assert!(
+        seen.iter().any(|l| l == "fragment fir fin unsolicited"),
+        "it came in an unsolicited response, not a poll: {seen:?}"
+    );
+    wait_confirmed(&r, 1);
+    assert_eq!(unsolicited(&r), (1, 1, 0), "one response, which opendnp3 confirmed with UNS set");
+    assert!(r.status.counters.events_confirmed.load(std::sync::atomic::Ordering::Relaxed) >= 1);
+
+    // a second change is another response (the first was confirmed), and the static value is the present one
+    r.set_at("Run", Value::Bool(false), T0 + 2000);
+    peer.wait_for("the second unsolicited event", |l| l.starts_with("bi 0 0 ") && l.ends_with(" 1"));
+    wait_confirmed(&r, 2);
+    assert_eq!(unsolicited(&r), (2, 2, 0));
+    let pts = peer.scan("class 0");
+    assert_eq!(find(&pts, "bi", 1).value, 1.0);
+    assert_eq!(find(&pts, "bi", 0).value, 0.0);
+    assert!(r.status.refusals.lock().unwrap().is_empty(), "still nothing refused");
+    r.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs the opendnp3 master peer: OPENCAP_DNP3_MASTER, see the module documentation"]
+async fn opendnp3_disable_and_enable_unsolicited_switch_the_reports_off_and_on() {
+    let r = rig(|c| c.unsolicited = true).await;
+    // opendnp3's own start-up enables all three classes (the master is set up for unsolicited reports)
+    let mut peer = Peer::start(r.port, "defaults");
+    peer.wait_for("ENABLE_UNSOLICITED answered", |l| l == "task ENABLE_UNSOLICITED SUCCESS");
+    peer.open();
+
+    // DISABLE_UNSOLICITED: a change is not sent, it waits for a poll
+    let lines = peer.command("disable-unsol");
+    assert_eq!(lines.last().unwrap(), "done SUCCESS", "{lines:?}");
+    r.set_at("Alarm", Value::Bool(true), T0 + 1000); // class 2
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(unsolicited(&r), (0, 0, 0), "nothing is sent after DISABLE_UNSOLICITED");
+
+    // ENABLE_UNSOLICITED again: the event that was waiting goes out on its own
+    let lines = peer.command("unsol");
+    assert_eq!(lines.last().unwrap(), "done SUCCESS", "{lines:?}");
+    let seen = peer.wait_for("the waiting event", |l| l.starts_with("bi 1 1 ") && l.ends_with(" 1"));
+    assert!(seen.iter().any(|l| l == "fragment fir fin unsolicited"), "{seen:?}");
+    wait_confirmed(&r, 1);
+    assert_eq!(unsolicited(&r), (1, 1, 0));
+
+    // all three classes are on: classes 1 and 3 are sent as well
+    r.set_at("Run", Value::Bool(false), T0 + 2000); // class 1
+    r.set_at("Count", Value::Int(4_000_000_001), T0 + 3000); // class 3
+    peer.wait_for("the class 3 event", |l| l.starts_with("cnt 0 4000000001 "));
+    wait_confirmed(&r, 2);
+    let (sent, confirmed, timeouts) = unsolicited(&r);
+    assert!(sent >= 2 && confirmed == sent && timeouts == 0, "{:?}", unsolicited(&r));
+
+    // off again, and the change is still there for the master's own poll
+    let lines = peer.command("disable-unsol");
+    assert_eq!(lines.last().unwrap(), "done SUCCESS", "{lines:?}");
+    let before = unsolicited(&r);
+    r.set_at("Level", Value::Float(20.25), T0 + 4000); // class 2
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(unsolicited(&r), before, "nothing is sent while it is off");
+    let ev = peer.scan("events");
+    assert!(ev.iter().any(|p| p.kind == "ai" && p.index == 0 && p.event && p.value == 20.25), "{ev:?}");
+    assert!(
+        r.status.refusals.lock().unwrap().is_empty(),
+        "nothing is refused: {:?}",
+        r.status.refusals.lock().unwrap()
+    );
+    r.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "needs the opendnp3 master peer: OPENCAP_DNP3_MASTER, see the module documentation"]
 async fn opendnp3_reads_a_long_response_in_many_fragments() {
