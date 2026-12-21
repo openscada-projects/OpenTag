@@ -6908,3 +6908,72 @@ answer. After the change the same run polls at 2,209 cycles a second with 18 ove
 measurable CPU. **Rule:** a handler that reads the configuration or walks every device goes through `off_runtime`. **Not done:** a
 separate runtime for acquisition; the remaining overruns under the full mixed load come from CPU contention on the test machine
 (see docs/stress-test.md).
+
+### D-690 History API: `GET /api/v1/history` reads back what a SQLite log destination holds
+Status: built from issue #443; owner to confirm at merge.
+
+- **What:** `GET /api/v1/history?tag=&from=&to=[&logger=][&interval=&agg=][&limit=&cursor=]` (docs/spec/history-api.md). Raw rows
+  (`time`, `value`, `text`, `quality`) or, with `interval`, buckets with `min`, `max`, `avg`, `first`, `last`, `count` and `not_good`,
+  computed by SQLite. Any token reads, as every `GET` of `/api/v1/logger`.
+- **Why SQLite only:** the file is on the node, so the engine reads it with no credential, driver or network. PostgreSQL and ODBC are
+  databases with their own query tools and, for ODBC, six SQL dialects; the logger holds their credentials to write, and a read path
+  would put the historian's load on the engine. CSV has no index or types. InfluxDB is not a destination (data-logger.md section 9).
+  **Cost:** a node that logs to PostgreSQL gets no history from this route. **Not done:** wide groups (the column of a tag depends on
+  `columns` and the tag's type).
+
+### D-691 A history read is bounded before it starts, and a refusal says which bound
+Status: built from issue #443.
+
+- **Decision:** a request over a limit is a 400 with the limit and the remedy in its message: range at most 366 days; at most 100 000
+  buckets in the range (`range / interval`); `limit` at most 10 000 rows or 5 000 buckets a page; `interval` 1 s to 366 d in whole
+  seconds; `agg` only with `interval`. The API's other query errors are 422 (D-285); this route uses 400 because its parameters are
+  not a schema's fields but limits the caller can change.
+- **Why:** an unbounded read of a table of a billion rows would hold a worker thread (D-656) and the disk for minutes. **Cost:** a
+  client that wants a year at 1 s resolution must ask in pieces.
+
+### D-692 History pages by cursor: a keyset for rows, a stretch of time for buckets
+Status: built from issue #443.
+
+- **Rows:** the cursor is `(time, rowid)` of the last row, and the next page is `time > t OR (time = t AND rowid > id)`. A row the
+  logger writes meanwhile does not move the pages, none repeats and none is missed. `OFFSET` was refused: it rescans and shifts.
+- **Buckets:** a page covers `limit` buckets of time (so one statement reads a bounded part of the table) and the cursor is where the
+  next stretch begins. **Cost:** a page of sparse data may hold fewer than `limit` buckets, or none, and still have a cursor; the
+  client follows it to `null`.
+- **Cursors are not signed.** One that is not of the form this route makes is a 400; one forged inside the form can only pick another
+  place in a range the caller may read anyway.
+
+### D-693 Downsampling is done by SQLite, aligned to the Unix epoch, over the rows that have a number
+Status: built from issue #443.
+
+- **Decision:** one statement with window functions (`ROW_NUMBER() OVER (PARTITION BY bucket ORDER BY time)`) gives `first` and `last`
+  by time, and `GROUP BY` gives the rest. A bucket starts at a multiple of `interval` since the epoch (`strftime('%s', time) / i * i`),
+  not at `from`, so two requests with different `from` give the same buckets and a client can cache them. `min`, `max`, `avg`,
+  `first`, `last` and `count` use rows with a numeric `value` (a value that was not good is NULL, data-logger.md section 3); `not_good`
+  counts the rows of any other quality. Buckets with no rows are left out.
+- **Why not time-weighted averages or gap filling:** the logger logs on a trigger (on change, on a condition), so the rows are not an
+  even sample and a weighted average would need the previous value of every bucket; a client that wants either has the rows.
+
+### D-694 A history read never blocks the logger's writes
+Status: built from issue #443.
+
+- **Decision:** every call opens a **read-only** connection (`SQLITE_OPEN_READ_ONLY`, `PRAGMA query_only`) to the destination's file and
+  closes it; the logger's writer is unchanged (WAL, `synchronous=FULL`). In WAL a reader sees a snapshot and takes no write lock. A
+  watchdog interrupts a statement after 5 s, so a snapshot is not held long enough to keep the WAL from being checkpointed. The read
+  runs through `off_runtime` (D-656).
+- **Tested:** `engine/north/datalogger/tests/history.rs` writes through `SqliteSink` for two seconds with three readers looping and
+  checks that every write succeeded, the slowest took under 2 s, and the rows read never decreased.
+- **Index:** the SQLite sink now runs `CREATE INDEX IF NOT EXISTS ix_<table>_<time column>` after a `CREATE TABLE IF NOT EXISTS`, so a
+  time range (and the retention `DELETE`, 5a) does not scan the table; tables made earlier get it with their next firing. **Cost:**
+  one more index to write per row (a few percent); the tag is still filtered after the range, so a table of thousands of tags is
+  best read in short ranges.
+
+### D-695 Which group answers: the named one, or the only SQLite group that logs the tag
+Status: built from issue #443.
+
+- **Decision:** `logger` is a log group id. Without it the route takes the enabled, narrow, SQLite groups whose `select` matches the tag
+  (`include` and `exclude`, as the streams): none is a 404, more than one a 400 listing them, because choosing silently would give a
+  client the rows of one table today and another's tomorrow. A named group may be disabled (its rows are still there); a named group of
+  another destination type or a wide one is a 400 that says why. A file or table that does not exist yet is an empty page, not an
+  error.
+- **Retention:** the answer carries the group's `retain_days`; rows older are gone and the range is simply empty. History does not read
+  the outbox, so a firing not yet written is not in the answer.

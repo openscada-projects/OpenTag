@@ -205,6 +205,35 @@ logger:
 `<directory>/<table>.csv` is being written; `<table>-<UTC start>.csv` files are finished and never change again, so
 they are safe to copy or move away.
 
+## Reading the values back: `GET /api/v1/history`
+
+Values logged to a **SQLite** destination can be read through the API, with any token, without a database client. The group must be
+narrow (the default layout). PostgreSQL, ODBC and CSV destinations are not read by the node: query the database or open the files.
+
+```
+GET /api/v1/history?tag=Plant%20A/PLC1/LEVEL&from=2026-03-01T10:00:00Z&to=2026-03-01T11:00:00Z
+GET /api/v1/history?tag=Plant%20A/PLC1/LEVEL&from=2026-03-01T00:00:00Z&to=2026-03-02T00:00:00Z&interval=5m&agg=min,max,avg
+```
+
+The first returns the rows (`time`, `value`, `text`, `quality`), oldest first; the second one bucket per five minutes with the
+`min`, `max` and `avg` of the good values in it, and `not_good`, the number of rows whose quality was not `good`:
+
+```json
+{"tag": "Plant A/PLC1/LEVEL", "logger": "tanks", "table": "plant", "interval_s": 300, "limit": 1000, "retain_days": 30,
+ "buckets": [{"start": "2026-03-01T00:00:00.000000Z", "min": 11.8, "max": 13.1, "avg": 12.4, "not_good": 0}],
+ "next_cursor": null}
+```
+
+- `logger=<group id>` says which group to read; leave it out when only one enabled SQLite group logs the tag (the node says which
+  groups when there are several).
+- `interval` is `30s`, `5m`, `1h` or `1d` (whole seconds, 1 s to 366 d); buckets start on multiples of it since 1970-01-01 UTC, and a
+  bucket with no rows is left out. `agg` is any of `min,max,avg,first,last,count`.
+- Every answer is bounded: a range of at most 366 days, at most 100 000 buckets in the range, and a page of at most 10 000 rows
+  (default 1000) or 5000 buckets. When there is more, `next_cursor` is not `null`: repeat the request with `&cursor=<it>`. A request
+  over a limit is a `400` that says which one.
+- Rows older than `retain_days` are gone, so an old range is empty. Reading does not slow the logger down: the node reads the file on
+  a separate read-only connection and stops a read after 5 s.
+
 ## Not available yet
 
 A trigger at a time of day.

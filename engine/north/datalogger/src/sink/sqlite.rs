@@ -53,6 +53,15 @@ fn create_sql(r: &Record) -> String {
     format!("CREATE TABLE IF NOT EXISTS {} ({})", quoted_table(&r.table), columns.join(", "))
 }
 
+fn index_sql(r: &Record, time_column: &str) -> String {
+    format!(
+        "CREATE INDEX IF NOT EXISTS {} ON {} ({})",
+        quoted(&format!("ix_{}_{}", r.table, time_column)),
+        quoted_table(&r.table),
+        quoted(time_column)
+    )
+}
+
 fn insert_sql(r: &Record) -> String {
     let names: Vec<String> = r.columns.iter().map(|c| quoted(&c.name)).collect();
     let marks = vec!["?"; r.columns.len()].join(", ");
@@ -89,6 +98,10 @@ impl Writer {
             let r = &e.record;
             if r.create {
                 tx.execute_batch(&create_sql(r)).map_err(failed)?;
+                // the time column is what retention (5a) and the history route (docs/spec/history-api.md) filter by
+                if let Some(time) = r.columns.first() {
+                    tx.execute_batch(&index_sql(r, &time.name)).map_err(failed)?;
+                }
             }
             let mut insert = tx.prepare_cached(&insert_sql(r)).map_err(failed)?;
             for row in &r.rows {

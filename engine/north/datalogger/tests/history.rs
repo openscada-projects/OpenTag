@@ -1,0 +1,358 @@
+//! Reading a SQLite destination back (docs/spec/history-api.md): raw rows, buckets computed in SQL from data whose
+//! answer is known, paging by cursor, and a writer that goes on while history is read.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use chrono::{DateTime, TimeZone, Utc};
+use serde_json::{json, Value};
+
+use opentag_datalogger::history::{self, Agg, Error, Query};
+use opentag_datalogger::sink::sqlite::SqliteSink;
+use opentag_datalogger::sink::{Entry, Sink};
+use opentag_datalogger::{Cell, ColType, Column, Record};
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(name: &str) -> Dir {
+        let d = std::env::temp_dir().join(format!("opentag-history-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        Dir(d)
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn at(h: u32, m: u32, s: u32) -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2026, 3, 1, h, m, s).unwrap()
+}
+
+fn stamp(t: DateTime<Utc>) -> String {
+    t.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
+}
+
+/// One narrow row: (time, tag, value, text, quality).
+type Row = (DateTime<Utc>, &'static str, Option<f64>, Option<&'static str>, &'static str);
+
+fn entry(id: i64, rows: &[Row]) -> Entry {
+    let cell = |s: Option<String>| -> Cell { s };
+    Entry {
+        id,
+        record: Record {
+            group: "g".into(),
+            table: "plant".into(),
+            create: true,
+            columns: vec![
+                Column::new("time", ColType::Time),
+                Column::new("tag", ColType::Text),
+                Column::new("value", ColType::Float),
+                Column::new("text", ColType::Text),
+                Column::new("quality", ColType::Text),
+            ],
+            rows: rows
+                .iter()
+                .map(|(t, tag, v, text, q)| {
+                    vec![
+                        cell(Some(stamp(*t))),
+                        cell(Some(tag.to_string())),
+                        cell(v.map(|v| v.to_string())),
+                        cell(text.map(str::to_string)),
+                        cell(Some(q.to_string())),
+                    ]
+                })
+                .collect(),
+        },
+    }
+}
+
+async fn fill(db: &Path, rows: &[Row]) {
+    let mut s = SqliteSink::new(db.to_path_buf());
+    let entries: Vec<Entry> =
+        rows.iter().enumerate().map(|(i, r)| entry(i as i64 + 1, std::slice::from_ref(r))).collect();
+    s.write("w", &entries).await.unwrap();
+}
+
+fn query(db: &Path, from: DateTime<Utc>, to: DateTime<Utc>) -> Query {
+    Query {
+        path: db.to_path_buf(),
+        table: "plant".into(),
+        columns: ["time", "tag", "value", "text", "quality"].map(String::from),
+        tag: "P/D/LEVEL".into(),
+        from,
+        to,
+        interval_s: None,
+        aggs: vec![],
+        limit: 1000,
+        cursor: None,
+    }
+}
+
+/// LEVEL every 10 s from 10:00:00 to 10:01:50 with the value 1..=12, plus other tags and a few special rows.
+fn data() -> Vec<Row> {
+    let mut rows: Vec<Row> = Vec::new();
+    for i in 0..12u32 {
+        rows.push((
+            at(10, 0, 0) + chrono::Duration::seconds(i64::from(i) * 10),
+            "P/D/LEVEL",
+            Some(f64::from(i + 1)),
+            None,
+            "good",
+        ));
+        rows.push((
+            at(10, 0, 0) + chrono::Duration::seconds(i64::from(i) * 10),
+            "P/D/OTHER",
+            Some(1000.0),
+            None,
+            "good",
+        ));
+    }
+    rows
+}
+
+#[tokio::test]
+async fn raw_rows_come_back_in_time_order_with_text_and_quality() {
+    let d = Dir::new("raw");
+    let db = d.0.join("h.sqlite");
+    let mut rows = data();
+    rows.push((at(10, 2, 0), "P/D/LEVEL", None, None, "bad_comm"));
+    rows.push((at(10, 2, 10), "P/D/LEVEL", None, Some("running"), "good"));
+    fill(&db, &rows).await;
+
+    let all = history::read(&query(&db, at(10, 0, 0), at(10, 3, 0))).unwrap();
+    let list = all["rows"].as_array().unwrap();
+    assert_eq!(list.len(), 14);
+    assert_eq!(all["next_cursor"], Value::Null);
+    assert_eq!(list[0], json!({"time": "2026-03-01T10:00:00.000000Z", "value": 1.0, "text": null, "quality": "good"}));
+    assert_eq!(
+        list[12],
+        json!({"time": "2026-03-01T10:02:00.000000Z", "value": null, "text": null, "quality": "bad_comm"})
+    );
+    assert_eq!(list[13]["text"], "running");
+
+    // from is inclusive, to is exclusive
+    let some = history::read(&query(&db, at(10, 0, 10), at(10, 0, 30))).unwrap();
+    let values: Vec<f64> = some["rows"].as_array().unwrap().iter().map(|r| r["value"].as_f64().unwrap()).collect();
+    assert_eq!(values, [2.0, 3.0]);
+}
+
+#[tokio::test]
+async fn raw_rows_page_by_cursor_without_gaps_or_repeats() {
+    let d = Dir::new("page");
+    let db = d.0.join("h.sqlite");
+    // five rows at one instant: the cursor must tell them apart
+    let mut rows = data();
+    for i in 0..5 {
+        rows.push((at(10, 5, 0), "P/D/LEVEL", Some(100.0 + f64::from(i)), None, "good"));
+    }
+    fill(&db, &rows).await;
+
+    let mut q = query(&db, at(10, 0, 0), at(10, 10, 0));
+    q.limit = 4;
+    let mut seen: Vec<f64> = Vec::new();
+    let mut pages = 0;
+    loop {
+        let page = history::read(&q).unwrap();
+        pages += 1;
+        let list = page["rows"].as_array().unwrap();
+        assert!(list.len() <= 4);
+        seen.extend(list.iter().map(|r| r["value"].as_f64().unwrap()));
+        match page["next_cursor"].as_str() {
+            Some(c) => q.cursor = Some(c.to_string()),
+            None => break,
+        }
+    }
+    assert_eq!(pages, 5);
+    let want: Vec<f64> = (1..=12).map(f64::from).chain((100..105).map(f64::from)).collect();
+    assert_eq!(seen, want);
+
+    // a cursor that is not ours
+    q.cursor = Some("nonsense".into());
+    assert!(matches!(history::read(&q), Err(Error::BadCursor)));
+}
+
+#[tokio::test]
+async fn buckets_are_computed_in_sql_and_the_numbers_are_exact() {
+    let d = Dir::new("buckets");
+    let db = d.0.join("h.sqlite");
+    let mut rows = data();
+    // a bucket whose rows are all bad, and one with a bad row among good ones
+    rows.push((at(10, 3, 0), "P/D/LEVEL", None, None, "bad_comm"));
+    rows.push((at(10, 4, 5), "P/D/LEVEL", Some(7.0), None, "good"));
+    rows.push((at(10, 4, 20), "P/D/LEVEL", None, None, "stale"));
+    rows.push((at(10, 4, 40), "P/D/LEVEL", Some(9.0), None, "good"));
+    fill(&db, &rows).await;
+
+    let mut q = query(&db, at(10, 0, 0), at(10, 5, 0));
+    q.interval_s = Some(60);
+    q.aggs = vec![Agg::Min, Agg::Max, Agg::Avg, Agg::First, Agg::Last, Agg::Count];
+    let out = history::read(&q).unwrap();
+    let b = out["buckets"].as_array().unwrap();
+    // 10:00 holds 1..=6, 10:01 holds 7..=12, 10:03 only a bad row, 10:04 two good and one stale; 10:02 has no rows
+    let starts: Vec<&str> = b.iter().map(|x| x["start"].as_str().unwrap()).collect();
+    assert_eq!(
+        starts,
+        [
+            "2026-03-01T10:00:00.000000Z",
+            "2026-03-01T10:01:00.000000Z",
+            "2026-03-01T10:03:00.000000Z",
+            "2026-03-01T10:04:00.000000Z"
+        ]
+    );
+    assert_eq!(
+        b[0],
+        json!({"start": "2026-03-01T10:00:00.000000Z", "min": 1.0, "max": 6.0, "avg": 3.5, "first": 1.0, "last": 6.0,
+               "count": 6, "not_good": 0})
+    );
+    assert_eq!(
+        b[1],
+        json!({"start": "2026-03-01T10:01:00.000000Z", "min": 7.0, "max": 12.0, "avg": 9.5, "first": 7.0, "last": 12.0,
+               "count": 6, "not_good": 0})
+    );
+    assert_eq!(
+        b[2],
+        json!({"start": "2026-03-01T10:03:00.000000Z", "min": null, "max": null, "avg": null, "first": null,
+               "last": null, "count": 0, "not_good": 1})
+    );
+    assert_eq!(
+        b[3],
+        json!({"start": "2026-03-01T10:04:00.000000Z", "min": 7.0, "max": 9.0, "avg": 8.0, "first": 7.0, "last": 9.0,
+               "count": 2, "not_good": 1})
+    );
+    assert_eq!(out["next_cursor"], Value::Null);
+
+    // only the aggregates asked for, and an interval that does not divide the range: buckets align to the epoch
+    q.aggs = vec![Agg::Max, Agg::Count];
+    q.interval_s = Some(45);
+    q.from = at(10, 0, 30);
+    q.to = at(10, 2, 0);
+    let out = history::read(&q).unwrap();
+    let b = out["buckets"].as_array().unwrap();
+    // buckets are aligned to the Unix epoch, so the first one starts at or before `from`
+    let epoch = at(10, 0, 30).timestamp();
+    let first = epoch - epoch % 45;
+    assert_eq!(b[0]["start"], stamp(Utc.timestamp_opt(first, 0).unwrap()));
+    assert!(b[0].get("min").is_none() && b[0].get("avg").is_none());
+    let counted: i64 = b.iter().map(|x| x["count"].as_i64().unwrap()).sum();
+    // LEVEL rows at 10:00:30 .. 10:01:50 : 9 of them
+    assert_eq!(counted, 9);
+}
+
+#[tokio::test]
+async fn bucket_pages_cover_a_bounded_stretch_and_follow_next_cursor() {
+    let d = Dir::new("bucket-pages");
+    let db = d.0.join("h.sqlite");
+    fill(&db, &data()).await;
+
+    let mut q = query(&db, at(10, 0, 0), at(10, 2, 0));
+    q.interval_s = Some(10);
+    q.aggs = vec![Agg::Count, Agg::First];
+    q.limit = 5;
+    let mut firsts: Vec<f64> = Vec::new();
+    let mut pages = 0;
+    loop {
+        let page = history::read(&q).unwrap();
+        pages += 1;
+        let b = page["buckets"].as_array().unwrap();
+        assert!(b.len() <= 5);
+        firsts.extend(b.iter().map(|x| x["first"].as_f64().unwrap()));
+        match page["next_cursor"].as_str() {
+            Some(c) => q.cursor = Some(c.to_string()),
+            None => break,
+        }
+    }
+    // 12 buckets of 10 s at 5 a page: 3 pages (5, 5, 2)
+    assert_eq!(pages, 3);
+    assert_eq!(firsts, (1..=12).map(f64::from).collect::<Vec<_>>());
+    q.cursor = Some("b1~x".into());
+    assert!(matches!(history::read(&q), Err(Error::BadCursor)));
+}
+
+#[tokio::test]
+async fn a_file_or_table_that_does_not_exist_yet_is_an_empty_answer() {
+    let d = Dir::new("empty");
+    let q = query(&d.0.join("none.sqlite"), at(10, 0, 0), at(11, 0, 0));
+    assert_eq!(history::read(&q).unwrap()["rows"], json!([]));
+    // a file with another table
+    let db = d.0.join("other.sqlite");
+    rusqlite::Connection::open(&db).unwrap().execute_batch("CREATE TABLE x (a)").unwrap();
+    assert_eq!(history::read(&query(&db, at(10, 0, 0), at(11, 0, 0))).unwrap()["rows"], json!([]));
+    let mut b = query(&db, at(10, 0, 0), at(11, 0, 0));
+    b.interval_s = Some(60);
+    assert_eq!(history::read(&b).unwrap()["buckets"], json!([]));
+}
+
+/// The logger goes on writing while a reader reads over and over: every write succeeds, none waits for a reader, and the
+/// reader sees the rows that were committed so far.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn logging_continues_while_history_is_read() {
+    let d = Dir::new("concurrent");
+    let db = d.0.join("h.sqlite");
+    // a table with some history already, so the first reads have something to scan
+    let base: Vec<Row> = (0..2000)
+        .map(|i| (at(0, 0, 0) + chrono::Duration::seconds(i), "P/D/LEVEL", Some(i as f64), None, "good"))
+        .collect();
+    fill(&db, &base).await;
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let readers: Vec<_> = (0..3)
+        .map(|n| {
+            let (stop, db) = (stop.clone(), db.clone());
+            std::thread::spawn(move || {
+                let mut reads = 0;
+                let mut last_count = 0;
+                while !stop.load(Ordering::Relaxed) {
+                    let mut q = query(&db, at(0, 0, 0), at(23, 0, 0));
+                    if n == 0 {
+                        q.interval_s = Some(60);
+                        q.aggs = vec![Agg::Count];
+                        let out = history::read(&q).unwrap();
+                        let c: i64 =
+                            out["buckets"].as_array().unwrap().iter().map(|b| b["count"].as_i64().unwrap()).sum();
+                        assert!(c >= last_count, "rows do not disappear");
+                        last_count = c;
+                    } else {
+                        q.limit = 5000;
+                        history::read(&q).unwrap();
+                    }
+                    reads += 1;
+                }
+                reads
+            })
+        })
+        .collect();
+
+    let mut sink = SqliteSink::new(db.clone());
+    let mut slowest = Duration::ZERO;
+    let started = Instant::now();
+    let mut id = 10_000;
+    while started.elapsed() < Duration::from_secs(2) {
+        let t = at(12, 0, 0) + chrono::Duration::milliseconds(id);
+        let e = entry(id, &[(t, "P/D/LEVEL", Some(1.0), None, "good")]);
+        let t0 = Instant::now();
+        sink.write("w2", &[e]).await.expect("a write is never refused because of a reader");
+        slowest = slowest.max(t0.elapsed());
+        id += 1;
+    }
+    stop.store(true, Ordering::Relaxed);
+    let reads: i32 = readers.into_iter().map(|h| h.join().unwrap()).sum();
+    let written = id - 10_000;
+    assert!(written > 20, "wrote only {written} rows in 2 s");
+    assert!(reads > 3, "read only {reads} times");
+    // synchronous=FULL commits are a few ms each; a writer that waited for a reader would show it as seconds
+    assert!(slowest < Duration::from_secs(2), "one write took {slowest:?}");
+    let total = history::read(&{
+        let mut q = query(&db, at(0, 0, 0), at(23, 0, 0));
+        q.limit = 10_000;
+        q
+    })
+    .unwrap();
+    assert_eq!(total["rows"].as_array().unwrap().len() as i64, 2000 + written);
+}
