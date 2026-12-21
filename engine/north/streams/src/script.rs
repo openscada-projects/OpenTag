@@ -6,13 +6,15 @@
 //!
 //! `ctx.tags` sees the samples of the frame, not the whole tag store, in this release.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use chrono::{DateTime, Utc};
 use serde_json::Value as Json;
 use tracing::{debug, error, info, warn};
 
-use crate::derived::js::{JsError, JsLimits, PayloadKind, ScriptHost, ScriptId, ScriptSpec, ShapeMsg, Source};
+use crate::derived::js::{
+    JsError, JsLimits, PayloadKind, PersistSpec, ScriptHost, ScriptId, ScriptSpec, ShapeMsg, Source,
+};
 use crate::shape::{check_target, Message, ShapeError, ShapeLimits, Shaped, Target, TargetKind};
 
 /// One host (one OS thread) for the stream scripts of the node, made with the limits of the first stream that has one.
@@ -38,6 +40,14 @@ pub struct ScriptShaper {
     /// The sink's own target (topic, path), rendered for a message that names none.
     default_target: Option<Target>,
     limits: ShapeLimits,
+    /// `Some` for a script that persists: the last `ctx.state` the script ended a call with, and whether it was written.
+    state: Option<Mutex<StateCell>>,
+}
+
+#[derive(Debug, Default)]
+struct StateCell {
+    latest: Option<String>,
+    dirty: bool,
 }
 
 impl std::fmt::Debug for ScriptShaper {
@@ -60,14 +70,65 @@ impl ScriptShaper {
         target: Option<&str>,
         limits: ShapeLimits,
     ) -> Result<ScriptShaper, ShapeError> {
+        ScriptShaper::with_persist(source, kind, target, limits, None)
+    }
+
+    /// As [`ScriptShaper::new`]; `persist` is `Some(initial state)` for a script whose `ctx.state` is kept: the state is
+    /// checked to be plain JSON after every call and [`ScriptShaper::take_dirty_state`] hands out what changed.
+    pub fn with_persist(
+        source: &str,
+        kind: TargetKind,
+        target: Option<&str>,
+        limits: ShapeLimits,
+        persist: Option<Option<String>>,
+    ) -> Result<ScriptShaper, ShapeError> {
         let host = host(limits);
         // a seed that depends on the text: the same script draws the same numbers after a reload
         let seed = source.bytes().fold(2166136261u32, |h, b| (h ^ u32::from(b)).wrapping_mul(16777619));
         let id = host
-            .compile(ScriptSpec { inputs: Vec::new(), source: Source::Shape(source.to_string()), seed })
+            .compile(ScriptSpec {
+                inputs: Vec::new(),
+                source: Source::Shape(source.to_string()),
+                seed,
+                persist: persist.clone().map(|initial| PersistSpec { initial }),
+            })
             .map_err(|m| ShapeError::Compile(format!("script: {m}")))?;
         let default_target = target.map(|t| Target::new(kind, t)).transpose()?;
-        Ok(ScriptShaper { host, id, kind, default_target, limits })
+        let state = persist.map(|initial| Mutex::new(StateCell { latest: initial, dirty: false }));
+        Ok(ScriptShaper { host, id, kind, default_target, limits, state })
+    }
+
+    /// Does this script keep `ctx.state` across restarts?
+    pub fn persists(&self) -> bool {
+        self.state.is_some()
+    }
+
+    /// The state to write, when it changed since the last time this was asked (or since it was put back by
+    /// [`ScriptShaper::state_unsaved`]).
+    pub fn take_dirty_state(&self) -> Option<String> {
+        let mut c = self.state.as_ref()?.lock().unwrap_or_else(|e| e.into_inner());
+        if c.dirty {
+            c.dirty = false;
+            c.latest.clone()
+        } else {
+            None
+        }
+    }
+
+    /// A write of the state failed: offer it again next time.
+    pub fn state_unsaved(&self) {
+        if let Some(c) = &self.state {
+            c.lock().unwrap_or_else(|e| e.into_inner()).dirty = true;
+        }
+    }
+
+    fn note_state(&self, state: Option<&String>) {
+        let (Some(cell), Some(state)) = (&self.state, state) else { return };
+        let mut c = cell.lock().unwrap_or_else(|e| e.into_inner());
+        if c.latest.as_ref() != Some(state) && !(c.latest.is_none() && state == "{}") {
+            c.dirty = true;
+        }
+        c.latest = Some(state.clone());
     }
 
     pub fn shape(&self, frame: &Json) -> Result<Shaped, ShapeError> {
@@ -80,6 +141,7 @@ impl ScriptShaper {
             JsError::Limit(m) => ShapeError::Render(format!("script limit: {m}")),
             JsError::Suspended => ShapeError::Render("script: suspended after repeated failures (a minute)".into()),
         })?;
+        self.note_state(out.state.as_ref());
         let stream = frame["stream"].as_str().unwrap_or_default();
         for (level, text) in &out.logs {
             match level.as_str() {
@@ -224,6 +286,114 @@ mod tests {
         // another script has its own state
         let other = shaper("export default (frame, ctx) => ({n: ctx.state.n || 0})");
         assert_eq!(payloads(&other.shape(&f).unwrap()), [r#"{"n":0}"#]);
+    }
+
+    fn persisting(src: &str, initial: Option<&str>) -> ScriptShaper {
+        ScriptShaper::with_persist(
+            src,
+            TargetKind::Topic,
+            Some("t"),
+            ShapeLimits::default(),
+            Some(initial.map(str::to_string)),
+        )
+        .unwrap()
+    }
+
+    const COUNTER: &str =
+        "export default (frame, ctx) => { ctx.state.n = (ctx.state.n || 0) + 1; return {n: ctx.state.n}; }";
+
+    #[test]
+    fn a_persisting_script_starts_from_its_saved_state_and_hands_out_what_changed() {
+        let s = persisting(COUNTER, Some(r#"{"n":41}"#));
+        assert!(s.persists() && s.take_dirty_state().is_none(), "what was restored is not written back");
+        assert_eq!(payloads(&s.shape(&frame()).unwrap()), [r#"{"n":42}"#]);
+        assert_eq!(s.take_dirty_state().as_deref(), Some(r#"{"n":42}"#));
+        assert!(s.take_dirty_state().is_none(), "asked once");
+        s.state_unsaved();
+        assert_eq!(s.take_dirty_state().as_deref(), Some(r#"{"n":42}"#), "a failed write is offered again");
+        // a script that does not touch its state writes nothing
+        let quiet = persisting("export default () => 'x'", None);
+        quiet.shape(&frame()).unwrap();
+        assert!(quiet.take_dirty_state().is_none());
+        // not persisting: nothing to hand out
+        assert!(!shaper(COUNTER).persists());
+    }
+
+    #[test]
+    fn state_that_is_not_json_is_refused_by_name_and_rolled_back() {
+        let s = persisting(
+            r#"export default (frame, ctx) => {
+                 ctx.state.n = (ctx.state.n || 0) + 1;
+                 const bad = frame.samples[0].value;   // 12.5 on the first frames
+                 if (ctx.state.n === 2) ctx.state.when = new Date(0);
+                 if (ctx.state.n === 3) { ctx.state.deep = {f: () => 1}; }
+                 if (ctx.state.n === 4) { const a = {}; a.self = a; ctx.state.cyc = a; }
+                 if (ctx.state.n === 5) ctx.state.big = 10n;
+                 if (ctx.state.n === 6) ctx.state.x = NaN;
+                 return {n: ctx.state.n};
+               }"#,
+            None,
+        );
+        let f = frame();
+        assert_eq!(payloads(&s.shape(&f).unwrap()), [r#"{"n":1}"#]);
+        for (what, call) in [("Date", 2), ("function", 3), ("cycle", 4), ("bigint", 5), ("NaN", 6)] {
+            let e = s.shape(&f).unwrap_err().to_string();
+            assert!(e.contains("cannot be saved") && e.contains("ctx.state"), "{what} (call {call}): {e}");
+            let after = s.take_dirty_state();
+            assert_eq!(after.as_deref(), Some(r#"{"n":1}"#), "{what}: the state is the last good one");
+            s.state_unsaved();
+        }
+        // the names of the offending properties
+        let e = persisting("export default (f, ctx) => { ctx.state.a = {b: [1, () => 2]}; }", None)
+            .shape(&f)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("ctx.state.a.b[1]") && e.contains("function"), "{e}");
+        // a script that does not persist may keep what it likes
+        let free = shaper("export default (f, ctx) => { ctx.state.when = new Date(0); return 'ok'; }");
+        assert!(free.shape(&f).is_ok());
+    }
+
+    #[test]
+    fn a_state_over_64_kib_is_refused_and_the_last_state_survives_the_rebuild() {
+        let s = persisting(
+            "export default (f, ctx) => { ctx.state.n = (ctx.state.n || 0) + 1; if (f.samples.length > 1) ctx.state.big = 'x'.repeat(70000); return 'ok'; }",
+            None,
+        );
+        let mut f = frame();
+        let both = f.clone();
+        f["samples"] = json!([f["samples"][0].clone()]);
+        s.shape(&f).unwrap();
+        s.shape(&f).unwrap();
+        assert_eq!(s.take_dirty_state().as_deref(), Some(r#"{"n":2}"#));
+        let e = s.shape(&both).unwrap_err().to_string();
+        assert!(e.contains("64 KiB"), "{e}");
+        // the script was built again after the limit: it went on from the last good state, not from nothing
+        s.shape(&f).unwrap();
+        assert_eq!(s.take_dirty_state().as_deref(), Some(r#"{"n":3}"#));
+    }
+
+    #[test]
+    fn a_saved_state_that_is_not_an_object_is_refused_at_build() {
+        let e = ScriptShaper::with_persist(
+            COUNTER,
+            TargetKind::Topic,
+            None,
+            ShapeLimits::default(),
+            Some(Some("[1,2]".to_string())),
+        );
+        // an array is state too (JSON), but ctx.state is an object: the keys are copied and an array has index keys
+        assert!(e.is_ok());
+        let e = ScriptShaper::with_persist(
+            COUNTER,
+            TargetKind::Topic,
+            None,
+            ShapeLimits::default(),
+            Some(Some("{oops".to_string())),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(e.contains("saved state"), "{e}");
     }
 
     #[test]

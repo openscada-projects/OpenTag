@@ -60,12 +60,50 @@ pub fn config_revision(dir: &std::path::Path) -> String {
     rev
 }
 
+/// The script files of a project (`scripts/**/*.js`, relative names with `/`, sorted): a stream's `shape.file` reads one, so the
+/// revision covers them (a change to one is a pending change like an edit of `project.json`). At most 1000, 8 levels deep.
+pub fn script_files(dir: &std::path::Path) -> Vec<String> {
+    fn walk(base: &std::path::Path, rel: &str, depth: usize, out: &mut Vec<String>) {
+        let Ok(rd) = std::fs::read_dir(base.join(rel)) else { return };
+        for e in rd.flatten() {
+            if out.len() >= 1000 {
+                return;
+            }
+            let name = e.file_name().to_string_lossy().into_owned();
+            let path = format!("{rel}/{name}");
+            let Ok(t) = e.file_type() else { continue };
+            if t.is_dir() && depth < 8 {
+                walk(base, &path, depth + 1, out);
+            } else if !t.is_dir() && name.ends_with(".js") {
+                out.push(path);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, "scripts", 0, &mut out);
+    out.sort();
+    out
+}
+
 fn hash_config_files(dir: &std::path::Path) -> String {
     let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
     for name in V2_FILES {
         ctx.update(name.as_bytes());
         ctx.update(b"\0");
         match std::fs::read(dir.join(name)) {
+            Ok(bytes) => {
+                ctx.update(b"\x01");
+                ctx.update(&bytes);
+            }
+            Err(_) => ctx.update(b"\0"),
+        }
+        ctx.update(b"\0");
+    }
+    // a project without script files has the revision it always had
+    for name in script_files(dir) {
+        ctx.update(name.as_bytes());
+        ctx.update(b"\0");
+        match std::fs::read(dir.join(&name)) {
             Ok(bytes) => {
                 ctx.update(b"\x01");
                 ctx.update(&bytes);

@@ -7,6 +7,7 @@
 use opentag_core::config::streams::ContentType;
 use serde_json::Value as Json;
 
+use crate::script_state::ScriptEnv;
 use crate::template::{RenderError, Rendered, Template, TemplateError, DEFAULT_OUTPUT_MAX};
 
 /// One output of a stream, before the outbox.
@@ -157,6 +158,10 @@ pub struct Shaper {
     level: Level,
     /// A Kafka sink: how the record key is made when the shape does not name one.
     key: Option<Target>,
+    /// A script that persists `ctx.state`: the file it is kept in, when the node keeps one.
+    state_file: Option<std::path::PathBuf>,
+    /// Why the state file read at build could not be used (it was moved aside).
+    state_problem: Option<String>,
 }
 
 #[derive(Debug)]
@@ -173,8 +178,22 @@ impl Shaper {
         sink: &opentag_core::config::streams::SinkSpec,
         limits: ShapeLimits,
     ) -> Result<Shaper, ShapeError> {
+        Shaper::build_in(shape, sink, limits, &ScriptEnv::default(), "")
+    }
+
+    /// As [`Shaper::build`] for the stream `stream` of a node: a script `file` is read from the project directory of
+    /// `env`, and the `ctx.state` of a script that persists is read from its state file.
+    pub fn build_in(
+        shape: &opentag_core::config::streams::ShapeSpec,
+        sink: &opentag_core::config::streams::SinkSpec,
+        limits: ShapeLimits,
+        env: &ScriptEnv,
+        stream: &str,
+    ) -> Result<Shaper, ShapeError> {
         use opentag_core::config::streams::{ShapeSpec, SinkSpec};
         let kind = TargetKind::of(sink);
+        let mut state_file = None;
+        let mut state_problem = None;
         let level = match shape {
             ShapeSpec::Template { content_type, template } => {
                 TemplateShaper::for_target(kind, *content_type, template, Some(sink.target()))
@@ -183,15 +202,41 @@ impl Shaper {
             ShapeSpec::Jq { program } => {
                 crate::jq::JqShaper::new(program, kind, Some(sink.target()), limits).map(Level::Jq)?
             }
-            ShapeSpec::Script { source: Some(src), .. } => {
-                crate::script::ScriptShaper::new(src, kind, Some(sink.target()), limits).map(Level::Script)?
+            ShapeSpec::Script { file, source, persist } => {
+                let text = match (file, source) {
+                    (None, Some(src)) => src.clone(),
+                    (Some(f), None) => {
+                        let Some(dir) = env.project_dir.as_deref() else {
+                            return Err(ShapeError::Compile(format!(
+                                "the script file {f} cannot be read here: the project directory is not known"
+                            )));
+                        };
+                        opentag_core::config::streams::read_script_file(dir, f).map_err(ShapeError::Compile)?
+                    }
+                    _ => return Err(ShapeError::Compile("a script has either file or source".into())),
+                };
+                let initial = if *persist {
+                    state_file = env.state_file(stream).filter(|_| !stream.is_empty());
+                    match &state_file {
+                        Some(path) => {
+                            let r = crate::script_state::load(path, stream);
+                            state_problem = r.problem;
+                            r.state
+                        }
+                        None => None,
+                    }
+                } else {
+                    None
+                };
+                crate::script::ScriptShaper::with_persist(
+                    &text,
+                    kind,
+                    Some(sink.target()),
+                    limits,
+                    persist.then_some(initial),
+                )
+                .map(Level::Script)?
             }
-            ShapeSpec::Script { file: Some(_), .. } => {
-                return Err(ShapeError::Compile(
-                    "a script file is not supported yet: put the script in `source` (the editor does)".into(),
-                ))
-            }
-            ShapeSpec::Script { .. } => return Err(ShapeError::Compile("a script has either file or source".into())),
             ShapeSpec::Preset { name } => {
                 return Err(ShapeError::Compile(format!("preset {name:?} is built in; a project cannot declare one")))
             }
@@ -202,7 +247,37 @@ impl Shaper {
             }
             _ => None,
         };
-        Ok(Shaper { level, key })
+        Ok(Shaper { level, key, state_file, state_problem })
+    }
+
+    /// Does this shaper keep a script's `ctx.state` across restarts?
+    pub fn persists_state(&self) -> bool {
+        matches!(&self.level, Level::Script(s) if s.persists())
+    }
+
+    /// The file the state is written to, when the shaper persists and the node keeps files.
+    pub fn state_file(&self) -> Option<&std::path::Path> {
+        self.state_file.as_deref()
+    }
+
+    /// Why the state file read when the shaper was built could not be used.
+    pub fn state_problem(&self) -> Option<&str> {
+        self.state_problem.as_deref()
+    }
+
+    /// The state to write, when it changed since this was last asked.
+    pub fn take_dirty_state(&self) -> Option<String> {
+        match &self.level {
+            Level::Script(s) => s.take_dirty_state(),
+            _ => None,
+        }
+    }
+
+    /// A write of the state failed: ask for it again at the next flush.
+    pub fn state_unsaved(&self) {
+        if let Level::Script(s) = &self.level {
+            s.state_unsaved();
+        }
     }
 
     /// Is this the level 2 (jq) shaper?

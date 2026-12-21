@@ -34,6 +34,8 @@ pub struct PreviewInput<'a> {
     pub now: DateTime<Utc>,
     /// The node's `streams.script` limits.
     pub limits: ShapeLimits,
+    /// The project directory, where a script `file` is read from (`None`: such a shape cannot be previewed).
+    pub project_dir: Option<&'a std::path::Path>,
 }
 
 /// How many samples a preview frame holds at most.
@@ -223,7 +225,16 @@ pub fn preview(inp: &PreviewInput) -> Json {
                 errors.push(error("shape", "a preset cannot be previewed"));
                 None
             }
-            shape => match Shaper::build(shape, &spec.sink, inp.limits) {
+            shape => match Shaper::build_in(
+                shape,
+                &spec.sink,
+                inp.limits,
+                &crate::script_state::ScriptEnv {
+                    project_dir: inp.project_dir.map(std::path::Path::to_path_buf),
+                    ..Default::default()
+                },
+                "",
+            ) {
                 Err(e) => {
                     errors.push(located("shape", &e));
                     None
@@ -321,6 +332,7 @@ mod tests {
             live: &lv,
             now,
             limits: ShapeLimits::default(),
+            project_dir: None,
         })
     }
 

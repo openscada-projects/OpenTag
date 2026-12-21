@@ -1236,13 +1236,21 @@ impl Poller {
         run.connection_of = specs.iter().map(|s| (s.id.clone(), s.sink.connection().to_string())).collect();
         let sink: Arc<dyn opentag_streams::engine::MessageSink> = routing;
         let clock: opentag_streams::engine::Clock = Arc::new(chrono::Utc::now);
-        let plugin = opentag_streams::engine::StreamsPlugin::build(
+        // script files come from the project directory; the state of a script that persists is kept next to the outbox and
+        // written as often as the totalizers' file (D-571)
+        let script_env = opentag_streams::script_state::ScriptEnv {
+            project_dir: Some(self.config_dir.clone()),
+            state_dir: Some(std::path::Path::new(&node.outbox_dir).join("script-state")),
+            flush_every: Some(Duration::from_secs(rlock(&self.loaded).poller.derived.persist_interval_s.max(1))),
+        };
+        let plugin = opentag_streams::engine::StreamsPlugin::build_in(
             &specs,
             catalog,
             sink,
             clock,
             Some(events),
             opentag_streams::shape::ShapeLimits::from_node(&node.script),
+            script_env,
         );
         run.stats = plugin.stats();
         run.selected = plugin.selected();

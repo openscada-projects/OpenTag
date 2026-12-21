@@ -93,7 +93,7 @@ async fn every_vector_gives_the_same_answer_on_the_plain_path_and_in_the_script_
         }
         // script (every vector, plain or not)
         let id = host
-            .compile(ScriptSpec { inputs: names.clone(), source: Source::Expression(e.into()), seed: 1 })
+            .compile(ScriptSpec { inputs: names.clone(), source: Source::Expression(e.into()), seed: 1, persist: None })
             .unwrap_or_else(|m| panic!("{e}: {m}"));
         let args: Vec<JsVal> = inputs.values().map(|v| JsVal::Num(value(v))).collect();
         let r = host.call(id, 0, args).await.map(|o| js_res(o.value)).map_err(|e| e.to_string());

@@ -3098,7 +3098,7 @@ kept, enable, stale 412, delete, the `used_by` of connections, viewer read-only,
 **Not done (next).** Starting the plugin from the runtime on start and reload (with the node's `streams.enabled` and `max_streams`), the event feed from the log, Prometheus and system tags for the counters, the outbox and the MQTT sink (so a stream sends), pause/resume, test-publish. Until then no build runs a stream: the load warning "does not run streams yet" stays.
 ## D-221: the live preview on the stream form (RFC 0006 P1, UI step 3)
 
-**Decision.** The form calls `POST /api/v1/streams/_preview` (admin) with `{stream: <the form as a StreamSpec>}` about 0.7 s after
+**Decision.** The form calls the stream preview (`/_preview`) (admin) with `{stream: <the form as a StreamSpec>}` about 0.7 s after
 the last change (one call at a time, a late answer is dropped) and shows the always-200 answer: matched tags and paths, the
 frame with `frame_source` (live, synthetic, supplied), the messages (topic, content type, bytes, payload, `utf8` or `lossy`, cut-short
 flag), whether the shape gave nothing to send (`skipped`, a boolean), warnings and errors by stage (spec, sink, select, frame, shape). No call is made while the form fails its
@@ -3111,7 +3111,7 @@ your own (a JSON object with a `samples` array) and sends it as `frame`; empty m
 
 ## D-217: the stream preview: a dry run that uses the real select, frame and shape code (RFC 0006 §11, P1)
 
-**Decision.** `opentag-streams::preview` and `POST /api/v1/streams/_preview` (admin, a POST like every write route; `_preview` cannot clash with a stream id because ids never start with `_`). Body `{"stream": StreamSpec, "frame"?: Frame}`; the answer is always 200 JSON for a readable body: `ok`, `select` (matched count and paths), `frame` and `frame_source` (`live` from the engine's current values, `synthetic` with null values and bad quality when the node does not poll the tags, or `supplied`), `messages` (topic, content type, bytes, payload text), `skipped`, `warnings` and `errors` located by stage (`spec`, `sink`, `select`, `frame`, `shape`) with `line` and `col` for template errors. A faulty draft is a 200 with `ok: false`, not an HTTP error, so the editor shows every problem inline. Nothing is stored, sent or audited; the files on disk are used (what the node runs after a reload), the values are read from the running engine through `EngineView::device_values`.
+**Decision.** `opentag-streams::preview` and the stream preview (`/_preview`) (admin, a POST like every write route; `_preview` cannot clash with a stream id because ids never start with `_`). Body `{"stream": StreamSpec, "frame"?: Frame}`; the answer is always 200 JSON for a readable body: `ok`, `select` (matched count and paths), `frame` and `frame_source` (`live` from the engine's current values, `synthetic` with null values and bad quality when the node does not poll the tags, or `supplied`), `messages` (topic, content type, bytes, payload text), `skipped`, `warnings` and `errors` located by stage (`spec`, `sink`, `select`, `frame`, `shape`) with `line` and `col` for template errors. A faulty draft is a 200 with `ok: false`, not an HTTP error, so the editor shows every problem inline. Nothing is stored, sent or audited; the files on disk are used (what the node runs after a reload), the values are read from the running engine through `EngineView::device_values`.
 
 **Why a 200.** A preview of a stream under edit is expected to be wrong most of the time; each stage still reports what it could (a template error does not hide the selection or the frame). Only a body that is not JSON or has no `stream` object is a 422.
 
@@ -6908,3 +6908,70 @@ answer. After the change the same run polls at 2,209 cycles a second with 18 ove
 measurable CPU. **Rule:** a handler that reads the configuration or walks every device goes through `off_runtime`. **Not done:** a
 separate runtime for acquisition; the remaining overruns under the full mixed load come from CPU contention on the test machine
 (see docs/stress-test.md).
+
+### D-700 A stream script keeps `ctx.state` in a file per stream, written on an interval and at a stop (`persist: true`)
+
+**Decision.** `"shape": {"kind": "script", "persist": true}` keeps `ctx.state` across reloads and restarts. The state is one small
+JSON file per stream, `<streams.outbox_dir>/script-state/<stream id>.json` (`{"format": 1, "stream", "saved_at", "state"}`), in the way of
+the totalizers' `derived-state.json` (D-571): `opentag-streams::script_state` writes it atomically (a temporary file in the same
+directory, `fsync`, rename, `fsync` of the directory, `derived::state::write_atomic`) and reads it once when the stream is built. The
+streams task writes the state of a stream **only when it changed**, every `derived.persist_interval_s` (1 to 3600, default 10, the
+totalizers' setting; no new node setting), on a blocking thread, and once more when the task ends, which is every clean stop and every
+reload (`stop_streams` runs before the new streams are built, so the new script reads what the old one left). **The recorded risk:** a
+crash loses the changes of at most one interval; a clean stop loses nothing. The host (`derived::js`) hands the state back after each
+call (it serialises `ctx.state` for the 64 KiB check anyway), so a persisting stream costs one string copy per frame and a
+non-persisting one nothing. **A file that cannot be used** (not JSON, another format number, no `state` object, over the limit) is
+moved to `<id>.json.corrupt`, the stream starts empty, and the reason is logged (`stream.state_corrupt`) and kept in the stream's
+`state_problem`; a failed write is counted (`state_errors`) and offered again at the next interval. **Without a node data directory**
+(the plugin built without a state directory: a preview, a unit test) `persist: true` keeps the state in memory only.
+
+**Why.** The totalizer's pattern is already reviewed and tested (D-571), the file is per stream so that one stream's trouble (a corrupt
+file, a removed stream) touches no other, and an interval with a final write is the cheapest way to keep a counter that the script
+changes on every frame without an fsync per frame. **Not done:** the state is not copied to a standby (as the totals are not); no API
+field shows `state_saves`, `state_errors` and `state_problem` yet (they are in the plugin's counters and the log).
+
+### D-701 Persisted state must be plain JSON and at most 64 KiB; a call that breaks either is refused and the state goes back
+
+**Decision.** After every call of a persisting script the host checks `ctx.state` and refuses what JSON cannot hold: a function, a
+symbol, a `bigint`, a `Date`, a `Map`, a typed array or any other object that is not a plain object or array, `NaN` and `Infinity`, a
+cycle, nesting over 64 levels. (A property set to `undefined` is left out, as `JSON.stringify` does.) The call fails with a
+`TypeError` that names the property (`ctx.state.a.b[1] is a function, which JSON cannot hold`), the frame is dropped and counted as
+a script error like any other, and `ctx.state` is put back to the last state that was good, so a script that stored one bad value
+does not fail on every following frame. The size limit is the 64 KiB that `ctx.state` has always had; over it the call fails
+(`ctx.state is larger than 64 KiB`, a limit error: the script is built again, now **from the last good state**, not from nothing) and
+the file is not written. The file is read with the same limit (the envelope may add 1 KiB); a bigger one is treated as corrupt.
+Without `persist`, nothing is checked and the state may hold anything.
+
+**Why.** The alternative of dropping unsaveable values silently when writing would make a restart change what the script sees, which is
+the one thing `persist` must not do. Refusing at the call finds the line that did it. **Not done:** a configurable limit (64 KiB is
+the existing script limit; a node that needs more asks for a bigger `ctx.state` for every script, which is its own decision).
+
+### D-702 A changed script keeps its state, a removed stream loses it, a disabled one keeps it
+
+**Decision.** The state belongs to the stream, not to the script text: an edit of the script (inline or in its file) does not clear it,
+so that fixing a line does not reset a counter, and the script reads what it finds (`ctx.state.v` and a migration is the idiom the
+documentation shows). To start empty, remove `script-state/<id>.json` while the node is stopped, or rename the stream. When the streams are built
+(start and every reload), the state files of streams that are **not in the project** or no longer have `persist: true` are deleted
+(`stream.state_removed`); a **disabled** stream and a stream that **cannot be built** keep theirs, as a disabled totalizer keeps its total (D-571).
+
+**Why.** Dropping the state on every edit would make `persist` useless for the common case, a script that is tuned in place; keeping it
+on every edit risks a script that reads an old shape, which the script's author can see and handle and a silent reset cannot be
+undone. A removed stream's file would otherwise stay for ever and come back to life when a stream of the same id is made months later.
+
+### D-703 A script `file` is read from the project's `scripts/` directory, may not leave the project, and is part of the revision
+
+**Decision.** `"shape": {"kind": "script", "file": "scripts/<name>.js"}` (a script has `file` or `source`). The load already refused
+`..`, a root, a drive, a backslash and a name outside `scripts/*.js`; it stays so. At build time `resolve_script_file`
+(`opentag-core::config::streams`) takes the real path of the file and of the project directory and refuses a file whose real path is
+not under the project (a symbolic link to a file or directory outside it, **also** through a linked sub-directory), a missing file, one that is not a regular file,
+is empty, is not UTF-8 (a BOM is dropped) or is over 256 KiB. A stream whose file cannot be used is `state: error` with the reason, the others run
+(the rule for any stream that cannot be built). `opentag-engine check` and `GET /api/v1/project/validate` build such streams
+and report `script error: stream <id>: ...`, including a syntax error, and fail (exit 1, `ok: false`). The **revision** of the project
+(`config_revision`, and the fingerprint that caches it) covers `scripts/**/*.js` (at most 1000 files, 8 levels): a project without script files has
+the revision it had, an edited script file is a pending change, and a reload (which always rebuilds the streams) reads the file again,
+exactly as for an inline change. The preview (the stream preview (`/_preview`)) reads the file from the project directory too. The script's
+sandbox is unchanged: the file is read by the engine, never by the script.
+
+**Why.** A script that is a file can be edited, diffed and reviewed with the tools of the project; the revision has to know about it or an edit would never show
+as pending. Canonicalising before the prefix test is what closes the symlink escape; the lexical check alone would pass `scripts/link.js`. **Not done:** a watcher that reloads
+on a file change by itself (a reload stays an operator's act, as for `project.json`); `import` between script files (a script is one file).

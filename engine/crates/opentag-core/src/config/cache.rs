@@ -35,8 +35,11 @@ impl Fingerprint {
     /// [`RACY_S`] seconds, a timestamp is missing, a file cannot be stat'ed for another reason than not existing).
     pub fn of(dir: &Path) -> Option<Fingerprint> {
         let now = SystemTime::now();
-        let mut out = Vec::with_capacity(V2_FILES.len());
-        for name in V2_FILES {
+        let scripts = super::script_files(dir);
+        let mut out = Vec::with_capacity(V2_FILES.len() + scripts.len() + 1);
+        // the number of script files first: one more or less is a different directory whatever the others look like
+        out.push(Some(FileId { len: scripts.len() as u64, mtime: None, ctime: 0, ino: 0, dev: 0 }));
+        for name in V2_FILES.iter().copied().chain(scripts.iter().map(String::as_str)) {
             match std::fs::metadata(dir.join(name)) {
                 Ok(m) => {
                     let modified = m.modified().ok()?;

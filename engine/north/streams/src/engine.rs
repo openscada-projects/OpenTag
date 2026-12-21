@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
-use opentag_core::config::streams::{QualityFilter, StreamSpec, TriggerSpec, STREAM_EVENTS};
+use opentag_core::config::streams::{QualityFilter, ShapeSpec, StreamSpec, TriggerSpec, STREAM_EVENTS};
 use opentag_core::store::{Change, ChangeBatch, DeviceId, TagLayout, TagStoreReader};
 use opentag_core::value::{Quality, TagValue};
 use opentag_north::plugin::{NorthContext, NorthError, NorthPlugin};
@@ -25,6 +25,7 @@ use tracing::warn;
 
 use crate::catalog::{Catalog, SelectionIndex, Selector};
 use crate::frame;
+use crate::script_state::{self, ScriptEnv};
 use crate::shape::{Message, ShapeLimits, Shaper};
 use crate::trigger::{EventObs, Fired, Trigger};
 
@@ -71,7 +72,12 @@ pub struct StreamStats {
     pub filtered: AtomicU64,
     /// Frames the shape could not render (dropped).
     pub errors: AtomicU64,
+    /// Times the persisted `ctx.state` of a script stream was written.
+    pub state_saves: AtomicU64,
+    /// Times it could not be written (too large, disk error); `state_problem` says why.
+    pub state_errors: AtomicU64,
     last_error: Mutex<Option<(DateTime<Utc>, String)>>,
+    state_problem: Mutex<Option<String>>,
 }
 
 impl StreamStats {
@@ -81,6 +87,15 @@ impl StreamStats {
 
     pub fn last_error(&self) -> Option<(DateTime<Utc>, String)> {
         self.last_error.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Why the state of a persisting script stream was not restored or not written (the latest), when it was not.
+    pub fn state_problem(&self) -> Option<String> {
+        self.state_problem.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn set_state_problem(&self, p: Option<String>) {
+        *self.state_problem.lock().unwrap_or_else(|e| e.into_inner()) = p;
     }
 
     /// Record an error; true when it should be logged (the first, then at most once a minute).
@@ -119,6 +134,7 @@ pub struct StreamsPlugin {
     events: Option<broadcast::Receiver<EventObs>>,
     problems: Vec<BuildProblem>,
     problem_stats: Vec<(String, Arc<StreamStats>)>,
+    env: ScriptEnv,
 }
 
 impl StreamsPlugin {
@@ -132,7 +148,28 @@ impl StreamsPlugin {
         events: Option<broadcast::Receiver<EventObs>>,
         limits: ShapeLimits,
     ) -> StreamsPlugin {
+        StreamsPlugin::build_in(specs, catalog, sink, clock, events, limits, ScriptEnv::default())
+    }
+
+    /// As [`StreamsPlugin::build`] on a node: script files are read from `env.project_dir`, and the streams whose script
+    /// persists `ctx.state` read and write their state files in `env.state_dir` (files of streams that no longer persist
+    /// are removed).
+    pub fn build_in(
+        specs: &[StreamSpec],
+        catalog: Catalog,
+        sink: Arc<dyn MessageSink>,
+        clock: Clock,
+        events: Option<broadcast::Receiver<EventObs>>,
+        limits: ShapeLimits,
+        env: ScriptEnv,
+    ) -> StreamsPlugin {
         let now = clock();
+        if let Some(dir) = &env.state_dir {
+            let keep = |id: &str| {
+                specs.iter().any(|s| s.id == id && matches!(s.shape, ShapeSpec::Script { persist: true, .. }))
+            };
+            script_state::remove_stale(dir, &keep);
+        }
         let mut streams = Vec::new();
         let mut index = SelectionIndex::new();
         let mut problems = Vec::new();
@@ -151,7 +188,7 @@ impl StreamsPlugin {
                     continue;
                 }
             };
-            let shaper = match Shaper::build(&s.shape, &s.sink, limits) {
+            let shaper = match Shaper::build_in(&s.shape, &s.sink, limits, &env, &s.id) {
                 Ok(x) => x,
                 Err(e) => {
                     fail(e.to_string());
@@ -160,6 +197,10 @@ impl StreamsPlugin {
             };
             let ids = selector.resolve(&catalog);
             index.add(&s.id, &ids);
+            let stats = Arc::new(StreamStats::default());
+            if let Some(p) = shaper.state_problem() {
+                stats.set_state_problem(Some(p.to_string()));
+            }
             streams.push(Running {
                 id: s.id.clone(),
                 spec: s.trigger.clone(),
@@ -167,10 +208,10 @@ impl StreamsPlugin {
                 ids,
                 filter: selector.quality(),
                 shaper,
-                stats: Arc::new(StreamStats::default()),
+                stats,
             });
         }
-        StreamsPlugin { catalog: Arc::new(catalog), streams, index, sink, clock, events, problems, problem_stats }
+        StreamsPlugin { catalog: Arc::new(catalog), streams, index, sink, clock, events, problems, problem_stats, env }
     }
 
     pub fn problems(&self) -> &[BuildProblem] {
@@ -318,6 +359,59 @@ impl Loop<'_> {
     }
 }
 
+impl StreamsPlugin {
+    /// Write the `ctx.state` of every persisting script that changed since the last write (on a blocking thread when
+    /// `blocking`; the last write at a stop is made in place). A write that fails is counted, logged once and tried again
+    /// at the next flush.
+    async fn flush_state(&self, blocking: bool) {
+        let at = opentag_core::value::iso_utc((self.clock)());
+        let mut jobs = Vec::new();
+        for r in &self.streams {
+            let Some(path) = r.shaper.state_file() else { continue };
+            if let Some(state) = r.shaper.take_dirty_state() {
+                jobs.push((r.id.clone(), path.to_path_buf(), state));
+            }
+        }
+        if jobs.is_empty() {
+            return;
+        }
+        let write = move |jobs: Vec<(String, std::path::PathBuf, String)>| {
+            jobs.into_iter()
+                .map(|(id, path, state)| {
+                    let r = script_state::save(&path, &id, &state, &at);
+                    (id, r)
+                })
+                .collect::<Vec<_>>()
+        };
+        let results = if blocking {
+            let w = write.clone();
+            match tokio::task::spawn_blocking(move || w(jobs)).await {
+                Ok(r) => r,
+                Err(_) => return,
+            }
+        } else {
+            write(jobs)
+        };
+        for (id, r) in results {
+            let Some(run) = self.streams.iter().find(|r| r.id == id) else { continue };
+            match r {
+                Ok(()) => {
+                    run.stats.state_saves.fetch_add(1, Ordering::Relaxed);
+                    run.stats.set_state_problem(None);
+                }
+                Err(e) => {
+                    run.stats.state_errors.fetch_add(1, Ordering::Relaxed);
+                    run.stats.set_state_problem(Some(e.to_string()));
+                    // a state over the limit stays over it until the script changes it: not asked for again
+                    if !matches!(e, script_state::SaveError::TooLarge(_)) {
+                        run.shaper.state_unsaved();
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[async_trait]
 impl NorthPlugin for StreamsPlugin {
     fn kind(&self) -> &'static str {
@@ -332,6 +426,10 @@ impl NorthPlugin for StreamsPlugin {
             r.trigger = Trigger::new(&r.spec, start);
         }
         let mut events = plugin.events.take();
+        let mut flush = tokio::time::interval(plugin.env.flush_every());
+        flush.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        flush.tick().await;
+        let persists = plugin.streams.iter().any(|r| r.shaper.state_file().is_some());
         let store = ctx.store.clone();
         let mut lp = Loop { plugin: &mut plugin, store: &store, devices: HashMap::new() };
         loop {
@@ -359,8 +457,11 @@ impl NorthPlugin for StreamsPlugin {
                     Err(broadcast::error::RecvError::Closed) => events = None,
                 },
                 () = tokio::time::sleep(sleep) => lp.tick(),
+                _ = flush.tick(), if persists => lp.plugin.flush_state(true).await,
             }
         }
+        // what the scripts kept since the last write goes to disk before the task ends (a reload or a clean stop)
+        plugin.flush_state(false).await;
         Ok(())
     }
 }
