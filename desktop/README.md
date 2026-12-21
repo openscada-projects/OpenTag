@@ -1,7 +1,7 @@
-# opencap desktop
+# OpenTag desktop
 
 A Tauri 2 shell around the engine's web UI ([ADR-0010](../docs/adr/0010-one-ui-web-and-tauri.md), #27).
-It keeps connection profiles for local and remote opencap engines, shows each engine's health,
+It keeps connection profiles for local and remote OpenTag engines, shows each engine's health,
 and opens the engine's own web UI (`<engine>/ui/`) in a native window. Linux (AppImage, deb)
 and Windows (MSI). It shows the same UI as the engine, so PLC writes follow the engine's own switches (off by default).
 
@@ -29,13 +29,13 @@ Everything here is the user's own switch, off on a new install, and lives in the
 opened last, never a secret):
 
 - **Tray icon** (Linux status area, Windows notification area), always there when the desktop has
-  one. Menu: *Show opencap*, *Open the engine opened last*, *Start* and *Stop the bundled engine*
+  one. Menu: *Show OpenTag*, *Open the engine opened last*, *Start* and *Stop the bundled engine*
   (only with an installer), *Quit* (which stops the bundled engine, like closing the app). A left
   click shows the launcher.
 - **Keep running in the tray when the window is closed**: closing the launcher hides it instead of
   quitting. Honoured only while the tray icon exists, otherwise the user would have no way back to
   the window (the checkbox is disabled, with the reason, on a desktop without a status area).
-- **Start opencap when I log in**: a `.desktop` file in `~/.config/autostart/` on Linux, a value
+- **Start OpenTag when I log in**: a `.desktop` file in `~/.config/autostart/` on Linux, a value
   under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows (per user, set with
   `reg.exe`), both removed again when the switch goes off. It starts `opencap-desktop --minimized`:
   the launcher window stays hidden when there is a tray icon to bring it back from. From an

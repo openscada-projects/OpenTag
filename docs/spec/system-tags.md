@@ -1,8 +1,8 @@
 # System and diagnostic tags
 
 - **Status:** Draft for review (spec version 1)
-- **Issue:** [#22](https://github.com/openscada-projects/opencap/issues/22). Implemented by the
-  follow-up issues in §13 (Python) and [#56](https://github.com/openscada-projects/opencap/issues/56) (Rust).
+- **Issue:** [#22](https://github.com/openscada-projects/OpenTag/issues/22). Implemented by the
+  follow-up issues in §13 (Python) and [#56](https://github.com/openscada-projects/OpenTag/issues/56) (Rust).
 - **Conformance:** [`tests/conformance/system_tags/`](../../tests/conformance/system_tags/)
   (catalogue, vectors, reference oracle, ADR-0014).
 - **Architecture:** system tags are virtual devices in the tag store
@@ -11,10 +11,10 @@
   [ADR-0008](../adr/0008-read-only-by-default.md).
 
 KEPServerEX publishes server, channel and device diagnostics as tags, so a SCADA screen can show
-and alarm on them without a second monitoring system. opencap already has the numbers (device
+and alarm on them without a second monitoring system. OpenTag already has the numbers (device
 health, `/metrics`, `/health`); this spec fixes the names, types and semantics of the same numbers
 as tags, once, for both engines and every north interface. Where KEPServerEX has a tag with the
-same meaning, opencap uses its name, so screens built on KEPServerEX keep working after the
+same meaning, OpenTag uses its name, so screens built on KEPServerEX keep working after the
 endpoint URL changes. Deliberate differences are listed in §12.
 
 ## 1. Requirements traced
@@ -126,7 +126,7 @@ System tags use the tag dtypes of `models.DType` plus `datetime` and `string_arr
 | `string_array` | String, ValueRank 1 | array of strings | StringArray | `[]` |
 
 **Counter widths.** Counters with a KEPServerEX name (`_SuccessfulReads`, `_FailedReads`,
-`_RxBytes`, `_TxBytes`) are `uint32` and wrap modulo 2³², as KEPServerEX's do. opencap's own
+`_RxBytes`, `_TxBytes`) are `uint32` and wrap modulo 2³², as KEPServerEX's do. OpenTag's own
 counters are `uint64` and never wrap. `float64` values are not rounded except where a row says so.
 
 ## 5. Node level: `_System.*`
@@ -180,7 +180,7 @@ All names are KEPServerEX's. The issue's `_System._Time` (current time) is `_Dat
 |---|---|---|---|
 | `_TotalTagCount` | uint32 | config | enabled I/O tags of enabled devices on enabled channels (system tags not counted) |
 | `_ActiveTagCount` | uint32 | tick | of those, the tags currently scanned: accepted by the driver's `plan()` (not `Plan.invalid`, not in a block disabled by `BlockConfigError`) on devices whose state is not `demoted` |
-| `_ClientCount` | uint32 | tick | client sessions on opencap's data servers (OPC UA sessions, Modbus server connections, later OPC DA); API and web UI sessions are not counted |
+| `_ClientCount` | uint32 | tick | client sessions on OpenTag's data servers (OPC UA sessions, Modbus server connections, later OPC DA); API and web UI sessions are not counted |
 | `_OpcClientNames` | string_array | tick | one entry per OPC session: the OPC UA session's `ClientDescription.ApplicationName` text (OPC DA: the registered client name), sorted by code point; `[]` without an OPC server |
 | `_DevicesOk` | uint32 | tick | enabled devices on enabled channels in state `ok` |
 | `_DevicesOffline` | uint32 | tick | … in state `offline` |
@@ -192,7 +192,7 @@ All names are KEPServerEX's. The issue's `_System._Time` (current time) is `_Dat
 | `_OutboxDropped` | uint64 | tick | sum of `_OutboxDropped` over those agents |
 
 KEPServerEX names: `_TotalTagCount`, `_ActiveTagCount`, `_ClientCount`, `_OpcClientNames`. In
-KEPServerEX a tag is "active" while a client keeps it on scan. opencap scans every enabled tag
+KEPServerEX a tag is "active" while a client keeps it on scan. OpenTag scans every enabled tag
 whatever the clients do, so the scanned set is the equivalent (this replaces SYS-05's draft
 wording "tags with a subscriber").
 
@@ -274,7 +274,7 @@ All `config` class, read-only mirrors of the effective config.
 `0.0`), as plan 07 proposed.
 
 Not offered: `_SharedConnection`, `_AvailableNetworkAdapters`, `_NetworkAdapter` (host details or
-features opencap does not have), `_FloatHandlingType` (opencap has no float handling setting:
+features OpenTag does not have), `_FloatHandlingType` (OpenTag has no float handling setting:
 a non-finite float makes the tag bad), `_InterDeviceDelayMS` and the RTS settings (offered once
 the settings exist), the write duty cycle (no writes, CH-15).
 
@@ -298,10 +298,10 @@ Sums over the channel's devices of the device counters of §8.3, plus the channe
 | `_Overruns` | uint64 | event | `poll_overrun_total` summed | — |
 
 Not offered: `_SuccessfulWrites`, `_FailedWrites`, `_PendingWrites`, `_MaxPendingWrites`,
-`_NextWritePriority` (no writes, ADR-0008), `_NextReadPriority` (opencap has no read priorities)
+`_NextWritePriority` (no writes, ADR-0008), `_NextReadPriority` (OpenTag has no read priorities)
 and `_Reset` (writable; counters are monotonic like Prometheus counters). A constant `0` would
-claim a capability opencap does not have; a client that binds one gets `BadNodeIdUnknown`.
-KEPServerEX shows statistics only when channel diagnostics are on; opencap always does.
+claim a capability OpenTag does not have; a client that binds one gets `BadNodeIdUnknown`.
+KEPServerEX shows statistics only when channel diagnostics are on; OpenTag always does.
 
 ## 8. Device level
 
@@ -353,7 +353,7 @@ other writable action tag (SYS-09; demand reads are `POST /api/v1/devices/{id}/r
 ### 8.3 `<Channel>.<Device>._Statistics.*`
 
 The device's own counters, with the channel's names (KEPServerEX keeps statistics per channel;
-opencap also publishes them per device, because its counters are per device).
+OpenTag also publishes them per device, because its counters are per device).
 
 | Tag | dtype | Update | Value |
 |---|---|---|---|
@@ -438,20 +438,20 @@ config conformance fixture (`tests/conformance/config/valid/`) change in the sam
 
 ## 12. Deliberate differences from KEPServerEX
 
-| KEPServerEX | opencap | Why |
+| KEPServerEX | OpenTag | Why |
 |---|---|---|
 | Parameter-control and action tags are writable (`_Enabled`, `_DeviceId`, `_RequestTimeout`, `_DemandPoll`, `_Reset`, …) | all read-only, or not offered | ADR-0008; changes go through the audited API (SYS-09) |
 | `_Date`, `_Time`, `_DateTime*` formatted per the Windows locale | fixed ISO-8601 forms of §5.2; `_DateTimeLocal` carries its UTC offset | deterministic across hosts and engines |
 | `_DeviceId` is the driver's Device ID string (for example IP plus unit id) | `<host>:<port>` or the serial device path | one rule for every driver; the unit or station id is in the device config |
-| `_ScanMode` values are KEPServerEX's scan modes | `"tag_scan_rate"`, opencap's only mode | other modes are not implemented |
+| `_ScanMode` values are KEPServerEX's scan modes | `"tag_scan_rate"`, OpenTag's only mode | other modes are not implemented |
 | statistics per channel, only with diagnostics on | per channel and per device, always on | the counters exist anyway for `/metrics` |
 | write statistics, `_NextReadPriority`, `_Reset` | not offered | no writes, no priorities, monotonic counters |
-| `_ActiveTagCount` = tags on scan for clients | tags scanned (all enabled, plan-accepted, not demoted) | opencap scans independently of clients |
+| `_ActiveTagCount` = tags on scan for clients | tags scanned (all enabled, plan-accepted, not demoted) | OpenTag scans independently of clients |
 | licensing tags, `_FullProjectName`, network adapter tags, `_FloatHandlingType`, `_SharedConnection` | not offered | §5.4, §7.1 |
 | — | added: `_State`, `_Connected`, `_LastGood`, `_LastError`, `_ErrorCount`, `_CycleMs`, `_Overruns`, `_Driver`, `_Version`, `_Engine`, `_Instance`, `_StartTime`, `_UptimeS`, `_ProjectRevision`, device-state counts, `_North`, `_Redundancy` | FR-10 |
 
 Names follow KEPServerEX V6 as summarised in `plan/features/07-tag-management-and-system-tags.md`.
-Two details are not confirmed against a running KEPServerEX and are pinned here as opencap's
+Two details are not confirmed against a running KEPServerEX and are pinned here as OpenTag's
 rule: `_Date_DayOfWeek` counts from 0 = Sunday, and `_Time_Hour` reports 12 for the hours 00
 and 12. If a site finds otherwise, the fix is a decision-log entry and a vector change.
 
@@ -505,13 +505,13 @@ and that every catalogue name is documented here.
 
 | Issue | What | Status |
 |---|---|---|
-| [#120](https://github.com/openscada-projects/opencap/issues/120) | core: system-tag evaluation and status fields (Python): the state → tags function, `error_since`, `last_connect_failed`, `poll_failed_reads_total`, in-flight tracking; the conformance test runs against it | in review |
-| [#122](https://github.com/openscada-projects/opencap/issues/122) | north: OPC UA server serves the full catalogue (Python), with the §9 changes to D-046 | `blocked` on #120 |
-| [#125](https://github.com/openscada-projects/opencap/issues/125) | north: `publish.include_system_tags` (config in both engines, Python payload) | `blocked` on #120 |
-| [#127](https://github.com/openscada-projects/opencap/issues/127) | api: `GET /api/v1/system/tags`, `include_system` on device values (Python, OpenAPI) | `blocked` on #120 |
-| [#128](https://github.com/openscada-projects/opencap/issues/128) | core: reserved names of §3.2 in config validation (both engines) | `ready` |
-| [#130](https://github.com/openscada-projects/opencap/issues/130) | driver: wire byte counters for `_RxBytes`/`_TxBytes` (Python drivers first) | `ready` |
-| [#56](https://github.com/openscada-projects/opencap/issues/56) | engine-rust: everything above in Rust, through the same vectors | `blocked` on #22, #41 |
+| [#120](https://github.com/openscada-projects/OpenTag/issues/120) | core: system-tag evaluation and status fields (Python): the state → tags function, `error_since`, `last_connect_failed`, `poll_failed_reads_total`, in-flight tracking; the conformance test runs against it | in review |
+| [#122](https://github.com/openscada-projects/OpenTag/issues/122) | north: OPC UA server serves the full catalogue (Python), with the §9 changes to D-046 | `blocked` on #120 |
+| [#125](https://github.com/openscada-projects/OpenTag/issues/125) | north: `publish.include_system_tags` (config in both engines, Python payload) | `blocked` on #120 |
+| [#127](https://github.com/openscada-projects/OpenTag/issues/127) | api: `GET /api/v1/system/tags`, `include_system` on device values (Python, OpenAPI) | `blocked` on #120 |
+| [#128](https://github.com/openscada-projects/OpenTag/issues/128) | core: reserved names of §3.2 in config validation (both engines) | `ready` |
+| [#130](https://github.com/openscada-projects/OpenTag/issues/130) | driver: wire byte counters for `_RxBytes`/`_TxBytes` (Python drivers first) | `ready` |
+| [#56](https://github.com/openscada-projects/OpenTag/issues/56) | engine-rust: everything above in Rust, through the same vectors | `blocked` on #22, #41 |
 
 The north-agent tags that need SAF-06 and SAF-14 (`_OutboxBytes`, `_OutboxAgeS`,
 `_OutboxCapacityBytes`, `_OutboxFull`, `_OutboxDiskFreeBytes`, `_OutboxDiskLow`) hold their

@@ -231,7 +231,7 @@ node restarts; the node allows four of them, and after that no new jq program is
 Fix the program and restart. jaq is not 100 % jq (see its manual for the differences).
 
 **JavaScript.** `"shape": {"kind": "script", "source": "..."}`: one file with one `export default function (frame, ctx)` (the
-editor has a Script tab with completion for the API in [`schema/opencap-script.d.ts`](https://github.com/openscada-projects/opencap/blob/main/schema/opencap-script.d.ts)).
+editor has a Script tab with completion for the API in [`schema/opencap-script.d.ts`](https://github.com/openscada-projects/OpenTag/blob/main/schema/opencap-script.d.ts)).
 
 ```js
 export default function (frame, ctx) {

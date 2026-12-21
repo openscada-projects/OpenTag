@@ -1,6 +1,6 @@
 # Security policy
 
-opencap connects to industrial control systems. Please treat security problems with that
+OpenTag connects to industrial control systems. Please treat security problems with that
 in mind.
 
 ## Reporting a vulnerability
@@ -9,7 +9,7 @@ in mind.
 open the repository's **Security** tab and choose **Report a vulnerability** (a private
 security advisory). Include:
 
-- the opencap version or commit, and how it was deployed (Docker, systemd, Windows service);
+- the OpenTag version or commit, and how it was deployed (Docker, systemd, Windows service);
 - what an attacker can do, and the preconditions (network position, a token, config);
 - steps to reproduce, using simulators and documentation addresses (`192.0.2.x`), never a
   real plant.
@@ -37,7 +37,7 @@ contained, and tell the maintainers so the history can be cleaned.
 
 ## Security model
 
-- **Read-only today; writes are designed, not built (RFC 0002).** opencap does not write to a PLC yet. `Driver.write()` raises. The
+- **Read-only today; writes are designed, not built (RFC 0002).** OpenTag does not write to a PLC yet. `Driver.write()` raises. The
   Allen-Bradley drivers refuse every write and set-attribute service at the protocol level.
   The simulators reject writes, and tests assert none are sent. A path that writes to a PLC
   is a vulnerability: report it.
@@ -53,6 +53,6 @@ contained, and tell the maintainers so the history can be cleaned.
 - **Least privilege.** The container image runs as a non-root user. The systemd unit runs
   as a dedicated user with a hardened sandbox. Neither needs inbound access except the
   admin API port.
-- **Network placement.** Run opencap on the OT side of the firewall or VPN. PLC protocols
-  (Modbus, EtherNet/IP, S7) have no authentication. opencap should be the only system
+- **Network placement.** Run OpenTag on the OT side of the firewall or VPN. PLC protocols
+  (Modbus, EtherNet/IP, S7) have no authentication. OpenTag should be the only system
   that reaches the PLCs, and only the broker connection should leave the OT network.

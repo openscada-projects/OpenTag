@@ -1,11 +1,14 @@
-# opencap
+# OpenTag
 
-**opencap** is an open-source industrial connectivity server. It polls PLCs over their native protocols, publishes one JSON
+**OpenTag** is an open-source industrial connectivity server. It polls PLCs over their native protocols, publishes one JSON
 message per device to an MQTT broker, and can serve the same values to SCADA clients over OPC UA. A local outbox keeps
 messages while the broker is unreachable, so an outage loses no data. It is one program with a built-in web UI, and it is
 designed as an open alternative to KEPServerEX.
 
-**Documentation: <https://openscada-projects.github.io/opencap/>** · [Features](https://openscada-projects.github.io/opencap/features/) · [Build from source](https://openscada-projects.github.io/opencap/build/)
+> **Formerly opencap.** The program, packages, services, paths and settings keep their `opencap` names (`opencap-engine`,
+> `opencapd`, `/etc/opencap`, `OPENCAP_*`), so existing installations and scripts carry on unchanged.
+
+**Documentation: <https://openscada-projects.github.io/OpenTag/>** · [Features](https://openscada-projects.github.io/OpenTag/features/) · [Build from source](https://openscada-projects.github.io/OpenTag/build/)
 
 > **Status: early release (1.0.1).** Try it on a test bench first. No driver has been validated on field equipment yet; see the
 > table below.
@@ -45,10 +48,10 @@ designed as an open alternative to KEPServerEX.
 | `iec104` | IEC 60870-5-104 controlling station over TCP (interrogation, spontaneous values, quality and time tags; read-only) | RTUs, substation gateways, protection relays | simulator and lib60870-C only, **field-untested**; no redundancy groups or TLS |
 | `enip` | generic EtherNet/IP: assembly instances and CIP attributes (Get_Attribute_Single, Get_Attributes_All; read-only) | drives, I/O blocks, meters, any non-Logix EtherNet/IP device | simulator only, **field-untested**; no independent EtherNet/IP peer was available |
 | `ads` | Beckhoff ADS / TwinCAT (reads by symbol or index group; read-only) | TwinCAT 2 and 3 PLCs, CX controllers | simulator, pyads test server and ads-rs only, **field-untested**; symbol upload not checked against an independent server |
-| `opcua_client` | OPC UA, polled reads or subscriptions | any OPC UA server | simulator only, **field-untested**; subscriptions tested against opencap's own server only, secure policies untested |
+| `opcua_client` | OPC UA, polled reads or subscriptions | any OPC UA server | simulator only, **field-untested**; subscriptions tested against OpenTag's own server only, secure policies untested |
 | `simulator` | none (computed values) | demos and testing | built in |
 
-Parameters and address syntax for each driver are in the [driver pages](https://openscada-projects.github.io/opencap/drivers/).
+Parameters and address syntax for each driver are in the [driver pages](https://openscada-projects.github.io/OpenTag/drivers/).
 
 ## Screenshots
 
@@ -63,11 +66,11 @@ Parameters and address syntax for each driver are in the [driver pages](https://
 </tr>
 </table>
 
-The [user guide](https://openscada-projects.github.io/opencap/user-guide/) shows every step with screenshots, from install to the first device.
+The [user guide](https://openscada-projects.github.io/OpenTag/user-guide/) shows every step with screenshots, from install to the first device.
 
 ## Install and quick start
 
-Download the Linux archive from the [releases page](https://github.com/openscada-projects/opencap/releases) (a Windows MSI that installs the service, a Windows zip,
+Download the Linux archive from the [releases page](https://github.com/openscada-projects/OpenTag/releases) (a Windows MSI that installs the service, a Windows zip,
 desktop installers and the container image `ghcr.io/openscada-projects/opencap` are there too), and install an MQTT broker
 (for a test: `sudo apt install mosquitto mosquitto-clients`).
 
@@ -91,8 +94,8 @@ Open <http://127.0.0.1:8080/ui/> and log in with the token.
 <img src="docs/assets/guide/t-mqtt.png" width="640" alt="A data message on MQTT">
  To connect a real PLC, copy `quickstart/config-modbus` (or run `opencap-engine init`), edit `project.json` or use the web UI,
 and try it with `./opencap-engine read "<channel>/<device>" --config <dir>` before `run`. The
-[user guide](https://openscada-projects.github.io/opencap/user-guide/) walks through it; running as a service (systemd,
-Windows service, Docker) is in [Install and run](https://openscada-projects.github.io/opencap/install/).
+[user guide](https://openscada-projects.github.io/OpenTag/user-guide/) walks through it; running as a service (systemd,
+Windows service, Docker) is in [Install and run](https://openscada-projects.github.io/OpenTag/install/).
 
 ## Build from source
 
@@ -110,7 +113,7 @@ source "$HOME/.cargo/env"
 ```
 
 ```bash
-git clone https://github.com/openscada-projects/opencap && cd opencap/engine
+git clone https://github.com/openscada-projects/OpenTag && cd OpenTag/engine
 cargo build --release --locked
 ./target/release/opencap-engine drivers                              # the drivers this build has
 ./target/release/opencap-engine run --config ../demo/config          # two simulated devices
@@ -120,7 +123,7 @@ cargo build --release --locked
 
 **1. Set the API token.** The token is the admin password of the web UI and the API. The quickest way: start the engine
 without a token, open <http://127.0.0.1:8080/ui/> and the **First-time setup** page sets the token and the MQTT broker for you
-(they are kept in `opencap.ui.env` next to `node.yaml`; [details](https://openscada-projects.github.io/opencap/web-ui/#first-login-set-the-token-and-the-mqtt-broker-in-the-ui)).
+(they are kept in `opencap.ui.env` next to `node.yaml`; [details](https://openscada-projects.github.io/OpenTag/web-ui/#first-login-set-the-token-and-the-mqtt-broker-in-the-ui)).
 Or choose a secret yourself and give it to the engine
 in the environment variable `OPENCAP_API_TOKEN` when you start it (stop the engine from the step above with Ctrl+C first):
 
@@ -132,7 +135,7 @@ echo "$OPENCAP_API_TOKEN"                                # copy it, you paste it
 
 Without a token the UI is read-only and answers only on `localhost`. The token is never written to a config file. For several
 users, named admin and viewer tokens go under `api.tokens` in `node.yaml`
-([Web UI guide](https://openscada-projects.github.io/opencap/web-ui/#tokens-and-roles)).
+([Web UI guide](https://openscada-projects.github.io/OpenTag/web-ui/#tokens-and-roles)).
 
 **2. Open the UI.** In a browser on the same machine open <http://127.0.0.1:8080/ui/>, paste the token on the login page and
 choose **Log in**. The token stays in that browser tab only. To open the UI from another computer, set `api.bind: 0.0.0.0` in
@@ -154,7 +157,7 @@ Put the broker password in the environment variable `OPENCAP_MQTT_PASSWORD`, nev
 choose **Reload** in the UI, or `curl -X POST -H "Authorization: Bearer $OPENCAP_API_TOKEN" localhost:8080/reload`). Check the
 data with `mosquitto_sub -h 127.0.0.1 -t '#' -v`. In the UI, **Output streams** can send selected tags to further MQTT brokers
 (and to HTTP and files) once those connections are defined in `node.yaml`
-([Output streams](https://openscada-projects.github.io/opencap/configuration/streams/)).
+([Output streams](https://openscada-projects.github.io/OpenTag/configuration/streams/)).
 
 #### Start without the demo, with permanent secrets (Ubuntu)
 
@@ -201,7 +204,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now opencapd
 journalctl -u opencapd -f -o cat                    # logs; after editing opencap.env use: sudo systemctl restart opencapd
 ```
 
-More in [Install and run](https://openscada-projects.github.io/opencap/install/).
+More in [Install and run](https://openscada-projects.github.io/OpenTag/install/).
 
 ### Windows 10 or 11 (x64)
 
@@ -212,8 +215,8 @@ More in [Install and run](https://openscada-projects.github.io/opencap/install/)
 3. Open a new **PowerShell** window (so that `cargo` is on the `PATH`) and run:
 
 ```powershell
-git clone https://github.com/openscada-projects/opencap
-cd opencap\engine
+git clone https://github.com/openscada-projects/OpenTag
+cd OpenTag\engine
 cargo build --release --locked
 .\target\release\opencap-engine.exe drivers
 .\target\release\opencap-engine.exe run --config ..\demo\config
@@ -234,7 +237,7 @@ cargo build --release --locked
 
 From the team behind [OpenEMST](https://openemst.com/open-source/):
 
-- [opencap as a KEPServerEX alternative](https://openemst.com/kepserverex-alternative/): what it does and what it doesn't
+- [OpenTag as a KEPServerEX alternative](https://openemst.com/kepserverex-alternative/): what it does and what it doesn't
 - [Migrating a KEPServerEX project to MQTT](https://openemst.com/blogs/migrate-kepserverex-to-mqtt/)
 - [Modbus to MQTT: publish meter and PLC data](https://openemst.com/blogs/modbus-to-mqtt/)
 
@@ -242,7 +245,7 @@ From the team behind [OpenEMST](https://openemst.com/open-source/):
 
 16 drivers are built (15 protocols and the simulator, table above); none has been validated on field equipment yet.
 Planned, in no fixed order (the full page, with every driver and feature, is the
-[roadmap](https://openscada-projects.github.io/opencap/roadmap/); the engineering version is [ROADMAP.md](ROADMAP.md)):
+[roadmap](https://openscada-projects.github.io/OpenTag/roadmap/); the engineering version is [ROADMAP.md](ROADMAP.md)):
 
 - **Drivers:** field checks of the built drivers first (with `opencap-engine field-check`, [how](docs/commissioning/field-check.md)); an OPC DA client on Windows.
 - **Configuration:** edit the device map and overrides in the web UI.
@@ -255,4 +258,4 @@ Planned, in no fixed order (the full page, with every driver and feature, is the
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and contribute.
 - [SECURITY.md](SECURITY.md) explains how to report a vulnerability privately.
-- opencap is licensed under the [Apache License 2.0](LICENSE). Copyright the opencap contributors.
+- OpenTag is licensed under the [Apache License 2.0](LICENSE). Copyright the OpenTag contributors.

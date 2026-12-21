@@ -1,6 +1,6 @@
 # IEC 60870-5-104 server
 
-opencap can serve its tags as an **IEC 60870-5-104 controlled station** (an outstation, "slave"), so that a utility SCADA master
+OpenTag can serve its tags as an **IEC 60870-5-104 controlled station** (an outstation, "slave"), so that a utility SCADA master
 (Geo SCADA, VTScada, zenon and the like) reads them over TCP port 2404 with quality flags and CP56Time2a time tags. It is
 **read-only**: a master can start data transfer, interrogate, read an object and receive spontaneous changes; **every command it
 sends** (single, double and regulating-step commands, set points, bitstrings, clock synchronisation, reset process, parameters,
@@ -10,9 +10,9 @@ It is off by default. It runs on the active node of a redundant pair only; a sta
 finds the other node.
 
 !!! warning "Not tried with a commercial master"
-    The server is tested against opencap's own IEC 104 client driver, against raw frames written from the standard, and in CI
+    The server is tested against OpenTag's own IEC 104 client driver, against raw frames written from the standard, and in CI
     against **lib60870-C 2.4.1** (a mature CS 104 master written by someone else, run as a separate process). **No Geo SCADA,
-    VTScada, zenon or other SCADA master has connected to it.** Check a value in the master against the one opencap shows
+    VTScada, zenon or other SCADA master has connected to it.** Check a value in the master against the one OpenTag shows
     before relying on the numbers.
 
 ## Configure
@@ -78,7 +78,7 @@ and the overflow bit (OV) for a measurand out of range.
 
 ### Quality
 
-| opencap quality | Bits sent |
+| OpenTag quality | Bits sent |
 |---|---|
 | `good` | none |
 | `bad_comm` | not topical (NT) and invalid (IV), the last value |
@@ -119,7 +119,7 @@ for this station, or accept the alarm. There is no setting that turns a command 
 opencap-engine check --config /etc/opencap          # the map is validated with the rest of node.yaml
 ```
 
-With the IEC 104 client of another stack, for example lib60870's `simple_client`, or opencap's own `iec104` driver on a second
+With the IEC 104 client of another stack, for example lib60870's `simple_client`, or OpenTag's own `iec104` driver on a second
 node (a device with `host` and `port` of this server and a tag `1.1001`).
 
 The server logs `iec104_server_started` (with the number of mapped and skipped points and of stations), each connection
@@ -163,4 +163,4 @@ The counters start at zero when the server starts, and again at every reload tha
 - No M_EI_NA_1 (end of initialisation) after a start, no packed sequences of objects (SQ = 1), no CP24Time2a types, no protection
   equipment types, no file transfer, no parameter objects, no delay acquisition.
 - No integrated totals freeze or reset: a counter is read as the tag holds it.
-- Tested against opencap's own client driver, raw frames and lib60870-C; not against a commercial SCADA master.
+- Tested against OpenTag's own client driver, raw frames and lib60870-C; not against a commercial SCADA master.

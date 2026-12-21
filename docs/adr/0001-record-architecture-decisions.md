@@ -5,7 +5,7 @@
 - Deciders: technical lead
 
 ## Context
-opencap is built by several AI engineer sessions that cannot talk to each other. Decisions
+OpenTag is built by several AI engineer sessions that cannot talk to each other. Decisions
 that live only in a PR thread or in one session's context are lost to the others.
 `docs/decisions.md` already records implementation findings (D-NNN), but not system-level
 choices with their alternatives.

@@ -7,7 +7,7 @@
 # Edit --pair (the `redundancy.pair` of the nodes) and, if you want, --listen, then:  systemctl enable --now opencap-witness
 [Unit]
 Description=opencap witness (lease of an active and standby pair)
-Documentation=https://github.com/openscada-projects/opencap
+Documentation=https://github.com/openscada-projects/OpenTag
 Wants=network-online.target
 After=network-online.target
 StartLimitIntervalSec=0

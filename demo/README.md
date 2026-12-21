@@ -1,7 +1,7 @@
-# opencap demo: a working system in one command
+# OpenTag demo: a working system in one command
 
 Two simulated devices (a water tank and a pump, 12 tags, no PLC needed) polled by the real
-opencap poller and published to an MQTT broker, with the admin API and web UI running.
+OpenTag poller and published to an MQTT broker, with the admin API and web UI running.
 
 ```bash
 # opencap-engine from a release archive, or: cargo build --release --manifest-path engine/Cargo.toml -p opencap-engine
@@ -47,4 +47,4 @@ after the broker returned all 12 were delivered in order, 2 s apart with no gap.
 `config/project.json` (the devices, their tags and SubDeviceIds, `driver: simulator`) and `config/node.yaml`
 (broker, API). The simulator driver is described in
 `docs/driver_params.md`. Swap a device's `driver`, `host`, `port` and addresses for a real PLC to use
-the same setup against hardware; opencap is read-only toward PLCs by design.
+the same setup against hardware; OpenTag is read-only toward PLCs by design.

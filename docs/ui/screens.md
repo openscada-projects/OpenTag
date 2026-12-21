@@ -1,6 +1,6 @@
 # Web UI and desktop app: screens and interactions
 
-The reference for what opencap's web UI shows and does on each KEPServerEX-parity screen (#26,
+The reference for what OpenTag's web UI shows and does on each KEPServerEX-parity screen (#26,
 ADR-0010). The desktop app (`desktop/`) opens the same bundle from each engine, so everything here
 applies to it as well. Only the remote-node switcher (screen 13) lives in the desktop launcher.
 
@@ -205,7 +205,7 @@ At phone width the tree is a full-width list above the content, collapsed to cha
 ## 2. Channel editor and new-channel wizard
 
 **Purpose.** Edit a channel's own settings, and create a channel together with its first device.
-In opencap the driver belongs to the device, so the wizard always creates the first device too
+In OpenTag the driver belongs to the device, so the wizard always creates the first device too
 (UI-04; the plan's open question, answered here: an empty channel can still be made from the tree
 (**New empty channel…**), but the wizard is the guided path).
 
@@ -615,7 +615,7 @@ Events   severity [warning+ ▾]  source [all ▾]  device [        ]  text [   
 
 **Merge review.** On an existing project the report adds `#import-merge`: cards (added, changed, removed, kept, conflicts, excluded), the conflict table (what, where, yours, the export, result), probable renames, errors, and a `prefer` choice; Apply stays disabled while the review has errors or nothing changes. File > Import KEPServerEX project... opens the page. Screenshots: `docs/ui/screenshots/import/` (`01-file-menu`, `02-upload`, `03-merge-review`, `04-applied`, `05-nothing-to-do`), test `tests/ui/import_merge.js`.
 
-**Purpose.** Start or update a project from a KEPServerEX `project.json`, or restore an opencap
+**Purpose.** Start or update a project from a KEPServerEX `project.json`, or restore an OpenTag
 export: upload, review what will change, apply or discard (UI-14, PRJ-07).
 
 **Plan.** UI-14, PRJ-07, API-30, PRJ-09 (credentials become env-var names), CH-12 and TAG-16
@@ -635,7 +635,7 @@ scope: the page tells the user to save the project as JSON in KEPServerEX first.
 3. **Applied:** what was written, and whether the reload ran. Or **Discard** from step 2.
 
 Planned additions: map KEPServerEX COM ports to local serial ports or gateways before applying
-(UI-14 step 3, follow-up); a three-way re-import that keeps edits made in opencap (PRJ-02, #37).
+(UI-14 step 3, follow-up); a three-way re-import that keeps edits made in OpenTag (PRJ-02, #37).
 
 **API.** ✓ `POST /api/v1/project/import?stage=true`, `GET /api/v1/project/import/{id}`,
 `POST /api/v1/project/import/{id}/apply` (`If-Match`, `?apply=true`),
@@ -704,7 +704,7 @@ Admin › Users and tokens
 
 ## 11. Certificates
 
-**Purpose.** The certificates opencap presents and the ones it trusts: the OPC UA server's
+**Purpose.** The certificates OpenTag presents and the ones it trusts: the OPC UA server's
 application certificate and trust list first, later the API's TLS certificate and the MQTT client
 certificate (ADM-22).
 

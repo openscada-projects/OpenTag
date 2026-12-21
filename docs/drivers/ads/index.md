@@ -7,7 +7,7 @@
 *The Beckhoff ADS device with live values in the web UI.*
 
 ![Browsing a Beckhoff ADS device](../../assets/drivers/ads-browse.png)
-*Browse tags: tick what you want and opencap writes the tag list for you.*
+*Browse tags: tick what you want and OpenTag writes the tag list for you.*
 
 
 Driver `ads`: a read-only client for Beckhoff TwinCAT PLCs (and other ADS devices) over ADS/AMS on TCP port 48898. It
@@ -15,13 +15,13 @@ reads variables by their TwinCAT name, by index group and offset, or by absolute
 state, and lists the PLC's symbol table so tags can be generated from what the program has.
 
 !!! warning "Field-untested"
-    The driver is tested against opencap's own simulator, against the pyads test server (device info, state and reads by
+    The driver is tested against OpenTag's own simulator, against the pyads test server (device info, state and reads by
     index group and offset), against request frames captured from Beckhoff's own AdsLib, and with the `ads-rs` crate as a
     second implementation that decodes the symbol tables. **No open-source ADS server serves a real symbol table, and
     nothing has run against a real PLC.** The symbol and data type upload (browse, and reads by symbol name) is checked
     against the simulator and ads-rs only. Compare one `read` with a value you know before relying on the numbers.
 
-opencap never writes to a PLC: it sends ReadDeviceInfo, Read and ReadState and, with `update_mode: subscribe`,
+OpenTag never writes to a PLC: it sends ReadDeviceInfo, Read and ReadState and, with `update_mode: subscribe`,
 AddDeviceNotification and DeleteDeviceNotification (on change) and nothing else. Write, WriteControl (start, stop) and
 ReadWrite (also used for symbol handles and the sum commands) are not available, and a test fails if the driver's source
 names them (ADR-0020 and its amendment of 2026-12-10, D-498).
@@ -49,7 +49,7 @@ is the PLC runtime: 851 for the first TwinCAT 3 runtime, 852 for the second, 801
 ## The route: what the PLC must be told
 
 ADS has no password. A TwinCAT PLC answers a client only when its **route table has an entry for the client's AMS
-NetId**. opencap's NetId is `source_net_id` or, left out, the local IPv4 address and `.1.1`; its AMS port is `source_port`
+NetId**. OpenTag's NetId is `source_net_id` or, left out, the local IPv4 address and `.1.1`; its AMS port is `source_port`
 (32905). In the TwinCAT XAE, open the PLC's real-time (or the router's **Add Route**) dialogue and add a route for that NetId
 and this computer's IP address. Until then the PLC answers every request with AMS error 7, and the device's last error says
 so: "target machine not found: no route to that AMS NetId ..." with a hint to add a route for this client's NetId, or to set
@@ -168,7 +168,7 @@ scan. The default, `poll`, is unchanged.
 - **Memory is bounded.** Frames received while a subscription starts are held in a bounded buffer (65,536 samples); after
   that the push queue (D-460) is bounded and counts what overflowed.
 - **Not offered.** The "server cycle" transmission mode, symbol handles and sum commands. Nothing is validated against a
-  real TwinCAT: the notification stream is checked against opencap's simulator and the ads-rs client only (the pyads test
+  real TwinCAT: the notification stream is checked against OpenTag's simulator and the ads-rs client only (the pyads test
   server never sends a notification over TCP). The error codes 0x713 to 0x717 are from Beckhoff's documentation and have
   not been seen from a PLC.
 

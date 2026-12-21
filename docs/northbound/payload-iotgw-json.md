@@ -53,15 +53,15 @@ tag (a full snapshot), never only the tags that changed.
 ## Differences from KEPServerEX
 
 - **Per-tag change-only messages.** KEPServerEX's agent can publish only the tags that changed
-  ("Publish only on data change" per tag) and batch several updates per message. opencap
+  ("Publish only on data change" per tag) and batch several updates per message. OpenTag
   publishes the whole device snapshot, as for SubDevice JSON, so every message has every tag.
 - **One message per device.** KEPServerEX publishes per agent over a list of tags chosen in the
-  agent; opencap publishes per device, with the topic as configured. There is no agent-level tag
+  agent; OpenTag publishes per device, with the topic as configured. There is no agent-level tag
   selection, no custom templates, no "batch up to N values" and no max-payload splitting.
 - **`timestamp` and `t` precision.** KEPServerEX takes `t` from the device or driver time of the
-  update; opencap uses `source_ts` (the poll time for protocols without a device timestamp). `timestamp` is the publish time, not the time of the newest update.
+  update; OpenTag uses `source_ts` (the poll time for protocols without a device timestamp). `timestamp` is the publish time, not the time of the newest update.
 - **`v` of a bad tag.** The manual does not fix it; KEPServerEX consumers commonly see the last
-  value or a default. opencap sends the last known value, or `null` when there is none.
+  value or a default. OpenTag sends the last known value, or `null` when there is none.
 - **Name case and characters.** KEPServerEX names are case-insensitive and restricted (no
-  periods in channel and device names); opencap writes names as configured and does not check
+  periods in channel and device names); OpenTag writes names as configured and does not check
   that `id` is unique across devices with dotted names.

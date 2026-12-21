@@ -1,6 +1,6 @@
 # Releases
 
-How opencap is versioned, how a release is cut, and what is published where. The workflow is
+How OpenTag is versioned, how a release is cut, and what is published where. The workflow is
 [`.github/workflows/release.yml`](../.github/workflows/release.yml) (#34).
 
 ## Versioning
@@ -56,8 +56,8 @@ pins them, with the release dry run as its check, is the next packaging step.
 
 ```bash
 sha256sum -c SHA256SUMS
-gh attestation verify opencap-engine-0.2.0-linux-x86_64.tar.gz --repo openscada-projects/opencap
-gh attestation verify oci://ghcr.io/openscada-projects/opencap:0.2.0 --repo openscada-projects/opencap
+gh attestation verify opencap-engine-0.2.0-linux-x86_64.tar.gz --repo openscada-projects/OpenTag
+gh attestation verify oci://ghcr.io/openscada-projects/opencap:0.2.0 --repo openscada-projects/OpenTag
 ```
 
 ## Dry runs

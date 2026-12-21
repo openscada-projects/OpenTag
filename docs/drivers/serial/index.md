@@ -26,7 +26,7 @@ Set `transport` and the line settings in the device's `params` (in `project.json
 
 - A **serial-to-TCP gateway** (transparent / raw TCP server mode): `transport: tcp`, `host` and `port` of the gateway.
 - A **local serial port**: `transport: serial`, `host` the device path (`/dev/ttyUSB0` or `COM3`), `port` 0. The user
-  running opencap needs access to the port (on Linux, the `dialout` group).
+  running OpenTag needs access to the port (on Linux, the `dialout` group).
 - An **RFC 2217** server (`ab_df1` only): `transport: rfc2217`, `host` and `port`.
 
 Several devices on one line (same `transport`, host and port, or the same local port) share one connection and must

@@ -1,9 +1,9 @@
 # BACnet/IP spike: library and simulator choice, object model mapping
 
-This is the spike for [#15](https://github.com/openscada-projects/opencap/issues/15) (2026-11-25).
+This is the spike for [#15](https://github.com/openscada-projects/OpenTag/issues/15) (2026-11-25).
 It backs [ADR-0016](../adr/0016-bacnet-native-rust-client.md).
 
-BACnet/IP is a tier-2 KEPServerEX driver for building automation. opencap needs it as a
+BACnet/IP is a tier-2 KEPServerEX driver for building automation. OpenTag needs it as a
 **client driver**: a read-only BACnet client that discovers devices, reads properties in
 batches and subscribes to changes of value (COV).
 
@@ -86,7 +86,7 @@ Input/Output/Value, with these properties:
 
 **Value mapping:**
 
-| BACnet | opencap dtype |
+| BACnet | OpenTag dtype |
 |---|---|
 | REAL | `float32` |
 | Double | `float64` |
@@ -125,12 +125,12 @@ PTC's *BACnet/IP Driver* manual (v1.125) writes a tag as
 Object type and property names are CamelCase. The instance is 0–4194303. An array index is
 1-based. A modifier follows a single space.
 
-The opencap parser (the prototype's `parse_address`):
+The OpenTag parser (the prototype's `parse_address`):
 
 - **accepts** the KEPServerEX form for the subset's 9 object types plus `Device`;
 - accepts the `COV` modifier;
 - accepts **numeric** forms (`2.100.85`) for vendor-proprietary types and properties, as an
-  opencap extension;
+  OpenTag extension;
 - **refuses** `PRIORITY` and `RELINQUISH`, because they are write-only (ADR-0008).
 
 The structured form (`.EventEnable.ToFault`, bit-string members) is follow-up work. The
@@ -154,10 +154,10 @@ parses back.
 
 ## 5. Quality (ADR-0006)
 
-`StatusFlags` (IN_ALARM, FAULT, OVERRIDDEN, OUT_OF_SERVICE) and `Reliability` map to opencap
+`StatusFlags` (IN_ALARM, FAULT, OVERRIDDEN, OUT_OF_SERVICE) and `Reliability` map to OpenTag
 qualities. The first matching row wins:
 
-| Condition | opencap quality | Why |
+| Condition | OpenTag quality | Why |
 |---|---|---|
 | Reliability = communication-failure (12) | `bad_comm` | the device has lost its own source |
 | Reliability = configuration-error (10) | `bad_config` | |

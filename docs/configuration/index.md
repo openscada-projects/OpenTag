@@ -7,7 +7,7 @@
 *Most of this configuration can also be changed in the Project window.*
 
 
-opencap reads one config directory (`--config DIR`, default `./config`): a **project**, two files. `opencap-engine
+OpenTag reads one config directory (`--config DIR`, default `./config`): a **project**, two files. `opencap-engine
 init --config DIR` writes an empty one; `opencap-engine check --config DIR -v` validates it and prints the read plan.
 
 | File | Holds |

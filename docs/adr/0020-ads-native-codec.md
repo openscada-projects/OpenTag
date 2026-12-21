@@ -8,7 +8,7 @@
 ## Context
 Beckhoff TwinCAT PLCs speak ADS (Automation Device Specification) inside AMS (Automation Message Specification), here over
 TCP port 48898. The driver has to read device information and state, read variables by symbol name and by index group and
-offset, and upload the symbol table so browse can generate tags. Like every opencap driver it must be unable to change a
+offset, and upload the symbol table so browse can generate tags. Like every OpenTag driver it must be unable to change a
 device. ADS is rich in ways to change one: Write, WriteControl (start and stop the PLC), ReadWrite (which is also how a
 symbol handle is made and how the sum commands read many variables) and notifications that make the PLC keep state for the
 client.

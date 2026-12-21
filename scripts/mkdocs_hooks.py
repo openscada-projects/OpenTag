@@ -26,7 +26,7 @@ from pathlib import Path
 
 from markdown.extensions.toc import slugify
 
-REPO_URL = "https://github.com/openscada-projects/opencap"
+REPO_URL = "https://github.com/openscada-projects/OpenTag"
 BRANCH = "main"
 
 INLINE = re.compile(r"(?<!!)(\]\()([^()\s]+)(\))")             # [text](target), not images

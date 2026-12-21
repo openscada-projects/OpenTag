@@ -13,7 +13,7 @@
 
 [Unit]
 Description=opencap read-only PLC connectivity server, Rust engine (polls PLCs, publishes to MQTT)
-Documentation=https://github.com/openscada-projects/opencap
+Documentation=https://github.com/openscada-projects/OpenTag
 Wants=network-online.target
 After=network-online.target
 # Keep restarting for as long as it fails: a PLC gateway should never give up.

@@ -6,10 +6,10 @@
 
 ## Context
 The owner wants to reuse existing OSS wherever licences allow, so less is built from
-scratch. opencap is Apache-2.0 (`LICENSE`, `pyproject.toml`). Several
+scratch. OpenTag is Apache-2.0 (`LICENSE`, `pyproject.toml`). Several
 of the best industrial stacks are GPL (lib60870, libiec61850) or non-commercial
 (some DNP3 libraries). A wrong dependency could force a licence change on everyone who
-ships opencap.
+ships OpenTag.
 
 ## Decision
 | Licence class | Examples | Rule |

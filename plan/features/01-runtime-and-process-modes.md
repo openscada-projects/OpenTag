@@ -16,7 +16,7 @@ automatic project backups before replacement (p. 60) and a handful of internal T
 (pp. 58, 61, 74–75). The configuration client's own options decide when it connects, what
 it confirms and whether it backs up project files (pp. 33–35).
 
-## opencap today
+## OpenTag today
 - **Python engine** (`src/opencap/`): one process, `opencap run|check|read|identity|import-kep`
   (`src/opencap/__main__.py`), config directory with `devices.json`, `devices_map.yaml`,
   `overrides.yaml`, `poller.yaml` (ADR-0003, JSON Schema #71), data directory with the outbox
@@ -283,7 +283,7 @@ it confirms and whether it backs up project files (pp. 33–35).
   replacement.
 - **Decision:** Adapt — the files are the project. Offline editing is editing a config directory
   (or an export) and running `opencap check`; replacement is `POST /api/v1/project/import` of an
-  opencap export (dry run by default, `If-Match` on the real write) or copying files and
+  OpenTag export (dry run by default, `If-Match` on the real write) or copying files and
   `POST /reload`. The engine never writes the project at start or stop.
 - **Status:** Done (#63, D-042).
 - **Requirements:**

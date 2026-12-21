@@ -136,8 +136,8 @@ outage covered = max_bytes / (msg/s × avg message bytes)
    each owning disjoint channels (`opencap run --site …` exists today; project split and
    multi-node management come with the desktop app). No cluster consensus: nodes are
    independent, which keeps failure domains small.
-3. **Fan-out at the broker, not in opencap.** Many consumers subscribe to the MQTT broker;
-   opencap publishes once.
+3. **Fan-out at the broker, not in OpenTag.** Many consumers subscribe to the MQTT broker;
+   OpenTag publishes once.
 4. **Bound north servers.** OPC UA: `max_sessions`, `max_monitored_items`, minimum
    sampling/publishing intervals; device reads served from cache (03 §3.5).
 5. **Per-channel concurrency** (opt-in) for protocols with transaction ids (Modbus TCP,

@@ -19,7 +19,7 @@ connects over COM/DCOM, groups items with update rate, deadband and active state
 items, shows values, and writes values synchronously or asynchronously (manual p. 158–163).
 Desktop interaction is needed only for DDE-type interfaces (manual p. 164).
 
-## opencap today
+## OpenTag today
 - **Engine as a service:** systemd unit `deploy/opencap.service`, WinSW definition in
   `deploy/windows/`, Docker image (D-030, D-031). A native Windows service for the Rust engine is
   #57.
@@ -29,7 +29,7 @@ Desktop interaction is needed only for DDE-type interfaces (manual p. 164).
   configuration (channels, *Add channel*, publish defaults, Export, Reload), channel page (devices,
   *Add a device*: name, driver, host, port, params JSON), device editor (all device fields, tag
   table with inline edit, *Add a tag*, `scale` as JSON), check (block plan and cycle estimates),
-  import (KEPServerEX `project.json` or opencap export, dry-run diff, apply), and audit log with
+  import (KEPServerEX `project.json` or OpenTag export, dry-run diff, apply), and audit log with
   filters. It never writes a PLC value. Browser smoke test: `tests/ui/browser_smoke.js` via
   `tests/integration/test_ui_browser.py`.
 - **Desktop app** (#87 for #27, merged; Tauri 2): launcher with connection profiles for local and
@@ -83,7 +83,7 @@ Desktop interaction is needed only for DDE-type interfaces (manual p. 164).
 ### UI-04 New-channel wizard (manual p. 145–147)
 - **What:** Choose a driver, name the channel, set channel properties (e.g. serial settings), see
   a summary, and finish or go back.
-- **Decision:** Adapt: in opencap the driver belongs to the device, not the channel. The wizard
+- **Decision:** Adapt: in OpenTag the driver belongs to the device, not the channel. The wizard
   therefore creates a channel together with its first device: name, driver, transport (for serial
   drivers: gateway, RFC 2217 or local port), driver parameters from the driver's params schema
   (`schema/drivers/<driver>.schema.json`, ADR-0003), and a summary with the JSON to be written and
@@ -105,7 +105,7 @@ Desktop interaction is needed only for DDE-type interfaces (manual p. 164).
   summary. The manual notes that the device is live before the project is saved.
 - **Decision:** Adapt: a wizard on the channel page with the same steps (identity, driver
   parameters, scan settings `scan_ms`/`min_scan_ms`, timing `timeout_ms`/`retries`, demotion),
-  and an optional **Test** step that reads the device's identity once, read-only. In opencap a new
+  and an optional **Test** step that reads the device's identity once, read-only. In OpenTag a new
   device is saved to the files but polled only after Reload, which the UI states.
 - **Status:** Done (D-242: the same pages for a device of the selected channel, with Test connection; the per-host rate limit of the test route is not built)
 - **Requirements:**
@@ -257,7 +257,7 @@ Desktop interaction is needed only for DDE-type interfaces (manual p. 164).
   refreshed every 2 s, and **Read once** (admin) runs one full read now, serialized with polling.
 - **Status:** Done
 - **Requirements:**
-  - `GET /api/v1/devices/{id}/values` is the source. Quality uses the five opencap qualities
+  - `GET /api/v1/devices/{id}/values` is the source. Quality uses the five OpenTag qualities
     (ADR-0006).
   - Read once is admin-only, because it costs a full extra cycle on the wire (D-040).
 - **Acceptance:** Config API tests and the browser smoke test. The Rust engine serves
@@ -321,7 +321,7 @@ Desktop interaction is needed only for DDE-type interfaces (manual p. 164).
 - **Acceptance:** OpenAPI drift test (#32), and API tests run against the document on both engines.
 
 ## Open questions
-- **Wizards (UI-04/05):** should the channel wizard create the first device every time (opencap's
+- **Wizards (UI-04/05):** should the channel wizard create the first device every time (OpenTag's
   channel has no driver), or should a channel be creatable empty, as today's form allows?
 - **Test step (UI-05):** a new device's connection test sends traffic to a PLC before the device is
   applied. Is that acceptable (read-only, rate-limited), or should testing wait until after Reload?

@@ -24,7 +24,7 @@
 | `server_certificate` | str \| null | null | — (**not implemented yet**: the driver ignores it and takes the server's certificate from GetEndpoints; trust it with `pki_dir/trusted`) |
 | `pki_dir` | str \| null | null | — (the client's certificate store: `trusted/`, `rejected/`; null = `opencap/opcua-client-pki` in the user's state directory: `$XDG_STATE_HOME` or `~/.local/state` on Linux, `%LOCALAPPDATA%` on Windows, kept across restarts; it must belong to the user running the engine and not be writable by others, or the connection is refused (D-658). Give a folder of your own in production) |
 | `trust_server_certs` | bool | false | — (accept a server certificate that is not in `trusted/`; off = fail closed, see **Secure sessions**) |
-| `application_uri` | str | "urn:opencap:client" | — (must match the client certificate's URI) |
+| `application_uri` | str | "urn:OpenTag:client" | — (must match the client certificate's URI) |
 | `max_items` | int | 100 | — (monitored items per CreateMonitoredItems, nodes per Read, tags per block) |
 | `session_timeout_ms` | int | 60000 | — (requested session timeout; a dropped session is cleaned up on the server after it) |
 
@@ -120,7 +120,7 @@ true. A refused certificate is kept in `<pki_dir>/rejected/`, the tags go `bad_c
 for example `connect failed: BadSecurityChecksFailed (a certificate was refused: this client keeps the server's
 certificate in .../rejected, move it to .../trusted to trust it, or set trust_server_certs; ...)`. **Move** the file from
 `rejected/` to `trusted/` (a certificate that is still in `rejected/` stays refused); the driver's next attempt uses it, no
-restart. The server has a list of its own: the client's certificate must be trusted there, and opencap's own server shows
+restart. The server has a list of its own: the client's certificate must be trusted there, and OpenTag's own server shows
 a refused one under `rejected` in its trust list (northbound OPC UA server page). A wrong user name or password is
 refused as `BadUserAccessDenied` or `BadIdentityTokenRejected` (the password is never in the message) and the driver
 tries again at the scan rate until it is corrected. `channel_lifetime_ms` sets the requested lifetime of the secure
@@ -129,7 +129,7 @@ channel's token; the channel renews it in place after three quarters of it, with
 Limits: one or more subscriptions on one session per device; no deadband or other filter (a change of value or status is
 reported); `update_mode` is not set by the KEPServerEX import, so an imported device is polled until it is set. A change
 that comes inside a monitored item's sampling interval is reported at the next sample, and the tag's source time is
-then that sample's, not the change's (the OPC UA server built into opencap does this since D-490; an earlier version
+then that sample's, not the change's (the OPC UA server built into OpenTag does this since D-490; an earlier version
 held such a change back until the node changed again). For every change with its own time, ask for
 `sampling_interval_ms: 0`.
 
@@ -137,7 +137,7 @@ held such a change back until the node changed again). For every change with its
 
 All of it is simulation, none of it a real PLC or a commercial server (nothing here is field validation):
 
-- **opencap's own OPC UA server** (`engine/north/opcua`, async-opcua 0.19, the same stack as this driver, so a misreading
+- **OpenTag's own OPC UA server** (`engine/north/opcua`, async-opcua 0.19, the same stack as this driver, so a misreading
   both share would pass): security policy `None` and anonymous (`tests/subscriptions.rs`, `tests/arrays.rs`), and
   `Basic256Sha256`, `Aes128_Sha256_RsaOaep`, `Aes256_Sha256_RsaPss` with SignAndEncrypt (and `Basic256Sha256` Sign) with a
   user name and password (`tests/subscriptions_secure.rs`, D-503): values in order with their source times, the trust flow

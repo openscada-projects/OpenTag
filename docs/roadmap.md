@@ -1,7 +1,7 @@
 # Roadmap
 
-What opencap does today, which drivers are built, and what comes next. The engineering version, with the
-acceptance criterion of every item, is [ROADMAP.md](https://github.com/openscada-projects/opencap/blob/main/ROADMAP.md)
+What OpenTag does today, which drivers are built, and what comes next. The engineering version, with the
+acceptance criterion of every item, is [ROADMAP.md](https://github.com/openscada-projects/OpenTag/blob/main/ROADMAP.md)
 in the repository. Items are in no fixed order inside a stage.
 
 Legend: ✅ built · 🚧 in progress · 📋 planned · 💡 later
@@ -64,7 +64,7 @@ That is **16 drivers**: 15 for real protocols and the simulator.
 
 ## What comes next
 
-Taken from the engineering [ROADMAP.md](https://github.com/openscada-projects/opencap/blob/main/ROADMAP.md); no dates are
+Taken from the engineering [ROADMAP.md](https://github.com/openscada-projects/OpenTag/blob/main/ROADMAP.md); no dates are
 promised.
 
 | Stage | Contents |
@@ -73,4 +73,4 @@ promised.
 | **After that** | an OPC DA bridge and an OPC DA client on Windows; code signing; arm64 Linux packages |
 | **Writes** | a live check on a real PLC; more drivers; the redundancy fence; always off by default |
 
-Open an [issue](https://github.com/openscada-projects/opencap/issues) to ask for a driver or a feature.
+Open an [issue](https://github.com/openscada-projects/OpenTag/issues) to ask for a driver or a feature.

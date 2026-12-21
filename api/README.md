@@ -1,4 +1,4 @@
-# opencap API contract
+# OpenTag API contract
 
 `openapi.json` is the committed OpenAPI 3.1 contract of the admin + configuration API
 (ADR-0002: both engines served it; ADR-0010: the UI uses only `/api/v1`). It is **frozen**: a file edited by hand

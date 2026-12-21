@@ -1,7 +1,7 @@
 # Plan: KEPServerEX feature parity
 
 This folder turns the **KEPServerEX V6 server manual** (© 2022 PTC, 331 pages) into a build
-plan for opencap: every feature the manual describes, where opencap stands today, what we
+plan for OpenTag: every feature the manual describes, where OpenTag stands today, what we
 decide to do about it, testable requirements, and one checklist.
 
 The manual itself is **not** in this repository (it is PTC's copyrighted document). Everything
@@ -12,7 +12,7 @@ with the manual can check the source.
 
 | File | What it is |
 |---|---|
-| [`architecture.md`](architecture.md) | The architecture every feature follows: KEPServerEX concepts mapped to opencap components, invariants, where a feature goes, definition of done, build order |
+| [`architecture.md`](architecture.md) | The architecture every feature follows: KEPServerEX concepts mapped to OpenTag components, invariants, where a feature goes, definition of done, build order |
 | [`checklist.md`](checklist.md) | Every feature with its status (kept by hand; it was generated from the feature files until the Python tooling was removed) |
 | [`features/`](features/) | One file per feature area, below |
 
@@ -36,7 +36,7 @@ with the manual can check the source.
 | [16](features/16-alarms.md) | Alarms and events (the Alarms & Events plug-in) | `ALM` | — |
 | [17](features/17-data-logger.md) | Data logger (the DataLogger plug-in) | `DL` | — |
 
-Every feature file has the same shape: what the manual describes, opencap today, one section
+Every feature file has the same shape: what the manual describes, OpenTag today, one section
 per feature (what, decision, status, requirements, acceptance), open questions, and the
 **Checklist rows** table that `checklist.md` is built from.
 
@@ -45,7 +45,7 @@ per feature (what, decision, status, requirements, acceptance), open questions, 
 **Decision**
 
 - **Adopt:** same behaviour as KEPServerEX.
-- **Adapt:** same goal, done the opencap way (the feature says how).
+- **Adapt:** same goal, done the OpenTag way (the feature says how).
 - **Defer:** later, with the issue or milestone named.
 - **Out of scope:** not planned, with the reason (usually ADR-0008 read-only, ADR-0009 closed
   or COM-only interfaces, or the "Out of scope" list in `docs/architecture/01-requirements.md`).

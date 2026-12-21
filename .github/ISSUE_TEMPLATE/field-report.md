@@ -37,4 +37,4 @@ How to run the check and read the report: docs/commissioning/field-check.md
 ### Checklist
 - [ ] The report was made with the redaction on, and I have read it: it names no site, address, person or customer
 - [ ] The device is real equipment, not a simulator
-- [ ] The expected values were read from somewhere other than opencap
+- [ ] The expected values were read from somewhere other than OpenTag

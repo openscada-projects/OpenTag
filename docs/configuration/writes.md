@@ -1,6 +1,6 @@
 # PLC writes (RFC 0002, phase 1)
 
-**Everything is off by default.** opencap reads PLCs; it writes only where an engineer switched on every layer
+**Everything is off by default.** OpenTag reads PLCs; it writes only where an engineer switched on every layer
 below, on a build that was compiled for it. [RFC 0002](../rfc/0002-write-safety.md) is the design, D-115 the decision.
 Phase 1 is REST writes (the web UI comes later) with a confirmation step and a two-person rule, for the
 **Modbus TCP** and **Logix** drivers, both native (no libplctag). Phase 3 adds drivers one at a time, each with its own

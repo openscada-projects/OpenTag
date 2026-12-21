@@ -1,16 +1,16 @@
-# Contributing to opencap
+# Contributing to OpenTag
 
 Thanks for helping build an open replacement for KEPServerEX. Bug reports, simulators,
 drivers and documentation are all welcome.
 
-opencap is built by several engineer sessions working in parallel and coordinated only
+OpenTag is built by several engineer sessions working in parallel and coordinated only
 through GitHub (issues, labels, PR reviews, files on `main`), with a technical lead who
 reviews and merges. Before your first PR, read this file, [`docs/architecture/`](docs/architecture/)
 and [`docs/adr/`](docs/adr/).
 
 These rules come before everything else:
 
-1. **opencap does not write to a PLC, except as RFC 0002 designs it.** The `Driver` trait has no write method and
+1. **OpenTag does not write to a PLC, except as RFC 0002 designs it.** The `Driver` trait has no write method and
    none may be added. Drivers refuse write services even if the library offers them. The one write path is the
    `writes` feature (RFC 0002, owner decision D-420: compiled into every build, **off by default**), for the drivers in
    `WRITE_DRIVERS` only (Modbus TCP, Modbus RTU, MELSEC MC and Logix; a driver is added one at a time, D-590, with its simulator and its own
@@ -39,7 +39,7 @@ The engine, the drivers and the API are Rust, in `engine/`; the web UI is plain 
 desktop app is in `desktop/`. The docs site is built with mkdocs (Python, build-time only).
 
 ```bash
-git clone https://github.com/openscada-projects/opencap && cd opencap/engine
+git clone https://github.com/openscada-projects/OpenTag && cd OpenTag/engine
 cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked                       # must stay green
@@ -64,7 +64,7 @@ Test conventions:
 
 ### The board
 
-- The issue **"opencap program board"** ([#1](https://github.com/openscada-projects/opencap/issues/1))
+- The issue **"OpenTag program board"** ([#1](https://github.com/openscada-projects/OpenTag/issues/1))
   and its mirror [`docs/BOARD.md`](docs/BOARD.md) show status, who works on what, the next
   priorities, and decisions waiting for the owner.
 - Labels:
@@ -232,7 +232,7 @@ conflicts, and keep every entry when you resolve them:
 
 ## Reporting bugs
 
-Open an issue with the opencap version (`opencap-engine --version`), the OS, the driver, and a log excerpt
+Open an issue with the OpenTag version (`opencap-engine --version`), the OS, the driver, and a log excerpt
 (`log_level: DEBUG` if relevant). **Redact first:** replace real IP addresses with
 `192.0.2.x`, and real channel, device and tag names with invented ones. Never attach a
 KEPServerEX project export. Security problems go through [SECURITY.md](SECURITY.md), not

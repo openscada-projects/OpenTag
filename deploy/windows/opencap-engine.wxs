@@ -31,7 +31,7 @@
     <MajorUpgrade DowngradeErrorMessage="A newer version of the opencap engine is already installed. Uninstall it first." />
     <MediaTemplate EmbedCab="yes" />
 
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/openscada-projects/opencap" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/openscada-projects/OpenTag" />
     <Property Id="ARPCOMMENTS" Value="Windows service for the opencap Rust engine. Config and data: %ProgramData%\opencap" />
 
     <!-- The account the service runs as. The default is the built-in low-privilege LocalService (RT-05, RT-08). -->

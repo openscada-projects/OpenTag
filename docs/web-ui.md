@@ -77,7 +77,7 @@ With an admin token you can create, change and delete channels, devices and tags
    **Add tags in bulk** takes one tag per line: `name, address[, data type]`.
    The dialogs list example addresses for the device's driver (click one to use it) and offer only the data types that
    driver reads. **Import tags from CSV…** (Edit menu or right-click on a device) reads a tag export from KEPServerEX or
-   opencap (columns `Tag Name`, `Address`, `Data Type`; KEPServerEX type names such as `Word` and `Float` are converted)
+   OpenTag (columns `Tag Name`, `Address`, `Data Type`; KEPServerEX type names such as `Word` and `Float` are converted)
    into the bulk list for you to check before **Create**; **Export tags to CSV** saves the selected device's tags.
 4. Edit with **Edit device** or **Edit tag**; delete with **Delete** or the Del key. A tag's name cannot be changed. A tag, device or channel that an alarm, a derived tag, a stream or a log group still names is not deleted: the dialog lists what names it, and you change or delete that first.
 5. **Duplicate Device…** (Edit menu or right-click on a device) opens the New Device dialog filled in from the selected
@@ -125,7 +125,7 @@ the tags by name must be given the new names: nothing forwards the old ones.
 KEPServerEX: pages for the channel, the device's name, its driver, communications (address, port and the driver's settings), scan
 and timing, an optional **Test connection**, optional tags (typed, or **Browse tags** on the device as typed) and a summary. **Back**
 keeps what you typed and **Nothing is saved before Finish**. If the engine refuses something at Finish, the page that owns the field
-opens with the engine's reason. In opencap the driver belongs to the device, so the New Channel wizard also creates the channel's
+opens with the engine's reason. In OpenTag the driver belongs to the device, so the New Channel wizard also creates the channel's
 first device; a channel without a device is still made with **New empty channel…**. A new device is polled after **Reload**.
 
 **Tags from the PLC.** On a device with tags to add, **Browse tags…** (the table header, the Edit menu or right-click) opens the

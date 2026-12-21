@@ -272,5 +272,5 @@ to demand reads (`allow_demand_reads` arrives with the OPC UA server, #46).
 | MQTT/Sparkplug | TLS with CA file (done), username + password from env (done), client certificates (planned) |
 | Modbus/DNP3/IEC 104 servers | Bind address allow-list; DNP3 Secure Authentication v5 and IEC 62351 only if a library supports them (not a blocker) |
 | Secrets | Env vars or files named in config (done); never logged (structlog processors redact known secret keys) |
-| Audit | Every config change, login, token use for writes to opencap state (alarm ack), and every future PLC write |
+| Audit | Every config change, login, token use for writes to OpenTag state (alarm ack), and every future PLC write |
 | Supply chain | Licence gate (`cargo-deny`, Python allow-list), pinned lockfiles, no telemetry |

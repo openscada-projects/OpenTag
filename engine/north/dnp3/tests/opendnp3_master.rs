@@ -555,7 +555,15 @@ async fn opendnp3_disable_and_enable_unsolicited_switch_the_reports_off_and_on()
     r.set_at("Run", Value::Bool(false), T0 + 2000); // class 1
     r.set_at("Count", Value::Int(4_000_000_001), T0 + 3000); // class 3
     peer.wait_for("the class 3 event", |l| l.starts_with("cnt 0 4000000001 "));
-    wait_confirmed(&r, 2);
+    // classes 1 and 3 may go out in one response or two: wait until every response sent so far is confirmed
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while {
+        let (sent, confirmed, _) = unsolicited(&r);
+        sent < 2 || confirmed < sent
+    } && Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let (sent, confirmed, timeouts) = unsolicited(&r);
     assert!(sent >= 2 && confirmed == sent && timeouts == 0, "{:?}", unsolicited(&r));
 

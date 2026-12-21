@@ -1,9 +1,13 @@
-# opencap
+# OpenTag
 
-**opencap** is an industrial connectivity server. It polls PLCs over their native protocols,
+**OpenTag** is an industrial connectivity server. It polls PLCs over their native protocols,
 publishes one JSON message per device to an MQTT broker, and can serve the same values to SCADA
 clients over OPC UA. A local outbox keeps messages while the broker is unreachable, so a broker
 outage loses no data. It is a single program (`opencap-engine`) with a built-in web UI.
+
+!!! note "Formerly opencap"
+    OpenTag was called opencap. The program, packages, services, paths and settings keep their `opencap` names
+    (`opencap-engine`, `opencapd`, `/etc/opencap`, `OPENCAP_*`), so existing installations and scripts carry on unchanged.
 
 - **Install and run:** unpack a tarball, or run the container image, or install the desktop app.
   No language runtime is needed.
@@ -18,7 +22,7 @@ outage loses no data. It is a single program (`opencap-engine`) with a built-in 
 - **Observable:** health endpoints, Prometheus metrics, an event log and an audit log of every
   configuration change.
 
-![The opencap Project window with live values](assets/guide/27-device-tag-table.png)
+![The OpenTag Project window with live values](assets/guide/27-device-tag-table.png)
 *The web UI: channels, devices and tags on the left, live values on the right.*
 
 ## Where to start
@@ -41,5 +45,5 @@ outage loses no data. It is a single program (`opencap-engine`) with a built-in 
 This is version 1.0.1, an early release. Test it on a bench before you rely on it. The
 [release notes](releases.md) list what changed and what is known to be limited.
 
-opencap is open source under the Apache License 2.0:
-[github.com/openscada-projects/opencap](https://github.com/openscada-projects/opencap).
+OpenTag is open source under the Apache License 2.0:
+[github.com/openscada-projects/OpenTag](https://github.com/openscada-projects/OpenTag).

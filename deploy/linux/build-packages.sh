@@ -48,7 +48,7 @@ Maintainer: opencap maintainers <noreply@users.noreply.github.com>
 Installed-Size: $size
 Depends: libc6 (>= 2.31)
 Recommends: mosquitto
-Homepage: https://github.com/openscada-projects/opencap
+Homepage: https://github.com/openscada-projects/OpenTag
 Description: opencap read-only PLC connectivity server
  Polls PLCs (Modbus, Logix, S7, OPC UA and more) and publishes the values to
  MQTT, Sparkplug B and an OPC UA server. Installs the opencapd systemd service;
@@ -74,7 +74,7 @@ Version: $rpmver
 Release: $rpmrel
 Summary: opencap read-only PLC connectivity server
 License: Apache-2.0
-URL: https://github.com/openscada-projects/opencap
+URL: https://github.com/openscada-projects/OpenTag
 BuildArch: $rpmarch
 AutoReqProv: no
 %global _build_id_links none

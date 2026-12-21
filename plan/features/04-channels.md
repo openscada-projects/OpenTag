@@ -14,7 +14,7 @@ reporting, idle close), Ethernet encapsulation of serial protocols through termi
 communication serialization of several channels over one shared medium ("virtual networks"),
 write optimizations, and a driver-specific device discovery dialog (manual p. 76–86).
 
-## opencap today
+## OpenTag today
 - **Model:** `channels[]` in `config/devices.json` (`Channel`: `name`, `enabled`, `devices`) in
   `src/opencap/config/models.py`; the driver is chosen per device (`Device.driver`), not per channel.
   `overrides.yaml` `channels: {"<name>": {enabled: false}}` disables a channel by hand.
@@ -41,7 +41,7 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
 - **What:** A channel is created with a name and a driver, can be renamed or deleted while the
   server runs, and must have a name no other channel uses. Clients holding items under the old
   name keep them until they re-acquire.
-- **Decision:** Adapt — the channel is opencap's unit of wire serialization (D-015); the driver
+- **Decision:** Adapt — the channel is OpenTag's unit of wire serialization (D-015); the driver
   lives on each device, so one channel may hold devices of several drivers that share a medium
   (FR-2, ADR-0003). Naming rules are in plan 03.
 - **Status:** Done
@@ -173,7 +173,7 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
 ### CH-10 Serial operational behaviour: error reporting and idle close (manual p. 80–81)
 - **What:** Low-level line errors can be kept out of the event log; the port can close when no
   client references any tag, after an idle time.
-- **Decision:** Adapt — opencap polls on its own schedule, not on client demand, so there is no
+- **Decision:** Adapt — OpenTag polls on its own schedule, not on client demand, so there is no
   "idle" channel; the line closes when every device on it is disabled, demoted or removed. Errors
   are always counted; how much is logged is plan 12/15.
 - **Status:** Done
@@ -215,7 +215,7 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
 
 ### CH-13 Operation with no communications (manual p. 79, 81)
 - **What:** A channel with no physical medium; explicit device reads are ignored or failed.
-- **Decision:** Out of scope — the only device without a medium in opencap is the simulator
+- **Decision:** Out of scope — the only device without a medium in OpenTag is the simulator
   driver (#12), which needs no channel setting; explicit reads are the read-once API, which
   always reports what happened.
 - **Status:** Out of scope
@@ -243,7 +243,7 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
 ### CH-15 Write optimizations (manual p. 84–85)
 - **What:** How queued client writes are sent (all values, latest value for non-Boolean tags, latest
   value for all tags) and a write-to-read duty cycle.
-- **Decision:** Out of scope — write path; opencap never writes PLC values (ADR-0008). Any write
+- **Decision:** Out of scope — write path; OpenTag never writes PLC values (ADR-0008). Any write
   design goes through RFC 0002 write safety (#19).
 - **Status:** Out of scope
 
@@ -266,11 +266,11 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
 ## Open questions
 - Do any sites put several channels behind one radio or shared pipe (CH-14), or is the per-line
   lock of D-033 enough?
-- Is UDP encapsulation (CH-12) used by any migrated terminal server, or can opencap stay TCP-only?
+- Is UDP encapsulation (CH-12) used by any migrated terminal server, or can OpenTag stay TCP-only?
 - Should `bind_address` (CH-06) be per device or per channel? Per device is simpler and covers both.
 - Drivers with native float types (`ab_logix`, `ab_pccc`, `opcua_client`) pass NaN/Inf through today
   (SubDevice JSON then marks the tag bad): should they also honour `nonnormal_float` (CH-04)?
-- Device discovery sends broadcast traffic onto plant networks: may opencap offer it at all, and
+- Device discovery sends broadcast traffic onto plant networks: may OpenTag offer it at all, and
   behind which role?
 - Per-channel concurrency (FR-3, ADR-0004 `max_inflight`) is the opposite of CH-14; confirm both
   can be options on the same `Channel` model.

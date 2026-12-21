@@ -1,6 +1,6 @@
 # RFC 0002: write safety
 
-- Status: **Accepted** (2026-11-29, D-115). The owner said yes: opencap will write values to
+- Status: **Accepted** (2026-11-29, D-115). The owner said yes: OpenTag will write values to
   PLCs, and every write is stored for audit. The owner confirmed §17 option B (phase 1 only),
   1-year audit retention, an 8-hour maximum maintenance window, and select-before-operate only for
   DNP3 / IEC 104. Nothing is built before the config write routes (G7) and the audit log exist. [ADR-0008](../adr/0008-read-only-by-default.md)
@@ -16,7 +16,7 @@
 
 ## Summary
 
-Many KEPServerEX users write setpoints from SCADA, a UI, or link tags. opencap does not: every
+Many KEPServerEX users write setpoints from SCADA, a UI, or link tags. OpenTag does not: every
 driver refuses write services, and every north server is read-only (ADR-0008). This RFC
 describes how writes could be added **without making an accidental or malicious write easy**,
 so the owner can decide whether to allow them at all.
@@ -43,7 +43,7 @@ The RFC ends with the question for the owner (§17).
 element, point or object property, through any driver.
 
 Not writes, and allowed today through the authenticated, audited API (ADR-0008): changing
-opencap's own configuration or state, such as config edits, reloads, demotion resets and,
+OpenTag's own configuration or state, such as config edits, reloads, demotion resets and,
 later, alarm acknowledgement.
 
 KEPServerEX features that would depend on this RFC (plan rows that point at #19):
@@ -317,7 +317,7 @@ critical event.
   admin), creating the file `writes.disabled`, or SIGUSR2 (POSIX only). Each one cancels pending and
   two-person requests, refuses new ones, raises a critical event and is audited.
 - **Stays stopped:** the file survives restarts and config reloads. Upgrades never remove it.
-- **Restart writes:** only on the node. The operator deletes the file, or runs `opencap writes
+- **Restart writes:** only on the node. The operator deletes the file, or runs `OpenTag writes
   on` with local file access, and states a reason, which is audited. **There is no API to turn
   writes back on** (T6).
 - **Runbook** to ship with phase 1: stop writes, export the audit log, compare written values
@@ -366,7 +366,7 @@ evidence.
 
 ## 17. Question for the owner
 
-> **Should opencap ever write values to PLCs?**
+> **Should OpenTag ever write values to PLCs?**
 >
 > - **A. No, permanently.** ADR-0008 becomes final and this RFC is closed as *Rejected*. The plan
 >   rows in §1 stay *Out of scope*. Sites keep writing through their existing SCADA or HMI path.

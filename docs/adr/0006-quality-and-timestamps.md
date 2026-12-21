@@ -12,7 +12,7 @@ SubDevice JSON (`Data` + `BadTags`, D-017). Without one table every north plugin
 its own mapping.
 
 ## Decision
-| opencap | Meaning | OPC UA StatusCode | OPC DA quality | Sparkplug metric | SubDevice JSON |
+| OpenTag | Meaning | OPC UA StatusCode | OPC DA quality | Sparkplug metric | SubDevice JSON |
 |---|---|---|---|---|---|
 | `good` | last read good | `Good` (0x00000000) | 0xC0 Good | value, `Quality` property 192 | in `Data` |
 | `bad_comm` | last attempt failed on the wire; last value kept | `Bad_CommunicationError` (0x80050000) | 0x18 Bad: Comm Failure | `is_null` false with last value, `Quality` 0x18 | in `BadTags` |

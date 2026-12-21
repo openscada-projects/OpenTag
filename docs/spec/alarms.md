@@ -3,9 +3,9 @@
 Status: draft v1 (D-280). Config types: `opencap-core::config::alarms`. State machine, evaluation, persistence and engine:
 `engine/north/alarms` (`opencap-alarms`).
 
-opencap raises alarms from tag values, keeps their state across restarts, lets an operator acknowledge them, and
+OpenTag raises alarms from tag values, keeps their state across restarts, lets an operator acknowledge them, and
 publishes them over MQTT and the REST API. Alarms are **read-only toward PLCs**: nothing here writes to a device, an
-acknowledgement is stored in opencap only, and no code path sends an acknowledgement to a PLC (ADR-0008). The crate that
+acknowledgement is stored in OpenTag only, and no code path sends an acknowledgement to a PLC (ADR-0008). The crate that
 holds the alarm engine depends on no driver crate and on no write path (a test walks its dependency tree).
 
 OPC AE (IF-05 in `plan/features/02-client-interfaces.md`) stays deferred. Sparkplug publishes tags, not alarms. The OPC UA
@@ -37,7 +37,7 @@ answers `supported: false` and a write is a 409 (there is no project).
 | `type` | all | `limit`, `digital`, `rate_of_change`. |
 | `enabled` | all | default `true`. |
 | `description` | all | free text, at most 500 characters. |
-| `message` | all | the alarm text, at most 200 characters; empty: opencap writes one (`LEVEL HI limit 85`). |
+| `message` | all | the alarm text, at most 200 characters; empty: OpenTag writes one (`LEVEL HI limit 85`). |
 | `severity` | all | 1 to 1000 (the OPC AE scale). Default: 600 digital, 500 rate of change; limits have their own defaults. |
 | `limits` | limit | at least one of `hihi`, `hi`, `lo`, `lolo`, each `{value, severity?, message?}`. Default severity: `hihi` and `lolo` 900, `hi` and `lo` 600 (the definition's `severity` overrides the default, a limit's own severity wins). Values are finite and ordered: `lolo <= lo < hi <= hihi` over the limits given. |
 | `deadband` | limit, rate | `>= 0`, in the tag's units (for rate of change: in rate units). Default 0. |
@@ -133,7 +133,7 @@ State and history are in a SQLite file next to the outbox: `alarms.path` of the 
 (WAL, `synchronous=FULL`) before anything is sent.
 
 After a restart every condition has the state, occurrence, times and acknowledgement it had. Conditions that are still
-met stay as they are without a new event; ones that went away while opencap was down clear after the first good reading
+met stay as they are without a new event; ones that went away while OpenTag was down clear after the first good reading
 (and the off delay). Pending delays and the rate history are not kept: they start again.
 
 History is kept to `alarms.history_max_rows` (default 200 000, 1000 to 10 000 000), oldest rows first; rows that have

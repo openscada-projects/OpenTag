@@ -37,7 +37,7 @@ What the installer does:
 - creates `C:\ProgramData\opencap` with `config`, `data` and `logs`, and a starter project (an empty one with the
   API on `127.0.0.1:8080`) if there is none;
 - registers the Event Log source `opencap-engine` (Application log);
-- adds **Start menu > OpenCap > OpenCap Web UI**, which opens `http://127.0.0.1:8080/`.
+- adds **Start menu > OpenTag > OpenTag Web UI**, which opens `http://127.0.0.1:8080/`.
 
 Open the web UI, add a channel and devices, or copy a project (for example from `example-config` in the zip)
 into `C:\ProgramData\opencap\config`. Config changes apply on `POST /reload` or after a service restart.

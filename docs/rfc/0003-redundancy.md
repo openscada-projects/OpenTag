@@ -10,7 +10,7 @@
 
 ## Summary
 
-KEPServerEX offers a Redundancy Master. opencap's version is a **pair of nodes with one project**. Exactly one node, the
+KEPServerEX offers a Redundancy Master. OpenTag's version is a **pair of nodes with one project**. Exactly one node, the
 **active**, polls PLCs and publishes north. The other, the **standby**, runs everything else (API, UI, config sync,
 the OPC UA endpoint with a low `ServiceLevel`) and takes over when the active dies.
 

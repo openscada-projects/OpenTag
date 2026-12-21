@@ -104,7 +104,7 @@ Addresses `<type>:<index>[.<attribute>]` (`AI:12`, `BI:3`, `CNT:0`, `AI:4.FLAGS`
 
 | key | type | default | meaning |
 |---|---|---|---|
-| `master_address` | int 0-65519 | 3 | data link address of opencap (KEPServerEX "DNP Client Address") |
+| `master_address` | int 0-65519 | 3 | data link address of OpenTag (KEPServerEX "DNP Client Address") |
 | `outstation_address` | int 0-65519 | 4 | data link address of the outstation (KEPServerEX "DNP Server Address") |
 | `integrity_interval_s` | int | 3600 | seconds between integrity polls; 0: only at connect, restart and overflow |
 | `class1_events`, `class2_events`, `class3_events` | bool | true | classes of the event poll; all false: every scan reads class 0 |
@@ -252,7 +252,7 @@ with what to use instead. No KEPServerEX import: KEPServerEX has no generic Ethe
 | `private_key` | str \| null | null | — (its key; a self-signed pair is generated at both paths when both files are missing) |
 | `private_key_password_env` | str \| null | null | — (**not implemented yet**: the driver ignores it, so an encrypted private key is not read) |
 | `server_certificate` | str \| null | null | — (**not implemented yet**: the driver ignores it and takes the server's certificate from GetEndpoints; trust it with `pki_dir/trusted`) |
-| `application_uri` | str | "urn:opencap:client" | — (must match the client certificate's URI) |
+| `application_uri` | str | "urn:OpenTag:client" | — (must match the client certificate's URI) |
 | `max_items` | int | 100 | — (monitored items per CreateMonitoredItems, nodes per Read, tags per block) |
 | `session_timeout_ms` | int | 60000 | — (requested session timeout; a dropped session is cleaned up on the server after it) |
 | `channel_lifetime_ms` | int \| null | null | — (requested lifetime of the secure channel's security token, at least 1000; renewed after three quarters of it; null = 60000) |

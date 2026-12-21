@@ -8,7 +8,7 @@ runtime and replayed byte for byte by `engine/north/sparkplug/tests/vectors.rs`
 
 Normative source: the Eclipse Sparkplug 3.0.0 specification (chapters 4–6). The protobuf schema is
 `proto/third_party/sparkplug_b.proto`, Eclipse Tahu v1.0.19, vendored unmodified (EPL-2.0). This page
-says how opencap fills it, and pins what the specification leaves open. Decisions: D-090.
+says how OpenTag fills it, and pins what the specification leaves open. Decisions: D-090.
 
 ## 1. Topics
 
@@ -25,8 +25,8 @@ An id (group, edge node, device, host) is a non-empty UTF-8 string without `+`, 
 
 ## 2. Edge node and devices
 
-- One Sparkplug **edge node** per opencap instance: `group_id` and `edge_node_id` from config (#51 part 2).
-- One Sparkplug **device** per opencap device. Its `device_id` comes from config; the default mapping
+- One Sparkplug **edge node** per OpenTag instance: `group_id` and `edge_node_id` from config (#51 part 2).
+- One Sparkplug **device** per OpenTag device. Its `device_id` comes from config; the default mapping
   is part 2's to define.
 - The **metric name** of a tag is its path below the device, with `/` as the folder separator. A tag
   name's dots are its group path, as in KEPServerEX, so `LTI002.Pv` becomes `LTI002/Pv`. Ignition shows
@@ -36,7 +36,7 @@ An id (group, edge node, device, host) is a non-empty UTF-8 string without `+`, 
 
 ### 3.1 Datatypes
 
-| opencap dtype | Sparkplug datatype | Value field | Array datatype (`bytes_value`, packed little-endian) |
+| OpenTag dtype | Sparkplug datatype | Value field | Array datatype (`bytes_value`, packed little-endian) |
 |---|---|---|---|
 | `bool` | Boolean (11) | `boolean_value` | BooleanArray (32): 4-byte LE count, then bits, first value in the MSB, padding bits 0 |
 | `int16` | Int16 (2) | `int_value` = value mod 2^16 | Int16Array (23) |
@@ -60,10 +60,10 @@ An id (group, edge node, device, host) is a non-empty UTF-8 string without `+`, 
   - Tahu Java sign-extends to 32 bits.
   - Tahu Python writes the value plus 2^width.
 
-  opencap writes **value mod 2^width**, the Tahu Python form; −2 as Int16 is 65534. Tahu Java's
+  OpenTag writes **value mod 2^width**, the Tahu Python form; −2 as Int16 is 65534. Tahu Java's
   decoder casts (`(short) getIntValue()`), so it reads the same number. The Rust decoder accepts
   both forms.
-- **UInt32.** opencap writes UInt32 into `int_value`, the spec's field type. Tahu Java writes
+- **UInt32.** OpenTag writes UInt32 into `int_value`, the spec's field type. Tahu Java writes
   `long_value`, and its decoder accepts either field; so does ours.
 - **Range and type errors.** A value out of range for its datatype, or of the wrong type, is an error
   from the codec. Examples: 40000 as Int16, an int for a Boolean, a float for an Int16. The edge node
@@ -73,7 +73,7 @@ An id (group, edge node, device, host) is a non-empty UTF-8 string without `+`, 
 
 Every birth metric carries a `Quality` property: an Int32 holding the OPC DA quality code that Ignition reads.
 
-| opencap | `Quality` | Value |
+| OpenTag | `Quality` | Value |
 |---|---|---|
 | `good` | 192 (0xC0) | the value |
 | `bad_comm` | 24 (0x18) | the last value |
@@ -141,7 +141,7 @@ them is published with a new birth sequence.
 
 ## 6. Commands (read-only, [ADR-0008](../adr/0008-read-only-by-default.md))
 
-The only command opencap executes is **`Node Control/Rebirth` = `true` in an NCMD**. The host may
+The only command OpenTag executes is **`Node Control/Rebirth` = `true` in an NCMD**. The host may
 address it by name or by its NBIRTH alias. It triggers a new NBIRTH (same `bdSeq`) and every DBIRTH.
 
 Every other metric is rejected and logged, and nothing is written:

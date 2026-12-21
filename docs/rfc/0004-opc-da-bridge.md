@@ -12,8 +12,8 @@
 ## 1. Why
 
 A large part of the KEPServerEX installed base exists because the SCADA side only speaks **OPC DA** (FactoryTalk View
-SE/ME, older WinCC and iFIX, AVEVA through OI Gateway, PI interfaces for DA). Those clients cannot use opencap's OPC UA
-server. Until opencap can answer OPC DA, those sites cannot leave KEPServerEX, whatever else opencap does.
+SE/ME, older WinCC and iFIX, AVEVA through OI Gateway, PI interfaces for DA). Those clients cannot use OpenTag's OPC UA
+server. Until OpenTag can answer OPC DA, those sites cannot leave KEPServerEX, whatever else OpenTag does.
 
 OPC DA is a COM/DCOM technology: Windows only, 32-bit and 64-bit clients, DCOM security. That is why it is a separate
 process and not part of the cross-platform engine.
@@ -23,8 +23,8 @@ process and not part of the cross-platform engine.
 Goals (read-only, as everything north of the engine):
 
 - An **OPC DA 2.05a and 3.0 server** that browses, reads (sync and async), and subscribes (groups, update rate,
-  deadband, `IOPCDataCallback`) to opencap tags, with OPC DA quality and FILETIME time stamps.
-- Item ids equal to opencap's tag path `Channel.Device[.Group].Tag`, the same as KEPServerEX, so a DA client needs only a
+  deadband, `IOPCDataCallback`) to OpenTag tags, with OPC DA quality and FILETIME time stamps.
+- Item ids equal to OpenTag's tag path `Channel.Device[.Group].Tag`, the same as KEPServerEX, so a DA client needs only a
   new ProgID or server name.
 - Runs as a Windows service next to the engine, installed by the MSI as an optional feature.
 
@@ -79,7 +79,7 @@ SCADA (OPC DA client, 32 or 64 bit)
 | Option | For | Against |
 |---|---|---|
 | **A. Engine values API** (WebSocket on loopback, the one the web UI's live values use) | No OPC UA stack in the bridge; change events pushed; a few hundred lines; the bearer token is already the access control | A second client of an API that is not versioned for third parties; needs a documented, stable subscription message |
-| **B. opencap's own OPC UA server over loopback** | Reuses a tested, standard interface; the bridge is a pure "UA to DA wrapper" like the OPC Foundation's | Needs an OPC UA client in the bridge (async-opcua is already a workspace dependency); the UA server must be enabled |
+| **B. OpenTag's own OPC UA server over loopback** | Reuses a tested, standard interface; the bridge is a pure "UA to DA wrapper" like the OPC Foundation's | Needs an OPC UA client in the bridge (async-opcua is already a workspace dependency); the UA server must be enabled |
 
 Recommended: **A**, with the values API documented as an internal interface (versioned with the engine), because it keeps
 the OPC UA server optional and the bridge small. B is the fallback if the API turns out to be too unstable.
@@ -117,7 +117,7 @@ the OPC UA server optional and the bridge small. B is the fallback if the API tu
 ## 7. Risks
 
 - DCOM configuration is the main support burden, not the code: wrong authentication level or an unconfigured firewall
-  gives `RPC_E_ACCESS_DENIED` or timeouts that look like opencap bugs. Mitigation: a `opencap-opcda-bridge diagnose` command
+  gives `RPC_E_ACCESS_DENIED` or timeouts that look like OpenTag bugs. Mitigation: a `opencap-opcda-bridge diagnose` command
   and a troubleshooting page.
 - Windows DCOM hardening changes (the KB5004442 authentication-level change) *(check the current state)* break old DA clients that use
   a low authentication level. The recipe must say which level the bridge needs.

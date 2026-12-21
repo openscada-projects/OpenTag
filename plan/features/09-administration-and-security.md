@@ -16,7 +16,7 @@ service ports (pp. 74–75). The configuration client can require a login before
 Security Policies, Local Historian and IoT Gateway add their own Settings pages (p. 57); they
 are planned in their plug-in files.
 
-## opencap today
+## OpenTag today
 - **Administration surface:** CLI (`opencap import-kep|check|read|identity|run`,
   `opencap-engine run|check|read|identity`), admin API (`/health`, `/metrics`, `/channels`,
   `/devices/{id}…`, `/read-once`, `/reload`) on both engines, configuration API `/api/v1` and web
@@ -83,7 +83,7 @@ are planned in their plug-in files.
 ### ADM-04 Licensing and the license utility (manual pp. 17, 19, 56)
 - **What:** Product licences, activation and a license utility; the tag count is shown for
   licensing.
-- **Decision:** Out of scope — opencap has no licensing or activation (01-requirements "Out of
+- **Decision:** Out of scope — OpenTag has no licensing or activation (01-requirements "Out of
   scope"); there are no tag or device limits beyond the NFRs.
 - **Status:** Out of scope
 
@@ -388,7 +388,7 @@ are planned in their plug-in files.
 - **What:** Local ports for a store-and-forward service and an internal key service (falling back
   to another port when busy); changes need a runtime restart; enabling store and forward needs
   project-change rights.
-- **Decision:** Adapt — not needed: opencap is one process, the outbox is a SQLite file inside the
+- **Decision:** Adapt — not needed: OpenTag is one process, the outbox is a SQLite file inside the
   engine (ADR-0011) and secrets come from env vars, so there is no key service (01 RT-11). Store
   and forward settings are in [11-store-and-forward.md](11-store-and-forward.md).
 - **Status:** Done (by design).

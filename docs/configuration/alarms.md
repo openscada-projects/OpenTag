@@ -1,11 +1,11 @@
 # Alarms
 
-opencap raises alarms from tag values: limits (HIHI, HI, LO, LOLO), digital states and rate of change, each with a
+OpenTag raises alarms from tag values: limits (HIHI, HI, LO, LOLO), digital states and rate of change, each with a
 deadband, on and off delays and a severity from 1 to 1000. The state of every alarm survives a restart, an operator
 acknowledges it, and changes go to MQTT and the REST API. This is the counterpart of the KEPServerEX Alarms & Events
 plug-in. OPC AE is not offered.
 
-**Alarms never write to a PLC.** An acknowledgement is stored in opencap only.
+**Alarms never write to a PLC.** An acknowledgement is stored in OpenTag only.
 
 Alarms are part of the project (`project.json`).
 

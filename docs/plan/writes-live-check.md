@@ -8,7 +8,7 @@ hour. Read all of it once before you start.
 - **Nothing in this write path has been tested on a real PLC.** It was built and tested against simulators only (a Modbus
   TCP slave and a ControlLogix simulator, with a counter on the wire that proves nothing is sent when a layer is off).
   This procedure is the first time a write leaves the software and reaches a real device. Treat it that way.
-- **There is no fence between two nodes.** Two opencap nodes that both have writes on and a grant for the same tag can
+- **There is no fence between two nodes.** Two OpenTag nodes that both have writes on and a grant for the same tag can
   both write it, and nothing makes one stand down (ADR-0012 is not built). **Enable writes on one node per plant**, and
   for this check on exactly one node.
 - Writes are **off by default**. Nothing below turns on anything but the one register you pick.
@@ -17,11 +17,11 @@ hour. Read all of it once before you start.
 
 You need:
 
-- the opencap node build that says `plc writes: built in` in `opencap-engine info` (any release build does);
+- the OpenTag node build that says `plc writes: built in` in `opencap-engine info` (any release build does);
 - the ILC 151 reachable at `192.168.11.1`, Modbus TCP port 502, unit 1, from the node;
 - **a spare holding register**: one that no program on the PLC reads, no output, no setpoint and no interlock uses,
   that accepts Modbus writes, and that you can also see on the PLC side (PC WORX online, or another Modbus client such
-  as `mbpoll`), so the value is confirmed by something other than opencap. Write down its address and its current value;
+  as `mbpoll`), so the value is confirmed by something other than OpenTag. Write down its address and its current value;
 - a person at the machine who can pull the Ethernet cable or stop the PLC. The machine should be in a state where a wrong
   value in this register changes nothing;
 - two tokens for the node: an operator (`olga` below) and an admin (`ada`);
@@ -51,7 +51,7 @@ writes:
  "tags": [{"name": "SPARE", "address": "4XXXXX", "dtype": "uint16"}]}
 ```
 
-Replace `4XXXXX` with the spare register in opencap's notation (holding register 40121 is `400121`). Run
+Replace `4XXXXX` with the spare register in OpenTag's notation (holding register 40121 is `400121`). Run
 `opencap-engine check --config <dir>` and then start the node.
 
 **Expect:** `GET /api/v1/devices/Phoenix%2FILC151/values` shows `SPARE` with good quality and the value you wrote down.
@@ -118,7 +118,7 @@ curl -s -XPOST -H "Authorization: Bearer $OLGA" $H/api/v1/writes/<request_id>/co
 
 **Expect:** `"state": "written"` and, under `result`, `"wire_status": "FC06 ok"` and `"read_back": {"matches": true}`. The capture shows **exactly
 one** request with function code 6 and its reply. The register on the PLC side now holds `<NEW>`, seen by something other than
-opencap. `GET /api/v1/writes/status` counts one `written`.
+OpenTag. `GET /api/v1/writes/status` counts one `written`.
 
 Then, each of these must be **refused with no frame on the wire**:
 

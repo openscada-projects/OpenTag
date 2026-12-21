@@ -1,6 +1,6 @@
-# opencap program board
+# OpenTag program board
 
-Status, assignments and priorities for opencap. This file and issue #1 carry the same text.
+Status, assignments and priorities for OpenTag. This file and issue #1 carry the same text.
 
 **Last updated:** 2026-12-17, read from `main` after PR #436. Released: `v1.0.1` (2026-12-11). Every CI job on `main`
 is green. The item-by-item status is in [ROADMAP.md](../ROADMAP.md); its last section, "What is left", is the work list.
