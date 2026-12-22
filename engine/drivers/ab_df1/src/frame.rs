@@ -164,10 +164,6 @@ impl FrameDecoder {
         }
     }
 
-    pub fn in_frame(&self) -> bool {
-        !matches!(self.state, State::Idle | State::IdleDle)
-    }
-
     fn symbol(b: u8) -> Option<EventKind> {
         match b {
             ACK => Some(EventKind::Ack),

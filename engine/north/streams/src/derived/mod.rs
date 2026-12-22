@@ -312,7 +312,6 @@ struct Tag {
 /// The tags in dependency order, with the script host they share.
 pub struct DerivedSet {
     tags: Vec<Tag>,
-    by_path: HashMap<String, usize>,
     host: Option<Arc<ScriptHost>>,
     state: DerivedState,
     problems: Vec<BuildProblem>,
@@ -390,7 +389,7 @@ impl DerivedSet {
             Err(e) => {
                 // the loader refuses this; a caller that built a set from a draft gets every tag as a problem
                 problems.extend(specs.iter().map(|s| BuildProblem { id: s.id.clone(), message: e.clone() }));
-                return DerivedSet { tags: Vec::new(), by_path: HashMap::new(), host: None, state, problems };
+                return DerivedSet { tags: Vec::new(), host: None, state, problems };
             }
         };
         keep_state_of(specs, &state);
@@ -475,8 +474,7 @@ impl DerivedSet {
             let fingerprint = fingerprint_of(spec, &paths);
             tags.push(Tag { spec: spec.clone(), paths, engine, stats, every, fingerprint });
         }
-        let by_path = tags.iter().enumerate().map(|(i, t)| (t.spec.path.clone(), i)).collect();
-        DerivedSet { tags, by_path, host, state, problems }
+        DerivedSet { tags, host, state, problems }
     }
 
     pub fn problems(&self) -> &[BuildProblem] {
@@ -497,10 +495,6 @@ impl DerivedSet {
 
     pub fn stats(&self) -> Vec<(String, Arc<TagStats>)> {
         self.tags.iter().map(|t| (t.spec.id.clone(), t.stats.clone())).collect()
-    }
-
-    pub fn index_of_path(&self, path: &str) -> Option<usize> {
-        self.by_path.get(path).copied()
     }
 
     /// Evaluate tag `i` with its inputs' readings (in the order of its `inputs`, sorted by name) at time `now`.
@@ -999,13 +993,6 @@ pub async fn preview(
         .collect();
     let out = set.evaluate(0, &readings, now).await;
     (c, Some(out))
-}
-
-impl DerivedShared {
-    /// The numbers of tag `id` while a task is running.
-    pub fn stats_of(&self, id: &str) -> Option<Arc<TagStats>> {
-        self.stats.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned()
-    }
 }
 
 impl Reading {

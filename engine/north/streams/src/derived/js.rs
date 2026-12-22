@@ -256,10 +256,6 @@ impl ScriptHost {
         ScriptHost { tx, next: AtomicU64::new(1), limits, count: Mutex::new(0) }
     }
 
-    pub fn limits(&self) -> &JsLimits {
-        &self.limits
-    }
-
     /// Compile a script (blocks for the compile: well under a millisecond). The error says where, with line and column
     /// of the user's text where QuickJS gives them.
     pub fn compile(&self, spec: ScriptSpec) -> Result<ScriptId, String> {

@@ -43,16 +43,10 @@ opentag-iec104 = { path = "crates/opentag-iec104" }
 opentag-driver-modbus-tcp = { path = "drivers/modbus_tcp" }
 opentag-driver-melsec-mc = { path = "drivers/melsec_mc" }
 opentag-driver-s7 = { path = "drivers/s7" }
-opentag-driver-simulator = { path = "drivers/simulator" }
 opentag-driver-ab-logix = { path = "drivers/ab_logix" }
 opentag-driver-ab-pccc = { path = "drivers/ab_pccc" }
 opentag-driver-ab-df1 = { path = "drivers/ab_df1" }
 opentag-driver-ab-pccc-eip = { path = "drivers/ab_pccc_eip" }
-opentag-driver-bacnet-ip = { path = "drivers/bacnet_ip" }
-opentag-driver-snmp = { path = "drivers/snmp" }
-opentag-driver-ads = { path = "drivers/ads" }
-opentag-driver-enip = { path = "drivers/enip" }
-opentag-driver-iec104 = { path = "drivers/iec104" }
 opentag-plctag-sys = { path = "crates/opentag-plctag-sys" }
 
 anyhow = "1"

@@ -2361,7 +2361,6 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
- "tokio-util",
  "tracing",
 ]
 
@@ -2578,7 +2577,6 @@ dependencies = [
  "async-trait",
  "chrono",
  "chrono-tz",
- "opentag-conformance",
  "opentag-core",
  "opentag-iec104",
  "opentag-testkit",
@@ -2770,7 +2768,6 @@ dependencies = [
  "tiberius",
  "tokio",
  "tokio-postgres",
- "tokio-postgres-rustls",
  "tokio-util",
  "tracing",
  "tracing-subscriber",
@@ -2795,14 +2792,12 @@ dependencies = [
  "chrono-tz",
  "fs4",
  "futures-util",
- "indexmap",
  "opentag-core",
  "opentag-testkit",
  "prometheus",
  "rumqttc",
  "rusqlite",
  "rustls 0.23.46",
- "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
@@ -2911,7 +2906,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-serial",
- "tracing",
 ]
 
 [[package]]

@@ -101,11 +101,6 @@ impl Block for DnpBlock {
     }
 }
 
-/// Parse every address. Class polls return everything the outstation has, so one block serves all of them.
-pub fn plan_tags<'a>(tags: impl IntoIterator<Item = &'a Tag>) -> Plan {
-    plan_tags_with(tags, false)
-}
-
 /// [`plan_tags`] for a device that is polled (`subscribed` false) or subscribes (D-495).
 pub fn plan_tags_with<'a>(tags: impl IntoIterator<Item = &'a Tag>, subscribed: bool) -> Plan {
     let mut points = Vec::new();

@@ -101,14 +101,7 @@ pub fn special_address(text: &str) -> Option<Special> {
     }
 }
 
-impl Special {
-    pub fn address(&self) -> &'static str {
-        match self {
-            Special::LastOid => "trap.last_oid",
-            Special::Count => "trap.count",
-        }
-    }
-}
+impl Special {}
 
 // ----------------------------------------------------------------------------------------------------- parsing
 
@@ -505,11 +498,6 @@ impl Event {
     fn index(&self) -> usize {
         EVENTS.iter().position(|e| e == self).expect("listed")
     }
-
-    /// A drop (the datagram or binding was not used), as opposed to something that worked.
-    pub fn is_drop(&self) -> bool {
-        !matches!(self, Event::Accepted | Event::Acknowledged | Event::Repeated)
-    }
 }
 
 /// What one listener has counted. Also on `/metrics` as `driver_events_total{driver="snmp", event=...}` (all listeners).
@@ -522,10 +510,6 @@ pub struct Stats {
 impl Stats {
     pub fn get(&self, e: Event) -> u64 {
         self.counts[e.index()].load(Ordering::Relaxed)
-    }
-
-    pub fn snapshot(&self) -> BTreeMap<&'static str, u64> {
-        EVENTS.iter().map(|e| (e.as_str(), self.get(*e))).collect()
     }
 
     fn add(&self, e: Event, n: u64) {
@@ -915,11 +899,6 @@ pub async fn register(bind: IpAddr, port: u16, spec: Spec) -> Result<Lease, Stri
 /// What the listener bound to `local` has counted (for tests and diagnostics).
 pub async fn listener_stats(local: SocketAddr) -> Option<Arc<Stats>> {
     REGISTRY.lock().await.values().find(|l| l.local == local).map(|l| l.stats.clone())
-}
-
-/// The listeners open now, by address (for tests and diagnostics).
-pub async fn open_listeners() -> Vec<SocketAddr> {
-    REGISTRY.lock().await.values().map(|l| l.local).collect()
 }
 
 #[cfg(test)]

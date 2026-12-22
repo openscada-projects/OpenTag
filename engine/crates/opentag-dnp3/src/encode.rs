@@ -110,21 +110,6 @@ fn spec(group: u8, variation: u8) -> Option<&'static Spec> {
     SPECS.iter().find(|s| s.group == group && s.variation == variation)
 }
 
-/// The groups of event objects this crate can encode.
-pub fn is_event_group(group: u8) -> bool {
-    matches!(group, 2 | 22 | 32)
-}
-
-/// The group of the static objects of an event group (g2 is g1, g22 is g20, g32 is g30).
-pub fn static_group(event_group: u8) -> Option<u8> {
-    match event_group {
-        2 => Some(1),
-        22 => Some(20),
-        32 => Some(30),
-        _ => None,
-    }
-}
-
 /// Whether (group, variation) is an object this crate encodes (g1v1 included).
 pub fn is_known(group: u8, variation: u8) -> bool {
     (group, variation) == (1, 1) || spec(group, variation).is_some()
@@ -374,14 +359,6 @@ impl Builder {
             }
             done += fit;
         }
-    }
-
-    /// Octets that already are objects (a time delay, say), kept whole in one fragment.
-    pub fn raw(&mut self, bytes: &[u8]) {
-        if bytes.len() > self.left() {
-            self.flush();
-        }
-        self.cur.objects.extend_from_slice(bytes);
     }
 
     /// The fragments, always at least one (an empty one for a response without objects).

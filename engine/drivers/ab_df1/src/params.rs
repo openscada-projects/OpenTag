@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value as Json};
 
-use opentag_core::pyfmt::{py_repr_json, py_repr_str};
+use opentag_core::pyfmt::py_repr_json;
 
 use crate::frame::Check;
 use crate::request::{FNC_TYPED_READ_2, FNC_TYPED_READ_3};
@@ -97,7 +97,6 @@ impl Df1Params {
             None | Some(Json::Null) => None,
             Some(_) => Some(int(p, "ack_timeout_ms", 1000, 1, 60_000)?),
         };
-        let _ = py_repr_str;
         Ok(Self {
             station: int(p, "station", 1, 0, MAX_STATION)? as u8,
             src_station: int(p, "src_station", 0, 0, MAX_STATION)? as u8,

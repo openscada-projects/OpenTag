@@ -91,10 +91,6 @@ impl McSim {
         self.with(|s| s.bits.get(&(code, number)).copied().unwrap_or(false))
     }
 
-    pub fn set_bit(&self, code: u8, number: u32, v: bool) {
-        self.with(|s| s.bits.insert((code, number), v));
-    }
-
     /// (command, subcommand) of every request so far.
     pub fn requests(&self) -> Vec<(u16, u16)> {
         self.with(|s| s.log.clone())

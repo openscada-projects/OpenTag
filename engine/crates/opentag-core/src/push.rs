@@ -66,7 +66,6 @@ pub struct PushQueue {
     inner: Mutex<Inner>,
     capacity: usize,
     notify: Notify,
-    accepted: AtomicU64,
     dropped: AtomicU64,
     clock: Option<Clock>,
 }
@@ -88,7 +87,6 @@ impl PushQueue {
             inner: Mutex::new(Inner::default()),
             capacity: capacity.max(1),
             notify: Notify::new(),
-            accepted: AtomicU64::new(0),
             dropped: AtomicU64::new(0),
             clock,
         })
@@ -182,11 +180,6 @@ impl PushQueue {
         g.open.then(|| (mono() - g.alive_at).max(0.0))
     }
 
-    /// Updates accepted since the queue was made.
-    pub fn accepted_total(&self) -> u64 {
-        self.accepted.load(Ordering::Relaxed)
-    }
-
     /// Updates dropped because the queue was full, since the queue was made.
     pub fn dropped_total(&self) -> u64 {
         self.dropped.load(Ordering::Relaxed)
@@ -229,7 +222,6 @@ impl PushQueue {
                 }
             }
         }
-        self.accepted.fetch_add(accepted as u64, Ordering::Relaxed);
         if dropped > 0 {
             self.dropped.fetch_add(dropped, Ordering::Relaxed);
         }
@@ -342,7 +334,7 @@ mod tests {
         assert!(got[0].value.source_ts <= got[1].value.source_ts);
         assert_eq!(got[2].value.source_ts, None, "a bad value keeps no time of its own");
         assert!(q.is_empty());
-        assert_eq!((q.accepted_total(), q.dropped_total()), (3, 0));
+        assert_eq!(q.dropped_total(), 0);
     }
 
     #[test]

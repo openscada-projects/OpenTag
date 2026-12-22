@@ -31,7 +31,7 @@ use opcua::server::{MonitoredItemHandle, SubscriptionCache};
 use opcua::types::{DataTypeId, NodeId, QualifiedName, StatusCode};
 use tracing::{info, warn};
 
-use opentag_core::config::{DType, Device, Tag};
+use opentag_core::config::{Device, Tag};
 use opentag_core::dynamic::{slot_name, split_spec, DynamicTags, Refusal, SpecError, SLOT_PREFIX};
 use opentag_core::store::TagStoreReader;
 use opentag_core::value::{Quality, TagValue};
@@ -160,11 +160,6 @@ impl DynamicNodes {
     pub fn bind(&self, ns: u16, store: TagStoreReader) {
         let _ = self.ns.set(ns);
         let _ = self.store.set(store);
-    }
-
-    /// Dynamic nodes in the address space now.
-    pub fn node_count(&self) -> usize {
-        lock(&self.inner).nodes.len()
     }
 
     /// The device and the text after `Channel.Device.` of a NodeId of the tag namespace, for a device that has the feature on.
@@ -426,19 +421,6 @@ impl DynamicNodes {
             self.cfg.status.set_dynamic_tags(self.cfg.registry.count());
         }
         idle.len()
-    }
-
-    /// The server stops (or starts): every dynamic node and tag goes; the sessions that held them are gone too.
-    pub fn clear(&self) {
-        let mut inner = lock(&self.inner);
-        *inner = Inner::default();
-        self.cfg.registry.clear();
-        self.cfg.status.set_dynamic_tags(0);
-    }
-
-    /// The engine tag of the dtype `d` (for tests and the status).
-    pub fn data_type_of(d: DType) -> DataTypeId {
-        data_type_id(&Tag::new("", "", d))
     }
 
     /// The store slot name prefix: a change batch whose device name starts with it is a dynamic slot's.

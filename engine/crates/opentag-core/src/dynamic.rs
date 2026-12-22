@@ -20,7 +20,6 @@
 //! [`DynamicTags::snapshot`].
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -254,8 +253,6 @@ struct Inner {
 pub struct DynamicTags {
     factory: DriverFactory,
     inner: Mutex<Inner>,
-    /// Refusals, by reason, since the registry was made (`opcua_dynamic_refused_total` reads the OPC UA server's own).
-    refused: AtomicU64,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -308,7 +305,7 @@ impl DevState {
 
 impl DynamicTags {
     pub fn new(factory: DriverFactory) -> Arc<Self> {
-        Arc::new(Self { factory, inner: Mutex::new(Inner::default()), refused: AtomicU64::new(0) })
+        Arc::new(Self { factory, inner: Mutex::new(Inner::default()) })
     }
 
     /// The devices that have dynamic tags, from the project that is running now (called at every apply of the channels,
@@ -379,11 +376,6 @@ impl DynamicTags {
         }
     }
 
-    /// The settings of a device that has the feature on.
-    pub fn config_of(&self, device_id: &str) -> Option<DynamicTagsCfg> {
-        lock(&self.inner).devices.get(device_id).map(|d| d.cfg.clone())
-    }
-
     /// Does the device have dynamic tags on?
     pub fn is_enabled(&self, device_id: &str) -> bool {
         lock(&self.inner).devices.contains_key(device_id)
@@ -422,7 +414,6 @@ impl DynamicTags {
         let st = g.devices.get_mut(device_id).ok_or(Refusal::Off)?;
         let now = Instant::now();
         let Some(dtype) = dtype.or_else(|| default_dtype(&st.device.driver, address)) else {
-            self.refused.fetch_add(1, Ordering::Relaxed);
             return Err(Refusal::Invalid(format!(
                 "the {} driver has no default type for {address:?}: add @Type to the NodeId (for example @Word)",
                 st.device.driver
@@ -444,14 +435,12 @@ impl DynamicTags {
         }
         if let Some((at, why)) = st.negative.get(&key) {
             if now.duration_since(*at) < NEGATIVE_TTL {
-                self.refused.fetch_add(1, Ordering::Relaxed);
                 return Err(Refusal::Invalid(why.clone()));
             }
             st.negative.remove(&key);
         }
         let max = usize::try_from(st.cfg.max).unwrap_or(usize::MAX);
         if st.wanted.len() >= max {
-            self.refused.fetch_add(1, Ordering::Relaxed);
             return Err(Refusal::Cap { max });
         }
         let tag = Tag::new(&key, address, dtype);
@@ -459,7 +448,6 @@ impl DynamicTags {
             Ok(dims) => dims,
             Err(why) => {
                 st.remember_refusal(key, why.clone(), now);
-                self.refused.fetch_add(1, Ordering::Relaxed);
                 return Err(Refusal::Invalid(why));
             }
         };
@@ -547,11 +535,6 @@ impl DynamicTags {
     /// Dynamic tags held now, over every device.
     pub fn count(&self) -> usize {
         lock(&self.inner).devices.values().map(|d| d.wanted.len()).sum()
-    }
-
-    /// Refusals since the registry was made.
-    pub fn refused_total(&self) -> u64 {
-        self.refused.load(Ordering::Relaxed)
     }
 
     /// The scan rate of a device's dynamic tags: the device's own (`scan_ms`, at least `min_scan_ms`).

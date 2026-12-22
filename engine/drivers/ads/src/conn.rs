@@ -214,10 +214,6 @@ impl Conn {
         })
     }
 
-    pub fn source(&self) -> AmsAddr {
-        self.source
-    }
-
     /// Hand notifications (and the end of the connection) to `receiver` from now on. When the connection has ended
     /// already, `receiver` hears of it at once.
     pub fn set_receiver(&self, receiver: Arc<dyn Receiver>) {
@@ -225,11 +221,6 @@ impl Conn {
         if let Some(why) = lock(&self.shared.closed).clone() {
             receiver.closed(&why);
         }
-    }
-
-    /// What the receive task has seen so far.
-    pub fn stats(&self) -> RecvStats {
-        *lock(&self.shared.stats)
     }
 
     /// False once the receive task found the connection ended.

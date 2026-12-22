@@ -106,11 +106,6 @@ impl Func {
             ("good", Good, 1, 1),
         ]
     }
-
-    /// The names of every function, for the editor's completion and the script prelude.
-    pub fn names() -> impl Iterator<Item = &'static str> {
-        Func::table().iter().map(|(n, ..)| *n)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

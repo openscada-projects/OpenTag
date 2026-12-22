@@ -6,7 +6,7 @@
 //! entries are refused (409) until the YAML editing exists.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde_json::{json, Map, Value as Json};
@@ -330,10 +330,6 @@ impl ConfigWriter {
             }
         }
         Ok(())
-    }
-
-    pub fn dir(&self) -> &Path {
-        &self.dir
     }
 
     /// The file the devices document lives in: the project.
@@ -1607,7 +1603,7 @@ mod tests {
     #[test]
     fn a_delete_that_fails_leaves_the_project_as_it_was() {
         let (d, w, _) = setup("delundo");
-        let snap = |d: &Path| fs::read_to_string(d.join("project.json")).unwrap();
+        let snap = |d: &std::path::Path| fs::read_to_string(d.join("project.json")).unwrap();
         let before = snap(&d);
         // the audit log cannot be written: nothing stays changed, and no .bak is left misleading
         let blocked = d.join("a-file");

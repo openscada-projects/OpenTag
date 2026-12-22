@@ -208,10 +208,6 @@ impl Station {
         self.refused.insert(common_address, cause);
     }
 
-    pub fn is_interrogated(&self, common_address: u16) -> bool {
-        self.interrogated.contains(&common_address)
-    }
-
     pub fn refused(&self, common_address: u16) -> Option<u8> {
         self.refused.get(&common_address).copied()
     }

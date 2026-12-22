@@ -411,8 +411,6 @@ pub fn render() -> String {
     String::from_utf8(buf).expect("prometheus text is UTF-8")
 }
 
-pub const CONTENT_TYPE: &str = "text/plain; version=0.0.4";
-
 #[cfg(test)]
 mod tests {
     #[test]

@@ -258,11 +258,6 @@ impl Shaper {
         Ok(Shaper { level, key, state_file, state_problem })
     }
 
-    /// Does this shaper keep a script's `ctx.state` across restarts?
-    pub fn persists_state(&self) -> bool {
-        matches!(&self.level, Level::Script(s) if s.persists())
-    }
-
     /// The file the state is written to, when the shaper persists and the node keeps files.
     pub fn state_file(&self) -> Option<&std::path::Path> {
         self.state_file.as_deref()

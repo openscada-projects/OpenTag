@@ -103,10 +103,6 @@ impl DriverError {
             format!("{}: {}", self.class_name(), text)
         }
     }
-
-    pub fn is_comm(&self) -> bool {
-        matches!(self, DriverError::Comm(_) | DriverError::ConnectionLost(_))
-    }
 }
 
 /// What a node of a device's address space is.

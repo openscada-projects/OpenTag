@@ -1162,10 +1162,3 @@ impl WriteService {
         Ok(json!({"device": device, "closed": true, "was_open": was.is_some()}))
     }
 }
-
-/// Keeps `Self::system_principal` used where the engine audits on its own behalf (a restart, a reload).
-impl WriteService {
-    pub fn audit_system(&self, action: &str, target: &str, detail: Map<String, Json>) {
-        self.audit_best_effort(&Self::system_principal(), action, target, detail);
-    }
-}

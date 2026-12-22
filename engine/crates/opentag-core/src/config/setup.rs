@@ -91,13 +91,7 @@ pub enum SetupError {
     Io(String),
 }
 
-impl SetupError {
-    pub fn message(&self) -> &str {
-        match self {
-            SetupError::Invalid(m) | SetupError::Io(m) => m,
-        }
-    }
-}
+impl SetupError {}
 
 /// The broker settings the setup page sets. `None` leaves a field as `node.yaml` has it.
 #[derive(Debug, Clone, Default, PartialEq)]

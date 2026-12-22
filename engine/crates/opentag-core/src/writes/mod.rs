@@ -218,9 +218,6 @@ impl WriteFrame {
         Self::new(device, tag, raw)
     }
 
-    pub fn device(&self) -> &str {
-        &self.device
-    }
     pub fn tag(&self) -> &str {
         &self.tag
     }
@@ -234,9 +231,6 @@ impl WriteFrame {
     /// The value as the device holds it (after inverse scaling).
     pub fn raw(&self) -> &Value {
         &self.raw
-    }
-    pub fn scale(&self) -> Option<&Scale> {
-        self.scale.as_ref()
     }
 }
 

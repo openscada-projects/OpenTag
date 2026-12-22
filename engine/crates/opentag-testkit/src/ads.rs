@@ -795,14 +795,6 @@ impl AdsSim {
         self.with(|s| apply_changes(s, &opts, changes));
     }
 
-    pub fn memory(&self, group: u32, offset: u32, len: usize) -> Vec<u8> {
-        self.with(|s| {
-            let m = s.memory.get(&group).cloned().unwrap_or_default();
-            let start = (offset as usize).min(m.len());
-            m[start..(start + len).min(m.len())].to_vec()
-        })
-    }
-
     pub fn set_u16(&self, group: u32, offset: u32, v: u16) {
         self.set_memory(group, offset, &v.to_le_bytes());
     }

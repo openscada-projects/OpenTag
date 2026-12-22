@@ -1818,11 +1818,6 @@ pub async fn bind_api(host: &str, port: u16) -> Result<tokio::net::TcpListener, 
     })
 }
 
-/// Bind and serve until `shutdown` resolves. Returns the bound address once listening.
-pub async fn bind(bind: &str, port: u16) -> std::io::Result<tokio::net::TcpListener> {
-    tokio::net::TcpListener::bind((bind, port)).await
-}
-
 pub async fn serve<F>(listener: tokio::net::TcpListener, app: Router, shutdown: F) -> std::io::Result<()>
 where
     F: std::future::Future<Output = ()> + Send + 'static,

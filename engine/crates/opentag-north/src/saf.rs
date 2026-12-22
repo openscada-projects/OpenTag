@@ -453,10 +453,6 @@ impl StoreAndForward {
         self.dropped
     }
 
-    pub fn dropped_disk(&self) -> u64 {
-        self.dropped_disk
-    }
-
     fn count_dropped(&mut self, n: u64, disk: bool, memory: bool) {
         self.dropped += n;
         if self.opts.metered {
@@ -943,10 +939,6 @@ impl StoreAndForward {
         !self.closed && self.db.is_some()
     }
 
-    pub fn paused(&self) -> bool {
-        self.paused
-    }
-
     /// Hold back forwarding; messages keep queueing. Lasts until [`StoreAndForward::resume`] or a restart.
     pub fn pause(&mut self) {
         if !self.paused {
@@ -1046,10 +1038,6 @@ impl StoreAndForward {
     pub fn close(&mut self) {
         self.db = None;
         self.closed = true;
-    }
-
-    pub fn closed(&self) -> bool {
-        self.closed
     }
 }
 

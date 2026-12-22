@@ -9,7 +9,7 @@
 //! Nothing here reads the wire, a clock or the metrics registry: the state carries every input,
 //! so the same function serves the vectors and the running engine.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, TimeZone, Timelike, Utc};
@@ -943,14 +943,6 @@ impl SystemTagWriter {
         let mut v: Vec<String> = self.folders.keys().cloned().collect();
         v.sort();
         v
-    }
-
-    pub fn contains(&self, folder: &str) -> bool {
-        self.folders.contains_key(folder)
-    }
-
-    pub fn folder_set(&self) -> HashSet<&str> {
-        self.folders.keys().map(String::as_str).collect()
     }
 }
 

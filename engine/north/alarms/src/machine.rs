@@ -175,11 +175,6 @@ impl Condition {
         self.pending.map(|since| since.saturating_add(delay))
     }
 
-    /// Forget a delay that is running (the definition changed).
-    pub fn cancel_pending(&mut self) {
-        self.pending = None;
-    }
-
     /// An operator saw it. `occurrence`: the one they saw, when the caller knows it.
     pub fn check_ack(&self, occurrence: Option<u64>) -> Result<(), AckError> {
         if !self.state.unacknowledged() {

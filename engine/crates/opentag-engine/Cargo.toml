@@ -70,7 +70,6 @@ tiberius = { version = "0.12", default-features = false, features = ["tds73", "r
 # accepted). That crate is replaced by an empty list (`[patch.crates-io]` in the workspace Cargo.toml, vendor/webpki-roots-empty) and
 # the sink hands the connector the operating system's trust store or the connection's `ca_file` (D-602)
 mysql_async = { version = "0.36", default-features = false, features = ["minimal", "rustls-tls"] }
-tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["ring"] }
 # Kafka sink (D-560): a pure-Rust client (MIT OR Apache-2.0), no librdkafka. No compression features: they pull lz4, zstd and snappy
 # (C code and more licences) for a feature the sink does not use. `transport-tls` is rustls 0.23 with ring, as the rest of the node.
 rskafka = { version = "0.6", default-features = false, features = ["transport-tls"] }

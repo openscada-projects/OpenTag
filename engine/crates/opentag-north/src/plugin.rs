@@ -3,8 +3,7 @@
 //! A north plugin (MQTT, Sparkplug, OPC UA server, Modbus/DNP3 servers, data logger) runs
 //! as one task until `ctx.shutdown` is cancelled. It reads values only from the tag store
 //! (`ctx.store`), learns about changes from the bounded change-event bus (`ctx.events`) and
-//! never touches a device directly: a client's request for a fresh device read goes through
-//! `ctx.demand`, which serves the store unless the device allows demand reads.
+//! never touches a device: what a client reads is what the last poll stored.
 //!
 //! On [`Change::Lagged`](opentag_core::store::Change::Lagged) a plugin resynchronises from
 //! `ctx.store.snapshot()` of the devices it serves and then ignores batches whose version
@@ -20,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, warn};
 
 use opentag_core::health::HealthStatus;
-use opentag_core::store::{ChangeReceiver, Snapshot, TagStoreReader};
+use opentag_core::store::{ChangeReceiver, TagStoreReader};
 
 use crate::saf::StoreAndForward;
 
@@ -52,7 +51,6 @@ pub struct NorthContext {
     /// Present when the agent's config says durable.
     pub outbox: Option<Outbox>,
     pub status: DeviceStatusReader,
-    pub demand: DemandReader,
     pub shutdown: CancellationToken,
 }
 
@@ -62,7 +60,6 @@ impl NorthContext {
         Self {
             agent: agent.to_string(),
             events: store.subscribe(agent),
-            demand: DemandReader::new(store.clone()),
             store,
             outbox: None,
             status,
@@ -89,26 +86,6 @@ impl DeviceStatusReader {
 
     pub fn get(&self, device: &str) -> Option<HealthStatus> {
         (self.0)(device)
-    }
-}
-
-/// Device reads requested by north clients (OPC UA `Read` with `maxAge = 0`, OPC DA device
-/// reads). 03 §3.5: such a read becomes a demand poll only when the device sets
-/// `allow_demand_reads`, at most once per device per `min_scan_ms`; otherwise the cached
-/// value is returned. No device can opt in yet (the setting arrives with the OPC UA server,
-/// #46), so every read is served from the store and PLCs see no extra traffic.
-#[derive(Clone)]
-pub struct DemandReader {
-    store: TagStoreReader,
-}
-
-impl DemandReader {
-    pub fn new(store: TagStoreReader) -> Self {
-        Self { store }
-    }
-
-    pub async fn read(&self, device: &str) -> Snapshot {
-        self.store.snapshot(device)
     }
 }
 

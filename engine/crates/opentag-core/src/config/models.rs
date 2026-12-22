@@ -450,19 +450,6 @@ impl Default for PublishCfg {
     }
 }
 
-/// The publish settings' field names (Python `PublishCfg.model_fields`).
-pub const PUBLISH_FIELDS: [&str; 9] = [
-    "sub_device_id",
-    "topic",
-    "env",
-    "mode",
-    "interval_ms",
-    "heartbeat_ms",
-    "deadband",
-    "format",
-    "include_system_tags",
-];
-
 fn d_1000() -> i64 {
     1000
 }
@@ -820,9 +807,6 @@ impl ProjectV2 {
         super::logger::validate_log_groups(&self.log_groups)
     }
 }
-
-/// `config/node.yaml` (project v2): what differs per node. Today exactly `poller.yaml`'s fields.
-pub type NodeConfig = PollerConfig;
 
 fn validate_channels(channels: &[Channel]) -> Result<(), String> {
     {

@@ -694,12 +694,6 @@ impl BacnetSim {
         }
     }
 
-    pub fn remove(&self, object: ObjectId, id: u32) {
-        if let Some(o) = lock(&self.state).objects.get_mut(&object) {
-            o.remove(&id);
-        }
-    }
-
     pub fn present_value(&self, object: ObjectId, value: BacValue) {
         self.set(object, property::PRESENT_VALUE, Prop::One(value));
     }

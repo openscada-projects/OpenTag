@@ -336,8 +336,4 @@ impl CovNotification {
         w.closing(4);
         w.0
     }
-
-    pub fn value(&self, property: u32) -> Option<&[BacValue]> {
-        self.values.iter().find(|(p, _)| p.property == property && p.index.is_none()).map(|(_, v)| v.as_slice())
-    }
 }

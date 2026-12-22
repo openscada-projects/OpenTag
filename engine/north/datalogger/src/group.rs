@@ -365,14 +365,6 @@ impl Group {
         self.by_device.keys().map(String::as_str)
     }
 
-    /// The period of an interval group.
-    pub fn every_ms(&self) -> Option<i64> {
-        match self.kind {
-            Kind::Interval(every) => Some(every),
-            _ => None,
-        }
-    }
-
     /// The devices whose changes this group has to see: those of its tags when it logs on change, and those of the tags of
     /// its conditions (the trigger's and the window's).
     pub fn watched_devices(&self) -> Vec<&str> {

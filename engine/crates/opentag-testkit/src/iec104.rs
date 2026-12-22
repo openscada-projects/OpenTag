@@ -274,14 +274,6 @@ impl Iec104Sim {
         lock(&self.state).seen.clone()
     }
 
-    /// A station that exists with no points (a general interrogation of it is confirmed and terminated at once).
-    pub fn add_station(&self, ca: u16) {
-        let mut st = lock(&self.state);
-        if !st.stations.contains(&ca) {
-            st.stations.push(ca);
-        }
-    }
-
     /// Add or change a point without sending anything.
     pub fn set(&self, ca: u16, address: u32, point: Point) {
         let mut st = lock(&self.state);
@@ -289,10 +281,6 @@ impl Iec104Sim {
             st.stations.push(ca);
         }
         st.points.insert((ca, address), point);
-    }
-
-    pub fn remove(&self, ca: u16, address: u32) {
-        lock(&self.state).points.remove(&(ca, address));
     }
 
     fn push(&self, p: impl Fn() -> Push) {
@@ -319,11 +307,6 @@ impl Iec104Sim {
     pub fn restart(&self, ca: u16) {
         let a = asdu(70, false, 1, 4, ca, &[0, 0, 0, 0]);
         self.push(|| Push::Asdu(a.clone()));
-    }
-
-    /// An ASDU as it is, in an I frame with the right sequence numbers.
-    pub fn send_asdu(&self, bytes: &[u8]) {
-        self.push(|| Push::Asdu(bytes.to_vec()));
     }
 
     /// Bytes on the wire as they are (a broken frame, a cut-short frame).

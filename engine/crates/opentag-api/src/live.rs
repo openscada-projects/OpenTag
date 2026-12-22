@@ -345,10 +345,6 @@ impl LiveHub {
         self.cfg.max_connections
     }
 
-    pub fn connections(&self) -> usize {
-        lock(&self.inner).clients.len()
-    }
-
     fn attach(self: &Arc<Self>, name: &str) -> Arc<Client> {
         let client = Arc::new(Client {
             id: self.next_id.fetch_add(1, Ordering::Relaxed),

@@ -286,10 +286,6 @@ impl Dnp3Outstation {
         }
     }
 
-    pub fn remove(&self, kind: Type, index: u16) {
-        lock(&self.state).points.remove(&(kind, index));
-    }
-
     /// Change a point and queue its event with the outstation time `time_ms`.
     pub fn change(&self, kind: Type, index: u16, value: f64, flags: u8, time_ms: u64) {
         self.set(kind, index, value, flags);

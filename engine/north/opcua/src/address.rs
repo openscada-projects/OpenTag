@@ -52,11 +52,6 @@ pub fn device_base(dev: &Device) -> String {
     format!("{}.{}", dev.channel, dev.name)
 }
 
-/// The NodeId string of a tag, e.g. `SITE.PLC.LTI002.Pv`.
-pub fn tag_path(dev: &Device, tag: &str) -> String {
-    format!("{}.{tag}", device_base(dev))
-}
-
 pub fn plan_device(dev: &Device) -> DevicePlan {
     let base = device_base(dev);
     let mut plan = DevicePlan { base: base.clone(), ..Default::default() };

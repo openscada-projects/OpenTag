@@ -479,10 +479,6 @@ impl SnmpSim {
         self.state.lock().unwrap().objects.insert(oid_of(oid), value);
     }
 
-    pub fn remove(&self, oid: &str) {
-        self.state.lock().unwrap().objects.remove(&oid_of(oid));
-    }
-
     /// Do not answer the next `n` requests (a lost datagram).
     pub fn drop_next(&self, n: usize) {
         self.state.lock().unwrap().drop_next = n;
@@ -644,10 +640,6 @@ pub mod notify {
             self.socket.send_to(datagram, ("127.0.0.1", manager_port)).await.map(|_| ())
         }
 
-        pub async fn send_to(&self, manager: std::net::SocketAddr, datagram: &[u8]) -> std::io::Result<()> {
-            self.socket.send_to(datagram, manager).await.map(|_| ())
-        }
-
         /// The next datagram that comes back within `ms`, if any.
         pub async fn receive(&self, ms: u64) -> Option<Vec<u8>> {
             let mut buf = vec![0u8; 65_535];
@@ -655,10 +647,6 @@ pub mod notify {
                 Ok(Ok((n, _))) => Some(buf[..n].to_vec()),
                 _ => None,
             }
-        }
-
-        pub fn local_port(&self) -> u16 {
-            self.socket.local_addr().map(|a| a.port()).unwrap_or(0)
         }
     }
 }

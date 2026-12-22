@@ -93,24 +93,12 @@ impl ConditionEvent {
         self.retain
     }
 
-    pub fn is_active(&self) -> bool {
-        self.active
-    }
-
-    pub fn is_acknowledged(&self) -> bool {
-        self.acked
-    }
-
     pub fn condition_name(&self) -> &str {
         &self.condition_name
     }
 
     pub fn is_refresh_start(&self) -> bool {
         self.kind == Kind::RefreshStart
-    }
-
-    pub fn is_refresh_end(&self) -> bool {
-        self.kind == Kind::RefreshEnd
     }
 
     /// The types whose fields an event of this kind has, the type of the event itself first.

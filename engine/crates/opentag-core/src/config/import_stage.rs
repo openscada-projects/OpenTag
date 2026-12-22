@@ -41,7 +41,6 @@ pub const STAGED_FILE: &str = "staged.json";
 /// How long a staged import is kept.
 pub const TTL_S: i64 = 3600;
 const MAX_CHANGES: usize = 200;
-const MAX_TEXT_DIFF_LINES: usize = 400;
 const SAME_ADDRESS_ROWS: usize = 500;
 
 // ---------------------------------------------------------------------------------------------------- diffs
@@ -549,32 +548,4 @@ impl ConfigWriter {
         let _ = fs::remove_dir_all(&work);
         self.project_dry_run(&kep?, prefer)
     }
-}
-
-// ------------------------------------------------------------------------------------------------ text diffs
-
-/// A unified diff of a text file (for a report that shows what a YAML file would become).
-pub fn text_diff(old: Option<&str>, new: Option<&str>, name: &str) -> Json {
-    let (o, n) = (old.unwrap_or(""), new.unwrap_or(""));
-    let a: Vec<&str> = o.split_inclusive('\n').collect();
-    let b: Vec<&str> = n.split_inclusive('\n').collect();
-    let (mut lo, mut hi_a, mut hi_b) = (0, a.len(), b.len());
-    while lo < hi_a && lo < hi_b && a[lo] == b[lo] {
-        lo += 1;
-    }
-    while hi_a > lo && hi_b > lo && a[hi_a - 1] == b[hi_b - 1] {
-        hi_a -= 1;
-        hi_b -= 1;
-    }
-    let mut lines: Vec<String> = Vec::new();
-    lines.push(format!("--- {}\n", if old.is_some() { format!("{name} (current)") } else { "/dev/null".into() }));
-    lines.push(format!("+++ {}\n", if new.is_some() { format!("{name} (imported)") } else { "/dev/null".into() }));
-    lines.push(format!("@@ -{},{} +{},{} @@\n", lo + 1, hi_a - lo, lo + 1, hi_b - lo));
-    let nl = |s: &str| if s.ends_with('\n') { s.to_string() } else { format!("{s}\n") };
-    lines.extend(a[lo..hi_a].iter().map(|l| format!("-{}", nl(l))));
-    lines.extend(b[lo..hi_b].iter().map(|l| format!("+{}", nl(l))));
-    let total = lines.len();
-    lines.truncate(MAX_TEXT_DIFF_LINES);
-    json!({"unchanged": old == new, "created": old.is_none() && new.is_some(), "diff": lines.concat(),
-           "truncated": total.saturating_sub(MAX_TEXT_DIFF_LINES)})
 }

@@ -285,10 +285,6 @@ impl Protect {
     fn tag(&self, device: &str, tag: &str) -> Option<String> {
         self.tags.get(&format!("{device}#{tag}")).map(|u| format!("still used by {}", u.join(", ")))
     }
-
-    pub fn is_empty(&self) -> bool {
-        self.devices.is_empty() && self.tags.is_empty()
-    }
 }
 
 fn leaves(v: &Json, out: &mut Vec<String>) {

@@ -61,11 +61,6 @@ impl Iec104Block {
     pub fn common_addresses(&self) -> BTreeSet<u16> {
         self.points.iter().map(|p| p.address.common_address).collect()
     }
-
-    /// Some tag reads integrated totals, which the station only sends when asked (or on a counter interrogation).
-    pub fn reads_counters(&self) -> bool {
-        self.points.iter().any(|p| p.address.family == Some(Family::IntegratedTotals))
-    }
 }
 
 impl Block for Iec104Block {

@@ -1927,14 +1927,6 @@ impl ChannelWorker {
         })
     }
 
-    pub fn channel(&self) -> &str {
-        &self.shared.channel
-    }
-
-    pub fn device_ids(&self) -> Vec<String> {
-        self.runners.keys().cloned().collect()
-    }
-
     /// Start polling (one task per polled device, plus the stale/stats housekeeping task).
     pub fn start(self: &Arc<Self>) {
         if self.stopped.load(Ordering::SeqCst) || self.started.swap(true, Ordering::SeqCst) {

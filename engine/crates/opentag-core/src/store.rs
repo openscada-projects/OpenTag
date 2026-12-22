@@ -145,7 +145,6 @@ pub struct Snapshot {
     layout: Arc<TagLayout>,
     values: Vec<TagValue>,
     version: u64,
-    last_good: Option<DateTime<Utc>>,
 }
 
 impl Default for Snapshot {
@@ -157,7 +156,7 @@ impl Default for Snapshot {
 impl Snapshot {
     /// No tags (an unknown device).
     pub fn empty(device: &str) -> Self {
-        Self { layout: Arc::new(TagLayout::new(device, [])), values: Vec::new(), version: 0, last_good: None }
+        Self { layout: Arc::new(TagLayout::new(device, [])), values: Vec::new(), version: 0 }
     }
 
     /// A snapshot built from `(name, value)` pairs (tests, fixtures). A repeated name keeps
@@ -177,21 +176,12 @@ impl Snapshot {
                 values[i] = tv;
             }
         }
-        Self { layout: Arc::new(layout), values, version: 0, last_good: None }
-    }
-
-    pub fn layout(&self) -> &Arc<TagLayout> {
-        &self.layout
+        Self { layout: Arc::new(layout), values, version: 0 }
     }
 
     /// The device's version when the snapshot was taken.
     pub fn version(&self) -> u64 {
         self.version
-    }
-
-    /// Newest good `source_ts` seen on the device when the snapshot was taken.
-    pub fn last_good(&self) -> Option<DateTime<Utc>> {
-        self.last_good
     }
 
     pub fn len(&self) -> usize {
@@ -204,10 +194,6 @@ impl Snapshot {
 
     pub fn get(&self, name: &str) -> Option<&TagValue> {
         self.layout.index_of(name).and_then(|i| self.values.get(i as usize))
-    }
-
-    pub fn get_index(&self, i: TagIndex) -> Option<&TagValue> {
-        self.values.get(i as usize)
     }
 
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, &TagValue)> + '_ {
@@ -288,20 +274,7 @@ impl DeviceSlot {
 
     fn snapshot(&self) -> Snapshot {
         let st = self.lock();
-        Snapshot {
-            layout: self.layout.clone(),
-            values: st.values.clone(),
-            version: st.version,
-            last_good: st.last_good,
-        }
-    }
-
-    pub fn id(&self) -> DeviceId {
-        self.id
-    }
-
-    pub fn layout(&self) -> &Arc<TagLayout> {
-        &self.layout
+        Snapshot { layout: self.layout.clone(), values: st.values.clone(), version: st.version }
     }
 }
 
@@ -544,35 +517,17 @@ impl TagStoreReader {
     pub fn subscribe(&self, agent: &str) -> ChangeReceiver {
         self.0.subscribe(agent)
     }
-    pub fn lookup(&self, device: &str) -> Option<DeviceId> {
-        self.0.lookup(device)
-    }
     pub fn intern(&self, device: &str) -> DeviceId {
         self.0.intern(device)
     }
     pub fn snapshot(&self, device: &str) -> Snapshot {
         self.0.snapshot(device)
     }
-    pub fn snapshot_by_id(&self, id: DeviceId) -> Option<Snapshot> {
-        self.0.snapshot_by_id(id)
-    }
     pub fn get(&self, device: &str, tag: &str) -> Option<TagValue> {
         self.0.get(device, tag)
     }
     pub fn version(&self, device: &str) -> u64 {
         self.0.version(device)
-    }
-    pub fn last_good(&self, device: &str) -> Option<DateTime<Utc>> {
-        self.0.last_good(device)
-    }
-    pub fn layout(&self, device: &str) -> Option<Arc<TagLayout>> {
-        self.0.layout(device)
-    }
-    pub fn devices(&self) -> Vec<String> {
-        self.0.devices()
-    }
-    pub fn contains(&self, device: &str) -> bool {
-        self.0.contains(device)
     }
 }
 
@@ -828,11 +783,6 @@ pub struct ChangeReceiver {
 }
 
 impl ChangeReceiver {
-    /// The agent name used in `north_lagged_total{agent}` and in logs.
-    pub fn agent(&self) -> &str {
-        &self.agent
-    }
-
     /// Batches this receiver has skipped so far.
     pub fn lagged_total(&self) -> u64 {
         self.lagged_total
