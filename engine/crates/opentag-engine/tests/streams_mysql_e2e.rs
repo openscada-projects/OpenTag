@@ -132,7 +132,10 @@ fn a_stream_writes_what_came_before_a_statement_that_waits() {
     node.stop();
     for table in [TABLE, LATE] {
         assert_eq!(number(&format!("SELECT count(*) - count(DISTINCT k) FROM {table}")), 0, "{table}");
-        assert_eq!(number(&format!("SELECT max(value) - count(*) FROM {table}")), 1, "{table}: 2, 3, 4 and so on");
+        // the value 1 may have been read before the streams began to listen
+        assert!((1..=2).contains(&number(&format!("SELECT min(value) FROM {table}"))), "{table}: from the first on");
+        let missing = number(&format!("SELECT max(value) - min(value) + 1 - count(*) FROM {table}"));
+        assert_eq!(missing, 0, "{table}: one after the other");
     }
 }
 
