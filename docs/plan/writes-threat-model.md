@@ -255,7 +255,7 @@ is compiled only without it and runs in the CI step "Without the write path" (`.
 - `crates/opentag-core/src/config/audit.rs::prune_deletes_only_rotated_files_older_than_the_retention`
 - `crates/opentag-core/tests/writes_pipeline.rs::a_node_that_cannot_write_its_audit_does_not_write`
 - `crates/opentag-core/tests/writes_pipeline.rs::a_changed_node_switch_is_audited_and_the_status_gives_the_audit_head`
-- `crates/opentag-engine/src/main.rs::the_configured_audit_retention_is_honoured_and_never_below_a_year`
+- `crates/opentag-engine/src/run.rs::the_configured_audit_retention_is_honoured_and_never_below_a_year`
 
 **Row 22**
 
@@ -308,7 +308,7 @@ is compiled only without it and runs in the CI step "Without the write path" (`.
 
 1. **Idempotency race.** The key was checked, then stored later: two simultaneous requests with one key (`confirm: none`) could both pass and write twice. The key is now reserved when checked and released only if the request is not accepted (the audit line failed). Held by `crates/opentag-core/tests/writes_pipeline.rs::one_key_used_by_many_requests_at_once_writes_once`.
 2. **Kill switch could fail open.** If `writes.disabled` could not be created (read-only directory), `POST /api/v1/writes/off` answered an error and writes stayed on. The switch is now set in memory first; the answer says `persistent: false` and why. Held by `crates/opentag-core/tests/writes_pipeline.rs::the_kill_switch_holds_even_when_its_file_cannot_be_created`.
-3. **`writes.audit_retention_days` was ignored.** The audit log pruned rotated files at the 365-day default whatever the node said. It now uses the setting (never below 365). Held by `crates/opentag-engine/src/main.rs::the_configured_audit_retention_is_honoured_and_never_below_a_year`.
+3. **`writes.audit_retention_days` was ignored.** The audit log pruned rotated files at the 365-day default whatever the node said. It now uses the setting (never below 365). Held by `crates/opentag-engine/src/run.rs::the_configured_audit_retention_is_honoured_and_never_below_a_year`.
 4. **A reload that turns writes on or off was invisible.** The log now has `write.node_state` lines (start-up and every change of `writes.enabled`). Held by `crates/opentag-core/tests/writes_pipeline.rs::a_changed_node_switch_is_audited_and_the_status_gives_the_audit_head`.
 5. **A removed last audit line was undetectable.** `GET /api/v1/writes/status` has `audit_head` (`seq`, `hash`); keep it off the node. Held by the same test as 4.
 6. **Two-person: `Olga` and `olga` were two people.** The same-principal check ignores case. Held by `crates/opentag-core/tests/writes_pipeline.rs::the_two_person_rule_ignores_case_and_the_modes_do_not_mix`.

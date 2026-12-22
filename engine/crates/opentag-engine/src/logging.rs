@@ -12,6 +12,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
@@ -22,9 +23,11 @@ use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::fmt::format::Writer;
 use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields};
 use tracing_subscriber::registry::LookupSpan;
+use tracing_subscriber::EnvFilter;
 
 use opentag_core::reasons;
 use opentag_core::sync::lock;
+use opentag_shared::log::{Rotating, LIMIT};
 
 /// Repeats are summarised at most this often.
 pub const FLOOD_INTERVAL_S: f64 = 60.0;
@@ -45,8 +48,52 @@ const STATE_CHANGES: [&str; 8] = [
 /// The instance named on every line (`instance` of `node.yaml`), set once the config is loaded.
 static INSTANCE: OnceLock<String> = OnceLock::new();
 
-pub fn set_instance(name: &str) {
-    let _ = INSTANCE.set(name.to_string());
+/// Where the lines go.
+pub enum To<'a> {
+    Stdout,
+    /// The standard output is for something else.
+    Stderr,
+    File(&'a Path),
+}
+
+/// Begin to log, at the `log_level` of `node.yaml`. The first call decides.
+pub fn configure(level: &str, instance: Option<&str>, to: To) {
+    let level = match level.to_ascii_uppercase().as_str() {
+        "DEBUG" => "debug",
+        "WARNING" | "WARN" => "warn",
+        "ERROR" | "CRITICAL" => "error",
+        _ => "info",
+    };
+    // Library chatter stays at WARN unless DEBUG is asked for.
+    let libs = if level == "debug" { "debug" } else { "warn" };
+    let filter = format!("{level},rumqttc={libs},tokio_modbus={libs},hyper={libs},axum={libs}");
+    if let Some(name) = instance {
+        let _ = INSTANCE.set(name.to_string());
+    }
+    let lines = tracing_subscriber::fmt().event_format(LineFormat::new()).with_env_filter(EnvFilter::new(filter));
+    let _ = match to {
+        To::Stdout => lines.with_writer(std::io::stdout).try_init(),
+        To::Stderr => lines.with_writer(std::io::stderr).try_init(),
+        To::File(path) => match Rotating::open(path, LIMIT) {
+            Ok(file) => lines.with_writer(Mutex::new(file)).try_init(),
+            Err(e) => {
+                eprintln!("cannot write the log to {}: {e}", path.display());
+                lines.with_writer(std::io::stderr).try_init()
+            }
+        },
+    };
+}
+
+/// A panic is a line of the log too: nobody reads the standard error of a service, and the engine goes on after most of them.
+pub fn log_panics() {
+    let print = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        let payload = panic.payload();
+        let text = payload.downcast_ref::<&str>().copied().or(payload.downcast_ref::<String>().map(String::as_str));
+        let at = panic.location().map(ToString::to_string).unwrap_or_default();
+        tracing::error!(error = text.unwrap_or_default(), at, "panic");
+        print(panic);
+    }));
 }
 
 type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;

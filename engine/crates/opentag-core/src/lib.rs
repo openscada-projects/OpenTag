@@ -11,7 +11,6 @@ pub mod driver;
 pub mod dtypes;
 pub mod dynamic;
 pub mod eventlog;
-pub mod files;
 pub mod health;
 pub mod metrics;
 pub mod params;
@@ -21,13 +20,14 @@ pub mod reasons;
 pub mod registry;
 pub mod scheduler;
 pub mod store;
-pub mod sync;
 pub mod system_tags;
 pub mod text;
 pub mod value;
 pub mod worker;
 #[cfg(feature = "writes")]
 pub mod writes;
+
+pub use opentag_shared::{files, sync};
 
 /// `opentag-<version>`: the `FirmVersion` of the payloads, and the version `/health` and a config export show.
 pub const FIRM_VERSION: &str = concat!("opentag-", env!("CARGO_PKG_VERSION"));

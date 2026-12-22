@@ -1,9 +1,8 @@
 //! The HTTP sink (RFC 0006 §6): a request per message to the connection's `base_url` and the rendered path.
 
-use std::sync::Arc;
-
 use base64::Engine as _;
 use opentag_core::config::streams::{http_header_reserved, HttpAuth, HttpConnection, HttpSink, SinkSpec};
+use opentag_shared::https;
 use tracing::warn;
 
 use super::{millis, required};
@@ -18,14 +17,9 @@ pub struct HttpSender {
 
 impl HttpSender {
     pub fn new(cfg: &HttpConnection) -> HttpSender {
-        let agent = ureq::Agent::config_builder()
-            .tls_config(tls(&cfg.base_url))
-            .timeout_global(Some(millis(cfg.timeout_ms)))
-            // an answer is judged here, and a redirect would leave the one host the stream may reach
-            .http_status_as_error(false)
-            .max_redirects(0)
-            .build()
-            .into();
+        let agent = https::agent(&cfg.base_url, millis(cfg.timeout_ms), |errors| {
+            warn!(errors, "stream.no_system_roots");
+        });
         HttpSender { base: cfg.base_url.trim_end_matches('/').to_string(), cfg: cfg.clone(), agent }
     }
 
@@ -40,21 +34,6 @@ impl HttpSender {
             }
         })
     }
-}
-
-/// The operating system's trust store, so that a private CA that the node's host trusts works for HTTPS as it does for the
-/// browser.
-fn tls(base_url: &str) -> ureq::tls::TlsConfig {
-    if !base_url.starts_with("https://") {
-        return ureq::tls::TlsConfig::default();
-    }
-    let roots = rustls_native_certs::load_native_certs();
-    if roots.certs.is_empty() {
-        warn!(errors = roots.errors.len(), "stream.no_system_roots");
-    }
-    let certs: Vec<ureq::tls::Certificate<'static>> =
-        roots.certs.iter().map(|c| ureq::tls::Certificate::from_der(c.as_ref()).to_owned()).collect();
-    ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::Specific(Arc::new(certs))).build()
 }
 
 /// What an answer means (RFC 0006 §6): 2xx accepted; 401, 403, 408, 425, 429 and 5xx wait (a wrong token or a busy
@@ -104,7 +83,7 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::atomic::Ordering;
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
 
     use serde_json::json;
 

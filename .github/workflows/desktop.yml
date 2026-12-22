@@ -5,12 +5,12 @@ name: desktop
 # installed, launched, self-tested (the installed app starts the engine next to it) and removed.
 # Unsigned: code signing is an owner decision (desktop/README.md, "Installers").
 # The release workflow calls this one and attaches the installers (#34).
-# A pull request runs it only when it touches desktop/ (or this file); the engine it bundles is built
+# A pull request runs it only when it touches desktop/, the crate it shares with the engine or this file; the engine it bundles is built
 # and bundled on every push to main and in the nightly release run (docs/ci.md).
 
 on:
   pull_request:
-    paths: ["desktop/**", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "engine/crates/opentag-shared/**", ".github/workflows/desktop.yml"]
   push:
     branches: [main]
     paths: ["desktop/**", "engine/**", ".github/workflows/desktop.yml"]   # engine/: it is bundled

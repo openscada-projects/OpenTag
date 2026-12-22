@@ -26,6 +26,6 @@ mod work;
 pub use auth::{token_from_env, Auth};
 pub use live::LiveCfg;
 pub use refusals::{Refusal, RefusalLog};
-pub use serve::{bind_api, check_bind, serve, BindError};
+pub use serve::{bind_api, check_bind, serve};
 pub use state::{router, ApiOptions};
 pub use view::*;

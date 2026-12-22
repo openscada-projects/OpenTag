@@ -7406,3 +7406,20 @@ nothing reads.
 
 **What stays.** `opentag` as the name of the container image, the names in `plan/`, which is the record of the plan, and the
 texts that conformance vectors pin.
+
+### D-731 The engine as a child of another program, and what came with it
+
+**Decision** (ADR-0023 has the protocol and the reasons).
+
+- `opentag-engine run --child` is for a program that starts the engine and ends it, the desktop app: it says on its standard
+  output when it is ready or why it is not, listens on 127.0.0.1 only and stops when its standard input closes.
+- `run --api-port PORT` goes before `api.port`, and `run --log-file FILE` writes the log to a file. A log file, that of the
+  Windows service included, is set aside at 10 MB as `<file>.1`; one is kept. Until now the log of the service grew for ever.
+- An engine locks `<saf.path>.lock` while it runs. A second one on the same outbox logs `outbox.shared`; a child does not start.
+- A panic is a line of the log (`panic`), not only text on a standard error that nobody reads. A service that could not start
+  its API says so in the Windows event log too, not only in its log file.
+- A variable that is set to nothing does not count as set when the engine reads `opentag.ui.env`. With `OPENTAG_API_TOKEN=` in the
+  environment (an example file somebody was to fill in) the first login worked, and was gone after the next restart: the page
+  asked for a first login again, which anybody on the machine could make.
+- Applying a project (start, reload, switchover) builds the plans of all devices on a thread of its own and before it takes the
+  lock on the channels. With 200,000 tags a reload that changed nothing held the polls up for a second.

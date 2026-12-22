@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 opentag-core.workspace = true
+opentag-shared.workspace = true
 opentag-alarms.workspace = true
 opentag-streams.workspace = true
 async-trait.workspace = true

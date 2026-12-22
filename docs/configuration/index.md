@@ -42,7 +42,7 @@ Every key is optional; a missing file means all defaults. `opentag-engine init` 
 | `mqtt.qos` / `keepalive_s` | `1` / `30` | |
 | `mqtt.max_inflight` | `64` | QoS 1 messages the outbox drain keeps sent and unacknowledged at once, 1 to 1024. The drain's rate is at most `max_inflight` / round trip time (64 over a 50 ms link: about 1,280 messages a second). A broker or cloud service may allow fewer: AWS IoT Core allows 100 unacknowledged QoS 1 messages per connection ([how it drains](../northbound/index.md#how-fast-it-drains)) |
 | `mqtt.topic_prefix` | `opentag` | first level(s) of every derived topic, e.g. `acme/plant-1` ([topics](../northbound/index.md)) |
-| `saf.path` | `data/saf.sqlite` | outbox file, relative to the working directory |
+| `saf.path` | `data/saf.sqlite` | outbox file, relative to the working directory. A running engine locks `<saf.path>.lock`; a second one on the same outbox logs `outbox.shared`, because the two would send its messages twice |
 | `saf.max_bytes` | 2 GiB | cap on queued topic + payload bytes; the oldest messages are dropped first |
 | `sparkplug.replay_rate` | `1000` | messages per second the Sparkplug node hands the held history to the broker after the births, 0 to 100,000; `0` is unlimited. The default is a guess: use what your primary host can consume (a broker drops QoS 0 messages it cannot queue; [Sparkplug replay](../spec/payload-sparkplug.md#84-holding-data-while-the-host-is-offline-adr-0011)) |
 | `saf.dir` | `data/outbox` | directory of the outboxes that have no path of their own (Sparkplug: `<dir>/sparkplug.sqlite`) |

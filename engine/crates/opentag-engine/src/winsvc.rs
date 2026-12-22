@@ -41,6 +41,7 @@ use windows_service::service_control_handler::{self, ServiceControlHandlerResult
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 use windows_service::{define_windows_service, service_dispatcher};
 
+use crate::run;
 use crate::svcplan::{self, Account};
 
 pub const SERVICE_NAME: &str = "opentag-engine";
@@ -362,7 +363,6 @@ fn run_service() -> Result<i32> {
     }
     std::env::set_current_dir(&base)?;
     load_env_file(&base);
-    let _ = crate::LOG_FILE.set(base.join("logs").join("opentag-engine.log"));
     let config = CONFIG.get().cloned().unwrap_or_else(|| base.join("config"));
     opentag_core::config::setup::load_ui_env(&config); // what the web UI's first-login setup wrote
 
@@ -371,23 +371,25 @@ fn run_service() -> Result<i32> {
         set(ServiceState::StopPending, ServiceControlAccept::empty(), 0, Duration::from_secs(30));
         "service stop"
     };
-    let ready = move || {
+    let ready = move |_port| {
         set(ServiceState::Running, ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN, 0, Duration::ZERO);
         eventlog::report(eventlog::Level::Info, &format!("{SERVICE_NAME} started (config {})", config_label()));
     };
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
-    let result = rt.block_on(crate::cmd_run(&config, Vec::new(), stop, ready));
+    let log_file = Some(base.join("logs").join("opentag-engine.log"));
+    let args = run::Args { config, log_file, ..run::Args::default() };
+    let result = rt.block_on(run::run(&args, stop, ready));
     rt.shutdown_timeout(Duration::from_secs(2));
     let code = match result {
-        Ok(code) => code,
+        Ok(()) => {
+            eventlog::report(eventlog::Level::Info, &format!("{SERVICE_NAME} stopped"));
+            0
+        }
         Err(e) => {
-            eventlog::report(eventlog::Level::Error, &format!("{SERVICE_NAME} stopped on an error: {e:#}"));
+            eventlog::report(eventlog::Level::Error, &format!("{SERVICE_NAME} stopped on an error: {e}"));
             1
         }
     };
-    if code == 0 {
-        eventlog::report(eventlog::Level::Info, &format!("{SERVICE_NAME} stopped"));
-    }
     set(ServiceState::Stopped, ServiceControlAccept::empty(), code as u32, Duration::ZERO);
     Ok(code)
 }

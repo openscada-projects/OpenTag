@@ -128,6 +128,7 @@ switch a write on: [PLC writes](../docs/configuration/writes.md).
 | [`opentag-plctag-sys`](crates/opentag-plctag-sys) | The binding to the C library libplctag (`vendor/libplctag`), only its functions that read (D-121) |
 | [`opentag-ab-server`](crates/opentag-ab-server) | Tests only: libplctag's PLC simulator `ab_server`, and the tests that run against it |
 | [`opentag-conformance`](crates/opentag-conformance) | Tests only: loads the shared vectors of [`tests/conformance`](../tests/conformance/README.md) and compares |
+| [`opentag-shared`](crates/opentag-shared) | What the desktop app uses too: files written as a whole, locks, logs, an engine that another program starts and stops |
 | [`opentag-testkit`](crates/opentag-testkit) | Tests only: simulated devices, a TCP proxy that counts what is on the wire, a small MQTT broker, waiting without a sleep, guards that read the sources |
 
 ### `drivers/`: one protocol towards devices each

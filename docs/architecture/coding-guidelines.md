@@ -29,14 +29,15 @@ finding five places that name its neighbours, the code is wrong, not the person 
 
 | Part | What it is | May use |
 |---|---|---|
-| `crates/opentag-core` | The configuration, the tag store, the driver trait, the worker of a channel, what drivers decode with, the write pipeline | no other crate of ours |
+| `crates/opentag-shared` | What the desktop app uses too: files, locks, logs, an engine that another program starts ([ADR-0023](../adr/0023-shared-crate-and-child-engine.md)) | nothing of ours |
+| `crates/opentag-core` | The configuration, the tag store, the driver trait, the worker of a channel, what drivers decode with, the write pipeline | shared |
 | `crates/opentag-<protocol>` (`-bacnet`, `-dnp3`, `-iec104`) | A codec. No I/O, no knowledge of tags | nothing of ours |
 | `crates/opentag-serial` | Serial lines and what stands in for them | core |
 | `drivers/<name>` | One protocol towards devices | core, its codec, serial, and the driver it shares code with (`ab_logix`, `ab_pccc`, `modbus_tcp`) |
 | `crates/opentag-drivers` | The registry: which drivers this build has | core, serial, every driver |
 | `crates/opentag-north` | What every plugin of the north side needs: the plugin contract, the outbox, the MQTT link, the frame of a server | core |
 | `north/<name>` | One way for values to leave: a server, a publisher, the logger, the alarms, the streams | core, `opentag-north`, its codec, and the crate whose data it carries (`north/opcua` the alarms, `north/datalogger` the streams); never a driver |
-| `crates/opentag-api` | The HTTP API and the files of the web UI. It sees the engine only through the trait `EngineView` | core, `north/alarms`, `north/streams` |
+| `crates/opentag-api` | The HTTP API and the files of the web UI. It sees the engine only through the trait `EngineView` | shared, core, `north/alarms`, `north/streams` |
 | `crates/opentag-engine` | The program: it puts the parts together and runs them | everything |
 | `crates/opentag-testkit` | Test servers, guards, waiting | only in `[dev-dependencies]` |
 | `crates/opentag-conformance` | Runs the vectors of `tests/conformance/` | core; only in `[dev-dependencies]` |
@@ -106,7 +107,9 @@ is wrong with it and, if it is not obvious, what to do. **The texts of errors an
 | reading `Device.params` | `opentag_core::params::Params` (`ab_logix`, `ab_pccc`, `modbus_rtu` and `opentag-serial` still read the map themselves: do not copy them) |
 | turning bytes into values | `opentag_core::decode`, `opentag_core::dtypes` |
 | the text of a socket error | `opentag_core::driver::io_error_text` |
+| something the desktop app needs too | `crates/opentag-shared` ([ADR-0023](../adr/0023-shared-crate-and-child-engine.md)); it depends on almost nothing, and a test holds what |
 | writing a whole file | `opentag_core::files::replace`, `replace_private` for a secret: a crash leaves the old file or the new one |
+| something one program at a time may use | `opentag_shared::lock::FileLock` |
 | hexadecimal, a field of a CSV file | `opentag_core::text` |
 | locking what threads share | `opentag_core::sync::{lock, rlock, wlock}` |
 | numbers and texts in published payloads | `opentag_core::pyfmt`: the exact form is part of the contract |

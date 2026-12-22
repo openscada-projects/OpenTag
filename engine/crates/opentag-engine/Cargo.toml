@@ -51,6 +51,7 @@ opentag-dnp3.workspace = true
 
 [dependencies]
 opentag-core.workspace = true
+opentag-shared = { workspace = true, features = ["https"] }
 opentag-drivers.workspace = true
 opentag-north.workspace = true
 opentag-streams.workspace = true

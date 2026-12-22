@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/opentag-shared",          # what the engine and the desktop app both use (ADR-0023): no tokio, no opentag-core
     "crates/opentag-core",
     "crates/opentag-drivers",
     "crates/opentag-north",
@@ -29,6 +30,7 @@ authors = ["opentag contributors"]
 publish = false            # not published to crates.io; internal path dependencies
 
 [workspace.dependencies]
+opentag-shared = { path = "crates/opentag-shared" }
 opentag-core = { path = "crates/opentag-core" }
 opentag-drivers = { path = "crates/opentag-drivers", default-features = false }   # drivers chosen by opentag-engine features
 opentag-north = { path = "crates/opentag-north" }

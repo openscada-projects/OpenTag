@@ -4,7 +4,6 @@
 //! a limit to how many a client can hold and for how long it can hold one without asking for anything (D-728). `axum::serve`
 //! has neither, hence the loop here.
 
-use std::fmt;
 use std::future::Future;
 use std::io::ErrorKind;
 use std::net::{IpAddr, SocketAddr};
@@ -19,6 +18,7 @@ use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
+use opentag_shared::child::{Failed, Reason};
 use socket2::{SockRef, TcpKeepalive};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{watch, Semaphore};
@@ -38,34 +38,19 @@ fn is_loopback(bind: &str) -> bool {
     bind == "localhost" || bind.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
-/// Why the API could not bind (`api.bind_failed`, D-079): `reason` is one of `in_use`, `permission_denied`,
-/// `address_unavailable`, `bad_address` and `io`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BindError {
-    pub reason: &'static str,
-    pub message: String,
-}
-
-impl fmt::Display for BindError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-pub async fn bind_api(host: &str, port: u16) -> Result<TcpListener, BindError> {
-    let failed = |reason: &'static str, e: std::io::Error| BindError {
-        reason,
-        message: format!("cannot bind {host}:{port}: {e}"),
-    };
+/// The socket of the API. When it cannot be had, the reason is one of `in_use`, `permission_denied`, `address_unavailable`,
+/// `bad_address` and `io` (`api.bind_failed`, D-079).
+pub async fn bind_api(host: &str, port: u16) -> Result<TcpListener, Failed> {
+    let failed = |reason, e: std::io::Error| Failed::new(reason, format!("cannot bind {host}:{port}: {e}"));
     if let Err(e) = tokio::net::lookup_host((host, port)).await {
-        return Err(failed("bad_address", e));
+        return Err(failed(Reason::BadAddress, e));
     }
     TcpListener::bind((host, port)).await.map_err(|e| {
         let reason = match e.kind() {
-            ErrorKind::AddrInUse => "in_use",
-            ErrorKind::PermissionDenied => "permission_denied",
-            ErrorKind::AddrNotAvailable => "address_unavailable",
-            _ => "io",
+            ErrorKind::AddrInUse => Reason::InUse,
+            ErrorKind::PermissionDenied => Reason::PermissionDenied,
+            ErrorKind::AddrNotAvailable => Reason::AddressUnavailable,
+            _ => Reason::Io,
         };
         failed(reason, e)
     })

@@ -24,6 +24,7 @@ mod fieldcheck;
 mod healthcheck;
 mod logging;
 mod redundancy;
+mod run;
 mod runtime;
 #[cfg(unix)]
 mod sdnotify;
@@ -42,13 +43,13 @@ use std::sync::Arc;
 
 use anyhow::{bail, Context as _, Result};
 use clap::{Parser, Subcommand};
-use tracing::{error, info};
 
-use opentag_api::EngineView as _;
 use opentag_core::config::{load_config, Channel, Device};
 use opentag_core::registry::plan_device;
 use opentag_core::store::TagStore;
 use opentag_core::worker::{ChannelWorker, WorkerOptions};
+
+use crate::logging::To;
 
 #[derive(Parser)]
 #[command(
@@ -223,14 +224,8 @@ enum Cmd {
         #[arg(long, conflicts_with = "no_redact")]
         redact_names: bool,
     },
-    /// Run the poller: poll PLCs, publish to MQTT, serve the admin API.
-    Run {
-        #[arg(short, long, default_value = "config")]
-        config: PathBuf,
-        /// Poll only this channel/site (repeatable); for per-site cut-over
-        #[arg(long)]
-        site: Vec<String>,
-    },
+    /// Run the engine: poll the PLCs, serve their values to the north interfaces, and serve the web UI and the API.
+    Run(run::Args),
     /// Exit 0 when the engine's API answers 200 at `$OPENTAG_HEALTH_URL` (default
     /// `http://127.0.0.1:8080/health/live`): the container's HEALTHCHECK, no curl needed.
     Healthcheck,
@@ -323,32 +318,6 @@ enum Cmd {
     },
 }
 
-/// Where `configure_logging` writes: stdout, or this file (a Windows service has no console).
-static LOG_FILE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-
-fn configure_logging(level: &str, instance: Option<&str>) {
-    let lvl = match level.to_ascii_uppercase().as_str() {
-        "DEBUG" => "debug",
-        "WARNING" | "WARN" => "warn",
-        "ERROR" | "CRITICAL" => "error",
-        _ => "info",
-    };
-    // Library chatter stays at WARN unless DEBUG is asked for.
-    let libs = if lvl == "debug" { "debug" } else { "warn" };
-    let filter = format!("{lvl},rumqttc={libs},tokio_modbus={libs},hyper={libs},axum={libs}");
-    if let Some(name) = instance {
-        logging::set_instance(name);
-    }
-    let builder = tracing_subscriber::fmt()
-        .event_format(logging::LineFormat::new())
-        .with_env_filter(tracing_subscriber::EnvFilter::new(filter));
-    let file = LOG_FILE.get().and_then(|path| std::fs::OpenOptions::new().create(true).append(true).open(path).ok());
-    let _ = match file {
-        Some(f) => builder.with_writer(std::sync::Mutex::new(f)).try_init(),
-        None => builder.with_writer(std::io::stdout).try_init(),
-    };
-}
-
 fn find_device(config_dir: &Path, device_id: &str) -> Result<(Channel, Device)> {
     let loaded = load_config(config_dir).map_err(|e| anyhow::anyhow!("{e}"))?;
     for channel in &loaded.channels {
@@ -361,7 +330,7 @@ fn find_device(config_dir: &Path, device_id: &str) -> Result<(Channel, Device)> 
 }
 
 async fn cmd_read(config_dir: &Path, device_id: &str, tag: Option<&str>) -> Result<i32> {
-    configure_logging("WARNING", None);
+    logging::configure("WARNING", None, To::Stdout);
     let (channel, device) = find_device(config_dir, device_id)?;
     let factory = opentag_drivers::default_factory();
     let plan = plan_device(&device, &factory);
@@ -403,7 +372,7 @@ async fn cmd_browse(
     out: Option<&Path>,
 ) -> Result<i32> {
     use opentag_core::driver::{BrowseKind, BrowseRequest, BROWSE_LIMIT, BROWSE_MAX_DEPTH};
-    configure_logging("WARNING", None);
+    logging::configure("WARNING", None, To::Stdout);
     let (channel, device) = find_device(config_dir, device_id)?;
     if !(1..=BROWSE_MAX_DEPTH).contains(&depth) {
         bail!("--depth must be 1 to {BROWSE_MAX_DEPTH}");
@@ -450,7 +419,7 @@ async fn cmd_browse(
 }
 
 async fn cmd_identity(config_dir: &Path, device_id: &str) -> Result<i32> {
-    configure_logging("WARNING", None);
+    logging::configure("WARNING", None, To::Stdout);
     let (_, device) = find_device(config_dir, device_id)?;
     let factory = opentag_drivers::default_factory();
     let result = async {
@@ -768,180 +737,6 @@ fn drivers_json() -> serde_json::Value {
     serde_json::json!({"implemented": implemented, "not_compiled_in": off, "not_implemented": []})
 }
 
-async fn shutdown_signal() -> &'static str {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        let mut term = signal(SignalKind::terminate()).expect("SIGTERM handler");
-        let mut int = signal(SignalKind::interrupt()).expect("SIGINT handler");
-        tokio::select! {
-            _ = term.recv() => "SIGTERM",
-            _ = int.recv() => "SIGINT",
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
-        "ctrl-c"
-    }
-}
-
-/// `run`: poll, publish and serve the API until `stop` resolves (it names what stopped it).
-/// `on_ready` runs once the config is loaded, the poller started and the API listens.
-async fn cmd_run(
-    config_dir: &Path,
-    sites: Vec<String>,
-    stop: impl std::future::Future<Output = &'static str>,
-    on_ready: impl FnOnce(),
-) -> Result<i32> {
-    let loaded = load_config(config_dir).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let known: Vec<&str> = loaded.channels.iter().map(|c| c.name.as_str()).collect();
-    let unknown: Vec<&String> = sites.iter().filter(|s| !known.contains(&s.as_str())).collect();
-    if !unknown.is_empty() {
-        eprintln!("unknown site(s): {}", unknown.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
-        return Ok(1);
-    }
-    configure_logging(&loaded.poller.log_level, Some(&loaded.poller.instance));
-    let api_cfg = loaded.poller.api.clone();
-    // The process does not run without its API: every way the API cannot start is one
-    // `api.bind_failed` line (D-079) and exit status 1.
-    let bind_failed = |reason: &str, error: &str| {
-        error!(bind = %api_cfg.bind, port = api_cfg.port, reason, error, "api.bind_failed");
-        eprintln!("{error}"); // the operator running `run` by hand sees why it stopped
-        Ok(1)
-    };
-    let secret = opentag_api::token_from_env;
-    let auth = match opentag_api::Auth::new(secret(&api_cfg.token_env), &api_cfg.tokens, secret) {
-        Ok(a) => a,
-        Err(e) => return bind_failed("config", &e),
-    };
-    if let Err(e) = opentag_api::check_bind(&api_cfg.bind, &auth, &api_cfg.token_env) {
-        return bind_failed("config", &e);
-    }
-    let Ok(port) = u16::try_from(api_cfg.port) else { return bind_failed("config", "api.port out of range") };
-    let listener = match opentag_api::bind_api(&api_cfg.bind, port).await {
-        Ok(l) => l,
-        Err(e) => return bind_failed(e.reason, &e.message),
-    };
-
-    let (open_mode, tokens) = (auth.is_open(), auth.token_count());
-    let listener_port = listener.local_addr().map_or(api_cfg.port, |a| i64::from(a.port()));
-    let only = if sites.is_empty() { None } else { Some(sites) };
-    // `audit_log`, relative to the working directory; empty keeps none
-    let audit_path = Some(loaded.poller.api.audit_log.clone()).filter(|p| !p.is_empty()).map(PathBuf::from);
-    // `writes.audit_retention_days` (at least 365, RFC 0002 §11) is how long a rotated audit file is kept
-    let retention_days = audit_retention_days(loaded.poller.writes.audit_retention_days);
-    let poller = runtime::Poller::new(config_dir.to_path_buf(), loaded, only, opentag_drivers::default_factory());
-    poller.start().await?;
-    poller.spawn_supervisor();
-    #[cfg(unix)]
-    let watchdog = sdnotify::watchdog_interval().map(|every| {
-        let poller = poller.clone();
-        info!(interval_s = every.as_secs_f64(), "watchdog_started");
-        tokio::spawn(async move {
-            loop {
-                // alive means: the runtime schedules this task and the poller still answers (a lock that is held
-                // forever, or a hung runtime, stops the pings and systemd restarts the unit)
-                let p = poller.clone();
-                let ok = tokio::time::timeout(
-                    std::time::Duration::from_secs(10),
-                    tokio::task::spawn_blocking(move || opentag_api::EngineView::health(&*p)),
-                )
-                .await;
-                match ok {
-                    Ok(Ok(_)) => sdnotify::notify("WATCHDOG=1"),
-                    _ => tracing::error!("watchdog.no_answer"),
-                }
-                tokio::time::sleep(every).await;
-            }
-        })
-    });
-    // one audit log instance for the config audit and the write audit: the hash chain has one head
-    let audit_log = Arc::new(opentag_core::config::audit::AuditLog::with_limits(
-        audit_path.clone(),
-        opentag_core::config::audit::MAX_BYTES,
-        retention_days,
-    ));
-    #[cfg(feature = "writes")]
-    let write_service = {
-        let svc = opentag_core::writes::service::WriteService::new(
-            poller.clone(),
-            audit_log.clone(),
-            poller.writes_cfg(),
-            config_dir.join("writes.disabled"),
-            None,
-        );
-        poller.set_write_service(svc.clone());
-        warn_writes_state(&svc, audit_path.is_some());
-        svc.audit_node_state("start");
-        svc
-    };
-    let view: Arc<dyn opentag_api::EngineView> = poller.clone();
-    let (api_stop_tx, api_stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let api = tokio::spawn(opentag_api::serve(
-        listener,
-        opentag_api::router(
-            view,
-            auth,
-            opentag_api::ApiOptions {
-                config_dir: Some(config_dir.to_path_buf()),
-                audit_path,
-                audit_log: Some(audit_log),
-                #[cfg(feature = "writes")]
-                writes: Some(write_service),
-                cors_origins: api_cfg.cors_origins.clone(),
-                import_max_bytes: usize::try_from(api_cfg.max_import_bytes).ok(),
-                ..Default::default()
-            },
-        ),
-        async move {
-            let _ = api_stop_rx.await;
-        },
-    ));
-    info!(
-        bind = %api_cfg.bind,
-        port = listener_port,
-        open_mode = open_mode,
-        tokens = tokens,
-        health = %poller.health()["status"],
-        "api_started"
-    );
-    on_ready();
-
-    #[cfg(unix)]
-    let mut hup = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())?;
-    tokio::pin!(stop);
-    loop {
-        #[cfg(unix)]
-        {
-            tokio::select! {
-                sig = &mut stop => { info!(signal = sig, "poller_stopping"); break; }
-                _ = hup.recv() => {
-                    sdnotify::notify("RELOADING=1\nSTATUS=reloading the config");
-                    let _ = poller.reload().await;
-                    sdnotify::notify("READY=1\nSTATUS=running");
-                }
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            let sig = (&mut stop).await;
-            info!(signal = sig, "poller_stopping");
-            break;
-        }
-    }
-    #[cfg(unix)]
-    sdnotify::notify("STOPPING=1");
-    #[cfg(unix)]
-    if let Some(w) = &watchdog {
-        w.abort();
-    }
-    let _ = api_stop_tx.send(());
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), api).await;
-    poller.stop().await;
-    Ok(0)
-}
-
 fn main() {
     let cli = Cli::parse();
     opentag_drivers::register_load_checks();
@@ -959,7 +754,7 @@ fn main() {
     }
     // secrets the web UI's first-login setup wrote (`opentag.ui.env`): into the environment while the process is still
     // one thread; a variable already set (the admin's env file, the service environment) wins
-    if let Cmd::Run { config, .. } | Cmd::Check { config, .. } = &cli.cmd {
+    if let Cmd::Run(run::Args { config, .. }) | Cmd::Check { config, .. } = &cli.cmd {
         opentag_core::config::setup::load_ui_env(config);
     }
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
@@ -1008,13 +803,7 @@ fn main() {
             Cmd::Witness { listen, pair, secret_env, state_dir } => {
                 redundancy::witness::serve(&listen, &pair, &secret_env, &state_dir).await.map(|()| 0).map_err(|e| anyhow::anyhow!(e))
             }
-            Cmd::Run { config, site } => {
-                #[cfg(unix)]
-                let ready = || sdnotify::notify("READY=1\nSTATUS=running");
-                #[cfg(not(unix))]
-                let ready = || {};
-                cmd_run(&config, site, shutdown_signal(), ready).await
-            }
+            Cmd::Run(args) => run::command(args).await,
             Cmd::Drivers => {
                 println!("{}", drivers_json());
                 Ok(0)
@@ -1096,70 +885,9 @@ fn main() {
     std::process::exit(code);
 }
 
-/// The retention of rotated audit files: the node's setting, never below the year RFC 0002 §11 asks for.
-fn audit_retention_days(configured: i64) -> u64 {
-    u64::try_from(configured).unwrap_or(0).max(opentag_core::config::audit::DEFAULT_RETENTION_DAYS)
-}
-
-/// What a node with the `writes` feature says at start-up about the write path (RFC 0002).
-#[cfg(feature = "writes")]
-fn warn_writes_state(svc: &opentag_core::writes::service::WriteService, has_audit: bool) {
-    let s = svc.status();
-    if s["enabled"] == true {
-        info!(
-            interfaces = %s["interfaces"],
-            kill_switch = %s["kill_switch"],
-            audit = has_audit,
-            detail = "this node can write to PLCs where a tag grants it (RFC 0002)",
-            "writes.enabled"
-        );
-        if !has_audit {
-            tracing::error!(
-                reason = "invalid",
-                "writes.enabled but api.audit_log is empty: every write is refused until the node keeps an audit log"
-            );
-        }
-    } else {
-        info!(detail = "this build has the write path and writes.enabled is false: nothing can write", "writes.built");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_configured_audit_retention_is_honoured_and_never_below_a_year() {
-        assert_eq!(audit_retention_days(730), 730);
-        assert_eq!(audit_retention_days(365), 365);
-        assert_eq!(audit_retention_days(30), 365);
-        assert_eq!(audit_retention_days(-1), 365);
-    }
-
-    /// The process does not run without its API (D-079): a taken port, and open mode on a
-    /// non-loopback bind, end `run` with status 1 before anything is started.
-    #[tokio::test]
-    async fn run_exits_1_when_the_api_cannot_start() {
-        let dir = std::env::temp_dir().join(format!("opentag-bindfail-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("project.json"), r#"{"version": 2, "channels": []}"#).unwrap();
-        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = taken.local_addr().unwrap().port();
-        std::env::remove_var("OPENTAG_API_TOKEN");
-        for (api, why) in [
-            (format!("{{bind: 127.0.0.1, port: {port}}}"), "port in use"),
-            ("{bind: 0.0.0.0, port: 0}".to_string(), "open mode on a public bind"),
-            ("{bind: 127.0.0.1, port: 70000}".to_string(), "port out of range"),
-        ] {
-            std::fs::write(dir.join("node.yaml"), format!("api: {api}\n")).unwrap();
-            let code = cmd_run(&dir, Vec::new(), std::future::pending(), || panic!("must not become ready: {why}"))
-                .await
-                .unwrap();
-            assert_eq!(code, 1, "{why}");
-        }
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
     #[test]
     fn drivers_json_partitions_the_known_drivers() {

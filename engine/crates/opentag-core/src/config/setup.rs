@@ -69,13 +69,14 @@ fn env_line(key: &str, value: &str) -> Result<String, SetupError> {
     }
 }
 
-/// Put the variables of `<dir>/opentag.ui.env` into this process's environment, those not already set. Call it
-/// once, before the engine starts its threads. Returns how many it set.
+/// Put the variables of `<dir>/opentag.ui.env` into this process's environment, those not already set. One that is set to
+/// nothing (`OPENTAG_API_TOKEN=` in an env file somebody was to fill in) is not set: the engine takes it so, and the login made
+/// in the web UI would be gone after a restart. Call it once, before the engine starts its threads. Returns how many it set.
 pub fn load_ui_env(dir: &Path) -> usize {
     let Ok(text) = fs::read_to_string(dir.join(UI_ENV_FILE)) else { return 0 };
     let mut set = 0;
     for (key, value) in parse_env(&text) {
-        if std::env::var_os(&key).is_none() {
+        if std::env::var_os(&key).is_none_or(|set| set.is_empty()) {
             std::env::set_var(&key, value);
             set += 1;
         }
@@ -376,6 +377,19 @@ mod tests {
             assert_eq!(fs::metadata(d.join(UI_ENV_FILE)).unwrap().permissions().mode() & 0o777, 0o600);
         }
         assert_eq!(current(&d).unwrap()["password_set"], true);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_secrets_of_the_login_are_set_where_the_environment_has_none() {
+        let d = dir("load");
+        assert_eq!(load_ui_env(&d), 0, "no login yet");
+        fs::write(d.join(UI_ENV_FILE), "OPENTAG_LOAD_A=new\nOPENTAG_LOAD_B=new\nOPENTAG_LOAD_C=new\n").unwrap();
+        std::env::set_var("OPENTAG_LOAD_B", "the admin's own");
+        std::env::set_var("OPENTAG_LOAD_C", "");
+        assert_eq!(load_ui_env(&d), 2);
+        let now = ["A", "B", "C"].map(|name| std::env::var(format!("OPENTAG_LOAD_{name}")).unwrap());
+        assert_eq!(now, ["new", "the admin's own", "new"]);
         fs::remove_dir_all(&d).unwrap();
     }
 

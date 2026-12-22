@@ -43,9 +43,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2        # HEAD^1: the base branch tip (PR merge commit) or the previous main
-      - name: Does this change touch desktop/?
+      - name: Does this change touch desktop/ or the crate it shares with the engine?
         id: detect
-        # Runs on PRs and pushes to main that touch desktop/ (or this workflow), nightly and on
+        # Runs on PRs and pushes to main that touch them (or this workflow), nightly and on
         # manual dispatch. Advisories change without any commit here, so a new RustSec entry
         # shows up in the nightly run instead of failing unrelated PRs.
         env:
@@ -58,10 +58,10 @@ jobs:
             echo "::warning::could not list the changed files; running the desktop gate"
             echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          if grep -Eq '^(desktop/|\.github/workflows/licenses\.yml$)' <<< "$files"; then
+          if grep -Eq '^(desktop/|engine/crates/opentag-shared/|\.github/workflows/licenses\.yml$)' <<< "$files"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::desktop/ unchanged: desktop licence gate skipped"
+            echo "::notice::nothing of the desktop app changed: desktop licence gate skipped"
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
       - name: cargo deny check licenses bans sources advisories (desktop/deny.toml)
