@@ -1,6 +1,7 @@
 //! `schema/opentag-script.d.ts` is the contract of the stream script API (RFC 0006 section 9.3, D-211). These checks
-//! keep it consistent with the RFC. The script host is `engine/north/streams/src/script.rs`; no test compares the
-//! global object it makes with this file, so a member added there has to be added here by hand.
+//! keep it consistent with the RFC. The script host is `engine/north/streams/src/derived/js.rs` (`SHAPE_PRELUDE`
+//! makes the `ctx` of a stream script); no test compares what it makes with the `.d.ts`, so a member added there has to
+//! be added to `schema/opentag-script.d.ts` by hand.
 
 use std::path::PathBuf;
 

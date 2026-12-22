@@ -41,7 +41,7 @@ fn outbox_check(
         return r;
     }
     r.lines.push(format!(
-        "store and forward: sized for a {} h outage (poller.yaml check.outage_hours); an estimate, on-change traffic at its worst case",
+        "store and forward: sized for a {} h outage (node.yaml check.outage_hours); an estimate, on-change traffic at its worst case",
         cfg.check.outage_hours
     ));
     r.lines.push(format!(
@@ -257,7 +257,7 @@ pub fn run_check(
         plans.len(),
         loaded.excluded.len()
     ));
-    out(format!("assumed round trip per request: {} ms (poller.yaml check.est_rtt_ms)", py_fixed(rtt, 0)));
+    out(format!("assumed round trip per request: {} ms (node.yaml check.est_rtt_ms)", py_fixed(rtt, 0)));
     for (driver, n) in &by_driver {
         out(format!(
             "  {:<13} devices {:>3}   with block plan {:>3}",

@@ -27,6 +27,7 @@ fn descriptor_set_is_the_vendored_proto() {
 // --- replaying the vectors ----------------------------------------------------------------------
 
 use base64::Engine as _;
+use opentag_core::config::DType;
 use opentag_core::value::{Quality, Value};
 use opentag_north_sparkplug::command::{classify, NOT_TRUE, READ_ONLY};
 use opentag_north_sparkplug::datatype::{datatype_for, decode, element_of};
@@ -84,12 +85,12 @@ fn with_sample<T>(j: &J, f: impl FnOnce(&Sample) -> T) -> T {
     f(&s)
 }
 
+fn dtype_of(tag: &J) -> DType {
+    DType::parse(tag["dtype"].as_str().unwrap()).unwrap()
+}
+
 fn tag_birth(tag: &J, alias: u64, sample: &J) -> Result<Metric, CodecError> {
-    let datatype = datatype_for(
-        tag["dtype"].as_str().unwrap(),
-        tag["scaled"].as_bool().unwrap(),
-        tag["array"].as_bool().unwrap(),
-    )?;
+    let datatype = datatype_for(dtype_of(tag), tag["scaled"].as_bool().unwrap(), tag["array"].as_bool().unwrap())?;
     let eng_range = tag.get("eng_range").map(|r| (r[0].as_f64().unwrap(), r[1].as_f64().unwrap()));
     let meta = TagMeta {
         name: metric_name(tag["name"].as_str().unwrap()),
@@ -126,14 +127,11 @@ fn metric_vectors() {
         let built = if case["kind"] == "birth" {
             tag_birth(tag, alias, &case["sample"])
         } else {
-            datatype_for(
-                tag["dtype"].as_str().unwrap(),
-                tag["scaled"].as_bool().unwrap(),
-                tag["array"].as_bool().unwrap(),
+            datatype_for(dtype_of(tag), tag["scaled"].as_bool().unwrap(), tag["array"].as_bool().unwrap()).and_then(
+                |dt| {
+                    with_sample(&case["sample"], |s| data_metric(alias, dt, s, case["with_quality"].as_bool().unwrap()))
+                },
             )
-            .and_then(|dt| {
-                with_sample(&case["sample"], |s| data_metric(alias, dt, s, case["with_quality"].as_bool().unwrap()))
-            })
         };
         match (case.get("error"), built) {
             (Some(_), Err(_)) => {}
@@ -145,12 +143,8 @@ fn metric_vectors() {
                     continue;
                 }
                 // and it reads back as the value that went in
-                let dt = datatype_for(
-                    tag["dtype"].as_str().unwrap(),
-                    tag["scaled"].as_bool().unwrap(),
-                    tag["array"].as_bool().unwrap(),
-                )
-                .unwrap();
+                let dt = datatype_for(dtype_of(tag), tag["scaled"].as_bool().unwrap(), tag["array"].as_bool().unwrap())
+                    .unwrap();
                 if let (Some(v), Some(want)) = (&m.value, value_of(&case["sample"]["value"])) {
                     let got = decode(dt, v).unwrap();
                     if got != normalized(dt, want.clone()) {

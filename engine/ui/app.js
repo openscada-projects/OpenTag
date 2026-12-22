@@ -273,7 +273,7 @@
     channelHref: function (name) { return "#/channel/" + enc(name); },
     isAdmin: function () { return Alpine.store("app").role === "admin"; },
     canEdit: function () { var s = Alpine.store("app"); return s.role === "admin" && s.writable; },
-    // the import works on a project v2 too (a merge), where `writable` is false
+    // the import has an answer of its own in /api/v1/whoami (`import_writable`)
     canImport: function () { var s = Alpine.store("app"); return s.role === "admin" && s.importWritable; },
     importBlockedText: function () {
       var s = Alpine.store("app");
@@ -793,7 +793,7 @@
         pendingText: function () {
           var p = Alpine.store("app").pending;
           if (!p) return "";
-          if (p.disk_valid === false) return tr("pending.disk_invalid", { error: p.error });      // an engine that does not say (Rust) is taken as valid: a write is validated before it is made
+          if (p.disk_valid === false) return tr("pending.disk_invalid", { error: p.error });      // the files were changed by hand and do not load: canReload is false
           var parts = [];
           var c = p.channels || {};
           if (c.changed && c.changed.length) parts.push(tr("pending.changed", { n: c.changed.length, names: c.changed.slice(0, 3).join(", ") + (c.changed.length > 3 ? ", …" : "") }));
@@ -1104,7 +1104,7 @@
             sock = null;
             if (closing) return;
             failures += 1;
-            // never opened three times in a row: this engine has no live feed; poll the REST API instead
+            // never opened three times in a row: the live feed cannot be reached; poll the REST API instead
             if (!everOpen && failures >= 3) { self.fallback(); return; }
             self.mode = "connecting";
             retry = setTimeout(function () { retry = null; self.connect(); }, Math.min(15000, 1000 * Math.pow(2, failures - 1)));
@@ -1148,7 +1148,7 @@
           row.value = tv.value; row.quality = tv.quality; row.ts = tv.source_ts;
           row.updates += 1; row.changedAt = Date.now();
         },
-        // --- REST fallback (an engine without /api/v1/ws)
+        // --- REST fallback (when /api/v1/ws does not open)
         fallback: function () {
           var self = this;
           this.mode = "polling";
@@ -1220,10 +1220,10 @@
       });
     });
 
-    // ------------------------------------------------------------ project tree (KEPServerEX-style, read-only)
+    // ------------------------------------------------------------ project tree (KEPServerEX-style)
     // Channels > Devices > Tags (plus the _System tags) on the left, the properties of the selected node on the
-    // right. It uses only the routes every engine serves: /api/v1/status, /devices/<id>/status and /values, and
-    // /system/tags. The route is #/tree/<kind>/<path>: ch/<channel>, dev/<channel>/<device>,
+    // right: the configuration joined with /api/v1/status, /devices/<id>/values and /system/tags. An admin edits the
+    // project here. The route is #/tree/<kind>/<path>: ch/<channel>, dev/<channel>/<device>,
     // tag/<channel>/<device>/<tag>, sys, sys/<path>.
     // KEPServerEX's data type names, for tag CSV files exported from it
     var KEP_DTYPES = { boolean: "bool", short: "int16", word: "uint16", long: "int32", dword: "uint32", llong: "int64", qword: "uint64", float: "float32", double: "float64", string: "string",
@@ -1858,13 +1858,10 @@
         wrIsNew: function () { return this.wr.mode === "new"; },
         wrIsDelete: function () { return this.wr.mode === "delete"; },
         wrDisabled: function () { return this.wr.busy || (this.wr.mode === "new" && !this.wr.name.trim()); },
-        // the message for a refused change: what the engine said, or that it does not serve the route
         // the loader's message names the file it read; the person needs only what is wrong
         clean: function (text) { return String(text || "").replace(/(^|\s)(?:channels: )?(?:\S*\/)?project\.json: /g, "$1"); },
         failText: function (e) {
-          var d404 = e.data && typeof e.data.detail === "string" ? e.data.detail : "";
-          // the engine's own words, verbatim, when it gives them; the generic line only when it says nothing
-          if (e.status === 404) return !d404 || d404 === "Not Found" ? tr("ws.write_unavailable") : d404;
+          if (e.status === 404 && e.data && typeof e.data.detail === "string") return e.data.detail;      // in the engine's own words
           if (e.status === 412 || e.status === 428) return tr("ws.write_stale");
           if (e.status === 403) return tr("ws.write_forbidden");
           var s = splitErrors(e, ["name"]);
@@ -2316,7 +2313,7 @@
             }
           }).catch(function (e) {
             var cur = self.devDlg;
-            cur.test = e.status === 404 ? tr("ws.test_unavailable") : tr("ws.test_failed", { error: self.failText(e) });
+            cur.test = tr("ws.test_failed", { error: self.failText(e) });
             cur.testClass = "error";
           });
         },
@@ -2802,7 +2799,7 @@
           return { key: "edit_device", label: tr("ws.edit_device"), disabled: !this.canEdit() || !this.selDeviceId(), title: this.writeBlocked("edit_device") };
         },
         newItems: function (kind) {
-          var wip = tr("ws.needs_config_api"), out = [];
+          var out = [];
           if (kind === "root" || kind === "channel" || kind === "device" || kind === "tag" || kind === "group") {
             if (kind === "root") out.push({ key: "new_channel", label: tr("ws.new_channel"), disabled: !this.canEdit(), title: this.writeBlocked("new_channel") });
             if (kind === "root") out.push({ key: "new_channel_empty", label: tr("wiz.menu_empty"), disabled: !this.canEdit(), title: this.writeBlocked("new_channel") });
@@ -2822,7 +2819,6 @@
           return out;
         },
         editItems: function (kind) {
-          var wip = tr("ws.needs_config_api");
           if (kind === "group" && this.ctx.dev) return this.groupItems();      // a group row has its own menu (TAG-15)
           var out = this.newItems(kind);
           var node = kind === "root" || kind === "channel" || kind === "device" || kind === "tag";
@@ -2847,16 +2843,14 @@
           return out;
         },
         menus: function () {
-          var self = this, wip = tr("ws.needs_config_api");
+          var self = this;
           var all = this.newItems("root").concat(this.newItems("channel"), this.newItems("device"), [this.editDeviceItem(), this.duplicateDeviceItem(),
             { key: "edit_tag", label: tr("ws.edit_tag"), disabled: !this.canEdit() || !(this.sel.kind === "tag" && this.tagConf(this.sel.id, this.sel.tag)), title: this.writeBlocked("edit_tag") }].concat(this.tagsEnabledItems()));
           return [
             { id: "file", label: tr("ws.menu_file"), items: [
               { key: "go", href: "#/config", label: tr("ws.project_settings") },
               { key: "go", href: "#/import", label: tr("ws.import_project") },
-              { key: "go", href: "#/audit", label: tr("shell.audit") },
-              { key: "sep", label: "", sep: true },
-              { key: "new_project", label: tr("ws.new_project"), disabled: true, title: wip }] },
+              { key: "go", href: "#/audit", label: tr("shell.audit") }] },
             { id: "edit", label: tr("ws.menu_edit"), items: all.concat([{ key: "sep", label: "", sep: true }],
               [{ key: "properties", label: tr("ws.properties"), disabled: !this.hasProps(), shortcut: "F2" },
                { key: "delete", label: tr("ws.delete"), disabled: !this.canDeleteHere(), title: this.writeBlocked("delete"), shortcut: "Del" },
@@ -2877,9 +2871,7 @@
               { key: "go", href: "#/check", label: tr("ws.check_project") }] },
             { id: "runtime", label: tr("ws.menu_runtime"), items: [
               { key: "refresh", label: tr("ws.refresh") },
-              { key: "reload", label: tr("ws.reload_project"), disabled: !this.canReloadNow(), title: tr("ws.reload_hint") },
-              { key: "sep", label: "", sep: true },
-              { key: "connect", label: tr("ws.disconnect"), disabled: true, title: tr("ws.desktop_only") }] },
+              { key: "reload", label: tr("ws.reload_project"), disabled: !this.canReloadNow(), title: tr("ws.reload_hint") }] },
             { id: "help", label: tr("ws.menu_help"), items: [
               { key: "about", label: tr("ws.about") }] },
           ];
@@ -2893,7 +2885,7 @@
         },
         canReloadNow: function () { var p = Alpine.store("app").pending; return this.isAdmin() && !!(p && p.disk_valid !== false && p.pending_reload); },
         toolbarItems: function () {
-          var wip = tr("ws.needs_config_api"), dis = !this.hasProps();
+          var dis = !this.hasProps();
           return [
             { key: "new_channel", icon: "ico-new-channel", label: tr("ws.new_channel"), disabled: !this.canEdit(), title: this.writeBlocked("new_channel") },
             { key: "new_device", icon: "ico-new-device", label: tr("ws.new_device"), disabled: !this.canEdit() || !this.newDeviceChannel(), title: this.writeBlocked("new_device") },

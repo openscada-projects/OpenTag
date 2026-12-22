@@ -352,7 +352,7 @@ fn the_project_output_loads_and_names_its_stubs() {
 #[test]
 fn the_v2_output_refuses_a_directory_that_has_a_config() {
     use opentag_core::config::kep_import::write_outputs_v2;
-    for existing in ["project.json", "devices.json", "devices_map.yaml", "overrides.yaml"] {
+    for existing in ["project.json", "poller.yaml", "devices.json", "devices_map.yaml", "overrides.yaml"] {
         let d = tmp(&format!("v2-refuse-{existing}"));
         std::fs::create_dir_all(d.join("config")).unwrap();
         std::fs::write(d.join("config").join(existing), "{}").unwrap();

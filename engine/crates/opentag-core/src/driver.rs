@@ -87,8 +87,8 @@ pub enum DriverError {
 
 impl DriverError {
     /// The name of the error's class in front of its text in `last_error` (`CommError: timed out`). The reason code of
-    /// an error is found from it ([`crate::reasons::classify`]), and `tests/conformance/reasons/classify.json` pins the
-    /// names, so a rename changes the codes that alerts look for.
+    /// a device is found in that text ([`crate::reasons::of_last_error`]), which looks for `BlockConfigError` and
+    /// `NotImplementedError`: renaming one of those two changes the codes that alerts look for.
     pub fn class_name(&self) -> &'static str {
         match self {
             DriverError::Comm(_) => "CommError",

@@ -1469,7 +1469,7 @@
     },
     "SparkplugCfg": {
       "additionalProperties": false,
-      "description": "Sparkplug B 3.0 edge node (#51, docs/spec/payload-sparkplug.md). Served by the Rust engine;\nthe Python engine loads and validates it, and warns. Uses the broker of `mqtt` on its own\nconnection (its own client id and Will).",
+      "description": "Sparkplug B 3.0 edge node (#51, docs/spec/payload-sparkplug.md). Uses the broker of `mqtt` on its own\nconnection (its own client id and Will).",
       "properties": {
         "client_id": {
           "anyOf": [

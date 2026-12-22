@@ -18,7 +18,7 @@
     "properties": {
       "baudrate": {
         "default": 19200,
-        "description": "line speed (serial and rfc2217)",
+        "description": "line speed (transport serial)",
         "maximum": 4000000,
         "minimum": 50,
         "type": "integer"
@@ -45,7 +45,7 @@
         "type": "boolean"
       },
       "com_port": {
-        "description": "the KEPServerEX COM port this device used (COM3), for the serial_ports mapping",
+        "description": "the KEPServerEX COM port this device used (COM3), for your information",
         "type": [
           "string",
           "null"
@@ -143,7 +143,7 @@
       },
       "transport": {
         "default": "tcp",
-        "description": "how the line is reached: tcp = a serial-over-TCP gateway at host:port; serial = a local port (host is the device path); rfc2217 = a COM-port server; unmapped = a KEPServerEX COM port not mapped yet (the device stays disabled)",
+        "description": "how the line is reached: tcp = a serial-over-TCP gateway at host:port; serial = a local port (host is the device path); unmapped = a KEPServerEX COM port that has no transport yet (the device is skipped)",
         "enum": [
           "tcp",
           "serial",

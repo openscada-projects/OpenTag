@@ -1,7 +1,8 @@
 //! Configuration models: [`ProjectV2`] is `project.json`, [`PollerConfig`] is `node.yaml`.
 //!
-//! The committed schemas in `schema/` say the same (ADR-0003). They are edited by hand together with these models, and
-//! `tests/schema_drift.rs` fails when the two disagree. The fixtures in `tests/conformance/config/` pin what loads,
+//! The committed schemas in `schema/` say the same (ADR-0003). They are edited by hand together with these models.
+//! `tests/schema_drift.rs` finds a key, a required key or an allowed value on which the two disagree, as far as a valid
+//! fixture uses it; types, ranges and defaults it does not compare. The fixtures in `tests/conformance/config/` pin what loads,
 //! what is refused and what the refusal says.
 //!
 //! - An unknown key of a model is an error (`deny_unknown_fields`), so a misspelt setting is not ignored.

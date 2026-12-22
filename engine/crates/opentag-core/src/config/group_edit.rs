@@ -248,7 +248,7 @@ fn set_props(dev: &mut Json, path: &str, props: &Props) {
             object.insert(key.into(), v);
         }
         None => {
-            object.remove(key);
+            object.shift_remove(key);
         }
     };
     if let Some(d) = &props.description {

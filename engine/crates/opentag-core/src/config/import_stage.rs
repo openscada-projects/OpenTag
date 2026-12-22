@@ -35,6 +35,7 @@ use super::project_doc::no_project;
 use super::reader::without_nulls;
 use super::writer::check_if_match;
 use super::writes::{ConfigWriter, WriteFailure};
+use crate::files;
 
 pub const STAGING_DIR: &str = ".import-staging";
 pub const STAGED_FILE: &str = "staged.json";
@@ -414,9 +415,8 @@ impl ConfigWriter {
                 "summary": kep.summary, "problems": kep.problems,
                 "log_groups": without_nulls(serde_json::to_value(kep.v2.as_ref().map(|v| &v.project.log_groups)).unwrap_or(Json::Null))});
             let doc = json!({"created": now, "expires": now + TTL_S, "who": who, "report": report, "staged": staged});
-            let path = work.join(STAGED_FILE);
-            fs::write(&path, doc.to_string()).map_err(|e| WriteFailure::new(503, e.to_string()))?;
-            private(&path, 0o600);
+            files::replace_private(&work.join(STAGED_FILE), doc.to_string())
+                .map_err(|e| WriteFailure::new(503, e.to_string()))?;
             Ok(report)
         })();
         if made.is_err() {

@@ -12,7 +12,7 @@
 # Reload the config without a restart:        systemctl reload opentagd   (SIGHUP, diff reload)
 
 [Unit]
-Description=opentag read-only PLC connectivity server, Rust engine (polls PLCs, publishes to MQTT)
+Description=opentag PLC connectivity server (reads PLCs and serves their values to SCADA, MQTT, databases and the web)
 Documentation=https://github.com/openscada-projects/OpenTag
 Wants=network-online.target
 After=network-online.target

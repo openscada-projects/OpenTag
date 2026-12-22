@@ -91,8 +91,6 @@ pub enum SetupError {
     Io(String),
 }
 
-impl SetupError {}
-
 /// The broker settings the setup page sets. `None` leaves a field as `node.yaml` has it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MqttSetup {

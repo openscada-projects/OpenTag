@@ -7380,3 +7380,29 @@ at a time, and the release of the lease after a planned hand-over is one of them
 down, and "granted" was read as "take over". The lease was released all the same, so for up to a heartbeat the other node could take it while this one
 polled again, which is what the lease is there to prevent. It showed as a browser test that failed once under load. The release also shared the socket
 with whatever call was under way, and each could swallow the answer of the other: the witness then looked unreachable for a moment.
+
+### D-730 What was left of the first engine and its files
+
+**Why.** The first engine is gone (ADR-0018) and so is its layout of the configuration (`poller.yaml`, `devices.json`,
+`devices_map.yaml`, `overrides.yaml`, D-424), but parts of the code, of the texts and of the documents still spoke of them. Some of
+it was wrong for the person who read it: a serial device without a transport was to be mapped in `overrides.yaml`, which
+nothing reads.
+
+**Decision.**
+
+- One function says whether a folder holds a configuration, the refused old layout included (`config::init::existing`), for
+  `init`, the import and the Windows service. `import-kep` now refuses a folder that holds only a `poller.yaml`, as it did for
+  the other three files.
+- The errors of a serial line say which params to set. `rfc2217` is no longer offered by the catalogue of `ab_df1` and by the
+  documents: no driver supports it. A configuration that has it still loads, and the device says why it does not connect.
+- The example configuration in `config/`, which the engine refused, is gone; `demo/config/` is the example. So are the menu
+  entries "New project" and "Disconnect" of the web UI, which were never enabled.
+- `schema/node.schema.json` did not allow the role `operator`, which the engine and `poller.schema.json` do. The drift test
+  now looks at the allowed values of a field, and compares the two schemas.
+- The keys of a document keep their order when a merge patch removes one. The kill switch file of the writes and the copy of
+  the project that a standby replaces are on the disk before the engine goes on.
+- The test of the texts of the web UI goes over every script in `engine/ui/`, and `tests/ui/run_all.sh` refuses a test file that
+  its list does not name: a page or a test that is added cannot be forgotten.
+
+**What stays.** `opentag` as the name of the container image, the names in `plan/`, which is the record of the plan, and the
+texts that conformance vectors pin.

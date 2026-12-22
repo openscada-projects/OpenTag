@@ -1,10 +1,11 @@
 //! Drift test for the frozen configuration schemas (`schema/*.json`).
 //!
-//! The schemas are committed files, edited by hand together with the Rust models (D-157). This test fails
+//! The schemas are committed files, edited by hand together with the Rust models (D-157). These tests fail
 //! when the two disagree: every valid conformance fixture is loaded by the Rust models and serialized
 //! again, and the result is checked against the committed schema. A key the Rust models write that the
-//! schema does not list (the schema forbids additional properties), or a `required` key the Rust models
-//! do not write, is a drift.
+//! schema does not list (the schema forbids additional properties), a `required` key the Rust models do not write, or a
+//! value the schema's `enum` does not have, is a drift. So are lists of dtypes or drivers that differ, and a difference
+//! between the two schemas of a node's settings. Not compared: types, ranges, defaults and what no fixture uses.
 
 mod common;
 
@@ -53,6 +54,9 @@ fn check(root: &Value, node: &Value, value: &Value, at: &str, out: &mut Vec<Stri
             }
             return;
         }
+    }
+    if let Some(allowed) = node.get("enum").and_then(Value::as_array).filter(|allowed| !allowed.contains(value)) {
+        out.push(format!("{at}: Rust writes {value}, the schema allows only {}", Value::from(allowed.clone())));
     }
     match (node.get("type").and_then(Value::as_str), value) {
         (Some("null"), Value::Null) => {}
@@ -105,6 +109,31 @@ fn the_frozen_schemas_exist_and_say_what_they_are() {
         let schema = read(&repo(&schema_file(doc)));
         assert!(schema.get("$id").is_some() && schema.get("version").is_some(), "{doc}: no $id or version");
         assert_eq!(schema["additionalProperties"], false, "{doc}: unknown keys must be refused");
+    }
+}
+
+/// `poller.schema.json` is `node.schema.json` under its older name (`schema/README.md`).
+#[test]
+fn the_two_schemas_of_the_settings_of_a_node_are_the_same() {
+    let [node, poller] = ["node", "poller"].map(|document| {
+        let mut schema = read(&repo(&schema_file(document)));
+        for own in ["$id", "title", "description"] {
+            schema.as_object_mut().expect("a schema is an object").shift_remove(own);
+        }
+        schema
+    });
+    let (node, poller) = (node.as_object().unwrap(), poller.as_object().unwrap());
+    assert!(node.keys().eq(poller.keys()));
+    for (key, of_node) in node {
+        let of_poller = &poller[key];
+        let differ: std::collections::BTreeSet<&String> = match (of_node.as_object(), of_poller.as_object()) {
+            (Some(a), Some(b)) => a.keys().chain(b.keys()).filter(|k| a.get(*k) != b.get(*k)).collect(),
+            _ => (of_node != of_poller).then_some(key).into_iter().collect(),
+        };
+        assert!(
+            differ.is_empty(),
+            "{key}: {differ:?} in node.schema.json and poller.schema.json: change the two together"
+        );
     }
 }
 

@@ -296,7 +296,7 @@ pub fn is_v2(config_dir: &Path) -> bool {
 
 /// The files of the old layout, which are not read (D-424): a directory with only these is refused, beside a project
 /// each one is a warning.
-const LEGACY_FILES: [&str; 4] = ["poller.yaml", "devices.json", "devices_map.yaml", "overrides.yaml"];
+pub(super) const LEGACY_FILES: [&str; 4] = ["poller.yaml", "devices.json", "devices_map.yaml", "overrides.yaml"];
 
 /// Load the config directory: a project v2 (`project.json` + `node.yaml`). A directory with the files of the old
 /// layout, or with no configuration at all, is refused with one message that says what to do.
@@ -544,7 +544,8 @@ mod tests {
         write(&d, PROJECT_FILE, &project(c).to_string());
         let e = load_config(&d).unwrap_err().to_string();
         assert!(e.contains("Site 001/8 PUMP: driver: Input should be 'modbus_tcp', 'ab_logix'"), "{e}");
-        assert!(e.contains("'iec104' or 'enip' (got 'profibus')"), "{e}");
+        let last = super::super::drivers::DRIVERS.last().unwrap().name;
+        assert!(e.contains(&format!(" or '{last}' (got 'profibus')")), "{e}");
     }
 
     #[test]

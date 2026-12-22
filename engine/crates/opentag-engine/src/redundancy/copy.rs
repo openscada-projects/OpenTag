@@ -210,7 +210,9 @@ impl Bundle {
         let current = dir.join(PROJECT);
         if let Ok(old) = std::fs::read(&current) {
             if self.files.get(PROJECT) != Some(&old) {
-                let _ = std::fs::write(dir.join("project.json.pre-sync"), old);
+                if let Err(e) = files::replace(&dir.join("project.json.pre-sync"), old) {
+                    warn!(error = %e, "pair.old_project_not_kept");
+                }
             }
         }
         self.write_into(dir)?;

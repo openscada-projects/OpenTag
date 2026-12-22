@@ -148,8 +148,8 @@ impl NodeConfig {
             for t in d.tags.iter().filter(|t| t.enabled) {
                 // an array tag is born with the array datatype of its element type (D-471)
                 let array = opentag_core::config::arrays::tag_dims(&d.driver, t).ok().flatten().is_some();
-                let datatype = datatype_for(t.dtype.as_str(), t.scale.is_some(), array)
-                    .map_err(|e| format!("{} {}: {e}", d.id, t.name))?;
+                let datatype =
+                    datatype_for(t.dtype, t.scale.is_some(), array).map_err(|e| format!("{} {}: {e}", d.id, t.name))?;
                 let meta = TagMeta {
                     name: metric_name(&t.name),
                     alias: alloc.alloc(),

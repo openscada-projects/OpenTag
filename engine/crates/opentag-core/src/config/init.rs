@@ -6,23 +6,22 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::kep_import::project_v2_text;
-use super::loader::{load_config, NODE_FILE, PROJECT_FILE};
+use super::loader::{load_config, LEGACY_FILES, NODE_FILE, PROJECT_FILE};
 use super::models::ProjectV2;
 
-/// Files whose presence means the directory already holds a configuration.
-const EXISTING: [&str; 6] =
-    [PROJECT_FILE, NODE_FILE, "poller.yaml", "devices.json", "devices_map.yaml", "overrides.yaml"];
+/// The file that shows that `dir` holds a configuration already, one of the refused old layout included.
+pub fn existing(dir: &Path) -> Option<&'static str> {
+    [PROJECT_FILE, NODE_FILE].into_iter().chain(LEGACY_FILES).find(|name| dir.join(name).exists())
+}
 
 /// What `init` writes into `dir` (created when missing): the two files, loaded back before the call returns.
 /// A directory that holds any configuration file is refused, nothing is written.
 pub fn init(dir: &Path, instance: &str, title: &str) -> Result<Vec<PathBuf>, String> {
-    for name in EXISTING {
-        if dir.join(name).exists() {
-            return Err(format!(
-                "{} already holds a configuration ({name} exists); init writes a new project into an empty directory",
-                dir.display()
-            ));
-        }
+    if let Some(name) = existing(dir) {
+        return Err(format!(
+            "{} already holds a configuration ({name} exists); init writes a new project into an empty directory",
+            dir.display()
+        ));
     }
     if instance.is_empty() || !instance.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
         return Err(format!("the instance name {instance:?} must be letters, digits, '-', '_' or '.'"));

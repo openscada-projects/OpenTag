@@ -17,6 +17,11 @@ export UI_TRACE_DIR="$out/traces"
 
 # name:simulator ("-" when the test needs only the engine)
 tests="browse_dialogs:logix_browse_sim wizards:logix_browse_sim bacnet:bacnet_sim snmp:snmp_sim ads:ads_sim iec104:iec104_sim dnp3_wizard:dnp3_outstation_sim alarms:- datalogger:- derived:- import_merge:- opcua_server:- north_servers:- outbox:- streams:- tag_types_arrays:- tag_groups:- project_view:- redundancy:- dynamic_tags:- field_check:- publish_settings:-"
+# a test that nobody lists would never run. Not tests: a measurement, and what the tests share
+for file in "$here"/*.js; do
+  name="$(basename "$file" .js)"
+  case " $tests explore_large: live_world: " in *" $name:"*) ;; *) echo "$name.js is not in the list of $0" >&2; exit 2 ;; esac
+done
 failed=""; ran=0
 for entry in $tests; do
   name="${entry%%:*}"; sim="${entry##*:}"

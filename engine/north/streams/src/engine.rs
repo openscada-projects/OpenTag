@@ -42,13 +42,6 @@ pub trait MessageSink: Send + Sync + 'static {
     fn deliver(&self, stream: &str, at: DateTime<Utc>, message: Message);
 }
 
-/// Drops every message (the stream's counters still count it).
-pub struct NullSink;
-
-impl MessageSink for NullSink {
-    fn deliver(&self, _: &str, _: DateTime<Utc>, _: Message) {}
-}
-
 /// Keeps every message, for tests and tools.
 #[derive(Default)]
 pub struct CollectingSink {

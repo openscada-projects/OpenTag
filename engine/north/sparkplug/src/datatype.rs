@@ -8,6 +8,7 @@
 //! number, and reads either form. UInt32 goes into `int_value`, the spec's field; Tahu Java
 //! writes `long_value` and its decoder accepts both, so the decoder here does too.
 
+use opentag_core::config::DType;
 use opentag_core::value::Value;
 
 use crate::proto::payload::metric::Value as MValue;
@@ -16,31 +17,28 @@ use crate::CodecError;
 
 /// The datatype a tag is born with: its dtype, Double when the tag is scaled (a scaled value
 /// is always a float), the array type when the tag is an array.
-pub fn datatype_for(dtype: &str, scaled: bool, array: bool) -> Result<DataType, CodecError> {
+pub fn datatype_for(dtype: DType, scaled: bool, array: bool) -> Result<DataType, CodecError> {
     use DataType as D;
-    if scaled && matches!(dtype, "bool" | "string" | "date") {
-        return Err(CodecError::new(format!("a {dtype} tag cannot be scaled")));
+    if scaled && !dtype.is_number() {
+        return Err(CodecError::new(format!("a {} tag cannot be scaled", dtype.as_str())));
     }
-    let (scalar, vector) = match (dtype, scaled) {
-        (_, true) => (D::Double, D::DoubleArray),
-        ("bool", _) => (D::Boolean, D::BooleanArray),
-        ("int16", _) => (D::Int16, D::Int16Array),
-        ("uint16", _) => (D::UInt16, D::UInt16Array),
-        ("int32", _) => (D::Int32, D::Int32Array),
-        ("uint32", _) => (D::UInt32, D::UInt32Array),
-        ("int64", _) => (D::Int64, D::Int64Array),
-        ("uint64", _) => (D::UInt64, D::UInt64Array),
-        ("float32", _) => (D::Float, D::FloatArray),
-        ("float64", _) => (D::Double, D::DoubleArray),
-        ("string", _) => (D::String, D::StringArray),
-        // D-470: a BCD tag's value is the decoded number, so it is the unsigned integer of its width; a date is a
-        // DateTime (milliseconds since 1970-01-01 UTC)
-        ("int8", _) => (D::Int8, D::Int8Array),
-        ("uint8", _) => (D::UInt8, D::UInt8Array),
-        ("bcd16", _) => (D::UInt16, D::UInt16Array),
-        ("bcd32", _) => (D::UInt32, D::UInt32Array),
-        ("date", _) => (D::DateTime, D::DateTimeArray),
-        _ => return Err(CodecError::new(format!("unknown dtype {dtype:?}"))),
+    let (scalar, vector) = match dtype {
+        _ if scaled => (D::Double, D::DoubleArray),
+        DType::Bool => (D::Boolean, D::BooleanArray),
+        DType::Int8 => (D::Int8, D::Int8Array),
+        DType::Int16 => (D::Int16, D::Int16Array),
+        DType::Int32 => (D::Int32, D::Int32Array),
+        DType::Int64 => (D::Int64, D::Int64Array),
+        // D-470: a BCD tag's value is the decoded number, so it is the unsigned integer of its width
+        DType::Uint8 => (D::UInt8, D::UInt8Array),
+        DType::Uint16 | DType::Bcd16 => (D::UInt16, D::UInt16Array),
+        DType::Uint32 | DType::Bcd32 => (D::UInt32, D::UInt32Array),
+        DType::Uint64 => (D::UInt64, D::UInt64Array),
+        DType::Float32 => (D::Float, D::FloatArray),
+        DType::Float64 => (D::Double, D::DoubleArray),
+        DType::String => (D::String, D::StringArray),
+        // milliseconds since 1970-01-01 UTC
+        DType::Date => (D::DateTime, D::DateTimeArray),
     };
     Ok(if array { vector } else { scalar })
 }
@@ -383,20 +381,19 @@ mod tests {
 
     #[test]
     fn dtype_mapping() {
-        assert_eq!(datatype_for("int16", false, false).unwrap(), D::Int16);
-        assert_eq!(datatype_for("int16", true, false).unwrap(), D::Double);
-        assert_eq!(datatype_for("float32", false, true).unwrap(), D::FloatArray);
-        assert_eq!(datatype_for("bool", false, true).unwrap(), D::BooleanArray);
-        assert!(datatype_for("bool", true, false).is_err());
-        assert!(datatype_for("int9", false, false).is_err());
+        assert_eq!(datatype_for(DType::Int16, false, false).unwrap(), D::Int16);
+        assert_eq!(datatype_for(DType::Int16, true, false).unwrap(), D::Double);
+        assert_eq!(datatype_for(DType::Float32, false, true).unwrap(), D::FloatArray);
+        assert_eq!(datatype_for(DType::Bool, false, true).unwrap(), D::BooleanArray);
+        assert!(datatype_for(DType::Bool, true, false).is_err());
         // D-470
-        assert_eq!(datatype_for("int8", false, false).unwrap(), D::Int8);
-        assert_eq!(datatype_for("uint8", false, true).unwrap(), D::UInt8Array);
-        assert_eq!(datatype_for("bcd16", false, false).unwrap(), D::UInt16);
-        assert_eq!(datatype_for("bcd32", false, false).unwrap(), D::UInt32);
-        assert_eq!(datatype_for("bcd32", true, false).unwrap(), D::Double);
-        assert_eq!(datatype_for("date", false, false).unwrap(), D::DateTime);
-        assert!(datatype_for("date", true, false).is_err());
+        assert_eq!(datatype_for(DType::Int8, false, false).unwrap(), D::Int8);
+        assert_eq!(datatype_for(DType::Uint8, false, true).unwrap(), D::UInt8Array);
+        assert_eq!(datatype_for(DType::Bcd16, false, false).unwrap(), D::UInt16);
+        assert_eq!(datatype_for(DType::Bcd32, false, false).unwrap(), D::UInt32);
+        assert_eq!(datatype_for(DType::Bcd32, true, false).unwrap(), D::Double);
+        assert_eq!(datatype_for(DType::Date, false, false).unwrap(), D::DateTime);
+        assert!(datatype_for(DType::Date, true, false).is_err());
         assert_eq!(
             encode(D::DateTime, &Value::Str("2026-11-16T10:15:00.250Z".into())).unwrap(),
             MValue::LongValue(1_794_824_100_250)

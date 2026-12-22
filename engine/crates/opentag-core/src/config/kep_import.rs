@@ -39,6 +39,7 @@ use unicode_normalization::UnicodeNormalization;
 use super::dtype_support::{kep_code_dtype, KepTypeNote};
 use super::kep_arrays::array_type_name;
 use super::kep_arrays::{element_code, split_array_address};
+use super::loader::{LEGACY_FILES, NODE_FILE, PROJECT_FILE};
 use super::models::TagGroup;
 use super::models::{
     reserved_word, Channel, DType, Device, DeviceDefaults, DevicesFile, ExcludedDevice, Scale, ScaleType, Tag,
@@ -357,9 +358,6 @@ impl ImportResult {
                     .filter(|t| !t.is_empty())
                     .unwrap_or_else(|| "none".into())
             ));
-        }
-        if let Some(out) = s["outputs"]["devices_map"].as_str() {
-            lines.push(format!("  devices_map.yaml: {out}"));
         }
         lines.push(format!(
             "  problems: {}{}",
@@ -1921,7 +1919,7 @@ pub fn import_kep(project_path: &Path, defaults: &DeviceDefaults) -> Result<Impo
     for (sid, n) in &stub_ids {
         if *n > 1 {
             problems.push(format!(
-                "stub SubDeviceId {} would be used by {n} devices; fix devices_map.yaml",
+                "stub SubDeviceId {} would be used by {n} devices; give each its own publish.sub_device_id in project.json",
                 py_repr_str(sid)
             ));
         }
@@ -2122,11 +2120,11 @@ pub fn project_v2_text(project: &super::models::ProjectV2) -> String {
 }
 
 /// `opentag-engine import-kep` into an **empty** config directory: writes `project.json` (and a `node.yaml` when
-/// there is none), the base of the next import and the review reports. A directory that holds a project, or
-/// `devices.json`, `devices_map.yaml` or `overrides.yaml` of the old layout, is refused: re-importing is the merge
+/// there is none), the base of the next import and the review reports. A directory that holds a project, or a file of
+/// the old layout, is refused: re-importing is the merge
 /// (`import-kep --into <dir>`, the API; D-412).
 pub fn write_outputs_v2(result: &mut ImportResult, config_dir: &Path, reports_dir: &Path) -> io::Result<Vec<PathBuf>> {
-    for name in ["project.json", "devices.json", "devices_map.yaml", "overrides.yaml"] {
+    for name in [PROJECT_FILE].into_iter().chain(LEGACY_FILES) {
         if config_dir.join(name).exists() {
             return Err(io::Error::other(format!(
                 "{} exists: an import writes a new project into an empty directory (to import into a project use `--into <dir>`, or the API)",
@@ -2139,18 +2137,15 @@ pub fn write_outputs_v2(result: &mut ImportResult, config_dir: &Path, reports_di
     let v2 = v2_from_import(result);
     let mut written = Vec::new();
     let mut outputs = Map::new();
-    if !config_dir.join("node.yaml").exists() && !config_dir.join("poller.yaml").exists() {
-        let node = config_dir.join("node.yaml");
-        replace(
-            &node,
-            "# node.yaml (project v2): this node's settings. Written by `opentag-engine import-kep --format v2`.\n{}\n",
-        )?;
+    let node = config_dir.join(NODE_FILE);
+    if !node.exists() {
+        replace(&node, "# node.yaml: this node's settings. Written by `opentag-engine import-kep`.\n{}\n")?;
         written.push(node);
         outputs.insert("node".into(), json!("written"));
     } else {
         outputs.insert("node".into(), json!("existing file kept"));
     }
-    let project = config_dir.join("project.json");
+    let project = config_dir.join(PROJECT_FILE);
     replace(&project, project_v2_text(&v2.project))?;
     written.push(project);
     outputs.insert("project_json".into(), json!("written"));

@@ -23,7 +23,8 @@ fn load(path: &Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-/// What the engine says about `data` as `document` (the same checks `load_config` runs).
+/// What the models say about `data` as `document`. Most of what `load_config` checks, but not the outbox, redundancy and
+/// `check` settings of a node, nor what needs the project and the node together.
 fn check(document: &str, data: Value) -> Result<(), String> {
     match document {
         "devices" => from_json::<DevicesFile>(data)?.validate(),

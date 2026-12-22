@@ -376,7 +376,10 @@ async fn connect_errors_say_why() {
     let mut dev = device("A", 0, json!({"transport": "unmapped", "com_port": "COM4"}));
     dev.host = "COM4".into();
     let err = ModbusRtuDriver::new(&dev).unwrap().connect().await.unwrap_err();
-    assert!(matches!(&err, DriverError::ConnectionLost(m) if m.starts_with("SITE/A: COM4 is not mapped")), "{err:?}");
+    assert!(
+        matches!(&err, DriverError::ConnectionLost(m) if m.starts_with("SITE/A: COM4 has no transport yet")),
+        "{err:?}"
+    );
     let mut dev = device("A", 0, json!({"transport": "serial"}));
     dev.host = if cfg!(windows) { "COM250".into() } else { "/dev/opentag-no-such-tty".into() };
     let err = ModbusRtuDriver::new(&dev).unwrap().connect().await.unwrap_err();

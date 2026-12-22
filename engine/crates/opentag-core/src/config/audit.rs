@@ -1,7 +1,8 @@
 //! The audit log (G7, RFC 0002 §11): one JSON line per entry, append-only, fsynced. Configuration changes and PLC
 //! writes share the file. Shape of a line: `ts`, `who`, `role`, `via`, `action`, `target`, then optionally `revision`,
-//! `files`, `changes`, `detail`. A configuration change that is refused is not logged (nothing changed); a request to
-//! write to a device is logged whatever becomes of it.
+//! `files`, `changes`, `detail`. A configuration change that is refused is not logged (nothing changed). A write request
+//! that reaches the write pipeline is logged, accepted or refused; one that the API turns away before that (a token
+//! without the role, a malformed request) is not.
 //!
 //! **Hash chain.** Every line also carries `seq` (1, 2, 3, ...) and `prev`: the SHA-256, in hex, of the
 //! previous line's bytes (without the newline); the first line of a log has the all-zero `prev`. A line

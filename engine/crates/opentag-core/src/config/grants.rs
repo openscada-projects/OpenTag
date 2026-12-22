@@ -1,7 +1,7 @@
 //! Write grants (RFC 0002 §4, `docs/plan/writes-phase1-design.md` §3): the `write` block of a tag and the `writes`
-//! block of a device in a project, and the node's `writes` section. This is **schema and validation only**; the write
-//! path is `crate::writes`. It is in every build, so a project that carries grants loads the same without the `writes`
-//! feature (the load then adds one warning per grant, see [`grant_warnings`]). A grant is only ever written into
+//! block of a device in a project, and the node's `writes` section. This is **schema and validation only**, and in every
+//! build, so a project that carries grants loads the same without the `writes` feature, which the write path
+//! (`crate::writes`) needs (the load then adds one warning per grant, see [`grant_warnings`]). A grant is only ever written into
 //! `project.json` by a person on the node: an import never makes one, and the API refuses a change that adds, changes
 //! or drops one, except by deleting the tag or the device that has it (§14.2).
 //!

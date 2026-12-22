@@ -51,7 +51,11 @@ use opentag_core::store::TagStore;
 use opentag_core::worker::{ChannelWorker, WorkerOptions};
 
 #[derive(Parser)]
-#[command(name = "opentag-engine", version, about = "opentag Rust engine: read-only PLC poller -> MQTT")]
+#[command(
+    name = "opentag-engine",
+    version,
+    about = "opentag: reads PLCs and serves their values to SCADA, MQTT, databases and the web"
+)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -311,7 +315,7 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// The engine as a native Windows service (docs/deployment.md, "Rust engine on Windows").
+    /// The engine as a native Windows service (docs/deployment.md, "Windows: a native service").
     #[cfg(windows)]
     Service {
         #[command(subcommand)]
@@ -701,11 +705,8 @@ fn cmd_import_kep_into(
         w.import_dry_run_with(&raw, filename.as_deref(), prefer)
     } else {
         // the node's audit log, when its config names one (relative to the working directory, as for `run`)
-        let audit_path = ["node.yaml", "poller.yaml"]
-            .iter()
-            .map(|n| dir.join(n))
-            .find(|p| p.exists())
-            .and_then(|p| opentag_core::config::loader::load_node(&p).ok())
+        let audit_path = opentag_core::config::loader::load_node(&dir.join("node.yaml"))
+            .ok()
             .map(|n| n.api.audit_log)
             .filter(|p| !p.is_empty())
             .map(PathBuf::from);

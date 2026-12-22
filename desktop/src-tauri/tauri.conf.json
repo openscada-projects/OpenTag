@@ -28,7 +28,7 @@
     "targets": "all",
     "category": "Utility",
     "shortDescription": "opentag desktop: manage and open opentag engines",
-    "longDescription": "Connection profiles for local and remote opentag engines (read-only PLC connectivity servers), with the engine's web UI in a native window. Tokens are kept in the OS keychain.",
+    "longDescription": "Connection profiles for local and remote opentag engines (PLC connectivity servers), with the engine's web UI in a native window. Tokens are kept in the OS keychain.",
     "copyright": "opentag contributors, Apache-2.0",
     "icon": [
       "icons/32x32.png",

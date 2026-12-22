@@ -108,8 +108,9 @@ pub fn endpoint_for(device: &Device) -> Result<Endpoint, EndpointError> {
             None => "the serial port".to_string(),
         };
         return Err(EndpointError::Unmapped(format!(
-            "{}: {com} is not mapped to a transport; map it in overrides.yaml serial_ports \
-             (e.g. {com}: 192.0.2.50:4001 for a serial-over-TCP gateway, or {com}: /dev/ttyUSB0)",
+            "{}: {com} has no transport yet: set the param transport to tcp with the host and port of a serial-over-TCP \
+             gateway (e.g. 192.0.2.50 and 4001), or to serial with the port of this computer as the host (e.g. COM3 or \
+             /dev/ttyUSB0)",
             device.id
         )));
     }
@@ -138,8 +139,8 @@ pub fn endpoint_for(device: &Device) -> Result<Endpoint, EndpointError> {
     }
     if !(1..=65535).contains(&device.port) {
         return Err(EndpointError::Invalid(format!(
-            "{}: transport {kind_text} needs a port 1..65535, got {} (host {}); map the COM port in \
-             overrides.yaml serial_ports",
+            "{}: transport {kind_text} needs a port 1..65535, got {} (host {}); for a serial port of this \
+             computer set the param transport to serial",
             device.id,
             device.port,
             opentag_core::pyfmt::py_repr_str(&host)
@@ -161,10 +162,7 @@ pub fn serial_device_path(host: &str, windows: bool) -> Result<String, String> {
         return Ok(bare.to_string());
     }
     if is_com(host) || host.starts_with(r"\\.\") {
-        return Err(format!(
-            "{host} is a Windows COM port name; on this host use the device path (e.g. /dev/ttyUSB0) or map \
-             the port in overrides.yaml serial_ports"
-        ));
+        return Err(format!("{host} is a Windows COM port name; on this host use the device path (e.g. /dev/ttyUSB0)"));
     }
     Ok(host.to_string())
 }
@@ -203,17 +201,20 @@ mod tests {
     }
 
     #[test]
-    fn errors_are_pythons() {
+    fn an_error_names_the_device_and_what_to_set() {
         let e = |host: &str, port, params| endpoint_for(&dev(host, port, params)).unwrap_err();
         assert_eq!(
             e("COM4", 0, json!({"transport": "unmapped", "com_port": "COM4"})),
             EndpointError::Unmapped(
-                "SITE/PLC: COM4 is not mapped to a transport; map it in overrides.yaml serial_ports (e.g. COM4: \
-                 192.0.2.50:4001 for a serial-over-TCP gateway, or COM4: /dev/ttyUSB0)"
+                "SITE/PLC: COM4 has no transport yet: set the param transport to tcp with the host and port of a \
+                 serial-over-TCP gateway (e.g. 192.0.2.50 and 4001), or to serial with the port of this computer as the \
+                 host (e.g. COM3 or /dev/ttyUSB0)"
                     .into()
             )
         );
-        assert!(e("", 0, json!({"transport": "unmapped"})).to_string().contains("the serial port is not mapped"));
+        assert!(e("", 0, json!({"transport": "unmapped"}))
+            .to_string()
+            .contains("the serial port has no transport yet"));
         assert_eq!(
             e("h", 1, json!({"transport": "udp"})).to_string(),
             "SITE/PLC: param transport='udp': must be one of tcp, serial, rfc2217, unmapped"
@@ -229,8 +230,8 @@ mod tests {
         assert_eq!(e("", 4001, json!({})).to_string(), "SITE/PLC: transport tcp needs a host");
         assert_eq!(
             e("COM112", 0, json!({})).to_string(),
-            "SITE/PLC: transport tcp needs a port 1..65535, got 0 (host 'COM112'); map the COM port in overrides.yaml \
-             serial_ports"
+            "SITE/PLC: transport tcp needs a port 1..65535, got 0 (host 'COM112'); for a serial port of this computer \
+             set the param transport to serial"
         );
         assert_eq!(e("h", 1, json!({"baudrate": 1})).to_string(), "serial param baudrate=1: must be 50..4000000");
     }

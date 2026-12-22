@@ -119,7 +119,7 @@ pub(super) fn names(of: &Json, list: &str, key: &str) -> Vec<String> {
     of[list].as_array().into_iter().flatten().filter_map(|t| t[key].as_str().map(str::to_string)).collect()
 }
 
-/// RFC 7386: objects merge, `null` removes a key, anything else replaces.
+/// RFC 7386: objects merge, `null` removes a key, anything else replaces. The keys that stay keep their order.
 pub fn merge_patch(target: &mut Json, patch: &Json) {
     let Some(patch) = patch.as_object() else {
         *target = patch.clone();
@@ -131,7 +131,7 @@ pub fn merge_patch(target: &mut Json, patch: &Json) {
     let target = target.as_object_mut().expect("made an object above");
     for (key, value) in patch {
         if value.is_null() {
-            target.remove(key);
+            target.shift_remove(key);
         } else {
             merge_patch(target.entry(key.clone()).or_insert(Json::Null), value);
         }
@@ -195,5 +195,9 @@ mod tests {
         assert_eq!(t, json!({"b": {"c": 9, "d": 3}, "e": [2, 3], "f": "x", "g": {}}));
         merge_patch(&mut t, &json!([1]));
         assert_eq!(t, json!([1]), "a patch that is not an object replaces the whole");
+        // a key that goes leaves the others in their order: the diff of a saved project shows the change and nothing else
+        let mut t = json!({"a": 1, "b": 2, "c": 3, "d": 4});
+        merge_patch(&mut t, &json!({"b": null}));
+        assert_eq!(t.to_string(), r#"{"a":1,"c":3,"d":4}"#);
     }
 }

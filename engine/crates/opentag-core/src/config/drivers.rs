@@ -373,6 +373,7 @@ mod tests {
     fn an_unknown_name_is_refused_with_the_names_there_are() {
         let e = driver_name_error("modbus");
         assert!(e.starts_with("driver: Input should be 'modbus_tcp', 'ab_logix',"), "{e}");
-        assert!(e.ends_with("'iec104' or 'enip' (got 'modbus')"), "{e}");
+        let last = DRIVERS.last().unwrap().name;
+        assert!(e.ends_with(&format!(" or '{last}' (got 'modbus')")), "{e}");
     }
 }

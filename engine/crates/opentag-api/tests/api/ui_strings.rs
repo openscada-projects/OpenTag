@@ -1,6 +1,6 @@
 //! Discipline of the web UI bundle (`engine/ui/`): every visible string comes from `i18n/en.json`, every key the code uses
-//! is in the table and none is left over, and the words of a PLC write stay in one place, the `writes.` keys, which the
-//! UI shows only when the node says that writes are built in and on (ADR-0008 as amended by D-115 and D-420, RFC 0002).
+//! is in the table and none is left over, and the words of a PLC write stay in one place, the `writes.` keys. The UI
+//! offers a write only when the node says that writes are built in and on, and says why not otherwise (ADR-0008 as amended by D-115 and D-420, RFC 0002).
 
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,6 +9,16 @@ use std::path::PathBuf;
 fn ui_file(name: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ui").join(name);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// Every script of the UI's own, so that a new page is looked at from its first day.
+fn scripts() -> String {
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ui");
+    let names = std::fs::read_dir(folder).expect("engine/ui").map(|e| e.unwrap().file_name().into_string().unwrap());
+    let mut names: Vec<String> = names.filter(|name| name.ends_with(".js")).collect();
+    names.sort();
+    assert!(names.len() > 9, "{names:?}");
+    names.iter().map(|name| ui_file(name)).collect::<Vec<_>>().join("\n")
 }
 
 fn table() -> BTreeMap<String, String> {
@@ -90,24 +100,7 @@ fn keys_in(arg: &str, keys: &mut BTreeSet<String>, prefixes: &mut BTreeSet<Strin
 }
 
 fn used() -> (BTreeSet<String>, BTreeSet<String>) {
-    // the page, app.js and the dialogs that live in their own files (each a mixin of a page component)
-    let (page, js) = (
-        ui_file("index.html"),
-        [
-            "app.js",
-            "browse.js",
-            "fieldcheck.js",
-            "publish.js",
-            "wizard.js",
-            "derived.js",
-            "alarms.js",
-            "datalogger.js",
-            "opcuaserver.js",
-            "northservers.js",
-        ]
-        .map(ui_file)
-        .join("\n"),
-    );
+    let (page, js) = (ui_file("index.html"), scripts());
     let (mut keys, mut prefixes) = (BTreeSet::new(), BTreeSet::new());
     for arg in first_arguments(&page, &["t", "rich"]).into_iter().chain(first_arguments(&js, &["tr", "hasText"])) {
         keys_in(&arg, &mut keys, &mut prefixes);
@@ -229,29 +222,14 @@ fn no_loop_variable_hides_the_translation_helpers() {
     }
 }
 
-/// The wording of the write feature lives under one key prefix of `en.json`, `writes.`, and is shown only when the engine
-/// says writes are on. This test skips exactly those keys and scans the rest: a write offered anywhere else, past the
+/// The wording of the write feature lives under one key prefix of `en.json`, `writes.`, and a write can be started only
+/// when the engine says writes are on. This test skips exactly those keys and scans the rest: a write offered anywhere else, past the
 /// preview and the confirmation, would have to put its words there.
 #[test]
 fn the_ui_never_offers_a_plc_write() {
     // en.json without the `writes.` strings (RFC 0002, D-190); everything else must stay free of write wording
     let rest: BTreeMap<String, String> = table().into_iter().filter(|(k, _)| !k.starts_with("writes.")).collect();
-    let all = format!(
-        "{}{}{}{}{}{}{}{}{}{}{}{:?}",
-        ui_file("index.html"),
-        ui_file("app.js"),
-        ui_file("browse.js"),
-        ui_file("fieldcheck.js"),
-        ui_file("publish.js"),
-        ui_file("wizard.js"),
-        ui_file("derived.js"),
-        ui_file("alarms.js"),
-        ui_file("datalogger.js"),
-        ui_file("opcuaserver.js"),
-        ui_file("northservers.js"),
-        rest
-    )
-    .replace("never writes a PLC value", "");
+    let all = format!("{}{}{rest:?}", ui_file("index.html"), scripts()).replace("never writes a PLC value", "");
     let lower = all.to_lowercase();
     for bad in [
         "write a value",
@@ -267,7 +245,7 @@ fn the_ui_never_offers_a_plc_write() {
     ] {
         assert!(
             !lower.contains(bad),
-            "the bundle mentions \"{bad}\": no UI write before the writes feature (RFC 0002, D-115)"
+            "the bundle mentions \"{bad}\": the words of a PLC write belong under `writes.` in en.json (D-115)"
         );
     }
 }

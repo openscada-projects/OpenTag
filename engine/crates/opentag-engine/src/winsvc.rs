@@ -46,7 +46,7 @@ use crate::svcplan::{self, Account};
 pub const SERVICE_NAME: &str = "opentag-engine";
 const DISPLAY_NAME: &str = "opentag engine";
 const DESCRIPTION: &str =
-    "opentag read-only PLC connectivity server (Rust engine): polls PLCs, publishes to MQTT. docs/deployment.md";
+    "opentag PLC connectivity server: reads PLCs and serves their values to SCADA, MQTT, databases and the web";
 
 #[derive(Subcommand)]
 pub enum ServiceCmd {
@@ -153,9 +153,7 @@ fn prepare_layout(account: &Account) -> Result<()> {
         run_tool("icacls", &call).context("set the folder permissions")?;
     }
     let config = base.join("config");
-    let has_config =
-        ["node.yaml", "project.json", "poller.yaml", "devices.json"].iter().any(|f| config.join(f).exists());
-    if !has_config {
+    if opentag_core::config::init::existing(&config).is_none() {
         std::fs::write(config.join("node.yaml"), svcplan::STARTER_NODE_YAML)?;
         std::fs::write(config.join("project.json"), svcplan::STARTER_PROJECT_JSON)?;
     }
@@ -166,11 +164,8 @@ fn install(config: &Path, account: &Account, password: Option<String>) -> Result
     if matches!(account, Account::Named(_)) && password.is_none() {
         eprintln!("note: no --password for the account; fine for a managed service account, otherwise the service cannot start");
     }
-    if !config.join("node.yaml").is_file()
-        && !config.join("poller.yaml").is_file()
-        && config != program_data().join("config")
-    {
-        eprintln!("note: {} has no node.yaml yet; the service will fail to start until it does", config.display());
+    if !opentag_core::config::is_v2(config) && config != program_data().join("config") {
+        eprintln!("note: {} has no project.json yet; the service will fail to start until it does", config.display());
     }
     if config != program_data().join("config") && account.icacls_name().is_some() {
         eprintln!(
