@@ -1,29 +1,105 @@
-//! Project synchronisation of a pair (RFC 0003 §8, phase R3): the standby **pulls** the project of the active node.
+//! What a standby copies of the active node (RFC 0003 §8): the project (phase R3) and the alarm state (phase R5), so that a
+//! takeover goes on with the same tags and what was acknowledged stays acknowledged. The standby **pulls** when the heartbeat
+//! of the active node names another revision than its own ([`Mirror`]).
 //!
-//! What is copied is the **project** and nothing a node owns: `project.json` and the files it names (`scripts/`). Never
-//! `node.yaml` (hosts, secrets, outbox paths, the pair's own settings differ by design). A bundle is checked before it is
-//! written: it is staged next to this node's own `node.yaml` and loaded by the ordinary loader, so a project that does
-//! not load here never replaces the one that runs.
+//! Of the project it copies what the **project** owns and nothing a node owns: `project.json` and the files it names
+//! (`scripts/`). Never `node.yaml` (hosts, secrets, outbox paths, the pair's own settings differ by design). A bundle is
+//! checked before it is written: it is staged next to this node's own `node.yaml` and loaded by the ordinary loader, so a
+//! project that does not load here never replaces the one that runs.
 //!
-//! Over the wire (TCP, the redundancy port): a signed request (HMAC-SHA256 under the pair's secret, a nonce), and a
-//! signed answer with the same nonce: `u32` length, JSON `{nonce, revision, files: {path: base64}}`, a newline, the hex
-//! MAC. Only the active node answers.
+//! Over the wire (TCP, the redundancy port): one request and one answer with the same nonce, each a `u32` length and a signed
+//! message ([`super::wire`]). Only the active node answers.
 
 use std::collections::BTreeMap;
+use std::future::Future;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
+use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
 use tracing::{info, warn};
 
-use crate::witness::{sign, verify};
+use opentag_core::files;
 use opentag_core::sync::lock;
 use opentag_core::text::hex;
+
+use super::machine::Role;
+use super::wire::{self, open, seal, Member};
+use super::RoleInfo;
+
+/// The state of every alarm condition, as JSON (`Record::to_state`).
+pub type AlarmRecords = Vec<serde_json::Value>;
+
+/// Check, write and load a project that came from the active node.
+pub type ApplyProject = Arc<dyn Fn(Bundle) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> + Send + Sync>;
+
+/// The alarm state of this node, and what to do with the active node's.
+#[derive(Clone)]
+pub struct AlarmHooks {
+    pub snapshot: Arc<dyn Fn() -> AlarmRecords + Send + Sync>,
+    /// Take the records of the active node as this node's own state.
+    pub apply: Arc<dyn Fn(AlarmRecords) -> Result<(), String> + Send + Sync>,
+}
+
+/// What the pair needs of the node to copy.
+#[derive(Clone)]
+pub struct SyncHooks {
+    /// The configuration directory (`project.json`, `scripts/`).
+    pub dir: PathBuf,
+    pub apply: ApplyProject,
+    /// `None`: the alarm state is not copied (alarms are not available on this node).
+    pub alarms: Option<AlarmHooks>,
+}
+
+/// This node's copy of something the active node has, known by its revision.
+pub struct Mirror {
+    /// The revision this node has.
+    pub ours: Option<String>,
+    fetching: Option<String>,
+    /// A revision that could not be taken, and when: it is not tried again at once.
+    refused: Option<(String, Instant)>,
+    retry_after: Duration,
+}
+
+impl Mirror {
+    pub fn new(retry_after: Duration) -> Mirror {
+        Mirror { ours: None, fetching: None, refused: None, retry_after }
+    }
+
+    /// Whether to fetch the revision `theirs` now. If so it counts as being fetched until [`Mirror::end`].
+    pub fn begin(&mut self, theirs: Option<&str>, now: Instant) -> bool {
+        let Some(theirs) = theirs else { return false };
+        let refused = self
+            .refused
+            .as_ref()
+            .is_some_and(|(revision, at)| revision == theirs && now.duration_since(*at) <= self.retry_after);
+        if self.fetching.is_some() || self.ours.as_deref() == Some(theirs) || refused {
+            return false;
+        }
+        self.fetching = Some(theirs.to_string());
+        true
+    }
+
+    /// The copy has ended, with the revision this node has now or the reason it has not.
+    pub fn end(&mut self, result: &Result<String, String>, now: Instant) {
+        let fetched = self.fetching.take();
+        match result {
+            Ok(revision) => self.ours = Some(revision.clone()),
+            Err(_) => self.refused = fetched.map(|revision| (revision, now)),
+        }
+    }
+}
+
+// -------------------------------------------------------------------------------------------------- the project
 
 const PROJECT: &str = "project.json";
 const SCRIPTS: &str = "scripts";
@@ -99,16 +175,9 @@ impl Bundle {
         Ok(())
     }
 
-    /// 16 hex digits over every path and byte: two nodes with the same project have the same revision.
+    /// Over every path and byte: two nodes with the same project have the same revision.
     pub fn revision(&self) -> String {
-        let mut h = Sha256::new();
-        for (p, b) in &self.files {
-            h.update((p.len() as u64).to_be_bytes());
-            h.update(p.as_bytes());
-            h.update((b.len() as u64).to_be_bytes());
-            h.update(b);
-        }
-        hex(&h.finalize()[..8])
+        revision_of(self.files.iter().flat_map(|(path, bytes)| [path.as_bytes(), bytes.as_slice()]))
     }
 
     /// Stage the bundle beside this node's own `node.yaml` and load it with the ordinary loader.
@@ -130,7 +199,7 @@ impl Bundle {
     fn write_into(&self, dir: &Path) -> Result<(), String> {
         for (rel, bytes) in &self.files {
             let path = dir.join(rel);
-            opentag_core::files::replace(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+            files::replace(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         }
         Ok(())
     }
@@ -209,7 +278,28 @@ impl RevisionCache {
     }
 }
 
+/// The first 16 hexadecimal digits over the parts, each with its length before it.
+fn revision_of<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> String {
+    let mut hash = Sha256::new();
+    for part in parts {
+        hash.update((part.len() as u64).to_be_bytes());
+        hash.update(part);
+    }
+    hex(&hash.finalize()[..8])
+}
+
+/// The revision of an alarm state, whatever the order of its records.
+pub fn alarm_revision(records: &[serde_json::Value]) -> String {
+    let mut keyed: Vec<(&str, String)> =
+        records.iter().map(|r| (r["key"].as_str().unwrap_or(""), r.to_string())).collect();
+    keyed.sort();
+    revision_of(keyed.iter().map(|(_, text)| text.as_bytes()))
+}
+
 // ----------------------------------------------------------------------------------------------------- the wire
+
+const ALARMS: &str = "alarms";
+const NOT_ACTIVE: &str = "this node is not the active one";
 
 #[derive(Serialize, Deserialize)]
 struct Request {
@@ -217,39 +307,28 @@ struct Request {
     pair: String,
     node: String,
     nonce: u64,
-    /// `project` (the default) or `alarms` (the alarm state, RFC 0003 phase R5).
+    /// The project unless it says `alarms`.
     #[serde(default)]
     what: String,
 }
 
 #[derive(Serialize, Deserialize)]
-struct AlarmAnswer {
+struct Answer<T> {
     nonce: u64,
     revision: String,
-    records: Vec<serde_json::Value>,
+    #[serde(flatten)]
+    body: T,
 }
 
-/// The alarm state of the active node, or `None` while this node is not the active one.
-pub type AlarmProvider = Arc<dyn Fn() -> Option<Vec<serde_json::Value>> + Send + Sync>;
-
-/// A revision of an alarm state: 16 hex digits over the records in the order of their keys.
-pub fn alarm_revision(records: &[serde_json::Value]) -> String {
-    let mut keyed: Vec<(&str, String)> =
-        records.iter().map(|r| (r["key"].as_str().unwrap_or(""), r.to_string())).collect();
-    keyed.sort();
-    let mut h = Sha256::new();
-    for (_, text) in keyed {
-        h.update((text.len() as u64).to_be_bytes());
-        h.update(text.as_bytes());
-    }
-    hex(&h.finalize()[..8])
+/// The files of the project by path, base64.
+#[derive(Serialize, Deserialize)]
+struct Files {
+    files: BTreeMap<String, String>,
 }
 
 #[derive(Serialize, Deserialize)]
-struct Answer {
-    nonce: u64,
-    revision: String,
-    files: BTreeMap<String, String>,
+struct Records {
+    records: AlarmRecords,
 }
 
 async fn read_frame(s: &mut TcpStream, max: usize) -> Result<Vec<u8>, String> {
@@ -270,86 +349,73 @@ async fn write_frame(s: &mut TcpStream, body: &[u8]) -> Result<(), String> {
     s.flush().await.map_err(|e| e.to_string())
 }
 
-/// What the active node serves: the project, or `None` while this node is not the active one.
-pub type Provider = Arc<dyn Fn() -> Option<Bundle> + Send + Sync>;
-
-/// Answer the standby's requests on `listener` until the task is dropped.
-pub async fn serve(
-    listener: TcpListener,
-    secret: Vec<u8>,
-    pair: String,
-    provider: Provider,
-    alarms: Option<AlarmProvider>,
-) {
+/// Answer the standby's requests on `listener` until the task is dropped; `role` says whether this node is the active one.
+pub async fn serve(listener: TcpListener, me: Member, hooks: SyncHooks, role: watch::Receiver<RoleInfo>) {
     loop {
-        let Ok((mut s, from)) = listener.accept().await else { return };
-        let (secret, pair, provider, alarms) = (secret.clone(), pair.clone(), provider.clone(), alarms.clone());
+        let Ok((stream, from)) = listener.accept().await else { return };
+        let (me, hooks, role) = (me.clone(), hooks.clone(), role.clone());
         tokio::spawn(async move {
-            let work = async {
-                let frame = read_frame(&mut s, REQUEST_MAX).await?;
-                let body = verify(&frame, &secret).ok_or("a request that is not signed with the pair's secret")?;
-                let req: Request = serde_json::from_slice(body).map_err(|e| e.to_string())?;
-                if req.v != 1 || req.pair != pair {
-                    return Err("another pair".to_string());
-                }
-                if req.what == "alarms" {
-                    let Some(records) = alarms.as_ref().and_then(|a| a()) else {
-                        return Err("this node is not the active one".to_string());
-                    };
-                    let answer = AlarmAnswer { nonce: req.nonce, revision: alarm_revision(&records), records };
-                    let out = sign(&serde_json::to_vec(&answer).map_err(|e| e.to_string())?, &secret);
-                    write_frame(&mut s, &out).await?;
-                    return Ok(());
-                }
-                let Some(bundle) = provider() else {
-                    return Err("this node is not the active one".to_string());
-                };
-                let answer = Answer {
-                    nonce: req.nonce,
-                    revision: bundle.revision(),
-                    files: bundle
-                        .files
-                        .iter()
-                        .map(|(p, b)| (p.clone(), base64::engine::general_purpose::STANDARD.encode(b)))
-                        .collect(),
-                };
-                let out = sign(&serde_json::to_vec(&answer).map_err(|e| e.to_string())?, &secret);
-                write_frame(&mut s, &out).await?;
-                info!(to = %req.node, revision = %answer.revision, files = answer.files.len(), "pair.project_served");
-                Ok::<(), String>(())
-            };
-            if let Err(e) = tokio::time::timeout(Duration::from_secs(60), work).await.unwrap_or(Err("timed out".into()))
-            {
+            let work = answer(stream, &me, &hooks, &role);
+            let done = tokio::time::timeout(Duration::from_secs(60), work).await.unwrap_or(Err("timed out".into()));
+            if let Err(e) = done {
                 warn!(from = %from, error = %e, "pair.project_request_refused");
             }
         });
     }
 }
 
-/// Fetch the project of the active node at `peer`.
-pub async fn pull(
-    peer: std::net::SocketAddr,
-    secret: &[u8],
-    pair: &str,
-    node: &str,
-) -> Result<(String, Bundle), String> {
+async fn answer(
+    mut stream: TcpStream,
+    me: &Member,
+    hooks: &SyncHooks,
+    role: &watch::Receiver<RoleInfo>,
+) -> Result<(), String> {
+    let frame = read_frame(&mut stream, REQUEST_MAX).await?;
+    let req: Request = open(&frame, &me.secret).map_err(|e| e.of("a request"))?;
+    if req.v != wire::VERSION || req.pair != me.pair {
+        return Err("another pair".to_string());
+    }
+    if role.borrow().role != Role::Active {
+        return Err(NOT_ACTIVE.to_string());
+    }
+    if req.what == ALARMS {
+        let records = (hooks.alarms.as_ref().ok_or("this node has no alarms")?.snapshot)();
+        let answer = Answer { nonce: req.nonce, revision: alarm_revision(&records), body: Records { records } };
+        return write_frame(&mut stream, &seal(&answer, &me.secret)).await;
+    }
+    let bundle = Bundle::collect(&hooks.dir)?;
+    let (revision, count) = (bundle.revision(), bundle.files.len());
+    let files = bundle.files.into_iter().map(|(path, bytes)| (path, BASE64.encode(bytes))).collect();
+    let answer = Answer { nonce: req.nonce, revision, body: Files { files } };
+    write_frame(&mut stream, &seal(&answer, &me.secret)).await?;
+    info!(to = %req.node, revision = %answer.revision, files = count, "pair.project_served");
+    Ok(())
+}
+
+/// Ask the active node at `peer` for `what`; the answer has at most `max` bytes.
+async fn ask<T: DeserializeOwned>(peer: SocketAddr, me: &Member, what: &str, max: usize) -> Result<Answer<T>, String> {
+    let mut stream = TcpStream::connect(peer).await.map_err(|e| format!("connect {peer}: {e}"))?;
+    let nonce: u64 = rand::random();
+    let req = Request { v: wire::VERSION, pair: me.pair.clone(), node: me.node.clone(), nonce, what: what.to_string() };
+    write_frame(&mut stream, &seal(&req, &me.secret)).await?;
+    // a refusal is a closed connection: the read fails
+    let wanted = if what == ALARMS { "alarm state" } else { "project" };
+    let frame = read_frame(&mut stream, max).await.map_err(|e| format!("no {wanted} from {peer}: {e}"))?;
+    let answer: Answer<T> = open(&frame, &me.secret).map_err(|e| e.of("an answer"))?;
+    if answer.nonce != nonce {
+        return Err("an answer to another request".to_string());
+    }
+    Ok(answer)
+}
+
+/// Fetch the project of the active node at `peer`, with its revision.
+pub async fn pull_project(peer: SocketAddr, me: &Member) -> Result<(String, Bundle), String> {
     let work = async {
-        let mut s = TcpStream::connect(peer).await.map_err(|e| format!("connect {peer}: {e}"))?;
-        let nonce: u64 = rand::random();
-        let req = Request { v: 1, pair: pair.into(), node: node.into(), nonce, what: String::new() };
-        write_frame(&mut s, &sign(&serde_json::to_vec(&req).map_err(|e| e.to_string())?, secret)).await?;
-        // a refusal is a closed connection: the read fails
-        let frame =
-            read_frame(&mut s, MAX_TOTAL_BYTES * 2).await.map_err(|e| format!("no project from {peer}: {e}"))?;
-        let body = verify(&frame, secret).ok_or("an answer that is not signed with the pair's secret")?;
-        let answer: Answer = serde_json::from_slice(body).map_err(|e| e.to_string())?;
-        if answer.nonce != nonce {
-            return Err("an answer to another request".to_string());
-        }
+        let answer: Answer<Files> = ask(peer, me, "", MAX_TOTAL_BYTES * 2).await?;
         let mut files = BTreeMap::new();
-        for (p, b64) in answer.files {
-            let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| format!("{p}: {e}"))?;
-            files.insert(p, bytes);
+        for (path, text) in answer.body.files {
+            let bytes = BASE64.decode(text).map_err(|e| format!("{path}: {e}"))?;
+            files.insert(path, bytes);
         }
         let bundle = Bundle { files };
         bundle.check_size()?;
@@ -361,29 +427,14 @@ pub async fn pull(
     tokio::time::timeout(Duration::from_secs(60), work).await.unwrap_or(Err("the transfer timed out".into()))
 }
 
-/// Fetch the alarm state of the active node at `peer`.
-pub async fn pull_alarms(
-    peer: std::net::SocketAddr,
-    secret: &[u8],
-    pair: &str,
-    node: &str,
-) -> Result<(String, Vec<serde_json::Value>), String> {
+/// Fetch the alarm state of the active node at `peer`, with its revision.
+pub async fn pull_alarms(peer: SocketAddr, me: &Member) -> Result<(String, AlarmRecords), String> {
     let work = async {
-        let mut s = TcpStream::connect(peer).await.map_err(|e| format!("connect {peer}: {e}"))?;
-        let nonce: u64 = rand::random();
-        let req = Request { v: 1, pair: pair.into(), node: node.into(), nonce, what: "alarms".into() };
-        write_frame(&mut s, &sign(&serde_json::to_vec(&req).map_err(|e| e.to_string())?, secret)).await?;
-        let frame =
-            read_frame(&mut s, MAX_TOTAL_BYTES).await.map_err(|e| format!("no alarm state from {peer}: {e}"))?;
-        let body = verify(&frame, secret).ok_or("an answer that is not signed with the pair's secret")?;
-        let answer: AlarmAnswer = serde_json::from_slice(body).map_err(|e| e.to_string())?;
-        if answer.nonce != nonce {
-            return Err("an answer to another request".to_string());
-        }
-        if alarm_revision(&answer.records) != answer.revision {
+        let answer: Answer<Records> = ask(peer, me, ALARMS, MAX_TOTAL_BYTES).await?;
+        if alarm_revision(&answer.body.records) != answer.revision {
             return Err("the revision of the alarm state does not match its records".to_string());
         }
-        Ok((answer.revision, answer.records))
+        Ok((answer.revision, answer.body.records))
     };
     tokio::time::timeout(Duration::from_secs(30), work).await.unwrap_or(Err("the transfer timed out".into()))
 }
@@ -503,35 +554,61 @@ mod tests {
         std::fs::write(active.join("scripts/s.js"), "export default () => 1").unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let is_active = Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let (flag, d) = (is_active.clone(), active.clone());
-        let provider: Provider =
-            Arc::new(move || flag.load(std::sync::atomic::Ordering::SeqCst).then(|| Bundle::collect(&d).unwrap()));
+        let (role, now) = watch::channel(RoleInfo { role: Role::Active, epoch: 1 });
         let records =
             vec![serde_json::json!({"key": "a:hi", "state": "acknowledged"}), serde_json::json!({"key": "b:lo"})];
-        let alarms: AlarmProvider = {
-            let (flag, records) = (is_active.clone(), records.clone());
-            Arc::new(move || flag.load(std::sync::atomic::Ordering::SeqCst).then(|| records.clone()))
+        let snapshot = records.clone();
+        let hooks = SyncHooks {
+            dir: active.clone(),
+            apply: Arc::new(|_| Box::pin(async { Err("only the standby copies".to_string()) })),
+            alarms: Some(AlarmHooks { snapshot: Arc::new(move || snapshot.clone()), apply: Arc::new(|_| Ok(())) }),
         };
-        let server = tokio::spawn(serve(listener, b"secret".to_vec(), "p".into(), provider, Some(alarms)));
-        let (rev, bundle) = pull(addr, b"secret", "p", "b").await.unwrap();
+        let member = |secret: &str, pair: &str, node: &str| Member {
+            pair: pair.into(),
+            node: node.into(),
+            secret: secret.as_bytes().to_vec(),
+        };
+        let standby = member("secret", "p", "b");
+        let server = tokio::spawn(serve(listener, member("secret", "p", "a"), hooks, now));
+        let (rev, bundle) = pull_project(addr, &standby).await.unwrap();
         assert_eq!(bundle, Bundle::collect(&active).unwrap());
         assert_eq!(rev, bundle.revision());
         // the wrong secret, the wrong pair, and a node that is not active get nothing
-        assert!(pull(addr, b"other", "p", "b").await.is_err());
-        assert!(pull(addr, b"secret", "q", "b").await.is_err());
+        assert!(pull_project(addr, &member("other", "p", "b")).await.is_err());
+        assert!(pull_project(addr, &member("secret", "q", "b")).await.is_err());
         // the alarm state: the same rules, and a revision that does not depend on the order of the records
-        let (rev, got) = pull_alarms(addr, b"secret", "p", "b").await.unwrap();
+        let (rev, got) = pull_alarms(addr, &standby).await.unwrap();
         assert_eq!(got, records);
         let mut reversed = records.clone();
         reversed.reverse();
         assert_eq!(rev, alarm_revision(&reversed));
         assert_ne!(rev, alarm_revision(&records[..1]));
-        assert!(pull_alarms(addr, b"other", "p", "b").await.is_err());
-        is_active.store(false, std::sync::atomic::Ordering::SeqCst);
-        let e = pull(addr, b"secret", "p", "b").await.unwrap_err();
+        assert!(pull_alarms(addr, &member("other", "p", "b")).await.is_err());
+        role.send(RoleInfo { role: Role::Standby, epoch: 1 }).unwrap();
+        let e = pull_project(addr, &standby).await.unwrap_err();
         assert!(e.contains("no project"), "{e}");
-        assert!(pull_alarms(addr, b"secret", "p", "b").await.unwrap_err().contains("no alarm state"));
+        assert!(pull_alarms(addr, &standby).await.unwrap_err().contains("no alarm state"));
         server.abort();
+    }
+
+    #[test]
+    fn a_revision_is_fetched_once_and_one_that_was_refused_only_after_a_while() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut mirror = Mirror::new(Duration::from_secs(30));
+        assert!(!mirror.begin(None, at(0)), "the active node names no revision");
+        assert!(mirror.begin(Some("r1"), at(0)));
+        assert!(!mirror.begin(Some("r1"), at(1)), "the copy is under way");
+        mirror.end(&Ok("r1".into()), at(2));
+        assert_eq!(mirror.ours.as_deref(), Some("r1"));
+        assert!(!mirror.begin(Some("r1"), at(3)), "this node has it");
+        // a project that does not load here
+        assert!(mirror.begin(Some("r2"), at(4)));
+        mirror.end(&Err("does not load".into()), at(5));
+        assert_eq!(mirror.ours.as_deref(), Some("r1"));
+        assert!(!mirror.begin(Some("r2"), at(35)), "not again at once");
+        assert!(mirror.begin(Some("r3"), at(35)), "another revision may load");
+        mirror.end(&Err("nor does this".into()), at(36));
+        assert!(mirror.begin(Some("r3"), at(67)));
     }
 }

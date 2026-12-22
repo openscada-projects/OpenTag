@@ -20,7 +20,6 @@ mod check;
 mod fieldcheck;
 mod healthcheck;
 mod logging;
-mod projsync;
 mod redundancy;
 mod runtime;
 #[cfg(unix)]
@@ -41,7 +40,6 @@ mod svcplan;
 mod systags;
 #[cfg(windows)]
 mod winsvc;
-mod witness;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1025,7 +1023,7 @@ fn main() {
             }
             Cmd::Healthcheck => healthcheck::run(),
             Cmd::Witness { listen, pair, secret_env, state_dir } => {
-                witness::serve(&listen, &pair, &secret_env, &state_dir).await.map(|()| 0).map_err(|e| anyhow::anyhow!(e))
+                redundancy::witness::serve(&listen, &pair, &secret_env, &state_dir).await.map(|()| 0).map_err(|e| anyhow::anyhow!(e))
             }
             Cmd::Run { config, site } => {
                 #[cfg(unix)]

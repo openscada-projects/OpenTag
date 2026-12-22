@@ -40,13 +40,19 @@ fn audit(file: &str, allowed: &[&str]) {
 
 #[test]
 fn the_redundancy_pair_keeps_time_with_the_monotonic_clock() {
-    // two labels shown on the status page: when the standby last copied the alarms and the project
-    audit(
-        "crates/opentag-engine/src/redundancy.rs",
-        &["alarm_synced_at = Some(chrono::Utc::now()", "project_synced_at = Some(chrono::Utc::now()"],
-    );
-    // the witness table's leases are `Instant`s
-    audit("crates/opentag-engine/src/witness.rs", &[]);
+    let folder = "crates/opentag-engine/src/redundancy";
+    for entry in std::fs::read_dir(root().join(folder)).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        let labels: &[&str] = match name.as_str() {
+            // shown on the status page: when the standby last copied the project and the alarms
+            "task.rs" => &["*at = Some(Utc::now()"],
+            // the time a file of the project was written, to see whether it changed
+            "copy.rs" => &["type Stamp = ", "use std::time::", "SystemTime::UNIX_EPOCH"],
+            _ => &[],
+        };
+        audit(&format!("{folder}/{name}"), labels);
+    }
+    audit(&format!("{folder}.rs"), &[]);
 }
 
 #[test]

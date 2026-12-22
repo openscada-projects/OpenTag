@@ -16,8 +16,7 @@ use opentag_core::sync::{lock, rlock};
 use opentag_core::FIRM_VERSION;
 
 use super::Poller;
-use crate::projsync::Bundle;
-use crate::redundancy::{self, AlarmHooks, Handle, Role, RoleInfo, Status, SyncHooks};
+use crate::redundancy::{self, AlarmHooks, Bundle, Handle, Role, RoleInfo, Status, SyncHooks};
 
 const STOPPING: &str = "the node is stopping";
 
