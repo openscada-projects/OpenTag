@@ -146,7 +146,7 @@ impl Mark {
             Self::None => false,
             Self::Disc => radius <= 0.8,
             Self::Ring => (0.45..=0.85).contains(&radius),
-            Self::Triangle => y <= 0.8 && y >= -0.9 && x.abs() <= (y + 0.9) * 0.55,
+            Self::Triangle => (-0.9..=0.8).contains(&y) && x.abs() <= (y + 0.9) * 0.55,
         }
     }
 }

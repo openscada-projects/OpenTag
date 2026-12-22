@@ -41,7 +41,10 @@ fn main() {
         }
     };
     tauri::Builder::default()
-        .setup(move |tauri| Ok(shell::set_up(tauri, start)))
+        .setup(move |tauri| {
+            shell::set_up(tauri, start);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![commands::state, commands::act, commands::open])
         .build(tauri::generate_context!())
         .expect("the desktop app cannot start")
