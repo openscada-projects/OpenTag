@@ -72,6 +72,7 @@ rumqttc = { version = "0.25", default-features = false, features = ["use-rustls-
 rusqlite = { version = "0.41", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 serde = { version = "1", features = ["derive"] }
+flate2 = { version = "1", default-features = false, features = ["zlib"] }   # MIT OR Apache-2.0: the web UI is sent compressed; the zlib is the one mysql_async brings
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_path_to_error = "0.1"
 serde_yaml_ng = "0.10"

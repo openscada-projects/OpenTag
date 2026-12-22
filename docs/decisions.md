@@ -7464,3 +7464,12 @@ appears (Tauri's documentation).
 - The installers have `LICENSE` and `NOTICE` in them. CI takes Tauri's prebuilt command line program in one fixed version instead
   of compiling the newest.
 - The colours of the web UI are in `engine/ui/tokens.css`, and the launcher has them from there.
+
+### D-734 The web UI is sent compressed, and only when it is another one
+
+- Every text of `/ui/` is sent with gzip to those who take it. A file is compressed when it is asked for the first time, off the
+  async threads, and kept. Opening the web UI takes about 220 kB instead of 960 kB.
+- Every file has an `ETag`, and `Cache-Control: no-cache` where it had none: the browser asks each time and gets `304` when it has the
+  file. After an update of the engine it can no longer show an old script with a new page. Monaco stays as it was, for good
+  under its versioned path.
+- `flate2` (MIT OR Apache-2.0) is named for it, with the zlib that `mysql_async` brings: nothing new is built.

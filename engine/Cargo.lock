@@ -2372,6 +2372,7 @@ dependencies = [
  "async-trait",
  "axum",
  "chrono",
+ "flate2",
  "futures-util",
  "http-body-util",
  "hyper",

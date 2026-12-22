@@ -1,23 +1,36 @@
 //! The web UI: the files of `engine/ui/` (ADR-0010), compiled into the binary, so that one executable serves it. It has no
 //! route of its own besides its files: it uses `/api/v1`. There is no inline script or style in it (Alpine.js runs as its
 //! CSP build).
+//!
+//! A browser asks for every file each time the page is opened, and gets it only when it has another one: the answer is
+//! `304 Not Modified` otherwise. Texts are sent compressed.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::Write;
+use std::sync::{LazyLock, OnceLock};
 
 use axum::extract::Path;
-use axum::http::{header, HeaderName, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 use axum::Router;
 
 use crate::answer::Problem;
 use crate::state::App;
+use crate::work::blocking;
 
 /// `/` and `/ui` go to `/ui/`.
 pub(crate) fn routes() -> Router<App> {
     Router::new()
         .route("/", get(to_index))
         .route("/ui", get(to_index))
-        .route("/ui/", get(|| async { serve("index.html") }))
-        .route("/ui/{*path}", get(|Path(path): Path<String>| async move { serve(&path) }))
+        .route("/ui/", get(|asked: HeaderMap| file("index.html".into(), asked)))
+        .route("/ui/{*path}", get(|Path(path): Path<String>, asked: HeaderMap| file(path, asked)))
+}
+
+/// The first one who asks for a file waits until it is compressed.
+async fn file(path: String, asked: HeaderMap) -> Result<Response, Problem> {
+    blocking("the file", move || serve(&path, &asked)).await
 }
 
 async fn to_index() -> Redirect {
@@ -33,8 +46,39 @@ struct File {
     disk: &'static str,
     mime: &'static str,
     bytes: &'static [u8],
-    /// `Some("gzip")`: the bytes are stored compressed and sent with `Content-Encoding: gzip`.
-    encoding: Option<&'static str>,
+    /// The bytes are stored compressed and always sent with `Content-Encoding: gzip`.
+    gzipped: bool,
+    /// What is worked out when the file is asked for the first time.
+    sent: OnceLock<Sent>,
+}
+
+struct Sent {
+    /// Tells this version of the file from any other. It is weak: the compressed file and the plain one have the same.
+    tag: HeaderValue,
+    /// None for a file that is stored compressed.
+    gzip: Option<Vec<u8>>,
+}
+
+impl File {
+    fn sent(&self) -> &Sent {
+        self.sent.get_or_init(|| {
+            let mut hash = DefaultHasher::new();
+            self.bytes.hash(&mut hash);
+            let tag = HeaderValue::try_from(format!("W/\"{:016x}\"", hash.finish())).expect("hexadecimal digits");
+            let gzip = (!self.gzipped).then(|| {
+                let mut out = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+                out.write_all(self.bytes).and_then(|()| out.finish()).expect("a Vec takes everything")
+            });
+            Sent { tag, gzip }
+        })
+    }
+}
+
+/// Whether one of the values of a header with a list has this one. `;q=0` is a refusal.
+fn lists(asked: &HeaderMap, name: HeaderName, wanted: &str) -> bool {
+    let values = asked.get_all(name).iter().filter_map(|value| value.to_str().ok()).flat_map(|value| value.split(','));
+    let mut values = values.map(|value| value.split_once(';').unwrap_or((value, "")));
+    values.any(|(value, more)| value.trim() == wanted && !matches!(more.trim(), "q=0" | "q=0.0"))
 }
 
 macro_rules! file {
@@ -44,7 +88,8 @@ macro_rules! file {
             disk: $path,
             mime: $mime,
             bytes: include_bytes!(concat!("../../../ui/", $path)),
-            encoding: None,
+            gzipped: false,
+            sent: OnceLock::new(),
         }
     };
 }
@@ -58,60 +103,64 @@ macro_rules! gz {
             disk: concat!($path, ".gz"),
             mime: $mime,
             bytes: include_bytes!(concat!("../../../ui/", $path, ".gz")),
-            encoding: Some("gzip"),
+            gzipped: true,
+            sent: OnceLock::new(),
         }
     };
 }
 
-static FILES: &[File] = &[
-    file!("index.html", "text/html; charset=utf-8"),
-    file!("app.js", "text/javascript; charset=utf-8"),
-    file!("alarms.js", "text/javascript; charset=utf-8"),
-    // the Data Logger page: log groups, table mapping, destinations and their backlog (docs/spec/data-logger.md)
-    file!("datalogger.js", "text/javascript; charset=utf-8"),
-    // the OPC UA Server page: status against the limits, the limits, security, Trusted Clients (docs/northbound/opcua-server)
-    file!("opcuaserver.js", "text/javascript; charset=utf-8"),
-    // the North servers page: the Modbus TCP server, the IEC 104 server and the DNP3 outstation (docs/northbound/), read only
-    file!("northservers.js", "text/javascript; charset=utf-8"),
-    // the browse, auto-generate, generate-many and address-help dialogs (D-241), a mixin of the project tree page
-    file!("browse.js", "text/javascript; charset=utf-8"),
-    // the field check dialog of a device (the first-contact check of `field-check`, read only), a mixin of the project tree page
-    file!("fieldcheck.js", "text/javascript; charset=utf-8"),
-    // the publishing settings of the Edit device dialog (SubDeviceId, topic, mode, interval, format), a mixin of the project tree page
-    file!("publish.js", "text/javascript; charset=utf-8"),
-    // the New Channel and New Device wizards (D-242), a mixin of the project tree page
-    file!("wizard.js", "text/javascript; charset=utf-8"),
-    // the derived-tag mixin of the tree view (docs/spec/derived-tags.md)
-    file!("derived.js", "text/javascript; charset=utf-8"),
-    // the colours; the launcher of the desktop app has them from the same file
-    file!("tokens.css", "text/css; charset=utf-8"),
-    file!("app.css", "text/css; charset=utf-8"),
-    file!("i18n/en.json", "application/json"),
-    file!("i18n/languages.json", "application/json"),
-    file!("vendor/alpine-csp-3.17.5.min.js", "text/javascript; charset=utf-8"),
-    file!("vendor/alpine-LICENSE.md", "text/markdown; charset=utf-8"),
-    // the script editor (D-200): its own document with its own CSP, in a same-origin iframe of the stream pages
-    file!("editor.html", "text/html; charset=utf-8"),
-    file!("editor.js", "text/javascript; charset=utf-8"),
-    file!("editor.css", "text/css; charset=utf-8"),
-    // the script API's typing: schema/opentag-script.d.ts is the source of truth, compiled in as it is
-    File {
-        path: "editor/opentag-script.d.ts",
-        disk: "",
-        mime: "text/plain; charset=utf-8",
-        bytes: include_bytes!("../../../../schema/opentag-script.d.ts"),
-        encoding: None,
-    },
-    gz!("vendor/monaco-0.58.0/monaco.js", "text/javascript; charset=utf-8"),
-    gz!("vendor/monaco-0.58.0/monaco.css", "text/css; charset=utf-8"),
-    gz!("vendor/monaco-0.58.0/ts.worker.js", "text/javascript; charset=utf-8"),
-    gz!("vendor/monaco-0.58.0/editor.worker.js", "text/javascript; charset=utf-8"),
-    gz!("vendor/monaco-0.58.0/codicon.ttf", "font/ttf"),
-    file!("vendor/monaco-0.58.0/README.md", "text/markdown; charset=utf-8"),
-    file!("vendor/monaco-0.58.0/monaco-LICENSE.txt", "text/plain; charset=utf-8"),
-    file!("vendor/monaco-0.58.0/monaco-ThirdPartyNotices.txt", "text/plain; charset=utf-8"),
-    file!("vendor/monaco-0.58.0/codicon-NOTICE.txt", "text/plain; charset=utf-8"),
-];
+static FILES: LazyLock<Vec<File>> = LazyLock::new(|| {
+    vec![
+        file!("index.html", "text/html; charset=utf-8"),
+        file!("app.js", "text/javascript; charset=utf-8"),
+        file!("alarms.js", "text/javascript; charset=utf-8"),
+        // the Data Logger page: log groups, table mapping, destinations and their backlog (docs/spec/data-logger.md)
+        file!("datalogger.js", "text/javascript; charset=utf-8"),
+        // the OPC UA Server page: status against the limits, the limits, security, Trusted Clients (docs/northbound/opcua-server)
+        file!("opcuaserver.js", "text/javascript; charset=utf-8"),
+        // the North servers page: the Modbus TCP server, the IEC 104 server and the DNP3 outstation (docs/northbound/), read only
+        file!("northservers.js", "text/javascript; charset=utf-8"),
+        // the browse, auto-generate, generate-many and address-help dialogs (D-241), a mixin of the project tree page
+        file!("browse.js", "text/javascript; charset=utf-8"),
+        // the field check dialog of a device (the first-contact check of `field-check`, read only), a mixin of the project tree page
+        file!("fieldcheck.js", "text/javascript; charset=utf-8"),
+        // the publishing settings of the Edit device dialog (SubDeviceId, topic, mode, interval, format), a mixin of the project tree page
+        file!("publish.js", "text/javascript; charset=utf-8"),
+        // the New Channel and New Device wizards (D-242), a mixin of the project tree page
+        file!("wizard.js", "text/javascript; charset=utf-8"),
+        // the derived-tag mixin of the tree view (docs/spec/derived-tags.md)
+        file!("derived.js", "text/javascript; charset=utf-8"),
+        // the colours; the launcher of the desktop app has them from the same file
+        file!("tokens.css", "text/css; charset=utf-8"),
+        file!("app.css", "text/css; charset=utf-8"),
+        file!("i18n/en.json", "application/json"),
+        file!("i18n/languages.json", "application/json"),
+        file!("vendor/alpine-csp-3.17.5.min.js", "text/javascript; charset=utf-8"),
+        file!("vendor/alpine-LICENSE.md", "text/markdown; charset=utf-8"),
+        // the script editor (D-200): its own document with its own CSP, in a same-origin iframe of the stream pages
+        file!("editor.html", "text/html; charset=utf-8"),
+        file!("editor.js", "text/javascript; charset=utf-8"),
+        file!("editor.css", "text/css; charset=utf-8"),
+        // the script API's typing: schema/opentag-script.d.ts is the source of truth, compiled in as it is
+        File {
+            path: "editor/opentag-script.d.ts",
+            disk: "",
+            mime: "text/plain; charset=utf-8",
+            bytes: include_bytes!("../../../../schema/opentag-script.d.ts"),
+            gzipped: false,
+            sent: OnceLock::new(),
+        },
+        gz!("vendor/monaco-0.58.0/monaco.js", "text/javascript; charset=utf-8"),
+        gz!("vendor/monaco-0.58.0/monaco.css", "text/css; charset=utf-8"),
+        gz!("vendor/monaco-0.58.0/ts.worker.js", "text/javascript; charset=utf-8"),
+        gz!("vendor/monaco-0.58.0/editor.worker.js", "text/javascript; charset=utf-8"),
+        gz!("vendor/monaco-0.58.0/codicon.ttf", "font/ttf"),
+        file!("vendor/monaco-0.58.0/README.md", "text/markdown; charset=utf-8"),
+        file!("vendor/monaco-0.58.0/monaco-LICENSE.txt", "text/plain; charset=utf-8"),
+        file!("vendor/monaco-0.58.0/monaco-ThirdPartyNotices.txt", "text/plain; charset=utf-8"),
+        file!("vendor/monaco-0.58.0/codicon-NOTICE.txt", "text/plain; charset=utf-8"),
+    ]
+});
 
 /// On every file of the bundle.
 const SECURITY_HEADERS: [(&str, &str); 4] = [
@@ -140,26 +189,35 @@ const EDITOR_SECURITY_HEADERS: [(&str, &str); 4] = [
 ];
 
 /// One file of the bundle by its path below `/ui/`.
-fn serve(wanted: &str) -> Response {
+fn serve(wanted: &str, asked: &HeaderMap) -> Response {
     let Some(file) = FILES.iter().find(|f| f.path == wanted) else {
         return Problem::new(StatusCode::NOT_FOUND, "Not Found").into_response();
     };
-    let mut resp = (StatusCode::OK, file.bytes).into_response();
+    let sent = file.sent();
+    let known = sent.tag.to_str().is_ok_and(|tag| lists(asked, header::IF_NONE_MATCH, tag));
+    let gzip = sent.gzip.as_deref().filter(|_| lists(asked, header::ACCEPT_ENCODING, "gzip"));
+    let mut resp = match gzip {
+        _ if known => StatusCode::NOT_MODIFIED.into_response(),
+        Some(gzip) => gzip.into_response(),
+        None => file.bytes.into_response(),
+    };
     let h = resp.headers_mut();
+    h.insert(header::ETAG, sent.tag.clone());
+    h.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(file.mime));
     let headers = if wanted == "editor.html" { EDITOR_SECURITY_HEADERS } else { SECURITY_HEADERS };
     for (k, v) in headers {
         h.insert(HeaderName::from_static(k), HeaderValue::from_static(v));
     }
-    if let Some(enc) = file.encoding {
-        h.insert(header::CONTENT_ENCODING, HeaderValue::from_static(enc));
+    if !known && (file.gzipped || gzip.is_some()) {
+        h.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
     }
-    if wanted == "index.html" || wanted == "editor.html" {
-        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-    } else if wanted.starts_with("vendor/monaco-") {
-        // the version is in the path: a new version is a new URL
-        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"));
-    }
+    let keep = if wanted.starts_with("vendor/monaco-") {
+        "public, max-age=31536000, immutable" // the version is in the path: a new version is a new URL
+    } else {
+        "no-cache" // it may be kept, and is asked for again each time
+    };
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static(keep));
     resp
 }
 
@@ -195,13 +253,13 @@ mod tests {
     #[test]
     fn the_main_pages_keep_the_strict_policy_and_the_editor_document_has_its_own() {
         for path in ["index.html", "app.js", "editor.js", "vendor/monaco-0.58.0/monaco.js"] {
-            let r = serve(path);
+            let r = serve(path, &HeaderMap::new());
             let csp = header_of(&r, "content-security-policy");
             assert!(csp.contains("style-src 'self';") && !csp.contains("unsafe-inline"), "{path}: {csp}");
             assert!(csp.contains("frame-ancestors 'none'"), "{path}: {csp}");
             assert_eq!(header_of(&r, "x-frame-options"), "DENY", "{path}");
         }
-        let r = serve("editor.html");
+        let r = serve("editor.html", &HeaderMap::new());
         let csp = header_of(&r, "content-security-policy");
         assert!(csp.contains("style-src 'self' 'unsafe-inline'"), "{csp}");
         assert!(csp.contains("script-src 'self';") && !csp.contains("unsafe-eval"), "{csp}");
@@ -238,7 +296,7 @@ mod tests {
             ("vendor/monaco-0.58.0/monaco.css", "css"),
             ("vendor/monaco-0.58.0/codicon.ttf", "font/ttf"),
         ] {
-            let r = serve(path);
+            let r = serve(path, &HeaderMap::new());
             assert_eq!(r.status(), StatusCode::OK, "{path}");
             assert_eq!(header_of(&r, "content-encoding"), "gzip", "{path}");
             assert!(header_of(&r, "content-type").contains(mime), "{path}");
@@ -246,8 +304,48 @@ mod tests {
             let bytes = serve_bytes(path);
             assert_eq!(&bytes[..2], &[0x1f, 0x8b], "{path} is not gzip data");
         }
-        // an uncompressed file carries no encoding
-        assert_eq!(header_of(&serve("app.js"), "content-encoding"), "");
+    }
+
+    fn asked(name: HeaderName, value: &str) -> HeaderMap {
+        HeaderMap::from_iter([(name, value.parse().unwrap())])
+    }
+
+    #[test]
+    fn a_text_is_compressed_for_those_who_take_it() {
+        use std::io::Read;
+        for (accepted, packed) in
+            [("gzip, deflate, br", true), ("br;q=1.0, gzip;q=0.8", true), ("gzip;q=0", false), ("br", false)]
+        {
+            let r = serve("app.js", &asked(header::ACCEPT_ENCODING, accepted));
+            assert_eq!(header_of(&r, "content-encoding"), if packed { "gzip" } else { "" }, "{accepted}");
+            assert_eq!(header_of(&r, "vary"), "accept-encoding");
+        }
+        let file = FILES.iter().find(|f| f.path == "app.js").unwrap();
+        let mut plain = Vec::new();
+        flate2::read::GzDecoder::new(file.sent().gzip.as_deref().unwrap()).read_to_end(&mut plain).unwrap();
+        assert!(plain == file.bytes);
+        // the page and what it loads at once, with some room to grow; it was 960 kB
+        let first = FILES.iter().filter(|f| !f.path.starts_with("vendor/monaco-") && !f.path.starts_with("editor"));
+        let size: usize = first.map(|f| f.sent().gzip.as_ref().unwrap().len()).sum();
+        assert!(size < 260_000, "{size} bytes to open the web UI");
+    }
+
+    #[test]
+    fn a_file_that_the_browser_has_is_not_sent_again() {
+        for path in ["index.html", "app.js", "i18n/en.json", "editor.html", "vendor/monaco-0.58.0/monaco.js"] {
+            let tag = header_of(&serve(path, &HeaderMap::new()), "etag");
+            for list in [tag.clone(), format!("W/\"other\", {tag}")] {
+                let r = serve(path, &asked(header::IF_NONE_MATCH, &list));
+                assert_eq!(r.status(), StatusCode::NOT_MODIFIED, "{path}");
+                assert_eq!((header_of(&r, "etag"), header_of(&r, "content-encoding")), (tag.clone(), String::new()));
+                assert!(
+                    !header_of(&r, "content-security-policy").is_empty() && !header_of(&r, "cache-control").is_empty()
+                );
+            }
+            assert_eq!(serve(path, &asked(header::IF_NONE_MATCH, "W/\"other\"")).status(), StatusCode::OK, "{path}");
+        }
+        let tags: std::collections::HashSet<_> = FILES.iter().map(|f| f.sent().tag.clone()).collect();
+        assert_eq!(tags.len(), FILES.len(), "two files with the same tag");
     }
 
     #[test]
