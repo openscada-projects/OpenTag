@@ -183,7 +183,6 @@ says so (Tools, Writes…: "this build of the engine has no write support") and 
 
 ![Streams tab](assets/guide/17-streams.png)
 
-
 **Streams** in the top bar lists the output streams of the project (RFC 0006) and opens one form per stream: general (id,
 name, enabled), select (tag patterns, exceptions, quality, system tags), trigger (on change, interval, quality change,
 device event, batch), shape (**Fields**, **Template**, **jq** or **JavaScript**),
@@ -195,9 +194,13 @@ of kind `any_of`, a preset shape or a script kept in a file is shown but not edi
 names, a fixed text), its type, a unit conversion and the decimals; the arrows change the order. *One row for* chooses between a
 message for each tag reading and one of all tags together, where each line names its tag and **Add a field for each selected
 tag** fills the table from the patterns under Select. For a database the fields are the columns: choose *a table name* and OpenTag
-writes the INSERT, or *your own SQL statement*.
+writes the INSERT, or *your own SQL statement*. [Step by step](configuration/streams.md#step-by-step-readings-into-a-database-table).
+
+![The Fields tab of the stream editor](assets/guide/34-stream-fields.png)
 
 Below the form a **live preview** asks the engine what the stream would do with the current form (a second after you stop typing): how many tags match and which, the frame (and whether it was made from the live values, made up or supplied), the messages the shape produces (topic, content type, size, payload), for a database the SQL statement and the rows it would be given, under the names of their columns, warnings, and errors by stage. You can paste a frame of your own (a JSON object with a `samples` array) to shape instead of the live values. An error in the script with a line and column is also underlined in the editor. A jq program that does not compile is reported with its line and column, and a parameter of an SQL statement that the message does not have is an error too. The preview does not ask the database whether the table and its columns exist.
+
+![The row of a database stream in the preview](assets/guide/35-stream-row.png)
 
 The **Running** column shows what each stream is doing (running, waiting for data, **paused**, disabled, or an error with the engine's reason) and its numbers since the last reload: frames, messages made, messages **queued for the broker**, skipped, filtered and errors, and, when there is something to say, how many were dropped (rate limit, full queue or paused) and how many are dead letters. A line above the table says when no stream runs on the node. The page refreshes every few seconds while it is open.
 

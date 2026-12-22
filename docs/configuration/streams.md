@@ -18,6 +18,52 @@ that asks for what this build cannot do is listed with its reason and the others
 3. **Shape**: a list of fields, a template, a jq program or a script writes the message (and the sink's target, a topic, path or file name, is a template of its own). A message the shape cannot render is dropped and counted as a shape error.
 4. **Deliver**: the message goes into the outbox of the stream's connection and the connection's sender takes it from there: the MQTT link, the HTTP client, the file writer, the database client, the Kafka producer or the NATS publisher. While the broker or the web service is away the messages wait on disk (`<streams.outbox_dir>/<connection>.sqlite`, agent `streams-<connection>`) and are sent in order when it is back, at least once (MQTT QoS 1, HTTP, file, Kafka and NATS always; NATS drops the repeats the server can see) or at most once (MQTT QoS 0). A message leaves the outbox only after the broker or the service has **acknowledged** it.
 
+## Step by step: readings into a database table
+
+Every value of a few tags as a row of a PostgreSQL table, made in the web UI. MySQL, MariaDB and SQL Server work the same way with the
+[table for that database](#a-database-table).
+
+1. **Make the table and a user for OpenTag** in the database. The field names of step 5 are the columns; `uid` has a unique index and is
+   filled by OpenTag, so that a row sent twice after an outage is stored once.
+
+    ```sql
+    CREATE TABLE readings (uid text PRIMARY KEY, ts timestamptz, tag text, value double precision, quality text);
+    CREATE ROLE opentag LOGIN PASSWORD 'choose-one';
+    GRANT INSERT, SELECT (uid) ON readings TO opentag;
+    ```
+
+2. **Name the database in `node.yaml`**, with the names of two environment variables that hold the user and the password (never the values):
+
+    ```yaml
+    connections:
+      reports: {type: postgres, host: 192.0.2.20, database: plant, user_env: PG_USER, password_env: PG_PASSWORD}
+    ```
+
+    The connection uses TLS and checks the server's certificate; give `ca_file` for a certificate authority of your own, or `tls: false` for a
+    database on the same machine or a closed network. Set the variables where the node gets its environment and restart it: a reload reads `node.yaml` again, but a running program does not
+    see new environment variables.
+
+3. **Streams > New stream.** Give it an id (`plant-to-db`) and, under Select, the tags to send: `Plant A/**` is everything in the channel `Plant A`.
+4. **Trigger.** *A value changes* writes a row when a tag changes; *Every interval* writes one of every tag each time.
+5. **Shape.** The **Fields** tab is open and has `ts`, `tag`, `value` and `quality`. Change the names, choose what goes in and the type, convert a
+   unit, set the decimals, add a fixed text such as the site.
+
+    ![The Fields tab of a stream that writes a row of all tags](../assets/guide/34-stream-fields.png)
+
+6. **Sink.** Choose *Database*, the connection `reports`, *a table name*, the table `readings` and the key column `uid`.
+7. **Preview.** The statement and the row the database would get, made from the values the tags have now. An error here is one that would
+   have cost every message.
+
+    ![The statement and the row in the preview](../assets/guide/35-stream-row.png)
+
+8. **Save, then Reload now.** The list shows the stream running and how many messages it made. If the table or a right is missing, the
+   messages wait and the reason is shown; they are written when it is there.
+
+**One row with all tags side by side** instead: set *One row for* to *all tags together*, choose the trigger *Every interval* and press **Add a field for each
+selected tag** (the pictures show this form). The table then has a column for each tag.
+
+For a CSV file instead of a database, choose *File* as the sink and `CSV` as the content: the names of the fields are the first line.
+
 ## Configuration
 
 `project.json`:
@@ -82,7 +128,9 @@ absolute path, an empty part, `.` or `..` makes the message a shape error, so a 
 directory. Lines are synced to disk before they leave the outbox; after a crash the last batch may be written twice.
 One writer per node writes a file; do not point two connections at the same directory.
 
-**A database table.** With a [`fields` shape](#shapes) a stream names a `table` and OpenTag writes the INSERT for the database of
+#### A database table
+
+With a [`fields` shape](#shapes) a stream names a `table` and OpenTag writes the INSERT for the database of
 its connection: the fields are the columns, each with its type. The table must exist; OpenTag creates nothing.
 
 ```json
@@ -112,6 +160,9 @@ CREATE TABLE readings (uid NVARCHAR(190) PRIMARY KEY, ts DATETIME2(3), tag NVARC
 - **Names** are written in quotes, exactly as you spell them: letters, digits and `_`, at most 63. `plant.readings` is the table
   `readings` of the schema `plant` (of the database `plant` in MySQL). PostgreSQL makes the names of an unquoted `CREATE TABLE`
   lower case, so spell them in lower case here.
+- **Rights of the database user.** Without a key column, `INSERT` on the table. With one the database also looks for the row that is there: PostgreSQL needs
+  `SELECT` on the key column (`GRANT INSERT, SELECT (uid)`), SQL Server `SELECT` on the table, MySQL and MariaDB `SELECT` and `UPDATE` on the table (the
+  `ON DUPLICATE KEY UPDATE` changes nothing, but the right is asked for). Without them every row is refused and waits, with the reason in the status.
 - **Types.** Each field of a table has a type: `number` fits every number column, `integer` whole numbers, `boolean`, `text`, and `time`.
   Times are UTC. Use `timestamptz` in PostgreSQL (a `timestamp` without a zone gets the time of the connection's time zone) and
   `DATETIME(3)` in MySQL (a `TIMESTAMP` reads the UTC time as one of the server's zone).
@@ -120,7 +171,9 @@ CREATE TABLE readings (uid NVARCHAR(190) PRIMARY KEY, ts DATETIME2(3), tag NVARC
 - `streams_pg_e2e`, `streams_mysql_e2e` and `streams_mssql_e2e` write every type into a named table and send a row twice. They were
   run against PostgreSQL 16, MariaDB 10.11 and SQL Server 2025; MySQL 8 was not tried.
 
-**A statement of your own (PostgreSQL).** Any shape that makes a JSON object works, and `params` says which field of it becomes each `$n`; a dotted name
+#### A statement of your own
+
+**PostgreSQL.** Any shape that makes a JSON object works, and `params` says which field of it becomes each `$n`; a dotted name
 (`sample.value`) reaches into an object, a JSON `null` is SQL `NULL`, an object or array arrives as its JSON text, and `_key`,
 `_uid`, `_stream` and `_at` are the message's own stable key, that key with its time, stream id and time. Every parameter is sent as **text**, so the
 statement casts it. The user and the password come from environment variables named by the connection, TLS with
@@ -175,8 +228,8 @@ certificate checks is on unless `tls: false`, and a statement is one statement (
   `ca_file`; SQL Server's own self-signed certificate needs `trust_server_certificate: true` (encrypted, server not verified: a
   test server, not a plant) or the certificate's authority in `ca_file`. `tls: false` encrypts the login only (a server on the same
   machine or a closed network). `streams_mssql_e2e` is the acceptance test (outage, killed node, refused row).
-- The statement and the table are yours: the sink creates nothing. Give the database user `INSERT` (and `UPDATE` for an upsert) on
-  the table and nothing else.
+- The statement and the table are yours: the sink creates nothing. Give the database user `INSERT` (and `UPDATE` for an upsert,
+  and `SELECT` for a statement that looks for its key, [as above](#a-database-table)) on the table and nothing else.
 - The acceptance test (`streams_pg_e2e`) stops the database, crashes the server and kills the node while a stream writes a
   counter, and finds every value once, in order, with the refused value as a dead letter.
 

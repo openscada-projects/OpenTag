@@ -7117,6 +7117,15 @@ in them showed only when the stream ran: a misspelt parameter passed every check
 dead letter. `_uid` instead of `_key`: the key counts the rows of the outbox file, and counts from 1 again when an operator deletes that
 file, so new rows would silently be taken for old ones. The statement is made at start and not stored, so the project does not
 depend on which database the connection is. RFC 0006 §6 had foreseen `table` and `columns`. **Not done:** creating the table or
-asking the database whether it fits (the sink has the rights of an INSERT and nothing connects before a stream runs), updating a row in
+asking the database whether it fits (nothing connects before a stream runs, and the user it has may only insert), updating a row in
 place, several rows in one INSERT, reading the types of the columns from the database. SQL Server's `WHERE NOT EXISTS` relies on one sender per
 connection, which is how the engine runs it. MySQL 8 was not tried (MariaDB 10.11, PostgreSQL 16 and SQL Server 2025 were).
+
+### D-685 A saved output stream is a pending change
+
+**Decision.** `pending_reload` (`GET /api/v1/project/pending`, D-163: the files compared with the running node) is also true when the
+project's `streams` differ from the ones that run, so the web UI shows *Reload now* after a stream is made, edited or deleted.
+
+**Why.** Only the channels and `node.yaml` were compared: after saving a stream the page said it runs after a reload and offered none; the
+only button was on the Config tab. Found by following the step by step of the streams page. **Not done:** the alarms, log groups and
+derived tags of the project are not compared either, nor is the text of a script file (D-703), which changes the revision but not this flag.

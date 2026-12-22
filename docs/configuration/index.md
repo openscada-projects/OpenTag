@@ -175,6 +175,7 @@ follows in the same change, or the change is refused (409) with the list of what
 | Refers to a tag by name | Rename or move of the group | Delete of the group |
 |---|---|---|
 | alarm `tag`, derived tag input, column of a wide log group | rewritten | refused |
+| tag of a field in a stream's `fields` shape (a row of all tags) | rewritten | refused |
 | stream or log group `select` entry that names the tag or the group (`Channel/Device/Pump.Speed`, `group:Channel/Device/Pump`) | rewritten | refused |
 | `select` entry that reaches the tags through a wildcard | not rewritten. Refused when the stream or log group would lose tags of the group, or pick up ones it excluded; allowed with a warning when it would pick up more | not refused: the wildcard just matches fewer tags |
 | a [write grant](#write-grants) on a tag of the group | refused: the API never adds, changes or drops a grant | the grant goes with its tag, as when a tag or device is deleted (the answer counts them) |
@@ -263,7 +264,7 @@ A grant is refused at load on a disabled tag, on a driver without write support 
 
 ## Output streams
 
-A project can list **output streams** (RFC 0006): each one selects tags, says when to send, shapes the data with a template and sends it to an MQTT broker named in `node.yaml` (`connections`), keeping the messages while the broker is away. Configuration, delivery, dead letters, controls, metrics and the template language are on the [Output streams](streams.md) page.
+A project can list **output streams** (RFC 0006): each one selects tags, says when to send, shapes the data (a table of fields, a template, jq or JavaScript) and sends it to a connection named in `node.yaml` (`connections`): an MQTT broker, a web service, a file, a database, Kafka or NATS, keeping the messages while it is away. To write readings into a database table without SQL, follow the [step by step](streams.md#step-by-step-readings-into-a-database-table). Configuration, delivery, dead letters, controls, metrics and the template language are on the [Output streams](streams.md) page.
 
 ### Deleting through the API
 

@@ -13,7 +13,7 @@ is green. The item-by-item status is in [ROADMAP.md](../ROADMAP.md); its last se
 
 ## Built on `main`
 - **Drivers (16):** Modbus TCP and RTU, Allen-Bradley Logix, PCCC and DF1, Siemens S7, Mitsubishi MC, Omron FINS, OPC UA client (polled and subscriptions), DNP3, BACnet/IP, SNMP, IEC 60870-5-104, Beckhoff ADS, EtherNet/IP generic, and the simulator. All simulator-tested; peer-tested where an independent implementation exists.
-- **North side:** MQTT with store-and-forward, Sparkplug B, IoT Gateway JSON, output streams (MQTT, HTTP, file, SQL, Kafka, NATS; templates, jq, JavaScript), OPC UA server (hardened, 100k tags, read-only Alarms & Conditions), Modbus TCP server, IEC 104 server, DNP3 outstation.
+- **North side:** MQTT with store-and-forward, Sparkplug B, IoT Gateway JSON, output streams (MQTT, HTTP, file, SQL, Kafka, NATS; fields, templates, jq, JavaScript), OPC UA server (hardened, 100k tags, read-only Alarms & Conditions), Modbus TCP server, IEC 104 server, DNP3 outstation.
 - **Core features:** derived tags (with window aggregates and a persisted totalizer), alarms, data logger (CSV, SQLite, PostgreSQL, ODBC), redundancy (beta), PLC writes (four drivers), system tags, KEPServerEX import (CLI and UI, three-way merge, log groups).
 - **Packaging:** Linux archive, deb and rpm (amd64), Windows service and MSI, desktop apps (MSI, deb, AppImage), container image, docs site.
 
@@ -26,7 +26,7 @@ is green. The item-by-item status is in [ROADMAP.md](../ROADMAP.md); its last se
 2. Device map and overrides editable in the web UI.
 3. KEPServerEX import of Advanced Tags, alarms and IoT Gateway agents.
 4. Totalizer reset in the API and UI; a browser test of the derived-tag fields: #439.
-5. Output streams: copy a built-in preset into a stream; inbound sources; JS `persist` and script files.
+5. Output streams: connections in the web UI; creating the table; copy a built-in preset into a stream; inbound sources.
 6. arm64 deb/rpm; mutual TLS on the redundancy peer link; MySQL sink TLS.
 7. Dynamic tags in the OPC UA server, off by default (#118, D-593).
 8. OPC DA client and bridge on Windows (the bridge waits on the owner, below).
