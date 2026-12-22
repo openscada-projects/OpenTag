@@ -15,6 +15,7 @@ use chrono::{DateTime, Utc};
 use tokio::sync::Notify;
 
 use opentag_core::store::TagStore;
+use opentag_core::sync::lock;
 use opentag_core::system_tags::{
     channel_tags, device_tags, folder_of, node_tags, north_tags, stream_tags, ChannelState, DeviceState, NodeState,
     NorthState, State, StreamState, SystemTagWriter, Tags,
@@ -24,16 +25,12 @@ use opentag_core::value::{now_utc, Clock};
 /// Event updates that arrive together are computed once.
 const COALESCE: Duration = Duration::from_millis(50);
 
-fn lock<T>(m: &StdMutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// What the task needs of the running engine. The static parts (names, settings, tag counts) are
 /// read once per config load; the dynamic parts are refreshed in place.
 pub trait Source: Send + Sync {
     /// The state with everything the config fixes: names, effective device settings, tag counts.
     fn static_state(&self) -> State;
-    /// Fill the dynamic fields of one device: status, counters, scanned tags.
+    /// Fill the dynamic fields of one device: status, counters, scanned tags. `channel` comes without its devices.
     fn refresh_device(&self, channel: &ChannelState, dev: &mut DeviceState);
     /// Fill the dynamic fields of one channel (requests in flight).
     fn refresh_channel(&self, ch: &mut ChannelState);
@@ -60,20 +57,11 @@ pub struct SystemTags {
 
 impl SystemTags {
     pub fn new(store: Arc<TagStore>, source: Weak<dyn Source>, clock: Option<Clock>) -> Arc<Self> {
-        let state = State {
-            now: String::new(),
-            node: serde_json::from_value(serde_json::json!({
-                "product_version": "", "engine": "rust", "instance": "", "project_name": "",
-                "project_revision": "", "start_time": "1970-01-01T00:00:00.000Z", "timezone": "UTC"
-            }))
-            .expect("placeholder node state"),
-            north: Vec::new(),
-            streams: Vec::new(),
-            channels: Vec::new(),
-        };
+        // empty until the first `rebuild`
+        let inner = Inner { state: State::default(), devices: HashMap::new(), writer: SystemTagWriter::new(store) };
         Arc::new(Self {
             source,
-            inner: StdMutex::new(Inner { state, devices: HashMap::new(), writer: SystemTagWriter::new(store) }),
+            inner: StdMutex::new(inner),
             dirty: StdMutex::new(HashSet::new()),
             wake: Notify::new(),
             clock: clock.unwrap_or_else(|| Arc::new(now_utc)),
@@ -105,8 +93,8 @@ impl SystemTags {
         source.refresh_node(&mut state.node, &mut state.north);
         source.refresh_streams(&mut state.streams);
         let mut tags = Tags::new();
-        for ci in 0..state.channels.len() {
-            Self::refresh_channel_devices(&*source, state, ci);
+        for channel in &mut state.channels {
+            Self::refresh_channel_devices(&*source, channel);
         }
         if let Err(e) = Self::all_tags(state, now, &mut tags) {
             tracing::warn!(error = %e, "system_tags_failed");
@@ -117,14 +105,13 @@ impl SystemTags {
         writer.retain(|f| folders.contains(f));
     }
 
-    fn refresh_channel_devices(source: &dyn Source, state: &mut State, ci: usize) {
-        let mut ch = std::mem::replace(&mut state.channels[ci], placeholder_channel());
-        source.refresh_channel(&mut ch);
-        let snapshot = ch.clone();
-        for dev in ch.devices.iter_mut() {
-            source.refresh_device(&snapshot, dev);
+    fn refresh_channel_devices(source: &dyn Source, channel: &mut ChannelState) {
+        source.refresh_channel(channel);
+        let mut devices = std::mem::take(&mut channel.devices);
+        for dev in &mut devices {
+            source.refresh_device(channel, dev);
         }
-        state.channels[ci] = ch;
+        channel.devices = devices;
     }
 
     fn all_tags(state: &State, now: DateTime<Utc>, out: &mut Tags) -> Result<(), String> {
@@ -151,8 +138,8 @@ impl SystemTags {
         let mut inner = lock(&self.inner);
         let Inner { state, writer, .. } = &mut *inner;
         state.now = opentag_core::value::iso_utc(now);
-        for ci in 0..state.channels.len() {
-            Self::refresh_channel_devices(&*source, state, ci);
+        for channel in &mut state.channels {
+            Self::refresh_channel_devices(&*source, channel);
         }
         source.refresh_node(&mut state.node, &mut state.north);
         source.refresh_streams(&mut state.streams);
@@ -196,7 +183,7 @@ impl SystemTags {
         channels.dedup();
         let mut tags = Tags::new();
         for &ci in &channels {
-            Self::refresh_channel_devices(&*source, state, ci);
+            Self::refresh_channel_devices(&*source, &mut state.channels[ci]);
             let ch = &state.channels[ci];
             channel_tags(ch, &mut tags);
             for id in &ids {
@@ -280,10 +267,6 @@ impl SystemTags {
         let ms = u64::from((self.clock)().timestamp_subsec_millis());
         Duration::from_millis(1000 - ms)
     }
-}
-
-fn placeholder_channel() -> ChannelState {
-    serde_json::from_value(serde_json::json!({"name": ""})).expect("placeholder channel")
 }
 
 #[cfg(test)]

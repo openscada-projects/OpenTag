@@ -7192,3 +7192,15 @@ reload, and `_Clients` never changed. `docs/spec/system-tags.md` §6 always said
 
 **Why.** `docs/spec/system-tags.md` §5 and the entry on project v2 always said so, and both values were loaded for it, but the engine showed the name of
 the directory (usually `config`) and an empty title for every project.
+
+### D-716 The running engine: a file per feature, and one list of the north agents
+
+**Decision.** `opentag-engine/src/runtime.rs` keeps the sequences that concern everything (the start, a reload, the change of role in a pair, the
+stop). What a feature does is in a file of its own under `runtime/`. Whatever passes values on (the alarms, the data logger, the output
+streams, the MQTT publisher, Sparkplug, the OPC UA server, the servers for SCADA clients) is a `NorthAgent` (`runtime/agent.rs`), and
+`Poller::agents()` is the one list of them. Every sequence goes over that list, and so do the supervisor, the pages of the outboxes and the
+folders of `_System._North`; none names an agent. A new server for SCADA clients is one line in `runtime/servers.rs`.
+
+**Why.** The file had 3,800 lines, and a new agent had to be named in twelve places of it; an omission compiled. D-713 was one. **What changed for a user:** nothing
+that the API answers. `/health`, the channel list and the readiness check no longer copy every tag of the project for each request, and
+a Sparkplug node that cannot start because of its settings no longer opens its outbox file first.

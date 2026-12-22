@@ -20,6 +20,7 @@ pub mod reasons;
 pub mod registry;
 pub mod scheduler;
 pub mod store;
+pub mod sync;
 pub mod system_tags;
 pub mod value;
 pub mod worker;

@@ -258,7 +258,7 @@ impl ServerStatus {
     }
 
     /// The address of the settings: what the server is to listen on.
-    pub(crate) fn address(&self) -> (&str, u16) {
+    pub fn address(&self) -> (&str, u16) {
         (&self.0.bind, self.0.port as u16)
     }
 

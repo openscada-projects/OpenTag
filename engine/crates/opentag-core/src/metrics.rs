@@ -72,6 +72,20 @@ pub struct StreamGauges {
     pub state: IntGaugeVec,
 }
 
+impl StreamGauges {
+    /// Forget every stream (before the streams that exist now are set again).
+    pub fn reset(&self) {
+        for gauge in [&self.published, &self.dropped, &self.skipped, &self.script_errors, &self.rejected] {
+            gauge.reset();
+        }
+        for gauge in [&self.outbox_messages, &self.outbox_bytes, &self.state] {
+            gauge.reset();
+        }
+        self.lag_seconds.reset();
+        self.rate_per_second.reset();
+    }
+}
+
 /// The gauges of one outbox (`north_backlog_*`, `saf_*`), labelled by agent.
 pub struct OutboxGauges {
     pub messages: IntGaugeVec,

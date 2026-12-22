@@ -18,6 +18,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value as Json};
 
 use crate::config::drivers::{driver_info, Link};
+use crate::config::{Channel, Device};
 use crate::store::{DeviceWriter, TagLayout, TagStore};
 use crate::value::{iso_utc, Quality, TagValue, Value};
 
@@ -66,7 +67,7 @@ fn u32_of(v: i64) -> SysValue {
 
 // --- the state (tests/conformance/system_tags/README.md) -----------------------------------
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct State {
     pub now: String,
     pub node: NodeState,
@@ -127,7 +128,7 @@ pub struct StreamState {
     pub last_error_time: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct NodeState {
     pub product_version: String,
     pub engine: String,
@@ -177,6 +178,23 @@ pub struct NorthState {
     pub last_error: Option<String>,
     #[serde(default)]
     pub outbox: Option<Outbox>,
+}
+
+impl NorthState {
+    /// An agent that is switched on and has nothing to say yet: not connected, not running, no outbox.
+    pub fn new(name: impl Into<String>, kind: &str) -> Self {
+        NorthState {
+            name: name.into(),
+            kind: kind.into(),
+            enabled: true,
+            connected: false,
+            published: 0,
+            running: false,
+            clients: 0,
+            last_error: None,
+            outbox: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -230,6 +248,20 @@ pub struct ChannelState {
     pub devices: Vec<DeviceState>,
 }
 
+impl ChannelState {
+    /// What the configuration says of a channel and its devices. The rest is what they do while they run.
+    pub fn of(channel: &Channel) -> Self {
+        ChannelState {
+            name: channel.name.clone(),
+            enabled: channel.enabled,
+            description: None,
+            in_flight: 0,
+            max_in_flight: 0,
+            devices: channel.devices.iter().map(DeviceState::of).collect(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct DeviceState {
     pub name: String,
@@ -266,7 +298,31 @@ pub struct DeviceState {
     pub counters: Counters,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+impl DeviceState {
+    fn of(device: &Device) -> Self {
+        DeviceState {
+            name: device.name.clone(),
+            enabled: device.enabled,
+            driver: device.driver.clone(),
+            host: device.host.clone(),
+            port: device.port,
+            params: device.params.clone(),
+            scan_ms: device.scan_ms,
+            timeout_ms: device.timeout_ms,
+            retries: device.retries,
+            demote_after: device.demote_after,
+            demote_for_ms: device.demote_for_ms,
+            description: None,
+            tags_enabled: device.tags.iter().filter(|t| t.enabled).count() as u64,
+            tags_scanned: 0,
+            counts_bytes: false,
+            status: None,
+            counters: Counters::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct DeviceStatusState {
     pub state: String,
     #[serde(default)]
