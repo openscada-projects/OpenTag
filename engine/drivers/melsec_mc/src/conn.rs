@@ -123,7 +123,7 @@ impl Conn {
                 if header[..2] != SUBHEADER_REPLY {
                     return Err(NetError::Frame(format!(
                         "unexpected reply subheader {} (expected d000)",
-                        crate::frame::hex2(&header[..2])
+                        opentag_core::text::hex(&header[..2])
                     )));
                 }
                 let length = usize::from(u16::from_le_bytes([header[7], header[8]]));

@@ -251,19 +251,6 @@ pub fn dtype_write_refusal(dtype: DType) -> Option<String> {
     })
 }
 
-/// Inclusive range of an integer dtype, `None` for floats.
-fn int_range(dtype: DType) -> Option<(f64, f64)> {
-    Some(match dtype {
-        DType::Int16 => (i16::MIN as f64, i16::MAX as f64),
-        DType::Uint16 => (0.0, u16::MAX as f64),
-        DType::Int32 => (i32::MIN as f64, i32::MAX as f64),
-        DType::Uint32 => (0.0, u32::MAX as f64),
-        DType::Int64 => (i64::MIN as f64, i64::MAX as f64),
-        DType::Uint64 => (0.0, u64::MAX as f64),
-        _ => return None,
-    })
-}
-
 /// One interlock term parsed: the tag it reads and the operator and value it compares with.
 pub struct Term<'a> {
     pub tag: &'a str,
@@ -375,7 +362,7 @@ fn tag_problem(dev: &Device, tag: &Tag, w: &TagWrite) -> Result<(), String> {
             if !min.is_finite() || !max.is_finite() || min > max {
                 return at(format!("min {min} and max {max} must be finite with min <= max"));
             }
-            if let Some((lo, hi)) = int_range(dt) {
+            if let Some((lo, hi)) = dt.int_range().map(|(lo, hi)| (lo as f64, hi as f64)) {
                 // for an integer the range is checked on the scaled side by the pipeline; unscaled it must fit
                 if tag.scale.is_none() && (min < lo || max > hi) {
                     return at(format!("min and max must lie within the {} range {lo} to {hi}", dt.as_str()));

@@ -1,6 +1,8 @@
 //! DF1 full-duplex framing (DF1 Protocol and Command Set Reference Manual 1770-6.5.16, ch. "Data-link
 //! layer: full-duplex"): DLE stuffing, BCC / CRC-16, the incremental receiver. Pure.
 
+use opentag_core::text::hex;
+
 pub const DLE: u8 = 0x10;
 pub const STX: u8 = 0x02;
 pub const ETX: u8 = 0x03;
@@ -264,10 +266,6 @@ impl FrameDecoder {
 }
 
 /// Lowercase hex without separators (`8b3d`).
-pub fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
 /// A DF1 application message: `DST SRC CMD STS TNS(2, little-endian)` and the rest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Df1Message {

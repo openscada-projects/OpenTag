@@ -3,9 +3,7 @@
 
 use serde_json::{Map, Value as Json};
 
-use opentag_core::pyfmt::py_repr_json;
-
-use crate::py_str;
+use opentag_core::pyfmt::{py_repr_json, py_str};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Parity {

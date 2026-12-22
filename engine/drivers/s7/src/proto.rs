@@ -489,13 +489,10 @@ pub fn parse_szl_fragment(p: &ParsedPdu, first: bool) -> Result<SzlFragment, Rep
     Ok(SzlFragment { more: pr[9] == 1, sequence_number: pr[7], data })
 }
 
-pub fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use opentag_core::text::hex;
 
     /// Spec-derived: read var of 2 bytes at DB1.DBB0 (S7comm layout: TPKT 03 00 001F, COTP 02 F0 80,
     /// S7 job header, function 04 with one S7-ANY item), and its reply with the two bytes 12 34.

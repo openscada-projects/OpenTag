@@ -6,7 +6,7 @@ use serde_json::Value as Json;
 
 use opentag_core::config::alarms::split_tag_path;
 use opentag_core::config::{slug, Device, PayloadCfg};
-use opentag_core::pyfmt::write_json_str;
+use opentag_core::pyfmt::{write_json_opt_str, write_json_str};
 use opentag_core::value::Value;
 use opentag_core::FIRM_VERSION;
 use opentag_north::payload::{clean_value, format_datetime, write_value};
@@ -36,7 +36,7 @@ impl Envelope<'_> {
     fn open(&self, out: &mut String) {
         let publish = self.device.map(|d| &d.publish);
         out.push_str("{\"SubDeviceId\":");
-        opt(out, publish.and_then(|p| p.sub_device_id.as_deref()));
+        write_json_opt_str(out, publish.and_then(|p| p.sub_device_id.as_deref()));
         out.push_str(",\"FirmVersion\":");
         write_json_str(out, FIRM_VERSION);
         out.push_str(",\"Env\":");
@@ -56,7 +56,7 @@ impl Envelope<'_> {
     fn alarm(&self, out: &mut String, r: &Record) {
         let stamp = |out: &mut String, t: Option<&str>| {
             let local = t.and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(|t| self.time(t.with_timezone(&Utc)));
-            opt(out, local.as_deref());
+            write_json_opt_str(out, local.as_deref());
         };
         out.push_str("\"Id\":");
         write_json_str(out, &r.key);
@@ -82,7 +82,7 @@ impl Envelope<'_> {
         out.push_str(",\"ClearedAt\":");
         stamp(out, r.cleared_at.as_deref());
         out.push_str(",\"AckBy\":");
-        opt(out, r.ack_by.as_deref());
+        write_json_opt_str(out, r.ack_by.as_deref());
         out.push_str(",\"AckTime\":");
         stamp(out, r.ack_at.as_deref());
     }
@@ -122,13 +122,6 @@ impl Envelope<'_> {
         out.push_str(&format!(",\"Seq\":{}}}", row.seq));
         let at = DateTime::parse_from_rfc3339(&row.record.last_change).map(|t| t.with_timezone(&Utc)).unwrap_or(now);
         self.close(out, at)
-    }
-}
-
-fn opt(out: &mut String, s: Option<&str>) {
-    match s {
-        Some(s) => write_json_str(out, s),
-        None => out.push_str("null"),
     }
 }
 

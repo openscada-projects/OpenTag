@@ -193,6 +193,26 @@ pub fn py_repr_json(v: &Json) -> String {
     }
 }
 
+/// `str(v)`: a text as it is, anything else as [`py_repr_json`] writes it.
+pub fn py_str(v: &Json) -> String {
+    match v {
+        Json::String(s) => s.clone(),
+        other => py_repr_json(other),
+    }
+}
+
+/// `bool(v)`: null, `false`, zero and whatever is empty are false.
+pub fn py_truthy(v: &Json) -> bool {
+    match v {
+        Json::Null => false,
+        Json::Bool(b) => *b,
+        Json::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        Json::String(s) => !s.is_empty(),
+        Json::Array(a) => !a.is_empty(),
+        Json::Object(o) => !o.is_empty(),
+    }
+}
+
 /// `repr(list_of_str)`, e.g. `['A', 'B']`.
 pub fn py_repr_list(items: &[String]) -> String {
     format!("[{}]", items.iter().map(|s| py_repr_str(s)).collect::<Vec<_>>().join(", "))
@@ -215,6 +235,14 @@ pub fn write_json_str(out: &mut String, s: &str) {
         }
     }
     out.push('"');
+}
+
+/// [`write_json_str`], or `null`.
+pub fn write_json_opt_str(out: &mut String, s: Option<&str>) {
+    match s {
+        Some(s) => write_json_str(out, s),
+        None => out.push_str("null"),
+    }
 }
 
 /// Python `f"{x:.0f}"` / `f"{x:>w.0f}"` rounding (exact, ties to even) — Rust's `{:.0}`

@@ -147,18 +147,14 @@ fn literal(text: &str) -> Result<Lit, String> {
 
 // --- dtypes ---------------------------------------------------------------------------------
 
-/// The whole numbers an integer dtype holds. There is no wire here, so a `bcd16` or `bcd32` tag is simply an integer of
-/// 0 to 9999 or 0 to 99999999 (D-470).
-fn int_range(d: DType) -> Option<(i128, i128)> {
-    d.int_range()
-}
+// There is no wire here, so a `bcd16` or `bcd32` tag is simply an integer of 0 to 9999 or 0 to 99999999 (D-470).
 
 fn is_numeric(d: DType) -> bool {
-    int_range(d).is_some() || matches!(d, DType::Float32 | DType::Float64)
+    d.int_range().is_some() || matches!(d, DType::Float32 | DType::Float64)
 }
 
 fn check_int_fits(value: Num, dtype: DType, what: &str) -> Result<(), String> {
-    let (lo, hi) = int_range(dtype).expect("integer dtype");
+    let (lo, hi) = dtype.int_range().expect("integer dtype");
     let whole = match value {
         Num::Int(_) => true,
         Num::Float(f) => f.is_finite() && f.fract() == 0.0,
@@ -207,7 +203,7 @@ fn check_value_for_dtype(value: &Lit, dtype: DType, what: &str) -> Result<(), St
             let Lit::Num(n) = value else {
                 return Err(format!("{what} {value} is not a number (tag is {d})"));
             };
-            if int_range(dtype).is_some() {
+            if dtype.int_range().is_some() {
                 check_int_fits(*n, dtype, what)?;
             } else if dtype == DType::Float32 && n.as_f64().abs() > F32_MAX {
                 return Err(format!("{what} {value} is out of range for float32"));
@@ -434,7 +430,7 @@ pub fn parse_address(address: &str, dtype: DType, params: &SimParams) -> Result<
             if is_zero(step) {
                 return Err("RAMP step must not be 0".into());
             }
-            if int_range(dtype).is_some() {
+            if dtype.int_range().is_some() {
                 check_int_fits(step, dtype, "RAMP step")?;
             }
             args.push(step);
@@ -455,7 +451,7 @@ pub fn parse_address(address: &str, dtype: DType, params: &SimParams) -> Result<
         }
         _ => {}
     }
-    if int_range(dtype).is_some() {
+    if dtype.int_range().is_some() {
         check_int_fits(low, dtype, &format!("{name} low"))?;
         check_int_fits(high, dtype, &format!("{name} high"))?;
     } else if dtype == DType::Bool {
@@ -500,7 +496,7 @@ fn coerce(raw: Num, dtype: DType) -> Value {
 }
 
 fn wrap(n: u64, dtype: DType) -> i128 {
-    let (lo, hi) = int_range(dtype).expect("integer dtype");
+    let (lo, hi) = dtype.int_range().expect("integer dtype");
     (i128::from(n) - lo).rem_euclid(hi - lo + 1) + lo
 }
 
@@ -539,7 +535,7 @@ fn waveform(addr: &SimAddress, dtype: DType, elapsed_ms: i128) -> Value {
             let Num::Int(seed) = addr.args[3] else { unreachable!("seed is an integer") };
             let u = (splitmix64(seed as u64, n as u64) >> 11) as f64 / (1u64 << 53) as f64;
             match (low, high) {
-                (Num::Int(l), Num::Int(h)) if int_range(dtype).is_some() || dtype == DType::Bool => {
+                (Num::Int(l), Num::Int(h)) if dtype.int_range().is_some() || dtype == DType::Bool => {
                     let span = h - l;
                     coerce(Num::Int(l + ((u * (span + 1) as f64).floor() as i128).min(span)), dtype)
                 }
@@ -579,7 +575,7 @@ fn compute_at(addr: &SimAddress, dtype: DType, now: DateTime<Utc>, epoch_ms: i64
     match addr.func {
         Func::Const | Func::K => static_value(addr, dtype),
         Func::Time => Value::Str(iso_utc(now)),
-        Func::Counter if int_range(dtype).is_some() => int_value(wrap(reads, dtype)),
+        Func::Counter if dtype.int_range().is_some() => int_value(wrap(reads, dtype)),
         Func::Counter => coerce(Num::Int(i128::from(reads)), dtype),
         _ => waveform(addr, dtype, i128::from(now.timestamp_millis()) - i128::from(epoch_ms) + shift_ms),
     }

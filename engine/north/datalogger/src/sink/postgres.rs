@@ -16,7 +16,7 @@ use tokio_postgres_rustls::MakeRustlsConnect;
 
 use opentag_core::config::logger::{DestinationCfg, STATE_TABLE};
 
-use super::{quoted, quoted_table, Entry, Env, Sink, SinkError};
+use super::{create_table_sql, quoted, quoted_table, Entry, Env, Sink, SinkError};
 use crate::record::{ColType, Record};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -45,11 +45,6 @@ fn cast(kind: ColType) -> &'static str {
         ColType::Int => "::text::bigint",
         ColType::Numeric => "::text::numeric",
     }
-}
-
-pub(crate) fn create_sql(r: &Record) -> String {
-    let columns: Vec<String> = r.columns.iter().map(|c| format!("{} {}", quoted(&c.name), sql_type(c.kind))).collect();
-    format!("CREATE TABLE IF NOT EXISTS {} ({})", quoted_table(&r.table), columns.join(", "))
 }
 
 /// One INSERT of `rows` rows.
@@ -251,7 +246,7 @@ impl PostgresSink {
             }
             let r = &e.record;
             if r.create && !session.ensured.contains(&r.table) && !made.contains(&r.table) {
-                tx.batch_execute(&create_sql(r)).await.map_err(unavailable)?;
+                tx.batch_execute(&create_table_sql(r, sql_type)).await.map_err(unavailable)?;
                 made.push(r.table.clone());
             }
             let per = (MAX_PARAMS / r.columns.len()).clamp(1, MAX_ROWS);
@@ -327,7 +322,7 @@ mod tests {
             rows: vec![],
         };
         assert_eq!(
-            create_sql(&r),
+            create_table_sql(&r, sql_type),
             r#"CREATE TABLE IF NOT EXISTS "plant"."tanks" ("time" timestamptz, "odd""name" numeric(20,0))"#
         );
         assert_eq!(

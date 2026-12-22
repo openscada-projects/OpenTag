@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use opentag_core::config::{Channel, Device};
+use opentag_core::pyfmt::{py_str, py_truthy};
 
 use crate::endpoint::serial_link;
 use crate::{endpoint_for, Endpoint, Kind};
@@ -47,8 +48,8 @@ fn check_shared_lines(devices: &[&Device]) -> Result<(), String> {
         let setting = |device: &Device, endpoint: &Endpoint| -> Vec<(&'static str, String)> {
             let mut out = vec![("driver", device.driver.clone()), ("line settings", endpoint.settings.describe())];
             for (name, default) in serial_link(device).map_or(&[][..], |s| s.line_params) {
-                let set = device.params.get(*name).filter(|v| crate::py_truthy(Some(v)));
-                out.push((name, set.map_or_else(|| default.to_string(), |v| crate::py_str(v).trim().to_lowercase())));
+                let set = device.params.get(*name).filter(|v| py_truthy(v));
+                out.push((name, set.map_or_else(|| default.to_string(), |v| py_str(v).trim().to_lowercase())));
             }
             out
         };

@@ -34,6 +34,7 @@ use super::drivers::KNOWN_DRIVERS;
 use super::dtype_support::{kep_code_dtype, kep_note_type_name, KepTypeNote};
 use super::kep_arrays::{address_with_dims, element_code, split_array_address, ARRAY_TYPES};
 use super::models::{DType, Scale, ScaleType, Tag, RESERVED_GROUP};
+use crate::text::csv_field;
 
 pub const COLUMNS: [&str; 17] = [
     "Tag Name",
@@ -502,14 +503,6 @@ fn num(x: f64) -> String {
     }
 }
 
-fn cell(s: &str) -> String {
-    if s.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s.to_string()
-    }
-}
-
 fn row(tag: &Tag, with_enabled: bool) -> Vec<String> {
     let s = tag.scale.as_ref();
     let flag = |b: bool| if b { "1" } else { "0" }.to_string();
@@ -551,9 +544,9 @@ pub fn render_kep_csv(tags: &[Tag]) -> String {
     if with_enabled {
         head.push(ENABLED_COLUMN);
     }
-    let mut out = format!("{}\r\n", head.iter().map(|c| cell(c)).collect::<Vec<_>>().join(","));
+    let mut out = format!("{}\r\n", head.iter().map(|c| csv_field(c)).collect::<Vec<_>>().join(","));
     for tag in tags {
-        out.push_str(&row(tag, with_enabled).iter().map(|c| cell(c)).collect::<Vec<_>>().join(","));
+        out.push_str(&row(tag, with_enabled).iter().map(|c| csv_field(c)).collect::<Vec<_>>().join(","));
         out.push_str("\r\n");
     }
     out

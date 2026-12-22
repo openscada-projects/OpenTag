@@ -23,6 +23,7 @@ use tracing::{info, warn};
 
 use crate::witness::{sign, verify};
 use opentag_core::sync::lock;
+use opentag_core::text::hex;
 
 const PROJECT: &str = "project.json";
 const SCRIPTS: &str = "scripts";
@@ -107,7 +108,7 @@ impl Bundle {
             h.update((b.len() as u64).to_be_bytes());
             h.update(b);
         }
-        h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect()
+        hex(&h.finalize()[..8])
     }
 
     /// Stage the bundle beside this node's own `node.yaml` and load it with the ordinary loader.
@@ -129,12 +130,7 @@ impl Bundle {
     fn write_into(&self, dir: &Path) -> Result<(), String> {
         for (rel, bytes) in &self.files {
             let path = dir.join(rel);
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-            }
-            let tmp = path.with_extension(format!("sync-{}", std::process::id()));
-            std::fs::write(&tmp, bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
-            std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))?;
+            opentag_core::files::replace(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         }
         Ok(())
     }
@@ -246,7 +242,7 @@ pub fn alarm_revision(records: &[serde_json::Value]) -> String {
         h.update((text.len() as u64).to_be_bytes());
         h.update(text.as_bytes());
     }
-    h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect()
+    hex(&h.finalize()[..8])
 }
 
 #[derive(Serialize, Deserialize)]

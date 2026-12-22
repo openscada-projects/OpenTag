@@ -315,7 +315,7 @@ fn status() -> Result<i32> {
 /// service account (RT-05).
 fn load_env_file(base: &Path) {
     if let Ok(text) = std::fs::read_to_string(base.join("opentag.env")) {
-        for (key, value) in svcplan::parse_env_file(&text) {
+        for (key, value) in opentag_core::config::setup::parse_env(&text) {
             std::env::set_var(key, value);
         }
     }

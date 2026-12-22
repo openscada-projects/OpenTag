@@ -115,7 +115,7 @@ fn hash_config_files(dir: &std::path::Path) -> String {
         }
         ctx.update(b"\0");
     }
-    ctx.finish().as_ref().iter().take(8).map(|b| format!("{b:02x}")).collect()
+    crate::text::hex(&ctx.finish().as_ref()[..8])
 }
 
 /// MQTT-safe topic level: lowercase ASCII, runs of anything but `[a-z0-9._-]` -> `_`

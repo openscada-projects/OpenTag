@@ -579,7 +579,7 @@ async fn the_task_runs_a_window_tag_on_its_interval_and_chains_it() {
 
 // ------------------------------------------------------------------------------------- persisted totalizers
 
-use super::state::{load_into, write_atomic, PersistStatus, Persister};
+use super::state::{load_into, PersistStatus, Persister};
 
 fn tmp_dir(name: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!("opentag-derived-{name}-{}", std::process::id()));
@@ -772,20 +772,6 @@ async fn an_unwritable_state_file_is_reported_and_does_not_stop_anything() {
     // and the total is still counted
     assert!((total_after(&set, 1, 3600.0, false).await - 1.0).abs() < 1e-9);
     assert!((total_after(&set, 2, 3600.0, false).await - 2.0).abs() < 1e-9);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn the_write_is_atomic_a_leftover_temporary_file_is_harmless_and_the_old_file_stays_whole_until_the_rename() {
-    let dir = tmp_dir("atomic");
-    let file = dir.join("sub/derived-state.json");
-    write_atomic(&file, "one\n").unwrap();
-    // a crash left a half-written temporary file next to it
-    std::fs::write(dir.join("sub/.derived-state.json.tmp"), "half a fi").unwrap();
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\n", "the real file is never half written");
-    write_atomic(&file, "two\n").unwrap();
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "two\n");
-    assert!(!dir.join("sub/.derived-state.json.tmp").exists(), "the temporary file is renamed away");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

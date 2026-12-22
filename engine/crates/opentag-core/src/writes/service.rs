@@ -165,7 +165,7 @@ pub struct WriteService {
 fn random_hex(bytes: usize) -> String {
     let mut b = vec![0u8; bytes];
     rand::rng().fill_bytes(&mut b);
-    b.iter().map(|x| format!("{x:02x}")).collect()
+    crate::text::hex(&b)
 }
 
 fn ct_eq(a: &str, b: &str) -> bool {

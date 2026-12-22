@@ -11,6 +11,8 @@
 //! everything after itself. Reply: `D0 00` | network | PC | module I/O (2) | station |
 //! length (2) | end code (2) | data (or, with an error end code, the 9-byte error information).
 
+use opentag_core::text::hex;
+
 use crate::params::McParams;
 
 pub const SUBHEADER_REQUEST: [u8; 2] = [0x50, 0x00];
@@ -131,7 +133,7 @@ pub fn check_reply_frame(frame: &[u8]) -> Result<usize, String> {
         return Err(format!("reply of {} bytes is shorter than a 3E reply header", frame.len()));
     }
     if frame[..2] != SUBHEADER_REPLY {
-        return Err(format!("unexpected reply subheader {} (expected d000)", hex2(&frame[..2])));
+        return Err(format!("unexpected reply subheader {} (expected d000)", hex(&frame[..2])));
     }
     let length = usize::from(u16::from_le_bytes([frame[7], frame[8]]));
     if REPLY_HEADER_LEN + length != frame.len() {
@@ -141,10 +143,6 @@ pub fn check_reply_frame(frame: &[u8]) -> Result<usize, String> {
         ));
     }
     Ok(length)
-}
-
-pub fn hex2(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 /// A checked reply to a read.

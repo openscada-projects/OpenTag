@@ -5,6 +5,7 @@ use opentag_bacnet::names::{self, error_class, error_code, property, reliability
 use opentag_bacnet::{units, BacValue};
 use opentag_core::config::DType;
 use opentag_core::decode::{integer, whole};
+use opentag_core::text::hex;
 use opentag_core::value::{Quality, Value};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -77,7 +78,7 @@ fn as_text(v: &BacValue, id: u32) -> Result<String, String> {
         },
         BacValue::Bits(b) => b.text(),
         BacValue::ObjectId(o) => o.label(),
-        BacValue::Octets(b) => b.iter().map(|x| format!("{x:02x}")).collect(),
+        BacValue::Octets(b) => hex(b),
         BacValue::Date(d) => {
             let year = if d[0] == 255 { "****".into() } else { (1900 + u32::from(d[0])).to_string() };
             format!("{year}-{}-{}", two(d[1]), two(d[2]))

@@ -1,5 +1,5 @@
 //! The pure parts of the Windows service installer (#34, #57): which account the service runs as, the
-//! `icacls` arguments for the ProgramData layout (RT-05), the starter config and the `opentag.env` parser.
+//! `icacls` arguments for the ProgramData layout (RT-05), the starter config.
 //! No Windows calls here, so every line is unit-tested on Linux too; `winsvc.rs` runs the commands.
 
 /// The account a service runs as. The default is `LocalService`: a built-in, low-privilege account with
@@ -104,34 +104,6 @@ api:
 pub const STARTER_PROJECT_JSON: &str =
     "{\"version\":2,\"revision\":1,\"title\":\"\",\"channels\":[],\"excluded\":[]}\n";
 
-/// The `KEY=VALUE` lines of an environment file (the Windows twin of `EnvironmentFile=` in the systemd
-/// unit): `#` comments, blank lines, an optional `export `, and one pair of single or double quotes.
-/// Malformed lines are skipped.
-pub fn parse_env_file(text: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for line in text.trim_start_matches('\u{feff}').lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let line = line.strip_prefix("export ").unwrap_or(line);
-        let Some((key, value)) = line.split_once('=') else { continue };
-        let key = key.trim();
-        if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-            continue;
-        }
-        let mut value = value.trim();
-        for q in ['"', '\''] {
-            if value.len() >= 2 && value.starts_with(q) && value.ends_with(q) {
-                value = &value[1..value.len() - 1];
-                break;
-            }
-        }
-        out.push((key.to_string(), value.to_string()));
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,20 +145,6 @@ mod tests {
     fn local_system_needs_no_extra_grant() {
         let calls = icacls_calls(r"C:\x", &Account::LocalSystem);
         assert!(calls.iter().all(|c| c.iter().filter(|a| a.contains("(OI)(CI)")).count() == 2));
-    }
-
-    #[test]
-    fn env_file_parsing() {
-        let text = "\u{feff}# secrets\nOPENTAG_API_TOKEN=abc123\n\nexport OPENTAG_MQTT_PASSWORD=\"p w=d\"\nQ='x'\nbad line\n=novalue\nEMPTY=\n";
-        assert_eq!(
-            parse_env_file(text),
-            vec![
-                ("OPENTAG_API_TOKEN".to_string(), "abc123".to_string()),
-                ("OPENTAG_MQTT_PASSWORD".to_string(), "p w=d".to_string()),
-                ("Q".to_string(), "x".to_string()),
-                ("EMPTY".to_string(), String::new()),
-            ]
-        );
     }
 
     #[test]

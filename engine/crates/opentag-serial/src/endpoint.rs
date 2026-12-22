@@ -4,11 +4,10 @@ use std::fmt;
 
 use opentag_core::config::drivers::{driver_info, SerialLink};
 use opentag_core::config::Device;
-use opentag_core::pyfmt::py_repr_json;
+use opentag_core::pyfmt::{py_repr_json, py_str, py_truthy};
 use serde_json::Value as Json;
 
 use crate::settings::SerialSettings;
-use crate::{py_str, py_truthy};
 
 /// The `params.transport` values a configuration may hold. `rfc2217` (a Telnet COM-port-control server) is a name no driver
 /// supports yet: the driver table says which ones a driver runs on.
@@ -91,7 +90,7 @@ impl std::error::Error for EndpointError {}
 pub fn endpoint_for(device: &Device) -> Result<Endpoint, EndpointError> {
     let params = &device.params;
     let raw = params.get("transport");
-    let kind_text = if py_truthy(raw) { py_str(raw.expect("truthy")).trim().to_lowercase() } else { "tcp".to_string() };
+    let kind_text = raw.filter(|v| py_truthy(v)).map_or_else(|| "tcp".to_string(), |v| py_str(v).trim().to_lowercase());
     if !TRANSPORTS.contains(&kind_text.as_str()) {
         return Err(EndpointError::Invalid(format!(
             "{}: param transport={}: must be one of {}",
@@ -101,13 +100,10 @@ pub fn endpoint_for(device: &Device) -> Result<Endpoint, EndpointError> {
         )));
     }
     if kind_text == "unmapped" {
-        let com_raw = params.get("com_port");
-        let com = if py_truthy(com_raw) {
-            py_str(com_raw.expect("truthy"))
-        } else if !device.host.is_empty() {
-            device.host.clone()
-        } else {
-            "the serial port".to_string()
+        let com = match params.get("com_port").filter(|v| py_truthy(v)) {
+            Some(port) => py_str(port),
+            None if !device.host.is_empty() => device.host.clone(),
+            None => "the serial port".to_string(),
         };
         return Err(EndpointError::Unmapped(format!(
             "{}: {com} is not mapped to a transport; map it in overrides.yaml serial_ports \

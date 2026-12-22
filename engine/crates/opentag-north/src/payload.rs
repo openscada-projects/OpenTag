@@ -22,7 +22,7 @@ use chrono_tz::Tz;
 
 use opentag_core::config::{slug, Device, PayloadCfg};
 use opentag_core::health::HealthStatus;
-use opentag_core::pyfmt::{py_float_repr, py_round, write_json_str};
+use opentag_core::pyfmt::{py_float_repr, py_round, write_json_opt_str, write_json_str};
 use opentag_core::store::Snapshot;
 use opentag_core::value::{Quality, Value};
 use opentag_core::FIRM_VERSION;
@@ -153,18 +153,11 @@ pub fn write_value(out: &mut String, v: &Value) {
     }
 }
 
-fn write_opt_str(out: &mut String, s: Option<&str>) {
-    match s {
-        Some(s) => write_json_str(out, s),
-        None => out.push_str("null"),
-    }
-}
-
 /// Compact UTF-8 JSON, key order kept: `json.dumps(p, separators=(",", ":"), ensure_ascii=False)`.
 pub fn encode(p: &Payload) -> Vec<u8> {
     let mut out = String::with_capacity(64 + p.data.len() * 24);
     out.push_str("{\"SubDeviceId\":");
-    write_opt_str(&mut out, p.sub_device_id.as_deref());
+    write_json_opt_str(&mut out, p.sub_device_id.as_deref());
     out.push_str(",\"FirmVersion\":");
     write_json_str(&mut out, &p.firm_version);
     out.push_str(",\"Env\":");
@@ -219,7 +212,7 @@ pub fn encode_status(status: &HealthStatus) -> Vec<u8> {
     let mut out = String::from("{\"state\":");
     write_json_str(&mut out, status.state.as_str());
     out.push_str(",\"last_good\":");
-    write_opt_str(&mut out, status.last_good.as_deref());
+    write_json_opt_str(&mut out, status.last_good.as_deref());
     out.push_str(&format!(",\"errors\":{}}}", status.errors));
     out.into_bytes()
 }

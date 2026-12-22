@@ -10,7 +10,7 @@ use rusqlite::{params, params_from_iter, Connection, ErrorCode, OptionalExtensio
 
 use opentag_core::config::logger::STATE_TABLE;
 
-use super::{blocking, quoted, quoted_table, Entry, Sink, SinkError};
+use super::{blocking, create_table_sql, quoted, quoted_table, Entry, Sink, SinkError};
 use crate::record::{Cell, ColType, Record};
 
 pub struct Writer {
@@ -46,11 +46,6 @@ fn bind(kind: ColType, cell: &Cell) -> Sql {
         ColType::Bool => Sql::Integer(i64::from(text == "true")),
         ColType::Time | ColType::Text | ColType::Numeric => Sql::Text(text.clone()),
     }
-}
-
-fn create_sql(r: &Record) -> String {
-    let columns: Vec<String> = r.columns.iter().map(|c| format!("{} {}", quoted(&c.name), sql_type(c.kind))).collect();
-    format!("CREATE TABLE IF NOT EXISTS {} ({})", quoted_table(&r.table), columns.join(", "))
 }
 
 fn index_sql(r: &Record, time_column: &str) -> String {
@@ -97,7 +92,7 @@ impl Writer {
             }
             let r = &e.record;
             if r.create {
-                tx.execute_batch(&create_sql(r)).map_err(failed)?;
+                tx.execute_batch(&create_table_sql(r, sql_type)).map_err(failed)?;
                 // the time column is what retention (5a) and the history route (docs/spec/history-api.md) filter by
                 if let Some(time) = r.columns.first() {
                     tx.execute_batch(&index_sql(r, &time.name)).map_err(failed)?;

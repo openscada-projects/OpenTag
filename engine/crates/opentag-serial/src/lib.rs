@@ -24,25 +24,3 @@ pub use flush::FlushBeforeWrite;
 pub use link::{new_owner_id, IoGuard, Lease, LinkKey, LinkPool};
 pub use settings::{Parity, SerialSettings};
 pub use transport::{open_stream, ByteStream};
-
-use serde_json::Value as Json;
-
-/// Python `str(value)` of a JSON value (`'COM4'` -> `COM4`, `true` -> `True`, `null` -> `None`).
-pub(crate) fn py_str(value: &Json) -> String {
-    match value {
-        Json::String(s) => s.clone(),
-        other => opentag_core::pyfmt::py_repr_json(other),
-    }
-}
-
-/// Python truthiness of a JSON value (`x or default`).
-pub(crate) fn py_truthy(value: Option<&Json>) -> bool {
-    match value {
-        None | Some(Json::Null) => false,
-        Some(Json::Bool(b)) => *b,
-        Some(Json::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
-        Some(Json::String(s)) => !s.is_empty(),
-        Some(Json::Array(a)) => !a.is_empty(),
-        Some(Json::Object(o)) => !o.is_empty(),
-    }
-}

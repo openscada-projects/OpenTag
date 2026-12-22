@@ -43,7 +43,9 @@ use super::models::{
 };
 use super::reader::without_nulls;
 use super::writes::devices_json_text;
-use crate::pyfmt::{py_repr_json, py_repr_str};
+use crate::files::replace;
+use crate::pyfmt::{py_repr_json, py_repr_str, py_str, py_truthy};
+use crate::text::csv_field;
 
 type Obj = Map<String, Json>;
 
@@ -434,38 +436,15 @@ fn excl(reason: impl Into<String>) -> Exclude {
 
 // --- Python-shaped helpers -----------------------------------------------------------
 
-/// Python `str()` of a JSON value (None -> "None", True -> "True").
-fn pystr(v: &Json) -> String {
-    match v {
-        Json::String(s) => s.clone(),
-        Json::Null => "None".into(),
-        Json::Bool(b) => if *b { "True" } else { "False" }.into(),
-        Json::Number(n) => n.to_string(),
-        other => py_repr_json(other),
-    }
-}
-
 fn str_or_none(v: Option<&Json>) -> String {
-    v.map_or_else(|| "None".to_string(), pystr)
-}
-
-/// Python truthiness.
-fn truthy(v: &Json) -> bool {
-    match v {
-        Json::Null => false,
-        Json::Bool(b) => *b,
-        Json::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Json::String(s) => !s.is_empty(),
-        Json::Array(a) => !a.is_empty(),
-        Json::Object(o) => !o.is_empty(),
-    }
+    v.map_or_else(|| "None".to_string(), py_str)
 }
 
 /// `bool(_get(d, key, default))`: a missing or null key gives the default.
 fn bool_of(o: &Obj, key: &str, default: bool) -> bool {
     match o.get(key) {
         None | Some(Json::Null) => default,
-        Some(v) => truthy(v),
+        Some(v) => py_truthy(v),
     }
 }
 
@@ -581,7 +560,7 @@ fn tags_of(dev: &Obj) -> Vec<(String, &Obj)> {
 }
 
 fn str_or_empty(v: Option<&Json>) -> String {
-    v.map_or_else(String::new, pystr)
+    v.map_or_else(String::new, py_str)
 }
 
 fn default_data_type(dev: &Obj) -> Option<i64> {
@@ -963,7 +942,7 @@ fn map_opcua(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
     let mut problems = Vec::new();
     let p = "opcuaclient.";
     let url =
-        ch.get(&format!("{p}CHANNEL_UA_SERVER_ENDPOINT_URL")).filter(|v| truthy(v)).map_or_else(String::new, pystr);
+        ch.get(&format!("{p}CHANNEL_UA_SERVER_ENDPOINT_URL")).filter(|v| py_truthy(v)).map_or_else(String::new, py_str);
     let parts = urlsplit(url.trim());
     if parts.hostname.is_empty() {
         return Err(excl("no OPC UA endpoint URL on the channel"));
@@ -976,8 +955,8 @@ fn map_opcua(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
     let scheme = if parts.scheme.is_empty() { "opc.tcp" } else { &parts.scheme };
     let endpoint = urlunsplit(scheme, &netloc, &parts.path, &parts.query, &parts.fragment);
     let (user_env, pass_env) = opcua_env_names(&str_or_empty(ch.get(K_NAME)));
-    let has_user = ch.get(&format!("{p}CHANNEL_AUTHENTICATION_USERNAME")).is_some_and(truthy);
-    let has_pass = ch.get(&format!("{p}CHANNEL_AUTHENTICATION_PASSWORD")).is_some_and(truthy);
+    let has_user = ch.get(&format!("{p}CHANNEL_AUTHENTICATION_USERNAME")).is_some_and(py_truthy);
+    let has_pass = ch.get(&format!("{p}CHANNEL_AUTHENTICATION_PASSWORD")).is_some_and(py_truthy);
     let policy = enum_name(
         opcua_security_policy,
         ch.get(&format!("{p}CHANNEL_UA_SERVER_SECURITY_POLICY")),
@@ -1153,7 +1132,7 @@ fn df1_parity(raw: Option<&Json>, dev_id: &str, problems: &mut Vec<String>) -> &
 fn map_df1(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
     static LINK: OnceLock<Regex> = OnceLock::new();
     let mut problems = Vec::new();
-    let raw_id = dev.get(K_ID).filter(|v| truthy(v)).map_or_else(String::new, pystr).trim().to_string();
+    let raw_id = dev.get(K_ID).filter(|v| py_truthy(v)).map_or_else(String::new, py_str).trim().to_string();
     let station = raw_id.parse::<i64>().ok().filter(|s| is_digits(&raw_id) && (0..=254).contains(s));
     let Some(station) = station else {
         return Err(excl(format!(
@@ -1191,7 +1170,7 @@ fn map_df1(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
     let df1 = df1_keys(ch, dev);
     let link = re(&LINK, r"(?i)(DUPLEX|LINK_PROTOCOL|PROTOCOL_MODE|_PROTOCOL$)");
     for (key, value) in &df1 {
-        if link.is_match(after_dot(key)) && pystr(value).to_uppercase().contains("HALF") {
+        if link.is_match(after_dot(key)) && py_str(value).to_uppercase().contains("HALF") {
             problems.push(format!(
                 "{dev_id}: KEPServer uses DF1 half-duplex ({key}={}); ab_df1 speaks full duplex only: the device will not answer until the link is full duplex",
                 py_repr_json(value)
@@ -1274,11 +1253,11 @@ fn dnp_prop<'a>(ch: &'a Obj, dev: &'a Obj, suffixes: &[&str]) -> Option<&'a Json
 
 fn map_dnp3(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
     let mut problems = Vec::new();
-    if dnp_prop(ch, dev, &["_PROTOCOL"]).is_some_and(|v| pystr(v).to_uppercase().contains("UDP")) {
+    if dnp_prop(ch, dev, &["_PROTOCOL"]).is_some_and(|v| py_str(v).to_uppercase().contains("UDP")) {
         return Err(excl(REASON_DNP3_UDP));
     }
     let host = dnp_prop(ch, dev, &["DESTINATION_HOST", "DESTINATION_IP_ADDRESS", "_HOST_NAME"])
-        .map(|v| pystr(v).trim().to_string())
+        .map(|v| py_str(v).trim().to_string())
         .filter(|h| !h.is_empty() && h != "255.255.255.255" && h != "None")
         .ok_or_else(|| excl(REASON_DNP3_NO_HOST))?;
     let port =
@@ -1300,7 +1279,7 @@ fn map_dnp3(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
     ));
     let addresses: Vec<String> = tags_of(dev)
         .into_iter()
-        .filter_map(|(_, raw)| raw.get(K_TAG_ADDR).map(|a| pystr(a).to_ascii_lowercase()))
+        .filter_map(|(_, raw)| raw.get(K_TAG_ADDR).map(|a| py_str(a).to_ascii_lowercase()))
         .collect();
     let explicit = addresses.iter().filter(|a| a.ends_with(".explicit")).count();
     if explicit > 0 {
@@ -1324,7 +1303,7 @@ fn map_dnp3(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
 /// address: the device is mapped with `discover`. The BACnet properties' keys are not verified against a real export,
 /// so what concerns the port and a BBMD is kept in `source` for the operator, not guessed into settings.
 fn map_bacnet(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
-    let raw = dev.get(K_ID).map_or_else(String::new, pystr).trim().to_string();
+    let raw = dev.get(K_ID).map_or_else(String::new, py_str).trim().to_string();
     let instance = raw.parse::<i64>().ok().filter(|i| is_digits(&raw) && (0..=4_194_302).contains(i));
     let Some(instance) = instance else {
         return Err(excl(format!(
@@ -1362,7 +1341,7 @@ fn map_snmp(_ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
     let (host, rest) = host_and_rest(dev, dev_id, &mut problems)?;
     ignored_rest(&rest, dev_id, &mut problems);
     let by_suffix = |suffix: &str| dev.iter().find(|(k, _)| k.to_uppercase().ends_with(suffix)).map(|(_, v)| v);
-    let version = match by_suffix("SNMP_VERSION").or_else(|| by_suffix("_VERSION")).map(pystr) {
+    let version = match by_suffix("SNMP_VERSION").or_else(|| by_suffix("_VERSION")).map(py_str) {
         Some(v) if v.contains('3') => Some("3"),
         Some(v) if v.contains("2") => Some("2c"),
         Some(v) if v.contains('1') => Some("1"),
@@ -1431,9 +1410,9 @@ fn map_ads(_ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
 /// known here. Timers and windows are left at the standard values.
 fn map_iec104(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
     let mut problems = Vec::new();
-    let id = dev.get(K_ID).map_or_else(String::new, pystr).trim().to_string();
+    let id = dev.get(K_ID).map_or_else(String::new, py_str).trim().to_string();
     let host = dnp_prop(ch, dev, &["DESTINATION_HOST", "DESTINATION_IP_ADDRESS", "_HOST_NAME", "IP_ADDRESS"])
-        .map(|v| pystr(v).trim().to_string())
+        .map(|v| py_str(v).trim().to_string())
         .filter(|h| !h.is_empty() && h != "None")
         .or_else(|| id.parse::<std::net::Ipv4Addr>().ok().map(|_| id.clone()))
         .ok_or_else(|| excl(REASON_NO_HOST))?;
@@ -1491,7 +1470,7 @@ fn map_scale(raw: &Obj, dev_id: &str, name: &str, problems: &mut Vec<String>) ->
         problems.push(format!("{dev_id}: tag {}: unknown scaling type {kind}; scaling ignored", py_repr_str(name)));
         return None;
     }
-    let units = raw.get(&key("UNITS")).filter(|v| truthy(v)).map(pystr);
+    let units = raw.get(&key("UNITS")).filter(|v| py_truthy(v)).map(py_str);
     let f = |s: &str, d: f64| float_of(get(raw, &key(s), &Json::from(d)), d);
     let b = |s: &str| bool_of(raw, &key(s), false);
     let scale = Scale {
@@ -1625,7 +1604,7 @@ fn map_tags(dev: &Obj, driver: &str, dev_id: &str, per_tag_scan: bool, problems:
         }
         let address = match raw.get(K_TAG_ADDR) {
             None | Some(Json::Null) => String::new(),
-            Some(v) => pystr(v).trim().to_string(),
+            Some(v) => py_str(v).trim().to_string(),
         };
         if address.is_empty() {
             problems.push(format!("{dev_id}: tag {} has no address; tag skipped", py_repr_str(&name)));
@@ -1641,7 +1620,7 @@ fn map_tags(dev: &Obj, driver: &str, dev_id: &str, per_tag_scan: bool, problems:
         }
         seen.insert(name.clone());
         let scan = if per_tag_scan { int(raw.get(K_TAG_SCAN), None) } else { None };
-        let desc = raw.get(K_DESC).filter(|v| truthy(v)).map(pystr);
+        let desc = raw.get(K_DESC).filter(|v| py_truthy(v)).map(py_str);
         let scale = map_scale(raw, dev_id, &name, problems);
         tags.push(Tag {
             name,
@@ -1714,7 +1693,7 @@ fn map_groups(dev: &Obj, dev_id: &str, tags: &[Tag], problems: &mut Vec<String>)
         if !seen.insert(path.clone()) {
             continue; // the same group twice: the first one's description stands
         }
-        out.push(TagGroup { description: g.get(K_DESC).filter(|v| truthy(v)).map(pystr), ..TagGroup::new(&path) });
+        out.push(TagGroup { description: g.get(K_DESC).filter(|v| py_truthy(v)).map(py_str), ..TagGroup::new(&path) });
     }
     out
 }
@@ -1746,9 +1725,9 @@ fn build_device(
     let dev_id = format!("{channel_name}/{device_name}");
     let kep_driver = dev
         .get(K_DRIVER)
-        .filter(|v| truthy(v))
-        .or_else(|| ch.get(K_DRIVER).filter(|v| truthy(v)))
-        .map_or_else(String::new, pystr);
+        .filter(|v| py_truthy(v))
+        .or_else(|| ch.get(K_DRIVER).filter(|v| py_truthy(v)))
+        .map_or_else(String::new, py_str);
     let Some(mapper) = driver_mapper(&kep_driver) else {
         return Err(excl(
             excluded_driver_reason(&kep_driver)
@@ -1756,7 +1735,7 @@ fn build_device(
         ));
     };
     let mapped = mapper(ch, dev, &dev_id)?;
-    if !dev.get(K_COLLECT).is_none_or(truthy) {
+    if !dev.get(K_COLLECT).is_none_or(py_truthy) {
         return Err(excl(REASON_DISABLED));
     }
     problems.extend(mapped.problems);
@@ -1826,7 +1805,7 @@ fn same_address_rows(channel_name: &str, device_name: &str, dev: &Obj, included:
     let mut order: Vec<String> = Vec::new();
     let mut by_addr: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     for (name, raw) in tags_of(dev) {
-        let address = raw.get(K_TAG_ADDR).map_or_else(String::new, pystr);
+        let address = raw.get(K_TAG_ADDR).map_or_else(String::new, py_str);
         if !by_addr.contains_key(&address) {
             order.push(address.clone());
         }
@@ -1881,7 +1860,7 @@ pub fn import_kep(project_path: &Path, defaults: &DeviceDefaults) -> Result<Impo
     for ch_val in &channels_raw {
         let Some(ch) = ch_val.as_object() else { continue };
         let channel_name = str_or_empty(ch.get(K_NAME));
-        let kep_driver = ch.get(K_DRIVER).filter(|v| truthy(v)).map_or_else(String::new, pystr);
+        let kep_driver = ch.get(K_DRIVER).filter(|v| py_truthy(v)).map_or_else(String::new, py_str);
         let devices_raw: Vec<&Json> =
             ch.get("devices").and_then(Json::as_array).map(|a| a.iter().collect()).unwrap_or_default();
         src_by_driver.entry(kep_driver.clone()).or_default().channels += 1;
@@ -1941,11 +1920,14 @@ pub fn import_kep(project_path: &Path, defaults: &DeviceDefaults) -> Result<Impo
                     excluded.push(ExcludedDevice {
                         channel: channel_name.clone(),
                         device: device_name.clone(),
-                        kep_driver: dev.get(K_DRIVER).filter(|v| truthy(v)).map_or_else(|| kep_driver.clone(), pystr),
+                        kep_driver: dev
+                            .get(K_DRIVER)
+                            .filter(|v| py_truthy(v))
+                            .map_or_else(|| kep_driver.clone(), py_str),
                         tags: n_tags,
                         reason: reason.clone(),
                     });
-                    if reason != REASON_DISABLED && !dev.get(K_COLLECT).is_none_or(truthy) {
+                    if reason != REASON_DISABLED && !dev.get(K_COLLECT).is_none_or(py_truthy) {
                         dev_problems.push(format!(
                             "{dev_id}: excluded ({reason}); data collection is also disabled in KEPServer"
                         ));
@@ -2007,7 +1989,7 @@ pub fn import_kep(project_path: &Path, defaults: &DeviceDefaults) -> Result<Impo
         c.0 += 1;
         c.1 += d.tags.len() as i64;
     }
-    let micro: Vec<&&Device> = all_devices.iter().filter(|d| d.params.get("micro800").is_some_and(truthy)).collect();
+    let micro: Vec<&&Device> = all_devices.iter().filter(|d| d.params.get("micro800").is_some_and(py_truthy)).collect();
     let mut by_reason: BTreeMap<&str, (i64, i64)> = BTreeMap::new();
     for e in &devices_file.excluded {
         let c = by_reason.entry(e.reason.as_str()).or_default();
@@ -2116,21 +2098,6 @@ fn not_imported_parts(project: &Obj) -> Map<String, Json> {
 
 // --- outputs --------------------------------------------------------------------------------
 
-fn atomic_write(path: &Path, text: &str) -> io::Result<()> {
-    let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().to_string());
-    let tmp = path.with_file_name(format!(".{name}.tmp"));
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
-}
-
-fn csv_cell(s: &str) -> String {
-    if s.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s.to_string()
-    }
-}
-
 /// `same_address.csv`: suspect groups of included devices first.
 pub fn same_address_csv_text(rows: &[SameAddressRow]) -> String {
     let mut out = format!("{}\n", CSV_FIELDS.join(","));
@@ -2149,7 +2116,7 @@ pub fn same_address_csv_text(rows: &[SameAddressRow]) -> String {
         ))
     });
     for r in sorted {
-        out.push_str(&r.csv_row().iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(","));
+        out.push_str(&r.csv_row().iter().map(|c| csv_field(c)).collect::<Vec<_>>().join(","));
         out.push('\n');
     }
     out
@@ -2223,7 +2190,7 @@ pub fn write_outputs_v2(result: &mut ImportResult, config_dir: &Path, reports_di
     let mut outputs = Map::new();
     if !config_dir.join("node.yaml").exists() && !config_dir.join("poller.yaml").exists() {
         let node = config_dir.join("node.yaml");
-        atomic_write(
+        replace(
             &node,
             "# node.yaml (project v2): this node's settings. Written by `opentag-engine import-kep --format v2`.\n{}\n",
         )?;
@@ -2233,7 +2200,7 @@ pub fn write_outputs_v2(result: &mut ImportResult, config_dir: &Path, reports_di
         outputs.insert("node".into(), json!("existing file kept"));
     }
     let project = config_dir.join("project.json");
-    atomic_write(&project, &project_v2_text(&v2.project))?;
+    replace(&project, project_v2_text(&v2.project))?;
     written.push(project);
     outputs.insert("project_json".into(), json!("written"));
     // the base of the next import into this project (three-way merge, D-412): the import as it was written
@@ -2265,11 +2232,11 @@ pub fn write_review_reports(
 ) -> io::Result<Vec<PathBuf>> {
     std::fs::create_dir_all(reports_dir)?;
     let csv_path = reports_dir.join("same_address.csv");
-    atomic_write(&csv_path, &same_address_csv_text(&result.same_address))?;
+    replace(&csv_path, same_address_csv_text(&result.same_address))?;
     result.summary["outputs"] = Json::Object(outputs);
     let summary_path = reports_dir.join("import_summary.json");
     let mut doc = result.summary.clone();
     doc["problems"] = json!(result.problems);
-    atomic_write(&summary_path, &format!("{}\n", serde_json::to_string_pretty(&doc).unwrap_or_default()))?;
+    replace(&summary_path, format!("{}\n", serde_json::to_string_pretty(&doc).unwrap_or_default()))?;
     Ok(vec![csv_path, summary_path])
 }

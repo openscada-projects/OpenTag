@@ -6,7 +6,7 @@
 use serde_json::{Map, Value as Json};
 
 use opentag_core::config::Device;
-use opentag_core::pyfmt::py_repr_json;
+use opentag_core::pyfmt::{py_repr_json, py_str, py_truthy};
 
 pub const DEFAULT_PORT: i64 = 44818;
 pub const DEFAULT_MAX_BATCH: i64 = 40;
@@ -71,26 +71,6 @@ pub struct AbParams {
     pub route: Vec<Hop>,
     pub host: String,
     pub port: u16,
-}
-
-/// Python truthiness of a JSON value.
-pub fn py_truthy(v: &Json) -> bool {
-    match v {
-        Json::Null => false,
-        Json::Bool(b) => *b,
-        Json::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Json::String(s) => !s.is_empty(),
-        Json::Array(a) => !a.is_empty(),
-        Json::Object(o) => !o.is_empty(),
-    }
-}
-
-/// Python `str(v)` for a JSON value.
-fn py_str(v: &Json) -> String {
-    match v {
-        Json::String(s) => s.clone(),
-        other => py_repr_json(other),
-    }
 }
 
 /// Python `int(v)`; `None` where Python raises.

@@ -11,6 +11,7 @@ use opentag_conformance::{decode_value, encode_decoded, encode_value, run_area};
 use opentag_core::config::{Device, PayloadCfg, Scale, Tag};
 use opentag_core::driver::Plan;
 use opentag_core::store::Snapshot;
+use opentag_core::text::hex;
 use opentag_core::value::{Quality, TagValue};
 use opentag_core::worker::scale_value;
 use opentag_core::FIRM_VERSION;
@@ -448,16 +449,16 @@ mod s7 {
                         .map(|(n, (start, count))| {
                             let item =
                                 ReadItem { area, db: b.db as u16, start: start as u32, word_len, count: count as u16 };
-                            proto::hex(&proto::read_var(n as u16 + 1, &[item]))
+                            hex(&proto::read_var(n as u16 + 1, &[item]))
                         })
                         .collect()
                 })
                 .collect();
             let szl: Vec<String> =
-                [0x001Cu16, 0x0011, 0x0424].iter().map(|id| proto::hex(&proto::read_szl(1, *id, 0))).collect();
+                [0x001Cu16, 0x0011, 0x0424].iter().map(|id| hex(&proto::read_szl(1, *id, 0))).collect();
             Ok(json!({
-                "connection_request": proto::hex(&proto::connection_request(proto::LOCAL_TSAP, tsap)),
-                "setup": proto::hex(&proto::setup_communication(1, p.max_pdu as u16)),
+                "connection_request": hex(&proto::connection_request(proto::LOCAL_TSAP, tsap)),
+                "setup": hex(&proto::setup_communication(1, p.max_pdu as u16)),
                 "szl": szl,
                 "requests": requests,
             }))
@@ -481,7 +482,7 @@ mod s7 {
                 Err(ReplyError::Malformed(m)) => return Ok(json!({"bad_reply": m})),
             };
             Ok(match proto::parse_read_reply(&parsed, &[item]) {
-                Ok(items) => json!({"return_code": items[0].return_code, "data": proto::hex(&items[0].data)}),
+                Ok(items) => json!({"return_code": items[0].return_code, "data": hex(&items[0].data)}),
                 Err(e) => json!({"bad_reply": e.message()}),
             })
         });

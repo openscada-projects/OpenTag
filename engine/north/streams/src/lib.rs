@@ -22,6 +22,7 @@ pub mod preview;
 pub mod script;
 pub mod script_state;
 pub mod shape;
+mod state_file;
 pub mod table;
 pub mod template;
 pub mod trigger;

@@ -210,7 +210,6 @@ fn is_id(s: &str) -> bool {
 }
 
 pub(super) fn new_id() -> String {
-    use std::fmt::Write;
     let mut b = [0u8; 16];
     if getrandom_fill(&mut b).is_err() {
         // never reached on a platform with a random source; fall back to time and pid, which is still unguessable
@@ -218,10 +217,7 @@ pub(super) fn new_id() -> String {
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         b.copy_from_slice(&(t ^ ((std::process::id() as u128) << 64)).to_le_bytes());
     }
-    b.iter().fold(String::new(), |mut s, x| {
-        let _ = write!(s, "{x:02x}");
-        s
-    })
+    crate::text::hex(&b)
 }
 
 fn getrandom_fill(b: &mut [u8]) -> Result<(), ()> {

@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use opentag_core::config::streams::{ContentType, FieldRows, FieldSource, FieldSpec, FieldType};
+use opentag_core::text;
 use serde_json::{json, Map, Number, Value as Json};
 
 use crate::frame::iso;
@@ -299,20 +300,12 @@ fn csv_field(v: &Json) -> String {
         Json::String(s) => s.clone(),
         other => other.to_string(),
     };
-    quote_csv(&text)
-}
-
-fn quote_csv(text: &str) -> String {
-    if text.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", text.replace('"', "\"\""))
-    } else {
-        text.to_string()
-    }
+    text::csv_field(&text).into_owned()
 }
 
 /// The names of the fields as the first line of a CSV file.
 pub fn csv_header(fields: &[FieldSpec]) -> String {
-    fields.iter().map(|f| quote_csv(&f.name)).collect::<Vec<_>>().join(",")
+    fields.iter().map(|f| text::csv_field(&f.name)).collect::<Vec<_>>().join(",")
 }
 
 #[cfg(test)]

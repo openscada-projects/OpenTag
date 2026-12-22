@@ -7,7 +7,7 @@ use async_trait::async_trait;
 
 use opentag_core::config::logger::DestinationCfg;
 
-use crate::record::Record;
+use crate::record::{ColType, Record};
 
 pub mod csv;
 #[cfg(feature = "odbc")]
@@ -107,6 +107,12 @@ pub(crate) fn quoted(name: &str) -> String {
 /// `"schema"."table"` or `"table"`.
 pub(crate) fn quoted_table(table: &str) -> String {
     table.split('.').map(quoted).collect::<Vec<_>>().join(".")
+}
+
+/// The statement that makes the table of `r`, with the name its database has for each kind of column.
+pub(crate) fn create_table_sql(r: &Record, sql_type: impl Fn(ColType) -> &'static str) -> String {
+    let columns: Vec<String> = r.columns.iter().map(|c| format!("{} {}", quoted(&c.name), sql_type(c.kind))).collect();
+    format!("CREATE TABLE IF NOT EXISTS {} ({})", quoted_table(&r.table), columns.join(", "))
 }
 
 /// Run blocking file or SQLite work: the writer moves to a thread and back.

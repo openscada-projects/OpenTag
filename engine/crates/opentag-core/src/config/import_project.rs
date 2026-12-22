@@ -20,7 +20,6 @@
 //!   loses an edit) but never a new base with an old project.
 
 use std::fs;
-use std::io::Write as _;
 use std::path::Path;
 
 use serde_json::{json, Value as Json};
@@ -34,7 +33,9 @@ use super::models::{Channel, ExcludedDevice, ProjectV2};
 use super::reader::without_nulls;
 use super::writer::{check_if_match, write_files};
 use super::writes::{devices_json_text, ConfigWriter, WriteFailure};
+use crate::files::replace_private;
 use crate::sync::lock;
+use crate::text::hex;
 
 /// The importer's memory: the last import, as it was written.
 pub const BASE_FILE: &str = ".import-base.json";
@@ -125,37 +126,15 @@ pub fn read_base(dir: &Path) -> BaseState {
     }
 }
 
-/// Write the base next to the project: a temporary file, then a rename, `0600` on Unix.
+/// Write the base next to the project, for the engine's user only.
 pub fn write_base(dir: &Path, text: &str) -> std::io::Result<()> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static SEQ: AtomicU64 = AtomicU64::new(0);
-    let tmp = dir.join(format!("{BASE_FILE}.{}-{}.tmp", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
-    let result = (|| {
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
-        }
-        fs::rename(&tmp, dir.join(BASE_FILE))
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result
+    replace_private(&dir.join(BASE_FILE), text)
 }
 
 fn sha(text: Option<&str>) -> String {
     match text {
         None => "none".into(),
-        Some(t) => ring::digest::digest(&ring::digest::SHA256, t.as_bytes())
-            .as_ref()
-            .iter()
-            .take(8)
-            .map(|b| format!("{b:02x}"))
-            .collect(),
+        Some(t) => hex(&ring::digest::digest(&ring::digest::SHA256, t.as_bytes()).as_ref()[..8]),
     }
 }
 

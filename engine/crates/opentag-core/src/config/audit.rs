@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use crate::sync::lock;
+use crate::text::hex;
 use chrono::{DateTime, Utc};
 use serde_json::{json, Map, Value};
 
@@ -103,7 +104,7 @@ pub struct AuditLog {
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    ring::digest::digest(&ring::digest::SHA256, bytes).as_ref().iter().map(|b| format!("{b:02x}")).collect()
+    hex(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref())
 }
 
 impl AuditLog {
