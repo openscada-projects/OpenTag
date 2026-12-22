@@ -1,77 +1,84 @@
 # OpenTag desktop
 
-A Tauri 2 shell around the engine's web UI ([ADR-0010](../docs/adr/0010-one-ui-web-and-tauri.md), #27).
-It keeps connection profiles for local and remote OpenTag engines, shows each engine's health,
-and opens the engine's own web UI (`<engine>/ui/`) in a native window. Linux (AppImage, deb)
-and Windows (MSI). It shows the same UI as the engine, so PLC writes follow the engine's own switches (off by default).
+The desktop app for Linux (AppImage, deb) and Windows (MSI) ([ADR-0010](../docs/adr/0010-one-ui-web-and-tauri.md)). It runs an
+OpenTag engine on this computer, keeps a list of engines on other computers, says how each of them is, and opens their web UI in
+windows of their own. That web UI is the engine's (`<engine>/ui/`), so PLC writes follow the engine's own switches (off by default).
+
+## How it is built
+
+| Folder | What it is |
+|---|---|
+| `core/` (`opentag-desktop-core`) | everything the app knows and does: saved engines and their tokens, settings, the engine of this computer, the check of an engine, start at login, one app for each person. It has no window and is tested without a display |
+| `src-tauri/` (`opentag-desktop`) | the windows, the tray and three commands. It draws the core's `State` and hands `Action`s on. `tests/thin_shell.rs` holds it to that |
+| `launcher/` | the first window: a page that draws the state. Its colours are the web UI's (`engine/ui/tokens.css`) |
+| `../engine/crates/opentag-shared` | what the engine and the app do the same way: files, locks, logs, HTTPS, an engine as a child ([ADR-0023](../docs/adr/0023-shared-crate-and-child-engine.md)) |
+
+One way in, one way out: the page asks with `act` and `open`; after every change the core calls `changed`, and the shell sends the
+new `State` to the page and the tray. Nobody keeps a copy that could be old.
+
+**To add something:** put it into `core/` with a test, give it a field in `State` and an entry in `Action`, and draw it in
+`launcher/`. What differs between the systems is in `core/src/platform/`, one file for each.
+
+**What keeps it small and quick:**
+
+- A window exists only while somebody looks at it. In the tray there is none, and no process of the browser that draws them.
+- Nothing is asked in the background: the engines are checked while the launcher is visible, and the state is sent when it changes.
+- Nothing waits on the main thread. Windows are made elsewhere (on Windows one made in an event handler never appears), and
+  quitting closes them at once while the engine stops.
+- `opentag-desktop --self-test report.json` starts all of it on folders of its own and writes how long the launcher, the engine
+  and the web UI took. CI does that with every installer; it is also handy on a target PC.
 
 ## What it does
 
-- **Profiles:** a name and an engine address (default `http://127.0.0.1:8080`). Stored in
-  `profiles.json` in the app's config directory (Linux `~/.config/org.opentag.desktop/`,
-  Windows `%APPDATA%\org.opentag.desktop\`), mode 0600 on Unix.
-- **Tokens:** kept in the system keychain (Secret Service / GNOME Keyring or KWallet on Linux,
-  Credential Manager on Windows, Keychain on macOS) under the service `org.opentag.desktop`,
-  never in a file.
-- **Health:** the launcher asks each engine for `/health` (version, instance, devices
-  ok/offline/demoted, MQTT link) and tests the stored token (`/api/v1/whoami`, or `/channels`
-  on an engine without the configuration API). It says plainly when the engine is unreachable,
-  needs a token, or refused the token. These requests come from Rust, so the engine needs no
-  CORS settings.
-- **Open:** shows `<engine>/ui/` in its own window. The token is written to that page's
-  `sessionStorage` by an initialization script that checks the page's origin first, and the
-  window cannot navigate to another origin.
+- **This computer:** the engine that comes with the app, with *Open*, *Start* and *Stop*. *Open* starts it if it has to. See
+  [below](#the-engine-of-this-computer).
+- **Other engines:** a name, an address and a token. The list is `profiles.json` in the settings folder of the app (Linux
+  `~/.config/org.opentag.desktop/`, Windows `%APPDATA%\org.opentag.desktop\`).
+- **Tokens** are in the keychain of the system (Secret Service on Linux, Credential Manager on Windows) under
+  `org.opentag.desktop`, never in a file.
+- **How an engine is:** its version, how many of its devices answer, and whether the stored token is accepted. A shape and words
+  say it, not only a colour.
+- **One app for each person:** a second start shows the first one.
 
-## Tray, start at login, start-up behaviour
+**Preferences** are all off on a new installation, and in `settings.json` beside the list:
 
-Everything here is the user's own switch, off on a new install, and lives in the launcher's
-**Preferences** (`settings.json` next to `profiles.json`: switches and the id of the engine
-opened last, never a secret):
+- *Start opentag when I log in*: `~/.config/autostart/` on Linux, `HKCU\…\CurrentVersion\Run` on Windows. It starts
+  `opentag-desktop --minimized`, which has no window if there is a tray.
+- *Keep running in the tray when the last window is closed*. Without it, closing the last window ends the app and its engine.
+- *Start the engine of this computer with the app*, and *Open the engine I opened last with the app* (not at login).
 
-- **Tray icon** (Linux status area, Windows notification area), always there when the desktop has
-  one. Menu: *Show OpenTag*, *Open the engine opened last*, *Start* and *Stop the bundled engine*
-  (only with an installer), *Quit* (which stops the bundled engine, like closing the app). A left
-  click shows the launcher.
-- **Keep running in the tray when the window is closed**: closing the launcher hides it instead of
-  quitting. Honoured only while the tray icon exists, otherwise the user would have no way back to
-  the window (the checkbox is disabled, with the reason, on a desktop without a status area).
-- **Start OpenTag when I log in**: a `.desktop` file in `~/.config/autostart/` on Linux, a value
-  under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows (per user, set with
-  `reg.exe`), both removed again when the switch goes off. It starts `opentag-desktop --minimized`:
-  the launcher window stays hidden when there is a tray icon to bring it back from. From an
-  AppImage the entry points at the AppImage, not at its temporary mount.
-- **Start the bundled engine when the app starts**, and **Open the engine opened last when the app
-  starts** (skipped with `--minimized`: nobody is at the screen). The *Open <name>* button at the
-  top of the launcher and the tray entry do the same on demand.
+The **tray icon** has a mark for how the engine is (a disc: it runs; a ring: it starts or stops; a triangle: look at it) and a menu
+to show the launcher, open the last engine, start and stop the engine, and quit.
 
-## Security model
+## The engine of this computer
 
-- **No new Tauri capability.** The tray, the settings and the autostart entry are Rust-side: the
-  tray is built and handled in Rust, and the launcher reaches the settings through three more of
-  the app's own commands (`get_settings`, `set_settings`, `set_autostart`). `capabilities/default.json`
-  is unchanged (`core:default`, launcher window only), and engine windows still get no IPC.
-  The `tray-icon` and `image-png` features of `tauri` are compile-time features, not permissions.
-- Capabilities (`src-tauri/capabilities/default.json`) cover the launcher window only, with
-  `core:default` plus the app's own commands: no shell, no filesystem and no HTTP plugin.
-- Engine windows load remote pages and get no Tauri IPC.
-- The launcher page has a strict CSP (`script-src 'self'`) and builds every element with
-  `textContent`.
-- A token is bound to the address it was saved for (`token_origin` in `profiles.json`). Change
-  a profile's address without typing a new token and the old token is deleted, and the launcher
-  says so. A token saved for another address is never sent, even if the keychain could not
-  delete it or `profiles.json` was edited by hand.
-- A profile that sends its token over `http://` to another computer is flagged in the launcher:
-  put TLS (https) in front of the engine.
-- `tauri` and `tauri-build` are pinned to the reviewed minor versions, and CI builds with
-  `--locked`. The "engine windows get no IPC" guarantee depends on Tauri's remote-origin checks.
-- Windows: the MSI carries Microsoft's WebView2 bootstrapper (`embedBootstrapper`), so it
-  installs without internet access when WebView2 is present, as on Windows 10 and 11. A PC
-  with no WebView2 at all still needs Microsoft's offline WebView2 installer first.
-- The bundled engine (below) listens on 127.0.0.1 only and always requires its token.
+- **Files:** Linux `~/.local/share/org.opentag.desktop/engine/`, Windows `%LOCALAPPDATA%\org.opentag.desktop\engine\`, with
+  `config/`, `data/` and `logs/engine.log`. The first start makes them. An upgrade and removing the app leave them there.
+- **Its address** is 127.0.0.1 and a free port, which it keeps as long as no other program takes it. It cannot be reached from
+  another computer; for that, install the engine as a service.
+- **Its token** is new each time the app starts and only in memory.
+- **It runs as long as the app does**, also when the app is killed: it stops when its parent is gone. If it ends by itself it is
+  started again after 1, 5 and then every 30 seconds. If its project does not load it is not; the launcher shows why and the end
+  of the log.
+- For a plant that has to be polled day and night, run the engine as a service instead
+  ([Linux](../docs/install.md), [Windows](../docs/install-windows.md)), and add it to the list here.
+
+## Security
+
+- Only the launcher can ask the app for something, and only with the commands `state`, `act` and `open`. The capability
+  (`src-tauri/capabilities/default.json`) lets it listen to events besides. There is no plugin for files, programs or HTTP.
+- A window with the web UI of an engine is a page of that engine and has no command. It cannot leave the address of the engine.
+  The token is put into its `sessionStorage` only on that address.
+- A token belongs to the address it was saved for. With another address it is deleted, and never sent there.
+- An engine whose token travels unencrypted (`http://` to another computer) is marked.
+- The launcher has a strict Content-Security-Policy and writes text as text.
+- `tauri` is pinned to a reviewed minor version: that a page from elsewhere has no command depends on it.
+- The app that is started later finds the first one through a port on 127.0.0.1 and a secret in a file that only this person
+  can read. All it can ask for is to be shown.
 
 ## Develop
 
-Rust 1.85+. On Linux the WebKitGTK stack:
+Rust 1.85+. On Linux:
 
 ```bash
 sudo apt-get install -y libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev build-essential pkg-config file
@@ -79,92 +86,51 @@ sudo apt-get install -y libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator
 
 ```bash
 cd desktop
-cargo test                      # profile storage (in-memory keychain), settings, autostart entries, engine checks against a fake server
-cargo run                       # the launcher window (needs a display)
-cargo install tauri-cli --version "^2" --locked
-cargo tauri build               # bundles: AppImage/deb on Linux, MSI on Windows
+cargo test -p opentag-desktop-core          # needs none of the packages above
+cargo test                                  # all of it
+export OPENTAG_DESKTOP_ENGINE_BIN=$PWD/../engine/target/debug/opentag-engine   # the engine of this computer
+cargo run
+OPENTAG_TEST_ENGINE_BIN=$OPENTAG_DESKTOP_ENGINE_BIN cargo test                 # the tests with the real engine too
+NODE_PATH=<folder with playwright> node ../tests/ui/launcher.js x              # the launcher's page in a browser
 ```
 
-`cargo tauri build` alone bundles the app without an engine. The installers CI builds bundle
-the engine as well; see [Installers](#installers-with-the-engine-bundled).
+## Installers
 
-## Installers, with the engine bundled
-
-Single-box install (ADR-0010 (a), #58): one installer puts the app and the Rust engine
-(`opentag-engine`) side by side. [`desktop.yml`](../.github/workflows/desktop.yml) builds them
-on every PR that touches `desktop/` or `engine/`, and the release workflow attaches them to each
-release ([docs/release.md](../docs/release.md)).
+[`desktop.yml`](../.github/workflows/desktop.yml) builds them with the engine inside, installs each one and runs the self-test.
+The release workflow attaches them to each release ([docs/release.md](../docs/release.md)).
 
 | Installer | Installs | Notes |
 |---|---|---|
-| `opentag-desktop_<v>_x64_en-US.msi` | `C:\Program Files\opentag-desktop\` (app + `opentag-engine.exe`), Start menu entry | per machine; WebView2 bootstrapper embedded, no internet needed when WebView2 is present |
-| `opentag-desktop_<v>_amd64.deb` | `/usr/bin/opentag-desktop`, `/usr/bin/opentag-engine`, menu entry | depends on `libwebkit2gtk-4.1-0`, `libgtk-3-0`; named so it cannot clash with an engine package |
-| `opentag-desktop_<v>_amd64.AppImage` | nothing: runs in place | same two binaries inside |
+| `opentag-desktop_<v>_x64_en-US.msi` | `C:\Program Files\opentag-desktop\`, a Start menu entry | per machine; needs no internet where WebView2 is present, as on Windows 10 and 11. A PC without it needs Microsoft's offline installer first |
+| `opentag-desktop_<v>_amd64.deb` | `/usr/bin/opentag-desktop`, `/usr/bin/opentag-desktop-engine`, a menu entry | can be installed beside the engine's own package |
+| `opentag-desktop_<v>_amd64.AppImage` | nothing: it runs where it is | the same two programs |
 
-The launcher shows **Engine bundled with this app** with *Start* and *Stop*:
+`<v>` is the version of the engine: a test compares `desktop/Cargo.toml` with `engine/Cargo.toml`.
 
-- **Config and outbox** are in the user's local app data, not in the install directory:
-  Linux `~/.local/share/org.opentag.desktop/engine/`, Windows
-  `%LOCALAPPDATA%\org.opentag.desktop\engine\` (`config/`, `data/saf.sqlite`, `logs/engine.log`).
-  The first start creates them; nothing overwrites them afterwards. Upgrading, reinstalling or
-  uninstalling the app leaves them in place (CI checks the uninstall case on both platforms).
-- **Port:** 127.0.0.1 and a free port, chosen on the first start and kept while it is free.
-  If another program took it, the next start moves to a free port and says so. The app manages
-  only the `node.yaml` line marked `# port managed by opentag desktop`; edit the rest freely
-  (devices go in `project.json`, as for any engine; `opentag-engine import-kep` and the web UI write them).
-- **Token:** every start generates a new 256-bit token and passes it to the engine in
-  `OPENTAG_API_TOKEN`. The launcher's "Engine on this computer" profile keeps it in the system
-  keychain, bound to the engine's address, and *Open* signs the web UI in with it. Without a
-  keychain the token stays in memory until the app closes. It is never written to a file.
-- **Stop** asks the engine to shut down cleanly (SIGTERM, then a kill after 10 s) on Linux. On
-  Windows it terminates the process, because a windowless child has no console to receive
-  Ctrl+C; the outbox is SQLite, so queued messages are kept. Closing the app stops the engine.
-- **Install as a service:** not yet. Once the engine can install itself as a service (#57),
-  the launcher will hand over to that instead of running the engine as its own child.
-- `opentag-desktop --check-bundled-engine [report-file]` starts the engine next to the app on a
-  throwaway config, checks `/health` with its token, stops it and exits 0 or 1: the installers'
-  smoke test, also handy on a target PC.
+**They are not signed.** That needs a certificate and is a decision of the owner. Windows SmartScreen therefore warns ("More info",
+"Run anyway"). Check a download against `SHA256SUMS` of the release ([docs/release.md](../docs/release.md)).
 
-**Unsigned.** The MSI, deb and AppImage are not code-signed: signing needs a certificate and is
-an owner decision (board #1, "Decisions for the owner"). Windows SmartScreen therefore warns on
-first run ("More info" → "Run anyway"). Check downloads against the release's `SHA256SUMS` and
-provenance attestation instead ([docs/release.md](../docs/release.md), "Verifying a download").
-
-Build the installers locally like CI does:
+To build them here:
 
 ```bash
 (cd ../engine && cargo build --locked --release -p opentag-engine)
 mkdir -p src-tauri/binaries
-cp ../engine/target/release/opentag-engine "src-tauri/binaries/opentag-engine-$(rustc -vV | sed -n 's/host: //p')"
-cargo tauri build --config src-tauri/tauri.engine.conf.json
+cp ../engine/target/release/opentag-engine "src-tauri/binaries/opentag-desktop-engine-$(rustc -vV | sed -n 's/host: //p')"
+npx @tauri-apps/cli@2.13.1 build --config src-tauri/tauri.engine.conf.json
 ```
 
-`src-tauri/tauri.engine.conf.json` adds the engine as Tauri's `externalBin`. It is a separate
-file so that `cargo build`, `cargo test` and `cargo tauri dev` work without an engine binary.
-The MSI's upgrade code is Tauri's default, derived from the product name: keep `productName`
-as it is, or set `bundle.windows.wix.upgradeCode` to the old value before renaming, so that a
-new MSI replaces the old one instead of installing beside it.
-
-Point a profile at a running engine (`opentag-engine run`), or start one for the UI:
-`OPENTAG_TOKEN_ALICE=… opentag-engine run` with `api.tokens` in `node.yaml`.
+`tauri.engine.conf.json` is a file of its own so that `cargo build` works without an engine. The name of the product, the identifier
+and the MSI's upgrade code stay as they are: with others, a new version is installed beside the old one and does not find its
+engines and tokens (`src-tauri/tests/package.rs`).
 
 ## Licences (ADR-0007)
 
-Direct dependencies: `tauri` 2 (with its `tray-icon` and `image-png` features) and `tauri-build` 2 (Apache-2.0 OR MIT), `keyring` 3, `ureq` 2,
-`url` 2, `serde`, `serde_json`, `thiserror`, `getrandom` 0.3 (the bundled engine's token), on
-Unix `libc` (its clean stop) and, for tests only, `tempfile` (all MIT OR Apache-2.0). The tray icon's PNG decoding adds four crates: `image` (MIT OR Apache-2.0), `byteorder-lite` (Unlicense OR MIT), `moxcms` and `pxfm` (BSD-3-Clause OR Apache-2.0). The whole tree (`cargo metadata`, all targets) is MIT, Apache-2.0, BSD, ISC, Zlib,
-Unicode-3.0 or Unlicense, except:
+Named by us: `tauri` and `tauri-build` 2 (with `tray-icon`), `keyring` 3, `dirs` 7, `url` 2, `serde`, `serde_json`, and through
+`opentag-shared` `ureq` 3, `rustls`, `rustls-native-certs`, `fs4` and `getrandom`; all MIT, Apache-2.0 or ISC. The whole tree is
+under the permissive licences of `deny.toml`, except **MPL-2.0** for five crates of Tauri's HTML handling (`cssparser`,
+`cssparser-macros`, `selectors`, `dtoa-short`, `option-ext`), which we do not change. `r-efi` is used under MIT.
+`cargo deny` checks that in CI (`licenses.yml`).
 
-- **MPL-2.0**, unmodified, pulled in by Tauri's HTML handling: `cssparser`, `cssparser-macros`,
-  `selectors`, `dtoa-short`, `option-ext`. MPL-2.0 is file-level copyleft: fine to ship
-  unmodified, and changes to those files would have to be published. `desktop/deny.toml`
-  allows MPL-2.0 for these five crates only.
-- **CDLA-Permissive-2.0**: `webpki-roots` (Mozilla's root certificates, via `ureq`).
-- `r-efi` is MIT OR Apache-2.0 OR LGPL-2.1-or-later; MIT applies.
+## Not there yet
 
-CI enforces this with cargo-deny (`desktop/deny.toml`; job "Desktop licence and advisory gate"
-in `.github/workflows/licenses.yml`) on pull requests that touch `desktop/` and nightly.
-
-## Not yet
-
-Signing (owner decision), auto-update, macOS bundles, the "install as service" hand-over (#57).
+Signed installers (a decision of the owner), updates from within the app, macOS, installing the engine as a service from the app.

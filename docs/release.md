@@ -18,7 +18,8 @@ How OpenTag is versioned, how a release is cut, and what is published where. The
 
 ## Cutting a release
 
-1. Open a PR that sets the version in `engine/Cargo.toml` (and `Cargo.lock`) to the new one, and nothing else that needs review.
+1. Open a PR that sets the version in `engine/Cargo.toml` and `desktop/Cargo.toml` (and both `Cargo.lock`) to the new one, and
+   nothing else that needs review. A test of the desktop app compares the two.
    Its CI is the last check before the tag. Merge it.
 2. Tag the merge commit on `main` and push the tag:
    ```bash
@@ -42,7 +43,7 @@ example after a GitHub outage), start the workflow by hand on the tag with *dry 
 | Engine packages for Linux | GitHub Release | `opentag-engine-X.Y.Z-linux-amd64.deb` and `opentag-engine-X.Y.Z-1.x86_64.rpm` (`linux-packages.yml`, [`deploy/linux/`](../deploy/linux/)): the binary, the `opentagd` service and a first config; amd64 only, **unsigned**; a pre-release X.Y.Z-rc.1 is `opentag-engine-X.Y.Z~rc.1-linux-amd64.deb` and `opentag-engine-X.Y.Z-0.rc.1.x86_64.rpm` |
 | Engine installer for Windows | GitHub Release | `opentag-engine-X.Y.Z-windows-x86_64.msi` (`windows-installer.yml`): the engine as a Windows service ([Install on Windows](install-windows.md)); **unsigned** |
 | Container image | `ghcr.io/openscada-projects/opentag:X.Y.Z`, and `:latest` for a final (non-pre) release | one multi-arch tag: `linux/amd64` and `linux/arm64`, each smoke-tested before the push |
-| Desktop installers | GitHub Release | `opentag-desktop_<v>_x64_en-US.msi`, `opentag-desktop_<v>_amd64.deb`, `opentag-desktop_<v>_amd64.AppImage`, with the Rust engine bundled ([desktop/README.md](../desktop/README.md), "Installers"); **unsigned** until the owner decides on code signing; `<v>` is the desktop app's own version (`desktop/src-tauri/tauri.conf.json`) |
+| Desktop installers | GitHub Release | `opentag-desktop_<v>_x64_en-US.msi`, `opentag-desktop_<v>_amd64.deb`, `opentag-desktop_<v>_amd64.AppImage`, with the Rust engine bundled ([desktop/README.md](../desktop/README.md), "Installers"); **unsigned** until the owner decides on code signing; `<v>` is the engine's version (the MSI's inner version has no `-rc.1`) |
 | SBOMs (syft, SPDX JSON) | GitHub Release | `opentag-X.Y.Z-image-linux-amd64.spdx.json`, `...-arm64.spdx.json`: every OS package and the engine in each image |
 | `SHA256SUMS` | GitHub Release | over every file attached to the release |
 | Provenance attestations | GitHub attestations; the image's also in GHCR | for the engine binaries (the `.tar.gz` and the `.zip`, not the installers and packages) and the image digest (SLSA build provenance, signed with Sigstore) |

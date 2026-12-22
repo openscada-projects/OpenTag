@@ -245,6 +245,10 @@ the expressions in `index.html` stay simple (a property, a comparison, the call 
   `ONLY="streams"` one of them; it needs Node.js with `playwright`, the engine and the simulators
   (`cargo build -p opentag-engine`, `cargo build -p opentag-testkit --examples`; `<programs>` is then `engine/target/debug`).
 
+**The desktop app** ([`desktop/README.md`](../../desktop/README.md)) shows this same UI. What the app itself does goes into
+`desktop/core`, with a test, a field in `State` and an entry in `Action`; `desktop/src-tauri` and `desktop/launcher` only draw.
+What the engine does the same way goes into `crates/opentag-shared`. A colour is named in `ui/tokens.css`, for both.
+
 ## 10. Safety guards
 
 Some tests read the sources instead of running them: that a driver names no write service and only one of its files writes to the

@@ -35,6 +35,9 @@ use store::Store;
 
 /// The id of the engine that comes with the app, where the others have the id of their entry.
 pub const BUNDLED: &str = "bundled";
+/// The program of the bundled engine, beside the app. It is not called `opentag-engine`: the engine's own package puts that in
+/// the same folder, and both can be installed on one computer.
+pub const ENGINE_PROGRAM: &str = "opentag-desktop-engine";
 /// Names another program for the bundled engine, for development.
 const ENGINE_ENV: &str = "OPENTAG_DESKTOP_ENGINE_BIN";
 /// How many engines are asked at a time how they are.
@@ -71,7 +74,8 @@ impl Paths {
 
 /// The engine beside this program, where the installers put it.
 fn bundled_program() -> Option<PathBuf> {
-    let beside = || Some(env::current_exe().ok()?.with_file_name(format!("opentag-engine{}", env::consts::EXE_SUFFIX)));
+    let beside =
+        || Some(env::current_exe().ok()?.with_file_name(format!("{ENGINE_PROGRAM}{}", env::consts::EXE_SUFFIX)));
     env::var_os(ENGINE_ENV).map(PathBuf::from).or_else(beside).filter(|program| program.is_file())
 }
 

@@ -288,9 +288,14 @@ Languages: the UI follows the browser's language and falls back to English.
 ![The desktop app](assets/features/desktop-app.png)
 
 
-The desktop app (Linux AppImage and deb, Windows MSI) keeps **connection profiles** (a name and an engine address) and
-opens each engine's UI in its own window. It shows each engine's health and says plainly when the engine is
-unreachable, needs a token or refused it. Tokens are stored in the system keychain, never in a file. Preferences, all off
-by default: a tray icon, keep running in the tray when the window is closed, and start at login.
+The desktop app (Linux AppImage and deb, Windows MSI) brings an engine for **this computer** and keeps a list of engines on
+other computers. It opens each one's UI in its own window and says how each is: unreachable, without a token, refused, or how many
+of its devices answer. Tokens are in the keychain of the system, never in a file.
+
+- The engine of this computer runs as long as the app does. *Open* starts it if it has to. For a plant that has to be polled day
+  and night, [install the engine as a service](install.md) and add it to the list.
+- Preferences, all off by default: start at login, keep running in the tray when the last window is closed, start the engine with
+  the app, and open the engine you opened last.
+- Starting the app a second time shows the one that runs.
 
 ![Dark theme](assets/ui/ws-dark.png)

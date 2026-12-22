@@ -45,12 +45,6 @@ allow = ["MPL-2.0"]
 crate = "option-ext"
 allow = ["MPL-2.0"]
 
-# Mozilla's root certificate bundle (via ureq). CDLA-Permissive-2.0 is a permissive data licence:
-# redistribution with or without changes, no copyleft. Allowed for this crate only.
-[[licenses.exceptions]]
-crate = "webpki-roots"
-allow = ["CDLA-Permissive-2.0"]
-
 # r-efi is "MIT OR Apache-2.0 OR LGPL-2.1-or-later": the OR expression is satisfied by MIT
 # (allowed above), so it needs no exception and LGPL never applies.
 

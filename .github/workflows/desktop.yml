@@ -1,8 +1,8 @@
 name: desktop
 
 # The desktop app (desktop/, ADR-0010) and its installers with the engine bundled (#58):
-# fmt, clippy, tests (including a start/stop of the real engine), then MSI / deb / AppImage, each
-# installed, launched, self-tested (the installed app starts the engine next to it) and removed.
+# fmt, clippy, tests (the core with the real engine), then MSI / deb / AppImage, each installed, self-tested
+# (`--self-test`: launcher, bundled engine and its web UI, with the time each took), started twice and removed.
 # Unsigned: code signing is an owner decision (desktop/README.md, "Installers").
 # The release workflow calls this one and attaches the installers (#34).
 # A pull request runs it only when it touches desktop/, the crate it shares with the engine or this file; the engine it bundles is built
@@ -27,6 +27,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  TAURI_CLI: "2.13.1"      # @tauri-apps/cli, the prebuilt program
 
 jobs:
   build:
@@ -74,44 +75,48 @@ jobs:
       - name: Put it where Tauri's externalBin looks (src-tauri/binaries/<name>-<target>)
         run: |
           mkdir -p src-tauri/binaries
-          cp "$ENGINE_BIN" "src-tauri/binaries/opentag-engine-${{ matrix.target }}${{ matrix.exe }}"
+          cp "$ENGINE_BIN" "src-tauri/binaries/opentag-desktop-engine-${{ matrix.target }}${{ matrix.exe }}"
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test (with a start/stop of the real engine)
         env:
           OPENTAG_TEST_ENGINE_BIN: ${{ env.ENGINE_BIN }}
         run: cargo test --locked
-      - name: Tauri CLI
-        run: cargo install tauri-cli --version "^2" --locked
       - name: Bundle with the engine (unsigned)
-        run: cargo tauri build --config src-tauri/tauri.engine.conf.json --bundles ${{ matrix.bundles }} -- --locked
+        run: |
+          npm install --prefix "$RUNNER_TEMP/tauri" --no-audit --no-fund "@tauri-apps/cli@$TAURI_CLI"
+          # an MSI has a version of numbers only: 1.2.0-rc.1 is 1.2.0 in it
+          version=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')
+          wix="{\"bundle\":{\"windows\":{\"wix\":{\"version\":\"${version%%-*}\"}}}}"
+          node "$RUNNER_TEMP/tauri/node_modules/@tauri-apps/cli/tauri.js" build --config src-tauri/tauri.engine.conf.json \
+            --config "$wix" --bundles ${{ matrix.bundles }} -- --locked
 
-      - name: "Linux smoke test: deb install, self-test, launch, remove"
+      - name: "Linux smoke test: deb beside the engine's own package, self-test, second start, remove"
         if: runner.os == 'Linux'
         run: |
           set -x
-          deb=$(ls target/release/bundle/deb/*.deb)
-          sudo apt-get install -y "./$deb"
-          test -x /usr/bin/opentag-desktop && test -x /usr/bin/opentag-engine
-          /usr/bin/opentag-engine --help > /dev/null
-          /usr/bin/opentag-desktop --check-bundled-engine     # the installed app starts the engine next to it
-          # launch the window headless: still running after 15 s means it came up
-          set +e; timeout 15 xvfb-run -a /usr/bin/opentag-desktop; code=$?; set -e
-          test "$code" -eq 124
+          ../deploy/linux/build-packages.sh "$ENGINE_BIN" 0.0.1 amd64 "$RUNNER_TEMP/engine-packages"
+          sudo apt-get install -y ./target/release/bundle/deb/*.deb "$RUNNER_TEMP"/engine-packages/*.deb   # no file in both
+          test -x /usr/bin/opentag-desktop && test -x /usr/bin/opentag-desktop-engine && test -x /usr/bin/opentag-engine
+          xvfb-run -a /usr/bin/opentag-desktop --self-test "$RUNNER_TEMP/deb.json"
+          # as a person starts it: it stays, and a second start shows the first one and is over
+          xvfb-run -a /usr/bin/opentag-desktop & first=$!
+          sleep 5; timeout 5 /usr/bin/opentag-desktop; kill -0 $first
+          pkill -x opentag-desktop; wait $first || true
           # the bundled engine's data lives in the user's home and survives removal (upgrades too)
           data="$HOME/.local/share/org.opentag.desktop/engine"
           mkdir -p "$data/config" && echo "kept: true" > "$data/config/marker.yaml"
           sudo apt-get remove -y opentag-desktop
-          test ! -e /usr/bin/opentag-engine && test -f "$data/config/marker.yaml"
+          test ! -e /usr/bin/opentag-desktop-engine && test -x /usr/bin/opentag-engine && test -f "$data/config/marker.yaml"
       - name: "Linux smoke test: AppImage self-test"
         if: runner.os == 'Linux'
         run: |
           set -x
-          app=$(ls target/release/bundle/appimage/*.AppImage)
+          app="$PWD/$(ls target/release/bundle/appimage/*.AppImage)"
           chmod +x "$app"
-          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/desktop/$app" --appimage-extract > /dev/null)
-          test -x "$RUNNER_TEMP/squashfs-root/usr/bin/opentag-engine"
-          "$RUNNER_TEMP/squashfs-root/usr/bin/opentag-desktop" --check-bundled-engine
+          (cd "$RUNNER_TEMP" && "$app" --appimage-extract > /dev/null)
+          test -x "$RUNNER_TEMP/squashfs-root/usr/bin/opentag-desktop-engine"
+          xvfb-run -a "$RUNNER_TEMP/squashfs-root/AppRun" --self-test "$RUNNER_TEMP/appimage.json"
 
       - name: "Windows smoke test: offline MSI install, self-test, launch, uninstall"
         if: runner.os == 'Windows'
@@ -131,26 +136,31 @@ jobs:
           if (-not $app) { throw "opentag-desktop.exe not found after install" }
           $dir = $app.DirectoryName
           Write-Host "installed in $dir"
-          if (-not (Test-Path "$dir\opentag-engine.exe")) { throw "opentag-engine.exe is not next to the app" }
-          & "$dir\opentag-engine.exe" --help | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "opentag-engine.exe --help exited $LASTEXITCODE" }
+          if (-not (Test-Path "$dir\opentag-desktop-engine.exe")) { throw "the engine is not next to the app" }
           # GUI build: no console, so the self-test reports through a file and its exit code
-          $report = "$env:RUNNER_TEMP\check.txt"
-          $c = Start-Process $app.FullName -ArgumentList "--check-bundled-engine `"$report`"" -Wait -PassThru
-          Get-Content $report
-          if ($c.ExitCode -ne 0) { throw "--check-bundled-engine exited $($c.ExitCode)" }
+          $report = "$env:RUNNER_TEMP\msi.json"
+          $c = Start-Process $app.FullName -ArgumentList "--self-test `"$report`"" -Wait -PassThru
+          if (Test-Path $report) { Get-Content $report }
+          if ($c.ExitCode -ne 0) { throw "--self-test exited $($c.ExitCode)" }
+          # as a person starts it: it stays, and a second start shows the first one and is over
           $w = Start-Process $app.FullName -PassThru
-          Start-Sleep -Seconds 15
-          if ($w.HasExited) { throw "the app exited within 15 s (code $($w.ExitCode))" }
+          Start-Sleep -Seconds 5
+          $second = Start-Process $app.FullName -PassThru
+          if (-not $second.WaitForExit(5000)) { throw "a second app stays beside the first" }
+          if ($w.HasExited) { throw "the app has ended (code $($w.ExitCode))" }
           Stop-Process -Id $w.Id
           $data = "$env:LOCALAPPDATA\org.opentag.desktop\engine\config"
           New-Item -ItemType Directory -Force $data | Out-Null
           "kept: true" | Set-Content "$data\marker.yaml"
           $u = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -Wait -PassThru
           if ($u.ExitCode -ne 0) { throw "msiexec /x exited $($u.ExitCode)" }
-          if (Test-Path "$dir\opentag-engine.exe") { throw "uninstall left the engine behind" }
+          if (Test-Path "$dir\opentag-desktop-engine.exe") { throw "uninstall left the engine behind" }
           if (-not (Test-Path "$data\marker.yaml")) { throw "uninstall removed the engine's config" }
           Write-Host "OK: offline install, self-test, launch, uninstall; config kept"
+
+      - name: What the self-tests measured
+        if: always()
+        run: for f in "$RUNNER_TEMP"/{deb,appimage,msi}.json; do [ -f "$f" ] && printf '%s\n```json\n%s\n```\n' "$(basename "$f" .json)" "$(cat "$f")"; done >> "$GITHUB_STEP_SUMMARY" || true
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -7423,3 +7423,44 @@ texts that conformance vectors pin.
   asked for a first login again, which anybody on the machine could make.
 - Applying a project (start, reload, switchover) builds the plans of all devices on a thread of its own and before it takes the
   lock on the channels. With 200,000 tags a reload that changed nothing held the polls up for a second.
+
+### D-732 The desktop app is a core without windows and windows without a mind of their own
+
+**Decision.** The desktop app is built anew as two crates (`desktop/README.md` has the picture). `opentag-desktop-core` has all that
+the app knows and does and is tested without a display, on Linux and Windows, with a made-up engine and with the real one.
+`opentag-desktop` has the windows, the tray and three commands (`state`, `act`, `open`). A test refuses files, programs, the
+network and `cfg` in it.
+
+**What is different for the person.**
+
+- **The engine of this computer** is started with `run --child` (D-731). It stops when the app does, also when the app is killed;
+  on Windows it stops cleanly instead of being killed. It is started again after a crash (1, 5, then every 30 s), not when its
+  project does not load. It is no entry of the list any more, and its token is new for each start of the app and only in memory.
+  The entry and the token of release 1.0.1 are removed. The project, the outbox and the port stay.
+- A new project gets the instance name `opentag-<computer>`, so that two computers with the app do not publish under one name.
+- **One app for each person.** A second start shows the first one. The first listens on a free port of 127.0.0.1 and accepts one
+  line, with a secret from a file that only this person can read. A lock on a file decides who is first, not the port.
+- **D-143 is changed:** "Keep running in the tray" is about the last window, not only the launcher, and closes it instead of hiding
+  it. A window that is closed gives its memory back (about 300 MB each); in the tray the app has none and uses no processor time.
+  Without the switch, closing the last window ends the app. The icon shows how the engine is.
+- An engine's window is made anew when its address or token has changed. Quitting closes the windows at once; the app is gone when
+  its engine is.
+
+**Why not hide the windows.** One that is hidden is back sooner, but costs hundreds of megabytes on a PC that does other things. A
+new launcher was drawn 0.8 s after it was asked for (a debug build without a graphics card).
+
+**No window is made on the main thread.** On Windows a window that is made in an event handler or a synchronous command never
+appears (Tauri's documentation).
+
+### D-733 Installers of the desktop app: names, version, self-test
+
+- The bundled engine is installed as `opentag-desktop-engine`. As `opentag-engine` it was the same file as in the engine's own
+  Linux package, and one computer could not have both.
+- The app has the engine's version, 1.1.0 now; a test compares the two. The upgrade code that Tauri made up for the MSI of
+  1.0.1 is written down, so that a new MSI replaces the old one whatever a new Tauri would make up.
+- `opentag-desktop --self-test report.json` replaces `--check-bundled-engine`, which had no window. It starts the launcher, the
+  engine and its web UI on folders of its own and writes what each took. CI runs it with every installer after installing it, and
+  puts the times into the summary of the run.
+- The installers have `LICENSE` and `NOTICE` in them. CI takes Tauri's prebuilt command line program in one fixed version instead
+  of compiling the newest.
+- The colours of the web UI are in `engine/ui/tokens.css`, and the launcher has them from there.
