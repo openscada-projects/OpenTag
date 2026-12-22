@@ -468,7 +468,7 @@ Quick Client                                                                    
 ## 6. Device diagnostics
 
 **Purpose.** Why a device is slow, failing or demoted: state, timings, counters, the last errors,
-the block plan, identity, `opentag check`'s estimate, and a capture of the frames on the wire
+the block plan, identity, `opentag-engine check`'s estimate, and a capture of the frames on the wire
 (DIAG-01, DIAG-10, DIAG-11/12).
 
 **Plan.** DIAG-01 and DIAG-10 (done), DIAG-11/12 (frame capture and the Diagnostics panel, #138),

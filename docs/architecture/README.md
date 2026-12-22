@@ -31,7 +31,8 @@ Every part follows the same system-design method:
 | [03-deep-dive.md](03-deep-dive.md) | Data model, tag store and events, scheduler, driver and north contracts, config API, errors |
 | [04-scale-reliability.md](04-scale-reliability.md) | Load estimates, scaling, redundancy, failure modes, monitoring |
 | [05-tradeoffs.md](05-tradeoffs.md) | Trade-offs and what to revisit |
-| [06-roadmap-and-migration.md](06-roadmap-and-migration.md) | Milestones, Python → Rust migration path, cut-over criteria |
+| [06-roadmap-and-migration.md](06-roadmap-and-migration.md) | History: the milestones, how the engine moved from Python to Rust, cut-over criteria |
+| [coding-guidelines.md](coding-guidelines.md) | How the code is put together, where a new thing goes, the rules it is written by |
 | [scada-compatibility.md](scada-compatibility.md) | SCADA compatibility matrix and test levels |
 | [oss-reuse.md](oss-reuse.md) | Build-vs-reuse table with licences |
 | [`docs/adr/`](../adr/) | Architecture decision records |
@@ -44,11 +45,12 @@ and why). When an implementation finding changes the architecture, it becomes an
 
 ## Ground rules that every design here respects
 
-- **Read-only toward PLCs** until a merged write-safety RFC says otherwise
-  ([ADR-0008](../adr/0008-read-only-by-default.md)).
+- **Read-only toward PLCs by default** ([ADR-0008](../adr/0008-read-only-by-default.md)). The one way to write is the
+  pipeline of [RFC 0002](../rfc/0002-write-safety.md): compiled into every shipped build (the default cargo feature `writes`, D-420), off until the node, the device, a
+  grant on the tag and the caller's role allow it.
 - **Nothing connects to real plant equipment from CI or cloud sessions.** Every protocol is
   proven against simulators and conformance vectors ([ADR-0014](../adr/0014-conformance-by-simulators-and-vectors.md)).
 - **Public repository:** no real site names, real IPs (use 192.0.2.x), credentials or
-  KEPServerEX exports. `tests/unit/test_no_private_data.py` must pass.
+  KEPServerEX exports. No test looks for them: check it before every commit.
 - **Reuse OSS where licences allow** ([ADR-0007](../adr/0007-oss-licence-policy.md)), build only
   what is missing.

@@ -114,7 +114,7 @@ retention. Local historian: query API for trends in the UI.
 ### FR-9 Configuration
 - Project import from KEPServerEX JSON (done) and KEPServerEX CSV tag files (planned).
   The binary `.opf` format is not read: KEPServerEX saves projects as JSON.
-- Project export, validation (`opentag check`, done), hot reload of changed channels only
+- Project export, validation (`opentag-engine check`, done), hot reload of changed channels only
   (done), config revisions with rollback (planned).
 - Configuration REST API: CRUD for channels, devices, tags, north agents and plug-ins, with
   optimistic concurrency (done for channels, devices, tags, map and overrides, #63; contract in
@@ -127,7 +127,7 @@ retention. Local historian: query API for trends in the UI.
 System tags (`_System`, per-device `_Statistics`/`_Error`/`_State`), per-device
 communication diagnostics (frame capture on demand, rate limited), event log, Prometheus
 metrics (done), health endpoint (done), device identity (done), block plan and cycle-time
-estimate (`opentag check`, done).
+estimate (`opentag-engine check`, done).
 
 ### FR-11 Users and security
 Users, groups and roles (viewer, operator, engineer, admin); API tokens (single token done);

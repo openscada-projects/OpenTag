@@ -2,7 +2,7 @@
 
 The same keys, types and ranges are served by the API as JSON Schema: `GET /api/v1/drivers/{name}` (`params_schema`, from
 the `catalogue.json` of the driver's crate), together with the dtypes and address examples. This page adds the KEPServer
-source of each key and the meaning.
+source of each key and the meaning. Each driver has a page of its own with examples and limits: [Drivers](drivers/index.md).
 
 The KEPServerEX import writes these keys; hand edits go in the device's `params` in `project.json` (or in the web UI). The
 drivers read them by the same rules: a missing key and `null` mean the default below, a bool may also be written as 1 or 0, the
@@ -30,24 +30,33 @@ KEPServer keys are shown without the driver prefix where obvious.
 | `nonnormal_float` | "zero" \| "unmodified" | "zero" | channel `servermain.CHANNEL_NON_NORMALIZED_FLOATING_POINT_HANDLING` (0 = zero, 1 = unmodified) |
 | `close_on_timeout` | bool | true | `modbus_ethernet.DEVICE_ETHERNET_CLOSE_TCP_SOCKET_ON_TIMEOUT` |
 
+Three more keys are read only when a tag of the device is written ([Writes](configuration/writes.md), off by default); the
+API does not list them:
+
+| key | type | default | meaning |
+|---|---|---|---|
+| `write_mask_register` | bool | false | the device supports FC22, so a bit in a holding register can be written; without it such a write is refused |
+| `write_use_fc15` | bool | false | write a coil with FC15, for devices that lack FC05 |
+| `write_use_fc16` | bool | false | write a 16-bit register with FC16, for devices that lack FC06 |
+
 ## ab_logix  (Micro800 and ControlLogix/CompactLogix, symbolic tags)
 | key | type | default | KEPServer source |
 |---|---|---|---|
 | `micro800` | bool | false | true when the KEPServer driver is "Allen-Bradley Micro800 Ethernet" |
 | `path` | str \| null | null | CIP route after the IP in `DEVICE_ID_STRING`, e.g. `"1,0"` from `<ip>,1,0` |
 | `slot` | int \| null | null | last element of `path` (backplane slot), e.g. 0 |
-| `max_batch` | int | 40 | — (tags per `plc.read(*tags)` call) |
+| `max_batch` | int | 40 | — (tags per read call) |
 | `batching` | "auto" \| "on" \| "off" | "auto" | — (Micro800 Multiple Service Packet: auto = probe on connect) |
 | `connection_size` | int \| null | null | `controllogix_ethernet.DEVICE_CONNECTION_SIZE_BYTES` (wire estimate; also the Forward Open size: above 511 B a Large Forward Open is tried first) |
 
-## ab_pccc  (SLC / MicroLogix / PLC-5 data-table addresses via pycomm3 `SLCDriver`)
+## ab_pccc  (SLC / MicroLogix / PLC-5 data-table addresses over EtherNet/IP, through libplctag)
 | key | type | default | KEPServer source |
 |---|---|---|---|
 | `path` | str \| null | null | CIP route after the IP, if any |
 | `max_elements` | int | 100 | — (elements per file-block read) |
 | `max_gap` | int | 4 | — (unused elements allowed between merged tags) |
 | `request_size` | int | 232 | `controllogix_ethernet.DEVICE_REQUEST_SIZE` (max data bytes per read; clamped to 255, the PCCC 1-byte limit) |
-| `file_check` | bool | true | — (accepted but **has no effect**: the processor file directory is not read on EtherNet/IP, and not over DF1 either; a block for a missing or short file is rejected by the PLC itself and the tags report `bad_config`. An explicit `true` gives a warning at load / `opentag check`) |
+| `file_check` | bool | true | — (accepted but **has no effect**: the processor file directory is not read on EtherNet/IP, and not over DF1 either; a block for a missing or short file is rejected by the PLC itself and the tags report `bad_config`. An explicit `true` gives a warning at load and in `opentag-engine check`) |
 
 ## s7
 | key | type | default | KEPServer source |
@@ -75,11 +84,10 @@ KEPServer keys are shown without the driver prefix where obvious.
 | `dest_moduleio` | int | 1023 (0x3FF) | `mitsubishi_ethernet.DEVICE_CPU` (0x3FF = own CPU, 0x3E0..0x3E3 = CPU No. 1..4; not imported yet) |
 | `dest_modulesta` | int | 0 | — (3E request destination module station) |
 
-## omron_fins  (Omron CS1/CJ1/CJ2 over FINS/UDP or FINS/TCP; Rust engine only)
+## omron_fins  (Omron CS1/CJ1/CJ2 over FINS/UDP or FINS/TCP; read-only)
 Addresses are KEPServerEX "Omron FINS Ethernet" syntax (docs/protocols/omron-fins.md §5): `D100`, `CIO10.05`,
 `W3`, `H5`, `A100`, `E00:00100` (EM bank, decimal), `E00200` (current bank), `T5`/`C7` (present value), `TS5`/`CS7`
 (completion flag), `TK1`, `IR2`, `DR3`, `D0D` (BCD), `D200.10H`/`L`/`D`/`E` (strings), `D300[4]`, `D310[2][3]`.
-There is no Python FINS driver (ADR-0002, Rust-first): the Python engine reports it "not implemented yet".
 
 | key | type | default | meaning |
 |---|---|---|---|
@@ -233,8 +241,8 @@ Addresses `asm:<instance>`, `attr:<class>/<instance>/<attribute>` or `all:<class
 |---|---|---|---|
 | `max_reply_bytes` | int 16-65000 | 4096 | the most data bytes one reply may hold: a tag reaching past it is refused at planning, a longer frame is not read |
 
-dtypes: `bool`, `int8`, `uint8`, the 16, 32 and 64 bit integers, `float32`, `float64`, `string`. `bcd16`, `bcd32` and `date` are refused
-with what to use instead. No KEPServerEX import: KEPServerEX has no generic EtherNet/IP device.
+dtypes: `bool`, `int8`, `uint8`, the 16, 32 and 64 bit integers, `float32`, `float64`, `string`. `bcd16`, `bcd32` and
+`date` are refused with what to use instead. No KEPServerEX import: KEPServerEX has no generic EtherNet/IP device.
 
 ## opcua_client
 | key | type | default | KEPServer source |
@@ -254,7 +262,10 @@ with what to use instead. No KEPServerEX import: KEPServerEX has no generic Ethe
 | `private_key` | str \| null | null | — (its key; a self-signed pair is generated at both paths when both files are missing) |
 | `private_key_password_env` | str \| null | null | — (**not implemented yet**: the driver ignores it, so an encrypted private key is not read) |
 | `server_certificate` | str \| null | null | — (**not implemented yet**: the driver ignores it and takes the server's certificate from GetEndpoints; trust it with `pki_dir/trusted`) |
-| `application_uri` | str | "urn:OpenTag:client" | — (must match the client certificate's URI) |
+| `pki_dir` | str \| null | null | — (the client's certificate store: `trusted/`, `rejected/`; null = `opentag/opcua-client-pki` in the user's state directory, which must belong to the user running the engine, D-658) |
+| `trust_server_certs` | bool | false | — (accept a server certificate that is not in `trusted/`; off = fail closed) |
+| `allow_insecure_password` | bool | false | — (**not implemented**: the driver ignores it and sends the user name and password over security policy None without asking) |
+| `application_uri` | str | "urn:opentag:client" | — (must match the client certificate's URI) |
 | `max_items` | int | 100 | — (monitored items per CreateMonitoredItems, nodes per Read, tags per block) |
 | `session_timeout_ms` | int | 60000 | — (requested session timeout; a dropped session is cleaned up on the server after it) |
 | `channel_lifetime_ms` | int \| null | null | — (requested lifetime of the secure channel's security token, at least 1000; renewed after three quarters of it; null = 60000) |
@@ -268,26 +279,27 @@ and name them in the `*_env` params. Security policy names: `None`, `Basic256Sha
 `Aes128_Sha256_RsaOaep`, `Aes256_Sha256_RsaPss` (case and underscores do not matter); message
 mode `None`, `Sign` or `SignAndEncrypt`. See docs/decisions.md D-045.
 
-## Serial lines: `transport` and the COM port mapping  (modbus_rtu, ab_df1)
-A serial PLC is reached through `params.transport` (`drivers/_serial.py`):
+## Serial lines: `transport`  (modbus_rtu, ab_df1)
+A serial PLC is reached through `params.transport` (`engine/crates/opentag-serial`; [guide](drivers/serial/index.md)):
 
 | `transport` | reached at | notes |
 |---|---|---|
 | `tcp` (default) | `host:port` | raw TCP to a serial-over-TCP gateway / virtual COM server (TCP server mode): the socket carries the serial bytes, the gateway owns baud and parity |
-| `serial` | `host` = device path (`/dev/ttyUSB0`, `COM3`), `port` 0 | local port via pyserial (`pip install 'opentag[serial]'`), opened exclusively with `baudrate`/`bytesize`/`parity`/`stopbits` |
-| `rfc2217` | `host:port` | Telnet COM-port-control server (RFC 2217); pyserial negotiates the line settings. **ab_df1 only** |
-| `unmapped` | — | what `opentag import-kep` writes for a KEPServer COM port: the device is **disabled with a warning** until it has a transport, host and port |
+| `serial` | `host` = device path (`/dev/ttyUSB0`, `COM3`), `port` 0 | local port, opened exclusively with `baudrate`/`bytesize`/`parity`/`stopbits`. Mark or space parity and 1.5 stop bits cannot be opened: the connect error says so |
+| `rfc2217` | `host:port` | Telnet COM-port-control server (RFC 2217). **Not supported**: the device never connects and its last error says so |
+| `unmapped` | — | what `opentag-engine import-kep` writes for a KEPServer COM port: the device is **skipped with a warning** until it has a transport, host and port |
 
 Common serial params: `baudrate` (19200), `bytesize` (8), `parity` (`N`/`E`/`O`/`M`/`S`, or none/even/odd), `stopbits`
-(1, 1.5, 2), `com_port` (the KEPServer COM port, e.g. `COM112`, used by the mapping below).
+(1, 1.5, 2), `com_port` (the KEPServer COM port, e.g. `COM112`: it is named in the warning for an unmapped device and in
+the system tags; no port is opened by it).
 
 **A KEPServer COM port.** On the KEPServer PC the DF1 PLCs sit behind virtual COM ports that the virtual-COM software
 maps to router serial-over-TCP gateways: look up each COM port's gateway address and TCP port there (or in the router),
 then set them on the device in `project.json` or the web UI: `host`/`port` of the gateway and `params: {transport: tcp}`
-(or `transport: rfc2217` with an RFC 2217 server, or `transport: serial` with the local device path as `host`).
-Devices on one line (stations / unit ids) share one connection. A transport the driver does not support makes the config
-invalid. Check with `opentag-engine check --site SITE` (the device is no longer `(disabled)`) and `opentag-engine read
-"SITE/PLC"` (on failure it prints why).
+(or `transport: serial` with the local device path as `host`).
+Devices on one line (stations / unit ids) share one connection. A device whose transport the driver does
+not support stays offline, and its last error says so. Check with `opentag-engine check --site SITE` (the warning is gone)
+and `opentag-engine read "SITE/PLC"` (on failure it prints why).
 
 ## modbus_rtu  (Modbus RTU on a serial line, or RTU frames over TCP)
 Every `modbus_tcp` key above applies unchanged (`unit_id`, `zero_based`, word/byte order, `max_holding`, ...): same
@@ -298,21 +310,16 @@ parser, planner and decoder. Plus the serial keys above and:
 | `transport` | `tcp` \| `serial` \| `unmapped` | `tcp` | `tcp` = RTU frames on a TCP socket (gateway in transparent mode); RFC 2217 is not supported |
 | `inter_frame_ms` | number \| null | null | silence kept between frames on the line; null = 3.5 characters at `baudrate` (≥ 1.75 ms) |
 | `local_echo` | bool | false | drop the echo of our own request (2-wire RS-485 adapters that echo) |
-| `close_on_timeout` | bool \| null | null | close the line after a timeout: RTU has no transaction id, so a late reply could otherwise be read as the next one's. Unset: true when the device is alone on its line, false on a multi-drop line (one silent unit must not reopen the line under the others; pymodbus skips replies from another unit or function code, #68). An explicit true or false always wins |
+| `close_on_timeout` | bool \| null | null | close the line after a timeout: RTU has no transaction id, so a late reply could otherwise be read as the next one's. Unset: true when the device is alone on its line, false on a multi-drop line (one silent unit must not reopen the line under the others, #68); when it is on, a reply from another unit or function code closes the line too. An explicit true or false always wins |
 
 Devices on one line (same `transport`, host and port, or the same local port) must agree on `baudrate`, `bytesize`,
 `parity`, `stopbits` and driver (`ab_df1`: also `error_check`); a mismatch between enabled devices is a config error
 at load time (#68).
 
-The importer does not create modbus_rtu devices (the migrated project has none); configure them by hand.
+The importer does not create modbus_rtu devices; configure them by hand.
 
-**Rust engine** (`engine/drivers/modbus_rtu`, D-070): same keys and messages. Its serial library cannot open a
-port with mark/space parity or 1.5 stop bits (the connect error says so). Its loader applies `serial_ports`
-(D-179): a device at `transport: unmapped` takes the transport, host and port of its `com_port`'s entry, or is
-disabled with a warning when there is none. The rules of #68 are applied too (D-196): at load, devices on one line must agree on driver, line
-settings and (`ab_df1`) `error_check` (the error names both devices and the setting), an explicit DF1 `ack_timeout_ms`
-that leaves no room for the ENQ retries is a warning, and `close_on_timeout`, when unset, is off on a multi-drop line
-(an explicit value always wins).
+Two more load-time checks for serial lines (D-196): an explicit DF1 `ack_timeout_ms` that leaves no room for the ENQ retries is a
+warning, and the error for two devices of one line that disagree names both devices and the setting.
 
 ## ab_df1  (Allen-Bradley DF1 full duplex: SLC 500 / MicroLogix data tables over a serial line)
 Addresses, block planning and decoding are `ab_pccc`'s, so `max_elements` (100), `max_gap` (4) and `request_size`
@@ -337,26 +344,30 @@ The whole transaction (frame, NAK/ENQ recoveries, reply) must fit in `device.tim
 **Supported:** DF1 full duplex (point to point, or several stations behind a bridge on one line), BCC and CRC,
 DLE stuffing, ACK/NAK/ENQ with retries, embedded response symbols, duplicate detection, typed reads of N, F, L, B
 (incl. `B3/n` bit numbers), I/O (`I:x.y`, `I:x/b`), S, ST, T/C sub-elements, the processor catalog number
-(`opentag identity`). **Not supported:** half-duplex master/slave (the importer flags it), PLC-5 typed reads with
-system addresses, DH+/DH-485 routing beyond DST/SRC, the processor file-directory check (`file_check` is not done by `ab_pccc` either; a missing file is
-rejected by the PLC's STS 0x10 instead), unsolicited messages from the PLC (ACKed and dropped), and any write.
+(`opentag-engine identity`). **Not supported:** half-duplex master/slave (the importer flags it), PLC-5 typed reads with
+system addresses, DH+/DH-485 routing beyond DST/SRC, the processor file-directory check (`file_check` is not done by
+`ab_pccc` either; a missing file is rejected by the PLC's STS 0x10 instead), unsolicited messages from the PLC (ACKed and
+dropped), and writes.
 
 ## simulator  (computed values for demos, the UI, desktop tests and benchmarks; no network)
 No socket is opened and no protocol library is used; `host` and `port` are required by the device model but
 ignored (write `"host": "sim", "port": 0`). Values are computed from the address and the clock, so a run is
-deterministic for a given clock, `epoch` and seed. Read-only by construction: memory registers return their
-configured value and there is no write path. The importer does not map KEPServerEX's Simulator driver (its
-address syntax differs), so a test-bench project sets
-`"driver": "simulator"` and simulator addresses in `project.json`. Both engines follow the formulas below; the
-shared vectors are in `tests/conformance/simulator/` (ADR-0014). Decision D-071.
+deterministic for a given clock, `epoch` and seed. Memory registers return their configured value. The importer does not
+map KEPServerEX's Simulator driver (its address syntax differs), so a test-bench project sets `"driver": "simulator"` and
+simulator addresses in `project.json`. The formulas below are pinned by the vectors in `tests/conformance/simulator/`
+(ADR-0014). Decision D-071.
+
+The simulator is also the test double of the write path ([Writes](configuration/writes.md)): a write to a tag that may be
+written sets the value in memory, the next read gives it back, and nothing is sent anywhere. Two params exist for such
+tests only: `fail_writes` (every write is rejected) and `no_answer_writes` (every write is sent and never answered).
 
 | key | type | default | meaning |
 |---|---|---|---|
 | `epoch` | int \| str \| null | null | time zero of every waveform: ms since 1970-01-01T00:00:00Z, or ISO 8601 with a zone (`"2026-01-01T00:00:00Z"`); null = the Unix epoch |
 | `memory` | map | {} | initial value of memory registers, `{"K0": 12.5, "K1": "text", "K2": true}`; a register not listed is 0 (`""` for a string tag, false for bool) |
 | `fail_connect` | bool | false | `connect()` fails every time (`ConnectionLost`): the device shows `bad_comm` and backs off |
-| `fail_every_n_reads` | int ≥ 0 | 0 | every n-th `read()` call fails with `CommError` (0 = never); the worker retries `device.retries` times, so `1` gives `bad_comm` on every cycle |
-| `latency_ms` | int ≥ 0 | 0 | each read takes this long; at or above `device.timeout_ms` the read waits `timeout_ms` and fails with `CommError` |
+| `fail_every_n_reads` | int ≥ 0 | 0 | every n-th `read()` call fails with a communication error (0 = never); the worker retries `device.retries` times, so `1` gives `bad_comm` on every cycle |
+| `latency_ms` | int ≥ 0 | 0 | each read takes this long; at or above `device.timeout_ms` the read waits `timeout_ms` and fails with a communication error |
 | `bad_decode_tags` | list of tag names | [] | these tags always come back `bad_decode` |
 
 `bad_config` comes from an address the parser rejects, `stale` from a device whose reads stop (e.g. `fail_connect`

@@ -145,8 +145,8 @@ The MSI's upgrade code is Tauri's default, derived from the product name: keep `
 as it is, or set `bundle.windows.wix.upgradeCode` to the old value before renaming, so that a
 new MSI replaces the old one instead of installing beside it.
 
-Point a profile at a running engine (`opentag run`), or start one for the UI:
-`OPENTAG_TOKEN_ALICE=… opentag run` with `api.tokens` in `node.yaml`.
+Point a profile at a running engine (`opentag-engine run`), or start one for the UI:
+`OPENTAG_TOKEN_ALICE=… opentag-engine run` with `api.tokens` in `node.yaml`.
 
 ## Licences (ADR-0007)
 

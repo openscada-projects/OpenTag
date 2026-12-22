@@ -55,7 +55,7 @@ time until configured, see [PLC writes](configuration/writes.md)).
 
 Feature names are `driver-<name>` with dashes: `driver-modbus-tcp`, `driver-modbus-rtu`, `driver-ab-logix`, `driver-ab-pccc`,
 `driver-ab-df1`, `driver-s7`, `driver-melsec-mc`, `driver-omron-fins`, `driver-dnp3`, `driver-bacnet-ip`, `driver-snmp`,
-`driver-iec104`, `driver-ads`, `driver-opcua-client` and `driver-simulator`. `opentag-engine drivers` and
+`driver-iec104`, `driver-ads`, `driver-enip`, `driver-opcua-client` and `driver-simulator`. `opentag-engine drivers` and
 `opentag-engine info` show what a build contains.
 
 ## Container image

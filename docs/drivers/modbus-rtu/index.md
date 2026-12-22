@@ -19,7 +19,7 @@ Devices on one line (same `transport`, host and port, or the same local port) mu
 at load time.
 
 **Limits.** The serial library cannot open a
-port with mark/space parity or 1.5 stop bits (the connect error says so), and the `serial_ports` mapping is not applied yet: give RTU devices `transport: tcp` or `serial` directly.
+port with mark/space parity or 1.5 stop bits (the connect error says so).
 
 The data types are those of [Modbus TCP](../modbus-tcp/index.md), `bcd16` and `bcd32` included; `int8`, `uint8` and `date`
 are refused when the tags are planned.

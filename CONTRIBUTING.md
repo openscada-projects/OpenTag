@@ -5,8 +5,9 @@ drivers and documentation are all welcome.
 
 OpenTag is built by several engineer sessions working in parallel and coordinated only
 through GitHub (issues, labels, PR reviews, files on `main`), with a technical lead who
-reviews and merges. Before your first PR, read this file, [`docs/architecture/`](docs/architecture/)
-and [`docs/adr/`](docs/adr/).
+reviews and merges. Before your first PR, read this file, the
+[coding guidelines](docs/architecture/coding-guidelines.md) (how the code is put together, where a new thing goes, the rules
+it is written by), [`docs/architecture/`](docs/architecture/) and [`docs/adr/`](docs/adr/).
 
 These rules come before everything else:
 
@@ -112,7 +113,7 @@ Test conventions:
 
   | Workflow | Pull request | Push to `main` | Nightly / manual |
   |---|---|---|---|
-  | Rust engine: fmt, clippy, test, deny, Windows build, Windows service smoke test | when it touches `engine/`, `proto/`, `tests/conformance/`, `config/` | same paths | nightly, manual |
+  | Rust engine: fmt, clippy, test, deny, Windows build, Windows service smoke test | when it touches `engine/`, `proto/`, `tests/conformance/` | same paths | nightly, manual |
   | CI: action pins | always | always | |
   | Licences: Rust and desktop gates | always | always | nightly |
   | desktop: build and bundle | when it touches `desktop/` | same paths | manual dispatch |
@@ -187,6 +188,8 @@ impl Driver for MyDriver {
 - **Errors tell the worker what to do:** `DriverError` separates a transient error (the worker retries up to
   `device.retries`, then `bad_comm`), a lost connection (close, reconnect with backoff) and a block the device permanently
   rejects (its tags become `bad_config` until reload).
+- **What every driver needs is there already:** `opentag_core::params::Params` reads `Device.params`, `opentag_core::decode` and
+  `opentag_core::dtypes` turn bytes into values, `opentag_core::driver::io_error_text` words a socket error.
 
 ### 2. Register it
 
@@ -205,7 +208,10 @@ about it is in those three places, so no other code changes. Do them in this ord
    `api/openapi.json`.
 5. **An address for the shared tests** in `engine/crates/opentag-drivers/tests/common/mod.rs`: they then check every dtype and
    array of the row against the driver's own planner.
-6. **The docs:** `docs/drivers/<name>/index.md` with the `params`, a line in `mkdocs.yml` and in `docs/drivers/index.md`.
+6. **The docs:** `docs/drivers/<name>/index.md` with the `params`, a line in `mkdocs.yml` and in `docs/drivers/index.md`, a
+   row in the [README](README.md). No test asks for the rest: a section in `docs/driver_params.md`, a row in
+   `docs/user-guide.md` and in `docs/drivers/field-validation.md`, and the help on addresses, `help.addr_<name>` in
+   `engine/ui/i18n/en.json`.
 
 ### 3. A test server the real client works against
 
@@ -213,7 +219,8 @@ Protocol tests run against a server in the crate's `tests/`. The rule that makes
 talks to the server over a real socket, with no fake transport.** Encode values independently of the driver's decoder (byte,
 word and bit order), so a decoding bug cannot cancel itself out. Serve on an ephemeral port and provide fault switches (no
 answer, protocol error codes, short replies, peer close). **Refuse and count write requests**; tests assert the count stays
-zero. Record anything the server does not cover in `docs/decisions.md`.
+zero. Record anything the server does not cover in `docs/decisions.md`. Shared servers and `wait::{until, eventually}`, for waiting
+without a sleep, are in `engine/crates/opentag-testkit`.
 
 ### 4. Tests
 
@@ -224,9 +231,15 @@ to `bad_config`, no writes sent.
 
 ### 5. Document
 
-Add the driver to the table in the [README](README.md), update [ROADMAP.md](ROADMAP.md), and add `docs/decisions.md`
+Update [ROADMAP.md](ROADMAP.md), and add `docs/decisions.md`
 entries for library quirks and anything you could not verify without real hardware. Mark the latter clearly ("check on a
 real PLC").
+
+## How to add anything else
+
+A server for SCADA clients, a sink of the streams, a list in the project, a route of the API, a page of the web UI: the table
+["Where to add what"](docs/architecture/coding-guidelines.md#2-where-to-add-what) in the coding guidelines says for each which
+file you write and which lists get a line.
 
 ## Shared files (hotspots)
 
@@ -240,8 +253,10 @@ conflicts, and keep every entry when you resolve them:
 | `engine/crates/opentag-core/src/config/models.rs` | new optional fields |
 | `engine/crates/opentag-engine/src/main.rs` | one new subcommand |
 | `engine/crates/opentag-api/src/routes.rs` | one line for a new file of routes (a route itself goes into the file of its resource and into `api/openapi.json`) |
+| `engine/crates/opentag-engine/src/runtime/{agent,servers}.rs` | one line for a new agent or server of the north side |
+| `engine/crates/opentag-engine/src/streams/sinks.rs` | one arm of `sender_for` |
 | `docs/decisions.md` | new `D-NNN` entries at the end; if two PRs take the same number, the one merged second renumbers |
-| `engine/Cargo.toml` | one workspace member |
+| `engine/Cargo.toml` | one dependency that several crates share (a driver is found by its folder; only a crate in `engine/crates/` needs a line in `members`) |
 
 ## Reporting bugs
 

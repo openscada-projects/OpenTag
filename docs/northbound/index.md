@@ -52,7 +52,7 @@ A node file in which two agents name one file is refused.
 | `saf.min_free_bytes` | 500 MiB | free disk to keep: below it an outbox stops growing |
 | `saf.disk_policy` | `drop_oldest` | below the reserve: `drop_oldest` pushes out as much of the oldest as a new message adds; `refuse` does not queue the new message. Both are counted |
 | `saf.memory_max_messages` | 10000 | messages kept in memory while the outbox file cannot be used (the oldest are dropped and counted) |
-| `check.outage_hours` | 24 | the outage `opentag check` sizes the outboxes for |
+| `check.outage_hours` | 24 | the outage `opentag-engine check` sizes the outboxes for |
 
 All of them need a restart.
 
@@ -93,12 +93,12 @@ corrupt file is moved aside (`<file>.corrupt-<time>`), never deleted. While it l
 `state: degraded` and the messages held in memory. When it is fixed, `saf.recovered` is logged and the state returns to `ok`.
 Messages that are only in memory are lost if the process dies in the meantime.
 
-`opentag check` reports an outbox location that cannot work (an error, exit code 1) and one that defeats durability (a
+`opentag-engine check` reports an outbox location that cannot work (an error, exit code 1) and one that defeats durability (a
 warning: a network file system or a UNC path, a RAM disk). A Windows mapped drive and removable media are not detected.
 
 ### How big, and for how long
 
-`opentag check` prints, for the MQTT agent and the Sparkplug node, the expected messages per second, bytes per message and
+`opentag-engine check` prints, for the MQTT agent and the Sparkplug node, the expected messages per second, bytes per message and
 the bytes a `check.outage_hours` outage would queue, against the size cap and the free disk, and warns when it does not
 fit. It is an estimate (a fixed size plus a share per tag; an on-change device is counted at one message per scan, the
 worst case). The running node's own figure is `outage_covered_s` in `GET /api/v1/outboxes`, from the last five minutes.

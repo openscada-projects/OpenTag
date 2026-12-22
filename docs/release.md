@@ -39,11 +39,13 @@ example after a GitHub outage), start the workflow by hand on the tag with *dry 
 | What | Where | Notes |
 |---|---|---|
 | Engine binaries | GitHub Release `vX.Y.Z` | `opentag-engine-X.Y.Z-linux-x86_64.tar.gz` and `opentag-engine-X.Y.Z-windows-x86_64.zip`: the binary, `LICENSE`, `NOTICE` and an example config |
+| Engine packages for Linux | GitHub Release | `opentag-engine-X.Y.Z-linux-amd64.deb` and `opentag-engine-X.Y.Z-1.x86_64.rpm` (`linux-packages.yml`, [`deploy/linux/`](../deploy/linux/)): the binary, the `opentagd` service and a first config; amd64 only, **unsigned**; a pre-release X.Y.Z-rc.1 is `opentag-engine-X.Y.Z~rc.1-linux-amd64.deb` and `opentag-engine-X.Y.Z-0.rc.1.x86_64.rpm` |
+| Engine installer for Windows | GitHub Release | `opentag-engine-X.Y.Z-windows-x86_64.msi` (`windows-installer.yml`): the engine as a Windows service ([Install on Windows](install-windows.md)); **unsigned** |
 | Container image | `ghcr.io/openscada-projects/opentag:X.Y.Z`, and `:latest` for a final (non-pre) release | one multi-arch tag: `linux/amd64` and `linux/arm64`, each smoke-tested before the push |
 | Desktop installers | GitHub Release | `opentag-desktop_<v>_x64_en-US.msi`, `opentag-desktop_<v>_amd64.deb`, `opentag-desktop_<v>_amd64.AppImage`, with the Rust engine bundled ([desktop/README.md](../desktop/README.md), "Installers"); **unsigned** until the owner decides on code signing; `<v>` is the desktop app's own version (`desktop/src-tauri/tauri.conf.json`) |
 | SBOMs (syft, SPDX JSON) | GitHub Release | `opentag-X.Y.Z-image-linux-amd64.spdx.json`, `...-arm64.spdx.json`: every OS package and the engine in each image |
 | `SHA256SUMS` | GitHub Release | over every file attached to the release |
-| Provenance attestations | GitHub attestations; the image's also in GHCR | for the engine binaries and the image digest (SLSA build provenance, signed with Sigstore) |
+| Provenance attestations | GitHub attestations; the image's also in GHCR | for the engine binaries (the `.tar.gz` and the `.zip`, not the installers and packages) and the image digest (SLSA build provenance, signed with Sigstore) |
 | Release notes | GitHub Release | generated from the merged PRs since the previous tag |
 
 Only `GITHUB_TOKEN` is used. The workflow holds no other credential.
@@ -62,15 +64,16 @@ gh attestation verify oci://ghcr.io/openscada-projects/opentag:0.2.0 --repo open
 
 ## Dry runs
 
-Every run that is not a release is a dry run: it builds the engine binaries and both images,
-smoke-tests both images (the arm64 smoke test runs under QEMU), writes the SBOMs and `SHA256SUMS`, and publishes
-nothing (no push, no attestation, no release). The run's summary lists what a release would
-attach. Dry runs happen:
+Every run that is not a release is a dry run: it publishes nothing (no push, no attestation, no release). A full one runs
+the engine checks, builds the engine binaries, the packages, all installers and both images, smoke-tests both images (the
+arm64 smoke test runs under QEMU), writes the SBOMs and `SHA256SUMS`, and its summary lists what a release would attach.
+Dry runs happen:
 
-- on every pull request that changes `release.yml`, the `Dockerfile` or `engine/Cargo.toml`
-  (an arm64 build failure shows up there, not on release day);
+- every night, in full (03:17 UTC): an arm64 build failure shows up there, not on release day;
+- on every pull request that changes `release.yml`, the `Dockerfile`, `.dockerignore` or `engine/Cargo.toml`, in part: only the
+  Linux binary and the amd64 image ([ci.md](ci.md));
 - when the workflow is started by hand (Actions → Release → Run workflow), with *dry run* on,
-  which is the default.
+  which is the default, in full.
 
 ## Owner setup (one time)
 

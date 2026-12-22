@@ -8,9 +8,8 @@ hour. Read all of it once before you start.
 - **Nothing in this write path has been tested on a real PLC.** It was built and tested against simulators only (a Modbus
   TCP slave and a ControlLogix simulator, with a counter on the wire that proves nothing is sent when a layer is off).
   This procedure is the first time a write leaves the software and reaches a real device. Treat it that way.
-- **There is no fence between two nodes.** Two OpenTag nodes that both have writes on and a grant for the same tag can
-  both write it, and nothing makes one stand down (ADR-0012 is not built). **Enable writes on one node per plant**, and
-  for this check on exactly one node.
+- **Two nodes that are not a pair do not know of each other.** Two OpenTag nodes that both have writes on and a grant for the
+  same tag can both write it. For this check enable writes on exactly one node.
 - Writes are **off by default**. Nothing below turns on anything but the one register you pick.
 
 ## 0. Before you start
