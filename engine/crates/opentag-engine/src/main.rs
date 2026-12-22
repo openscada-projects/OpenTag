@@ -24,14 +24,7 @@ mod redundancy;
 mod runtime;
 #[cfg(unix)]
 mod sdnotify;
-mod streams_dead;
-mod streams_kafka;
-mod streams_mssql;
-mod streams_mysql;
-mod streams_nats;
-mod streams_out;
-mod streams_pg;
-mod streams_sink;
+mod streams;
 mod support;
 #[cfg(any(windows, test))]
 mod svcdiag;

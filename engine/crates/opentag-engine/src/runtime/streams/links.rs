@@ -19,7 +19,8 @@ use opentag_north::plugin::Outbox;
 use opentag_north::saf::{SafOptions, SafStatus};
 
 use crate::runtime::outboxes;
-use crate::streams_out::{sender_for, StreamOut};
+use crate::streams::out::StreamOut;
+use crate::streams::sinks::sender_for;
 
 /// The smallest outbox of a connection. One whose streams are all not durable keeps only test messages.
 const MIN_OUTBOX_BYTES: i64 = 1024 * 1024;
@@ -214,7 +215,7 @@ impl Link {
         let options = SafOptions::from_cfg(&agent, &node.saf);
         let outbox = outboxes::open(&agent, &path, needs.max_bytes.max(MIN_OUTBOX_BYTES), options);
         let (first, last) = needs.retry;
-        let (via, task) = if let Some(broker) = broker(name, connection, &node.instance) {
+        let (via, task) = if let ConnectionCfg::Mqtt(broker) = connection {
             let seconds = |ms: i64| (ms as f64 / 1000.0).max(0.05);
             let options = LinkOptions {
                 backoff_min_s: seconds(first),
@@ -222,12 +223,13 @@ impl Link {
                 status_topic: false,
                 ..LinkOptions::default()
             };
+            let broker = mqtt_settings(name, broker, &node.instance);
             let link = Arc::new(MqttLink::new(broker, &node.instance, outbox.clone(), options));
             (Via::Mqtt(link.clone()), tokio::spawn(link.run()))
         } else {
             let pause = |ms: i64| Duration::from_millis(ms.max(10) as u64);
             let out = StreamOut::new(name, connection.kind(), outbox.clone(), &node.instance);
-            let sender = sender_for(connection, out.sinks())?;
+            let sender = sender_for(connection)?;
             let stop = CancellationToken::new();
             let task = tokio::spawn(out.clone().run(sender, (pause(first), pause(last)), stop.clone()));
             (Via::Out(out, stop), task)
@@ -236,18 +238,16 @@ impl Link {
     }
 }
 
-/// The settings of an MQTT connection as a link takes them; `None` for any other kind of connection.
-fn broker(name: &str, connection: &ConnectionCfg, instance: &str) -> Option<MqttCfg> {
-    let ConnectionCfg::Mqtt(MqttConnection { host, port, tls, username, password_env, client_id }) = connection else {
-        return None;
-    };
-    Some(MqttCfg {
-        host: host.clone(),
-        port: i64::from(*port),
-        tls: *tls,
-        username: username.clone(),
-        password_env: password_env.clone(),
-        client_id: Some(client_id.clone().unwrap_or_else(|| format!("{instance}-{name}"))),
+/// The settings of an MQTT connection as a link takes them.
+fn mqtt_settings(name: &str, connection: &MqttConnection, instance: &str) -> MqttCfg {
+    let MqttConnection { host, port, tls, username, password_env, client_id } = connection.clone();
+    MqttCfg {
+        host,
+        port: i64::from(port),
+        tls,
+        username,
+        password_env,
+        client_id: Some(client_id.unwrap_or_else(|| format!("{instance}-{name}"))),
         ..MqttCfg::default()
-    })
+    }
 }

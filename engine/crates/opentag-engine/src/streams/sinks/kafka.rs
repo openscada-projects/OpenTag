@@ -23,12 +23,12 @@
 //!   record carries the header `idempotency-key`, the same at every retry, for a consumer that wants to drop repeats.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use opentag_core::config::streams::{kafka_topic_ok, ConnectionCfg, KafkaConnection, KafkaSasl, SinkSpec};
-use opentag_core::sync::rlock;
+use opentag_core::config::streams::{kafka_topic_ok, KafkaConnection, KafkaSasl, SinkSpec};
+use opentag_core::sync::lock;
 use rskafka::client::error::{Error as KafkaError, ProtocolError};
 use rskafka::client::partition::{Compression, PartitionClient, UnknownTopicHandling};
 use rskafka::client::{Client, ClientBuilder, Credentials, SaslConfig};
@@ -38,84 +38,86 @@ use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::CertificateDer;
 use tokio::runtime::Handle;
 
-use crate::streams_out::{Item, SendError, Sender};
+use super::{millis, required, with_causes};
+use crate::streams::out::{Item, SendError, Sender};
 
+/// What is known of the cluster. It is kept between messages and dropped when something went wrong, so the next attempt starts
+/// from the brokers' metadata again.
 #[derive(Default)]
 struct State {
     client: Option<Arc<Client>>,
     /// The partitions of each topic the brokers have told us about, in order.
     topics: HashMap<String, Vec<i32>>,
     /// One client per partition: a connection to the partition's leader.
-    clients: HashMap<(String, i32), Arc<PartitionClient>>,
+    leaders: HashMap<(String, i32), Arc<PartitionClient>>,
 }
 
 pub struct KafkaSender {
-    handle: Handle,
+    cfg: KafkaConnection,
+    /// `brokers` of the connection, each with a port.
     brokers: Vec<String>,
-    tls: bool,
-    ca_file: Option<String>,
-    sasl: KafkaSasl,
-    user_env: Option<String>,
-    password_env: Option<String>,
     timeout: Duration,
-    sinks: Arc<RwLock<HashMap<String, SinkSpec>>>,
-    state: tokio::sync::Mutex<State>,
+    state: Mutex<State>,
 }
 
 impl KafkaSender {
-    /// Call from inside the runtime: the sender keeps its handle to drive the client from the drain's blocking threads.
-    pub fn new(cfg: &ConnectionCfg, sinks: Arc<RwLock<HashMap<String, SinkSpec>>>) -> Option<KafkaSender> {
-        let ConnectionCfg::Kafka(KafkaConnection { brokers, tls, ca_file, sasl, user_env, password_env, timeout_ms }) =
-            cfg
-        else {
-            return None;
-        };
-        // the node's TLS provider (the MQTT link and the other sinks install it too)
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        Some(KafkaSender {
-            handle: Handle::try_current().ok()?,
-            brokers: brokers.iter().map(|b| with_port(b)).collect(),
-            tls: *tls,
-            ca_file: ca_file.clone(),
-            sasl: *sasl,
-            user_env: user_env.clone(),
-            password_env: password_env.clone(),
-            timeout: Duration::from_millis(u64::try_from(*timeout_ms).unwrap_or(10_000)),
-            sinks,
-            state: tokio::sync::Mutex::new(State::default()),
-        })
+    pub fn new(cfg: &KafkaConnection) -> KafkaSender {
+        KafkaSender {
+            cfg: cfg.clone(),
+            brokers: cfg.brokers.iter().map(|b| with_port(b)).collect(),
+            timeout: millis(cfg.timeout_ms),
+            state: Mutex::default(),
+        }
     }
 
-    fn variable(name: &Option<String>) -> Result<String, SendError> {
-        let n = name.as_deref().unwrap_or_default();
-        std::env::var(n)
-            .ok()
-            .filter(|v| !v.is_empty())
-            .ok_or_else(|| SendError::Retry(format!("the environment variable {n} is not set")))
+    /// Produce one record.
+    async fn produce(&self, st: &mut State, item: &Item) -> Result<(), SendError> {
+        let topic = &item.target;
+        let client = self.client(st).await?;
+        let key = item.env.record_key.as_deref();
+        let partition = partition_for(key, self.partitions(st, &client, topic).await?);
+        let leader = self.leader(st, &client, topic, partition).await?;
+        let produced = leader.produce(vec![record_of(item, key)], Compression::NoCompression);
+        let what = format!("cannot produce to {topic:?} partition {partition}");
+        match tokio::time::timeout(self.timeout + Duration::from_secs(1), produced).await {
+            Ok(Ok(_offsets)) => Ok(()),
+            Ok(Err(e)) => Err(classify(&e, &what)),
+            Err(_) => Err(SendError::Retry(format!("kafka: {what}: no acknowledgement in time"))),
+        }
+    }
+
+    async fn client(&self, st: &mut State) -> Result<Arc<Client>, SendError> {
+        if let Some(client) = &st.client {
+            return Ok(client.clone());
+        }
+        let client = Arc::new(self.connect().await?);
+        st.client = Some(client.clone());
+        Ok(client)
     }
 
     async fn connect(&self) -> Result<Client, SendError> {
-        let credentials = || -> Result<Credentials, SendError> {
-            Ok(Credentials::new(Self::variable(&self.user_env)?, Self::variable(&self.password_env)?))
-        };
-        let sasl = match self.sasl {
+        let mut builder = ClientBuilder::new(self.brokers.clone()).client_id("opentag").backoff_config(self.backoff());
+        if let Some(sasl) = self.sasl().map_err(SendError::Retry)? {
+            builder = builder.sasl_config(sasl);
+        }
+        if self.cfg.tls {
+            builder = builder.tls_config(tls_config(self.cfg.ca_file.as_deref()).map_err(SendError::Retry)?);
+        }
+        let brokers = self.brokers.join(", ");
+        self.in_time(&format!("no connection to {brokers}"), builder.build())
+            .await?
+            .map_err(|e| classify(&e, &format!("cannot connect to {brokers}")))
+    }
+
+    fn sasl(&self) -> Result<Option<SaslConfig>, String> {
+        let login =
+            || Ok::<_, String>(Credentials::new(required(&self.cfg.user_env)?, required(&self.cfg.password_env)?));
+        Ok(match self.cfg.sasl {
             KafkaSasl::None => None,
-            KafkaSasl::Plain => Some(SaslConfig::Plain(credentials()?)),
-            KafkaSasl::ScramSha256 => Some(SaslConfig::ScramSha256(credentials()?)),
-            KafkaSasl::ScramSha512 => Some(SaslConfig::ScramSha512(credentials()?)),
-        };
-        let mut b = ClientBuilder::new(self.brokers.clone()).client_id("opentag").backoff_config(self.backoff());
-        if self.tls {
-            b = b.tls_config(tls_config(self.ca_file.as_deref()).map_err(SendError::Retry)?);
-        }
-        if let Some(sasl) = sasl {
-            b = b.sasl_config(sasl);
-        }
-        match tokio::time::timeout(self.timeout, b.build()).await {
-            Ok(Ok(c)) => Ok(c),
-            Ok(Err(e)) => Err(classify(&e, &format!("cannot connect to {}", self.brokers.join(", ")))),
-            Err(_) => Err(SendError::Retry(format!("kafka: no connection to {} in time", self.brokers.join(", ")))),
-        }
+            KafkaSasl::Plain => Some(SaslConfig::Plain(login()?)),
+            KafkaSasl::ScramSha256 => Some(SaslConfig::ScramSha256(login()?)),
+            KafkaSasl::ScramSha512 => Some(SaslConfig::ScramSha512(login()?)),
+        })
     }
 
     /// rskafka retries a request that fails with a broken connection or a moving leader by itself (a leader election
@@ -130,83 +132,66 @@ impl KafkaSender {
         }
     }
 
-    /// Produce one record. The state (connection, partition lists) is kept between messages and dropped when something
-    /// went wrong, so the next attempt starts from the brokers' metadata again.
-    async fn produce(&self, item: &Item, topic: &str) -> Result<(), SendError> {
-        let mut st = self.state.lock().await;
-        let r = self.produce_on(&mut st, item, topic).await;
-        if matches!(r, Err(SendError::Retry(_))) {
-            *st = State::default();
+    /// The partitions of `topic`: every topic is asked for once, and again when this one is not among them.
+    async fn partitions<'s>(&self, st: &'s mut State, client: &Client, topic: &str) -> Result<&'s [i32], SendError> {
+        if !st.topics.contains_key(topic) {
+            let listed = self
+                .in_time("the brokers did not answer the metadata request", client.list_topics())
+                .await?
+                .map_err(|e| classify(&e, "cannot read the topics"))?;
+            st.topics.extend(listed.into_iter().map(|t| (t.name, t.partitions.into_iter().collect())));
         }
-        r
+        st.topics.get(topic).map(Vec::as_slice).filter(|p| !p.is_empty()).ok_or_else(|| {
+            SendError::Retry(format!(
+                "kafka: the topic {topic:?} does not exist on {} (create it; the sink creates none); the message waits",
+                self.brokers.join(", ")
+            ))
+        })
     }
 
-    async fn produce_on(&self, st: &mut State, item: &Item, topic: &str) -> Result<(), SendError> {
-        if st.client.is_none() {
-            st.client = Some(Arc::new(self.connect().await?));
+    /// The connection to the leader of a partition.
+    async fn leader(
+        &self,
+        st: &mut State,
+        client: &Client,
+        topic: &str,
+        partition: i32,
+    ) -> Result<Arc<PartitionClient>, SendError> {
+        let id = (topic.to_string(), partition);
+        if let Some(leader) = st.leaders.get(&id) {
+            return Ok(leader.clone());
         }
-        let client = st.client.clone().expect("a client");
-        let partitions = match st.topics.get(topic) {
-            Some(p) => p.clone(),
-            None => {
-                // the metadata of every topic is asked for once, and again when a topic is not in it
-                let listed = tokio::time::timeout(self.timeout, client.list_topics())
-                    .await
-                    .map_err(|_| {
-                        SendError::Retry("kafka: the brokers did not answer the metadata request in time".into())
-                    })?
-                    .map_err(|e| classify(&e, "cannot read the topics"))?;
-                for t in listed {
-                    st.topics.insert(t.name, t.partitions.into_iter().collect());
-                }
-                match st.topics.get(topic) {
-                    Some(p) if !p.is_empty() => p.clone(),
-                    _ => {
-                        return Err(SendError::Retry(format!(
-                            "kafka: the topic {topic:?} does not exist on {} (create it; the sink creates none); the message waits",
-                            self.brokers.join(", ")
-                        )))
-                    }
-                }
-            }
-        };
-        let record_key = item.env.record_key.as_deref();
-        let partition = partition_for(record_key, &partitions);
-        let pc = match st.clients.get(&(topic.to_string(), partition)) {
-            Some(c) => c.clone(),
-            None => {
-                let c = tokio::time::timeout(
-                    self.timeout,
-                    client.partition_client(topic.to_string(), partition, UnknownTopicHandling::Error),
-                )
-                .await
-                .map_err(|_| SendError::Retry("kafka: no connection to the partition's leader in time".into()))?
-                .map_err(|e| classify(&e, &format!("cannot reach partition {partition} of {topic:?}")))?;
-                let c = Arc::new(c);
-                st.clients.insert((topic.to_string(), partition), c.clone());
-                c
-            }
-        };
-        let record = record_of(item, record_key);
-        let what = format!("cannot produce to {topic:?} partition {partition}");
-        match tokio::time::timeout(
-            self.timeout + Duration::from_secs(1),
-            pc.produce(vec![record], Compression::NoCompression),
-        )
-        .await
-        {
-            Ok(Ok(_offsets)) => Ok(()),
-            Ok(Err(e)) => {
-                let r = classify(&e, &what);
-                if matches!(&e, KafkaError::ServerError { protocol_error: ProtocolError::UnknownTopicOrPartition, .. })
-                {
-                    // the topic was deleted (or never was): look at the metadata again next time
-                    st.topics.remove(topic);
-                }
-                Err(r)
-            }
-            Err(_) => Err(SendError::Retry(format!("kafka: {what}: no acknowledgement in time"))),
+        let connecting = client.partition_client(topic, partition, UnknownTopicHandling::Error);
+        let leader = self
+            .in_time("no connection to the partition's leader", connecting)
+            .await?
+            .map_err(|e| classify(&e, &format!("cannot reach partition {partition} of {topic:?}")))?;
+        let leader = Arc::new(leader);
+        st.leaders.insert(id, leader.clone());
+        Ok(leader)
+    }
+
+    /// `late` says what is missing when the time is up.
+    async fn in_time<T>(&self, late: &str, work: impl std::future::Future<Output = T>) -> Result<T, SendError> {
+        tokio::time::timeout(self.timeout, work).await.map_err(|_| SendError::Retry(format!("kafka: {late} in time")))
+    }
+}
+
+impl Sender for KafkaSender {
+    fn send(&self, item: &Item, sink: &SinkSpec) -> Result<(), SendError> {
+        let SinkSpec::Kafka(_) = sink else { return Err(item.orphaned()) };
+        // checked when the topic was rendered; a row from an older version is not trusted
+        if !kafka_topic_ok(&item.target) {
+            return Err(SendError::Reject(format!("not a Kafka topic name: {:?}", item.target)));
         }
+        let mut state = lock(&self.state);
+        let sent = Handle::current()
+            .block_on(async { tokio::time::timeout(self.timeout * 4, self.produce(&mut state, item)).await })
+            .unwrap_or_else(|_| Err(SendError::Retry("kafka: the produce did not finish in time".into())));
+        if matches!(sent, Err(SendError::Retry(_))) {
+            *state = State::default();
+        }
+        sent
     }
 }
 
@@ -249,7 +234,7 @@ fn tls_config(ca_file: Option<&str>) -> Result<Arc<rustls::ClientConfig>, String
 }
 
 /// Java's `Utils.murmur2`, the hash behind Kafka's default partitioner.
-pub fn murmur2(data: &[u8]) -> i32 {
+fn murmur2(data: &[u8]) -> i32 {
     const M: i32 = 0x5bd1_e995;
     const R: u32 = 24;
     let len = data.len();
@@ -281,7 +266,7 @@ pub fn murmur2(data: &[u8]) -> i32 {
 
 /// The partition of a record: `toPositive(murmur2(key)) % count` over the topic's partitions, as Kafka's producer
 /// does; no key, the first partition.
-pub fn partition_for(key: Option<&str>, partitions: &[i32]) -> i32 {
+fn partition_for(key: Option<&str>, partitions: &[i32]) -> i32 {
     match (key, partitions.len()) {
         (Some(k), n) if n > 0 => partitions[(murmur2(k.as_bytes()) & 0x7fff_ffff) as usize % n],
         _ => partitions.first().copied().unwrap_or(0),
@@ -311,31 +296,16 @@ fn record_of(item: &Item, key: Option<&str>) -> Record {
 /// What the brokers' answer means for the message: the errors about the record are dead letters; everything else, the
 /// login, the topic, the leader, the network, waits.
 fn classify(e: &KafkaError, what: &str) -> SendError {
-    let why = format!("kafka: {what}: {}", detail(e));
+    let why = format!("kafka: {what}: {}", with_causes(e));
     match e {
         KafkaError::ServerError { protocol_error, .. } if refuses_record(protocol_error) => SendError::Reject(why),
         _ => SendError::Retry(why),
     }
 }
 
-/// The error and what is behind it (the client's errors say only "connection error" at the top).
-fn detail(e: &KafkaError) -> String {
-    let mut out = e.to_string();
-    let mut cur = std::error::Error::source(e);
-    while let Some(c) = cur {
-        let t = c.to_string();
-        if !out.contains(&t) {
-            out.push_str(": ");
-            out.push_str(&t);
-        }
-        cur = c.source();
-    }
-    out
-}
-
 /// The protocol errors that are about the record and not about the cluster, the login or the topic: it is too large,
 /// corrupt or invalid, or the topic's timestamp rules refuse it.
-pub fn refuses_record(e: &ProtocolError) -> bool {
+fn refuses_record(e: &ProtocolError) -> bool {
     matches!(
         e,
         ProtocolError::MessageTooLarge
@@ -348,37 +318,19 @@ pub fn refuses_record(e: &ProtocolError) -> bool {
     )
 }
 
-impl Sender for KafkaSender {
-    fn send(&self, item: &Item) -> Result<(), SendError> {
-        let sink = rlock(&self.sinks).get(&item.env.stream).cloned();
-        let Some(SinkSpec::Kafka(_)) = sink else {
-            return Err(SendError::Reject(format!(
-                "the stream {:?} is not part of the project any more",
-                item.env.stream
-            )));
-        };
-        // checked when the topic was rendered; a row from an older version is not trusted
-        if !kafka_topic_ok(&item.target) {
-            return Err(SendError::Reject(format!("not a Kafka topic name: {:?}", item.target)));
-        }
-        let all = self.timeout * 4;
-        self.handle
-            .block_on(async { tokio::time::timeout(all, self.produce(item, &item.target)).await })
-            .unwrap_or_else(|_| Err(SendError::Retry("kafka: the produce did not finish in time".into())))
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::streams_out::Envelope;
+    use serde_json::json;
 
-    fn env() -> Envelope {
-        Envelope { stream: "s".into(), at: "2026-12-01T10:00:00.250Z".into(), dead_max: 10, ..Default::default() }
+    use super::*;
+    use crate::streams::samples::read;
+
+    fn item() -> Item {
+        Item::sample("plant-a", b"{\"v\":1}")
     }
 
-    fn item(env: Envelope) -> Item {
-        Item { id: 7, target: "plant-a".into(), env, payload: b"{\"v\":1}".to_vec(), key: "s:node:7".into() }
+    fn sink() -> SinkSpec {
+        read(json!({"type": "kafka", "connection": "c", "topic": "t"}))
     }
 
     /// The vectors of Kafka's own `UtilsTest.testMurmur2`.
@@ -419,10 +371,10 @@ mod tests {
 
     #[test]
     fn a_record_carries_the_payload_the_key_the_time_and_the_two_headers_of_the_sink() {
-        let mut e = env();
-        e.content_type = Some("application/json".into());
-        e.headers = vec![("x-site".into(), "plant-a".into()), ("idempotency-key".into(), "forged".into())];
-        let r = record_of(&item(e), Some("Plant A/PLC1"));
+        let mut item = item();
+        item.env.content_type = Some("application/json".into());
+        item.env.headers = vec![("x-site".into(), "plant-a".into()), ("idempotency-key".into(), "forged".into())];
+        let r = record_of(&item, Some("Plant A/PLC1"));
         assert_eq!(r.key.as_deref(), Some(&b"Plant A/PLC1"[..]));
         assert_eq!(r.value.as_deref(), Some(&b"{\"v\":1}"[..]));
         assert_eq!(r.headers["content-type"], b"application/json");
@@ -430,9 +382,8 @@ mod tests {
         assert_eq!(r.headers["x-site"], b"plant-a");
         assert_eq!(r.timestamp.to_rfc3339(), "2026-12-01T10:00:00.250+00:00");
         // no key, no time that parses: the record has none, and the time is now
-        let mut e = env();
-        e.at = "yesterday".into();
-        let r = record_of(&item(e), None);
+        item.env.at = "yesterday".into();
+        let r = record_of(&item, None);
         assert!(r.key.is_none() && (Utc::now() - r.timestamp).num_seconds().abs() < 5);
     }
 
@@ -500,24 +451,11 @@ mod tests {
     }
 
     #[test]
-    fn a_stream_that_is_not_in_the_project_any_more_and_a_bad_topic_are_dead_letters() {
-        let cfg: ConnectionCfg =
-            serde_json::from_value(serde_json::json!({"type": "kafka", "brokers": ["127.0.0.1:1"]})).unwrap();
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let _guard = rt.enter();
-        let sinks = Arc::new(RwLock::new(HashMap::from([(
-            "s".to_string(),
-            serde_json::from_value::<SinkSpec>(serde_json::json!({"type": "kafka", "connection": "c", "topic": "t"}))
-                .unwrap(),
-        )])));
-        let sender = KafkaSender::new(&cfg, sinks).unwrap();
-        let mut gone = item(env());
-        gone.env.stream = "gone".into();
-        assert!(matches!(sender.send(&gone), Err(SendError::Reject(m)) if m.contains("not part of the project")));
+    fn a_bad_topic_is_a_dead_letter() {
+        let sender = KafkaSender::new(&read(json!({"brokers": ["127.0.0.1:1"]})));
         for topic in ["a/b", "a b", "", "..", &"x".repeat(250)] {
-            let mut bad = item(env());
-            bad.target = topic.into();
-            assert!(matches!(sender.send(&bad), Err(SendError::Reject(_))), "{topic:?}");
+            let bad = Item::sample(topic, b"{}");
+            assert!(matches!(sender.send(&bad, &sink()), Err(SendError::Reject(_))), "{topic:?}");
         }
     }
 
@@ -528,23 +466,13 @@ mod tests {
         drop(l);
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         let _guard = rt.enter();
-        let sinks = Arc::new(RwLock::new(HashMap::from([(
-            "s".to_string(),
-            serde_json::from_value::<SinkSpec>(serde_json::json!({"type": "kafka", "connection": "c", "topic": "t"}))
-                .unwrap(),
-        )])));
-        let cfg: ConnectionCfg = serde_json::from_value(
-            serde_json::json!({"type": "kafka", "brokers": [format!("127.0.0.1:{port}")], "timeout_ms": 500}),
-        )
-        .unwrap();
-        let e = KafkaSender::new(&cfg, sinks.clone()).unwrap().send(&item(env())).unwrap_err();
+        let cfg = read(json!({"brokers": [format!("127.0.0.1:{port}")], "timeout_ms": 500}));
+        let e = KafkaSender::new(&cfg).send(&item(), &sink()).unwrap_err();
         assert!(matches!(&e, SendError::Retry(m) if m.contains("kafka")), "{e:?}");
-        let cfg: ConnectionCfg =
-            serde_json::from_value(serde_json::json!({"type": "kafka", "brokers": ["127.0.0.1:1"],
+        let cfg = read(json!({"brokers": ["127.0.0.1:1"],
             "tls": true, "sasl": "scram_sha_256", "user_env": "OPENTAG_TEST_NO_SUCH_KAFKA_USER",
-            "password_env": "OPENTAG_TEST_NO_SUCH_KAFKA_PASSWORD", "timeout_ms": 500}))
-            .unwrap();
-        let e = KafkaSender::new(&cfg, sinks).unwrap().send(&item(env())).unwrap_err();
+            "password_env": "OPENTAG_TEST_NO_SUCH_KAFKA_PASSWORD", "timeout_ms": 500}));
+        let e = KafkaSender::new(&cfg).send(&item(), &sink()).unwrap_err();
         assert!(matches!(&e, SendError::Retry(m) if m.contains("OPENTAG_TEST_NO_SUCH_KAFKA_USER is not set")), "{e:?}");
     }
 }

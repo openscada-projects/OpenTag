@@ -1,14 +1,5 @@
-//! The SQL sink of the output streams for MySQL and MariaDB (RFC 0006 §6): one statement per message, delivered as
-//! [`crate::streams_pg`] does for PostgreSQL.
+//! MySQL and MariaDB behind the SQL sink ([`super::sql`]).
 //!
-//! - The messages of a batch run in **one transaction**, committed in `flush` before they leave the outbox; each
-//!   message runs under a `SAVEPOINT`.
-//! - What the database refuses for what it is (a duplicate key, a NOT NULL, a value out of range or too long, a CHECK,
-//!   a foreign key) is rolled back alone and becomes a dead letter; the rest of the batch goes on.
-//! - A lost connection, a stopped server, a deadlock (the server rolled the transaction back), a timeout, a missing
-//!   table or a wrong statement **waits**: the message stays at the head of the outbox and is tried again.
-//! - Delivery is at least once; `INSERT ... ON DUPLICATE KEY UPDATE` (or `INSERT IGNORE`) on a unique column filled
-//!   from `_key` makes it exactly once.
 //! - **TLS** (`tls: true`, the default; D-602): the connection is upgraded in the MySQL handshake (rustls 0.23 with ring, as
 //!   every other connection of the node) and the server's certificate is verified against `ca_file` (one or more authorities
 //!   in a PEM or DER file) or, without it, the **operating system's trust store** (`rustls-native-certs`), and against the
@@ -17,44 +8,71 @@
 //!   licence the project does not accept) is not used: see [`tls_options`].
 //! - The placeholders are `?`; every parameter is sent as text, so the statement casts it (`CAST(? AS DATETIME(3))`).
 //!   Run the database in strict mode (`STRICT_TRANS_TABLES`, the default of MySQL 5.7 and later) so that a value that
-//!   does not fit is refused instead of changed.
+//!   does not fit is refused instead of changed. `INSERT ... ON DUPLICATE KEY UPDATE` (or `INSERT IGNORE`) on a unique
+//!   column filled from `_key` makes a delivery exactly once.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Error, OptsBuilder, Params, SslOpts, Value};
-use opentag_core::config::streams::{ConnectionCfg, MysqlConnection, SinkSpec, SqlSink};
-use opentag_core::sync::{lock, rlock};
+use opentag_core::config::streams::MysqlConnection;
 use rustls::pki_types::{pem::PemObject, CertificateDer};
-use tokio::runtime::Handle;
 
-use crate::streams_out::{Item, SendError, Sender};
-use crate::streams_pg::bind;
+use super::sql::{Database, Failure};
+use super::{millis, variable};
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub struct Mysql(pub MysqlConnection);
 
-struct Session {
-    conn: Conn,
-    in_tx: bool,
-    pending: usize,
+impl Database for Mysql {
+    const NAME: &'static str = "mysql";
+    type Conn = Conn;
+
+    fn begin(&self) -> String {
+        "START TRANSACTION".into()
+    }
+
+    fn limit(&self) -> Duration {
+        millis(self.0.statement_timeout_ms)
+    }
+
+    async fn connect(&self) -> Result<Conn, String> {
+        let cfg = &self.0;
+        let mut options = OptsBuilder::default()
+            .ip_or_hostname(cfg.host.clone())
+            .tcp_port(cfg.port)
+            .db_name(Some(cfg.database.clone()))
+            .user(Some(variable(&cfg.user_env)?))
+            // the statement text and the parameters are ours; a prepared statement cache is not needed
+            .stmt_cache_size(0);
+        if let Some(name) = &cfg.password_env {
+            options = options.pass(Some(variable(name)?));
+        }
+        if cfg.tls {
+            let ssl = tls_options(cfg.ca_file.as_deref(), cfg.trust_server_certificate, os_roots);
+            options = options.ssl_opts(Some(ssl.map_err(|why| format!("mysql: {why}"))?));
+        }
+        Conn::new(options).await.map_err(|e| described(&e))
+    }
+
+    async fn control(conn: &mut Conn, sql: &str) -> Result<(), String> {
+        conn.query_drop(sql).await.map_err(|e| described(&e))
+    }
+
+    async fn execute(conn: &mut Conn, statement: &str, params: &[Option<String>]) -> Result<(), Failure> {
+        let value = |p: &Option<String>| p.as_ref().map_or(Value::NULL, |t| Value::Bytes(t.clone().into_bytes()));
+        let params = Params::Positional(params.iter().map(value).collect());
+        conn.exec_drop(statement, params).await.map_err(|e| match &e {
+            Error::Server(s) if refuses_row(s.code) => Failure::Row(described(&e)),
+            _ => Failure::Other(described(&e)),
+        })
+    }
 }
 
-pub struct MysqlSender {
-    handle: Handle,
-    host: String,
-    port: u16,
-    database: String,
-    user_env: String,
-    password_env: Option<String>,
-    tls: bool,
-    ca_file: Option<String>,
-    trust_server_certificate: bool,
-    timeout: Duration,
-    sinks: Arc<RwLock<HashMap<String, SinkSpec>>>,
-    session: Mutex<Option<Session>>,
-    lost: Mutex<Option<String>>,
+fn described(e: &Error) -> String {
+    match e {
+        Error::Server(s) => format!("mysql: {} ({}, SQLSTATE {})", s.message, s.code, s.state),
+        other => format!("mysql: {other}"),
+    }
 }
 
 /// SQL errors that are about the message itself, not the server: the message is a dead letter.
@@ -76,7 +94,7 @@ fn refuses_row(code: u16) -> bool {
 
 /// An authority that signs nothing (EC P-256, valid to 2126, its key was not kept): the root of a connection that trusts the server
 /// without verifying it, see [`tls_options`].
-const PLACEHOLDER_ROOT: &[u8] = include_bytes!("streams_mysql_placeholder_root.der");
+const PLACEHOLDER_ROOT: &[u8] = include_bytes!("mysql_placeholder_root.der");
 
 /// The certificates of the operating system's trust store that rustls can use (one it cannot parse is left out, as
 /// `RootCertStore::add_parsable_certificates` does for the other connections).
@@ -137,188 +155,6 @@ fn tls_options(
             .into());
     }
     Ok(ssl.with_root_certs(roots.into_iter().map(|c| c.to_vec().into()).collect()))
-}
-
-fn described(e: &Error) -> String {
-    match e {
-        Error::Server(s) => format!("mysql: {} ({}, SQLSTATE {})", s.message, s.code, s.state),
-        other => format!("mysql: {other}"),
-    }
-}
-
-impl MysqlSender {
-    pub fn new(cfg: &ConnectionCfg, sinks: Arc<RwLock<HashMap<String, SinkSpec>>>) -> Option<MysqlSender> {
-        let ConnectionCfg::Mysql(MysqlConnection {
-            host,
-            port,
-            database,
-            user_env,
-            password_env,
-            tls,
-            ca_file,
-            trust_server_certificate,
-            statement_timeout_ms,
-        }) = cfg
-        else {
-            return None;
-        };
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        Some(MysqlSender {
-            handle: Handle::try_current().ok()?,
-            host: host.clone(),
-            port: *port,
-            database: database.clone(),
-            user_env: user_env.clone(),
-            password_env: password_env.clone(),
-            tls: *tls,
-            ca_file: ca_file.clone(),
-            trust_server_certificate: *trust_server_certificate,
-            timeout: Duration::from_millis(u64::try_from(*statement_timeout_ms).unwrap_or(30_000)),
-            sinks,
-            session: Mutex::new(None),
-            lost: Mutex::new(None),
-        })
-    }
-
-    async fn connect(&self) -> Result<Session, SendError> {
-        let variable = |name: &str| {
-            std::env::var(name)
-                .ok()
-                .filter(|v| !v.is_empty())
-                .ok_or_else(|| SendError::Retry(format!("the environment variable {name} is not set")))
-        };
-        let mut opts = OptsBuilder::default()
-            .ip_or_hostname(self.host.clone())
-            .tcp_port(self.port)
-            .db_name(Some(self.database.clone()))
-            .user(Some(variable(&self.user_env)?))
-            // the statement text and the parameters are ours; a prepared statement cache is not needed
-            .stmt_cache_size(0);
-        if let Some(name) = &self.password_env {
-            opts = opts.pass(Some(variable(name)?));
-        }
-        if self.tls {
-            let ssl = tls_options(self.ca_file.as_deref(), self.trust_server_certificate, os_roots)
-                .map_err(|why| SendError::Retry(format!("mysql: {why}")))?;
-            opts = opts.ssl_opts(Some(ssl));
-        }
-        let conn = tokio::time::timeout(CONNECT_TIMEOUT, Conn::new(opts))
-            .await
-            .map_err(|_| SendError::Retry("mysql: the connection timed out".into()))?
-            .map_err(|e| SendError::Retry(described(&e)))?;
-        Ok(Session { conn, in_tx: false, pending: 0 })
-    }
-
-    fn note_lost(&self, pending: usize) {
-        if pending > 0 {
-            *lock(&self.lost) = Some(format!("the connection was dropped with {pending} messages not yet committed"));
-        }
-    }
-
-    async fn run(&self, item: &Item, statement: &str, names: &[String]) -> Result<(), SendError> {
-        let params = bind(item, names)?;
-        let mut taken = lock(&self.session).take();
-        let result = self.run_on(&mut taken, statement, &params).await;
-        // after a refused message the connection is fine; after anything else it is made anew
-        match (&result, taken) {
-            (Err(SendError::Retry(_)), Some(s)) => self.note_lost(s.pending),
-            (_, kept) => *lock(&self.session) = kept,
-        }
-        result
-    }
-
-    async fn run_on(
-        &self,
-        slot: &mut Option<Session>,
-        statement: &str,
-        params: &[Option<String>],
-    ) -> Result<(), SendError> {
-        if slot.is_none() {
-            *slot = Some(self.connect().await?);
-        }
-        let s = slot.as_mut().expect("a session");
-        let retry = |e: Error| SendError::Retry(described(&e));
-        let limit = self.timeout;
-        let timed = |what: &'static str| move |_| SendError::Retry(format!("mysql: {what} timed out"));
-        if !s.in_tx {
-            tokio::time::timeout(limit, s.conn.query_drop("START TRANSACTION"))
-                .await
-                .map_err(timed("START TRANSACTION"))?
-                .map_err(retry)?;
-            s.in_tx = true;
-        }
-        tokio::time::timeout(limit, s.conn.query_drop("SAVEPOINT opentag_msg"))
-            .await
-            .map_err(timed("SAVEPOINT"))?
-            .map_err(retry)?;
-        let values: Vec<Value> =
-            params.iter().map(|p| p.as_ref().map_or(Value::NULL, |t| Value::Bytes(t.clone().into_bytes()))).collect();
-        let run = tokio::time::timeout(limit, s.conn.exec_drop(statement, Params::Positional(values))).await;
-        match run {
-            Ok(Ok(())) => {
-                s.pending += 1;
-                Ok(())
-            }
-            Ok(Err(Error::Server(e))) if refuses_row(e.code) => {
-                // the statement failed on its own: back to the savepoint, and the message is a dead letter
-                match tokio::time::timeout(limit, s.conn.query_drop("ROLLBACK TO SAVEPOINT opentag_msg")).await {
-                    Ok(Ok(())) => Err(SendError::Reject(described(&Error::Server(e)))),
-                    _ => Err(SendError::Retry(described(&Error::Server(e)))),
-                }
-            }
-            Ok(Err(e)) => {
-                // a wrong statement, a missing table, a deadlock: roll back to the savepoint if the server still has
-                // the transaction; the caller drops the session on a retry anyway
-                Err(retry(e))
-            }
-            Err(_) => Err(SendError::Retry("mysql: the statement timed out".into())),
-        }
-    }
-
-    async fn commit(&self) -> Result<(), SendError> {
-        let lost = lock(&self.lost).take();
-        let taken = lock(&self.session).take();
-        let Some(mut s) = taken else {
-            return lost.map_or(Ok(()), |why| Err(SendError::Retry(why)));
-        };
-        if let Some(why) = lost {
-            return Err(SendError::Retry(why));
-        }
-        if !s.in_tx {
-            *lock(&self.session) = Some(s);
-            return Ok(());
-        }
-        match tokio::time::timeout(self.timeout, s.conn.query_drop("COMMIT")).await {
-            Ok(Ok(())) => {
-                s.in_tx = false;
-                s.pending = 0;
-                *lock(&self.session) = Some(s);
-                Ok(())
-            }
-            Ok(Err(e)) => Err(SendError::Retry(described(&e))),
-            Err(_) => Err(SendError::Retry("mysql: the commit timed out".into())),
-        }
-    }
-}
-
-impl Sender for MysqlSender {
-    fn send(&self, item: &Item) -> Result<(), SendError> {
-        let sink = rlock(&self.sinks).get(&item.env.stream).cloned();
-        let Some(SinkSpec::Sql(SqlSink { statement: Some(statement), params, .. })) = sink else {
-            return Err(SendError::Reject(format!(
-                "the stream {:?} is not part of the project any more",
-                item.env.stream
-            )));
-        };
-        self.handle.block_on(self.run(item, &statement, &params))
-    }
-
-    fn flush(&self) -> Result<(), SendError> {
-        self.handle.block_on(tokio::time::timeout(Duration::from_secs(60), self.commit())).unwrap_or_else(|_| {
-            *lock(&self.session) = None;
-            Err(SendError::Retry("mysql: the commit timed out".into()))
-        })
-    }
 }
 
 #[cfg(test)]

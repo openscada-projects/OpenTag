@@ -369,14 +369,7 @@ impl TemplateShaper {
         };
         warnings.sort();
         warnings.dedup();
-        let content_type = Some(
-            match self.content_type {
-                ContentType::Json => "application/json",
-                ContentType::Csv => "text/csv",
-                ContentType::Text => "text/plain",
-            }
-            .to_string(),
-        );
+        let content_type = Some(self.content_type.mime().to_string());
         Ok(Shaped {
             messages: vec![Message { payload: body.text.into_bytes(), topic, content_type, ..Default::default() }],
             warnings,

@@ -33,8 +33,8 @@ use opentag_streams::trigger::EventObs;
 use self::links::{LinkState, Links};
 use super::agent::{NorthAgent, Slot};
 use super::{mqtt, outboxes, Poller};
-use crate::streams_dead::DeadLetters;
-use crate::streams_sink::{DeliveryStats, RoutingSink};
+use crate::streams::dead::DeadLetters;
+use crate::streams::route::{DeliveryStats, RoutingSink};
 
 #[derive(Default)]
 pub(super) struct StreamsAgent {

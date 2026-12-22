@@ -3,20 +3,20 @@
 //! never waits on the network, so a slow broker cannot slow a stream's trigger.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use chrono::{DateTime, Utc};
-use opentag_core::config::streams::{DropPolicy, StreamSpec};
+use opentag_core::config::streams::{DeliverySpec, DropPolicy, ShapeSpec, SinkSpec, StreamSpec};
 use opentag_core::sync::lock;
 use opentag_north::mqtt::MqttLink;
 use opentag_streams::engine::MessageSink;
 use opentag_streams::shape::Message;
 use tracing::warn;
 
-use crate::streams_dead::DeadLetters;
-use crate::streams_out::{Envelope, StreamOut};
+use super::dead::{DeadLetters, Letter};
+use super::out::{Envelope, StreamOut};
 
 /// What the sink did for one stream.
 #[derive(Default)]
@@ -34,7 +34,7 @@ pub struct DeliveryStats {
     /// Messages of a non-durable stream dropped from its memory queue to make room (`drop: oldest`).
     pub ring_dropped: AtomicU64,
     /// A paused stream sends nothing: what it makes is dropped and counted.
-    pub paused: std::sync::atomic::AtomicBool,
+    pub paused: AtomicBool,
     last_error: Mutex<Option<String>>,
 }
 
@@ -63,6 +63,11 @@ struct Bucket {
 }
 
 impl Bucket {
+    fn new(messages_per_s: f64) -> Bucket {
+        let rate = messages_per_s.max(0.001);
+        Bucket { rate, tokens: rate.max(1.0), at: Instant::now() }
+    }
+
     fn take(&mut self) -> bool {
         let now = Instant::now();
         let burst = self.rate.max(1.0);
@@ -77,22 +82,17 @@ impl Bucket {
     }
 }
 
-/// Where a route sends: the MQTT link of its connection, or the outbox and drain of an HTTP or file connection.
+/// Where a route sends: the MQTT link of its connection, or the outbox and drain of any other kind.
 enum Via {
-    Mqtt(Arc<MqttLink>),
+    Mqtt { link: Arc<MqttLink>, qos: i64, retain: bool },
     Out { out: Arc<StreamOut>, content_type: Option<&'static str> },
 }
 
 struct Route {
     via: Via,
-    topic: String,
-    qos: i64,
-    retain: bool,
-    drop_newest: bool,
-    /// `delivery.durable: false`: the message waits in memory, not in the outbox.
-    durable: bool,
-    max_bytes: usize,
-    dead_max: i64,
+    /// The sink's topic, path or subject, for a message that names none.
+    target: String,
+    delivery: DeliverySpec,
     dead: Arc<DeadLetters>,
     limiter: Option<Mutex<Bucket>>,
     stats: Arc<DeliveryStats>,
@@ -103,22 +103,8 @@ pub struct RoutingSink {
     routes: HashMap<String, Route>,
 }
 
-/// The route of a stream that sends through the outbox and drain of an HTTP, file, SQL, Kafka or NATS connection.
-fn out_route(out: &Arc<StreamOut>, target: &str, s: &StreamSpec) -> (Via, String, i64, bool) {
-    use opentag_core::config::streams::{ContentType, ShapeSpec};
-    let content_type = match &s.shape {
-        ShapeSpec::Template { content_type, .. } | ShapeSpec::Fields { content_type, .. } => Some(match content_type {
-            ContentType::Json => "application/json",
-            ContentType::Csv => "text/csv",
-            ContentType::Text => "text/plain",
-        }),
-        _ => None,
-    };
-    (Via::Out { out: out.clone(), content_type }, target.to_string(), 1, false)
-}
-
 impl RoutingSink {
-    /// One route for every stream in `specs` whose connection has a link in `links`. A stream without a link is
+    /// One route for every stream in `specs` whose connection has a link in `links` or `outs`. A stream without a link is
     /// left out (its messages are counted by the engine and go nowhere); the caller reports it.
     pub fn new(
         specs: &[StreamSpec],
@@ -126,76 +112,51 @@ impl RoutingSink {
         outs: &HashMap<String, Arc<StreamOut>>,
         dead: &Arc<DeadLetters>,
     ) -> (RoutingSink, HashMap<String, Arc<DeliveryStats>>) {
-        use opentag_core::config::streams::{FileSink, HttpSink, KafkaSink, MqttSink, NatsSink, SinkSpec, SqlSink};
         let mut routes = HashMap::new();
         let mut stats = HashMap::new();
         for s in specs.iter().filter(|s| s.enabled) {
-            let (via, topic, qos, retain) = match &s.sink {
-                SinkSpec::Mqtt(MqttSink { connection, topic, qos, retain }) => {
-                    let Some(link) = links.get(connection) else { continue };
-                    (Via::Mqtt(link.clone()), topic.clone(), i64::from(*qos), *retain)
-                }
-                SinkSpec::Http(HttpSink { connection, path, .. })
-                | SinkSpec::File(FileSink { connection, path, .. }) => {
-                    let Some(out) = outs.get(connection) else { continue };
-                    out_route(out, path, s)
-                }
-                SinkSpec::Sql(SqlSink { connection, .. }) => {
-                    let Some(out) = outs.get(connection) else { continue };
-                    out_route(out, "sql", s)
-                }
-                SinkSpec::Kafka(KafkaSink { connection, topic, .. }) => {
-                    let Some(out) = outs.get(connection) else { continue };
-                    out_route(out, topic, s)
-                }
-                SinkSpec::Nats(NatsSink { connection, subject }) => {
-                    let Some(out) = outs.get(connection) else { continue };
-                    out_route(out, subject, s)
+            let connection = s.sink.connection();
+            let via = match &s.sink {
+                SinkSpec::Mqtt(sink) => links.get(connection).map(|link| Via::Mqtt {
+                    link: link.clone(),
+                    qos: i64::from(sink.qos),
+                    retain: sink.retain,
+                }),
+                _ => {
+                    outs.get(connection).map(|out| Via::Out { out: out.clone(), content_type: content_type(&s.shape) })
                 }
             };
-            let st = Arc::new(DeliveryStats::default());
-            stats.insert(s.id.clone(), st.clone());
-            routes.insert(
-                s.id.clone(),
-                Route {
-                    via,
-                    topic,
-                    qos,
-                    retain,
-                    drop_newest: s.delivery.drop == DropPolicy::Newest,
-                    durable: s.delivery.durable,
-                    max_bytes: usize::try_from(s.delivery.max_bytes).unwrap_or(usize::MAX),
-                    dead_max: s.delivery.dead_max,
-                    dead: dead.clone(),
-                    limiter: s.delivery.rate_limit.as_ref().map(|r| {
-                        let rate = r.messages_per_s.max(0.001);
-                        Mutex::new(Bucket { rate, tokens: rate.max(1.0), at: Instant::now() })
-                    }),
-                    stats: st,
-                },
-            );
+            let Some(via) = via else { continue };
+            let route = Route {
+                via,
+                target: s.sink.target().to_string(),
+                delivery: s.delivery.clone(),
+                dead: dead.clone(),
+                limiter: s.delivery.rate_limit.as_ref().map(|r| Mutex::new(Bucket::new(r.messages_per_s))),
+                stats: Arc::default(),
+            };
+            stats.insert(s.id.clone(), route.stats.clone());
+            routes.insert(s.id.clone(), route);
         }
         for out in outs.values() {
             out.attach(specs, &stats, dead);
         }
         (RoutingSink { routes }, stats)
     }
-}
 
-impl RoutingSink {
     /// One message through the stream's own route (its link, QoS and retain flag), bypassing a pause and the rate
     /// limit: what an operator asked for by hand. `Err` when the stream has no route (it is not running).
     pub fn test_publish(&self, stream: &str, topic: &str, key: Option<&str>, payload: &[u8]) -> Result<(), String> {
         let r = self.routes.get(stream).ok_or_else(|| format!("the stream {stream:?} is not running"))?;
         match &r.via {
-            Via::Mqtt(link) => link.publish_qos(topic, payload, r.qos, r.retain),
+            Via::Mqtt { link, qos, retain } => link.publish_qos(topic, payload, *qos, *retain),
             Via::Out { out, content_type } => {
                 let env = Envelope {
                     stream: stream.into(),
-                    at: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                    at: rfc3339(Utc::now()),
                     record_key: key.map(str::to_string),
                     content_type: content_type.map(str::to_string),
-                    dead_max: r.dead_max,
+                    dead_max: r.delivery.dead_max,
                     ..Default::default()
                 };
                 out.put(topic, &env, payload)
@@ -204,96 +165,119 @@ impl RoutingSink {
     }
 }
 
+/// What the messages of a shape are. A script and a `jq` program say it with each message.
+fn content_type(shape: &ShapeSpec) -> Option<&'static str> {
+    match shape {
+        ShapeSpec::Template { content_type, .. } | ShapeSpec::Fields { content_type, .. } => Some(content_type.mime()),
+        _ => None,
+    }
+}
+
+fn rfc3339(at: DateTime<Utc>) -> String {
+    at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
 impl MessageSink for RoutingSink {
     fn deliver(&self, stream: &str, at: DateTime<Utc>, message: Message) {
-        let Some(r) = self.routes.get(stream) else { return };
-        if r.stats.paused.load(Ordering::Relaxed) {
-            r.stats.paused_dropped.fetch_add(1, Ordering::Relaxed);
+        let Some(route) = self.routes.get(stream) else { return };
+        if !route.lets_through() {
             return;
-        }
-        if let Some(l) = &r.limiter {
-            if !lock(l).take() {
-                r.stats.rate_limited.fetch_add(1, Ordering::Relaxed);
-                return;
-            }
         }
         // the shaper renders the topic from the stream's template; a message that names none uses the stream's
-        let topic = message.topic.as_deref().unwrap_or(&r.topic);
-        let link = match &r.via {
-            Via::Mqtt(link) => link,
-            Via::Out { out, content_type } => {
-                if r.drop_newest && out.full() {
-                    r.stats.fail("the outbox is full (drop: newest)".into());
-                    return;
-                }
-                let env = Envelope {
-                    stream: stream.into(),
-                    at: at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-                    key: message.key.clone(),
-                    record_key: message.record_key.clone(),
-                    headers: message.headers.clone(),
-                    content_type: message.content_type.clone().or_else(|| content_type.map(str::to_string)),
-                    dead_max: r.dead_max,
-                };
-                match out.put(topic, &env, &message.payload) {
-                    Ok(()) => {
-                        r.stats.queued.fetch_add(1, Ordering::Relaxed);
-                    }
-                    Err(e) => {
-                        warn!(stream, error = %e, "stream.message_refused");
-                        r.stats.fail(e);
-                    }
-                }
-                return;
-            }
-        };
-        // a message that can never be sent is a dead letter: kept, counted, and the stream goes on
-        if let Some(why) = link.reject_reason(topic, &message.payload) {
-            warn!(stream, topic, reason = %why, "stream.dead_letter");
-            r.dead.add(
-                &crate::streams_dead::Letter {
-                    stream,
-                    at,
-                    topic,
-                    payload: &message.payload,
-                    qos: r.qos,
-                    retain: r.retain,
-                    reason: &why,
-                },
-                r.dead_max,
-            );
-            r.stats.rejected.fetch_add(1, Ordering::Relaxed);
-            *lock(&r.stats.last_error) = Some(format!("dead letter: {why}"));
-            return;
-        }
-        if !r.durable {
-            match link.publish_volatile(topic, &message.payload, r.qos, r.retain, r.max_bytes, r.drop_newest) {
-                Ok(dropped) => {
-                    r.stats.queued.fetch_add(1, Ordering::Relaxed);
-                    r.stats.ring_dropped.fetch_add(dropped as u64, Ordering::Relaxed);
-                }
-                Err(e) => r.stats.fail(e),
-            }
-            return;
-        }
-        if r.drop_newest && lock_full(link) {
-            r.stats.fail("the outbox is full (drop: newest)".into());
-            return;
-        }
-        match link.publish_qos(topic, &message.payload, r.qos, r.retain) {
-            Ok(()) => {
-                r.stats.queued.fetch_add(1, Ordering::Relaxed);
-            }
-            Err(e) => {
-                warn!(stream, error = %e, "stream.message_refused");
-                r.stats.fail(e);
+        let target = message.topic.as_deref().unwrap_or(&route.target);
+        match &route.via {
+            Via::Out { out, .. } => route.to_outbox(out, stream, at, target, &message),
+            Via::Mqtt { link, qos, retain } => {
+                route.to_link(link, (*qos, *retain), stream, at, target, &message.payload)
             }
         }
     }
 }
 
-fn lock_full(link: &MqttLink) -> bool {
-    lock(link.saf()).status().full
+impl Route {
+    /// Not paused, and within the rate limit.
+    fn lets_through(&self) -> bool {
+        if self.stats.paused.load(Ordering::Relaxed) {
+            self.stats.paused_dropped.fetch_add(1, Ordering::Relaxed);
+            return false;
+        }
+        let within = self.limiter.as_ref().is_none_or(|l| lock(l).take());
+        if !within {
+            self.stats.rate_limited.fetch_add(1, Ordering::Relaxed);
+        }
+        within
+    }
+
+    fn to_outbox(&self, out: &StreamOut, stream: &str, at: DateTime<Utc>, target: &str, message: &Message) {
+        if self.turned_away(|| out.full()) {
+            return;
+        }
+        let env = Envelope {
+            stream: stream.into(),
+            at: rfc3339(at),
+            key: message.key.clone(),
+            record_key: message.record_key.clone(),
+            headers: message.headers.clone(),
+            content_type: message.content_type.clone(),
+            dead_max: self.delivery.dead_max,
+        };
+        self.queued(stream, out.put(target, &env, &message.payload));
+    }
+
+    fn to_link(
+        &self,
+        link: &MqttLink,
+        (qos, retain): (i64, bool),
+        stream: &str,
+        at: DateTime<Utc>,
+        topic: &str,
+        payload: &[u8],
+    ) {
+        // a message that can never be sent is a dead letter: kept, counted, and the stream goes on
+        if let Some(why) = link.reject_reason(topic, payload) {
+            warn!(stream, topic, reason = %why, "stream.dead_letter");
+            self.dead.add(&Letter { stream, at, topic, payload, qos, retain, reason: &why }, self.delivery.dead_max);
+            self.stats.record_rejected(&why);
+        } else if !self.delivery.durable {
+            // it waits in memory, not in the outbox
+            let max_bytes = usize::try_from(self.delivery.max_bytes).unwrap_or(usize::MAX);
+            match link.publish_volatile(topic, payload, qos, retain, max_bytes, self.drops_newest()) {
+                Ok(dropped) => {
+                    self.stats.queued.fetch_add(1, Ordering::Relaxed);
+                    self.stats.ring_dropped.fetch_add(dropped as u64, Ordering::Relaxed);
+                }
+                Err(e) => self.stats.fail(e),
+            }
+        } else if !self.turned_away(|| lock(link.saf()).status().full) {
+            self.queued(stream, link.publish_qos(topic, payload, qos, retain));
+        }
+    }
+
+    fn drops_newest(&self) -> bool {
+        self.delivery.drop == DropPolicy::Newest
+    }
+
+    /// `drop: newest` on a full outbox.
+    fn turned_away(&self, full: impl FnOnce() -> bool) -> bool {
+        let away = self.drops_newest() && full();
+        if away {
+            self.stats.fail("the outbox is full (drop: newest)".into());
+        }
+        away
+    }
+
+    /// Count what the outbox did with a message.
+    fn queued(&self, stream: &str, put: Result<(), String>) {
+        match put {
+            Ok(()) => {
+                self.stats.queued.fetch_add(1, Ordering::Relaxed);
+            }
+            Err(e) => {
+                warn!(stream, error = %e, "stream.message_refused");
+                self.stats.fail(e);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -355,7 +339,7 @@ mod tests {
         let links = HashMap::from([("c".to_string(), l.clone())]);
         // max_bytes has a floor of 1 MiB in the config, so build the route's cap by hand for the test
         let (mut sink, stats) = RoutingSink::new(&[spec(json!({"durable": false}))], &links, &HashMap::new(), &dead);
-        sink.routes.get_mut("s").unwrap().max_bytes = 3 * (9 + 100);
+        sink.routes.get_mut("s").unwrap().delivery.max_bytes = 3 * (9 + 100);
         for _ in 0..5 {
             sink.deliver("s", Utc::now(), msg("plant/ram", 100));
         }

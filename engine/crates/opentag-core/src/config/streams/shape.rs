@@ -17,6 +17,16 @@ pub enum ContentType {
     Text,
 }
 
+impl ContentType {
+    pub fn mime(self) -> &'static str {
+        match self {
+            ContentType::Json => "application/json",
+            ContentType::Csv => "text/csv",
+            ContentType::Text => "text/plain",
+        }
+    }
+}
+
 /// How a frame becomes messages (RFC 0006 §5): level 1 template, level 2 `jq` mapping, level 3 script.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
