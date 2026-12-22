@@ -14,7 +14,9 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use chrono::{DateTime, Timelike, Utc};
-use opentag_core::config::streams::{ConnectionCfg, FileRotate, HttpAuth, SinkSpec, StreamSpec};
+use opentag_core::config::streams::{
+    ConnectionCfg, FileConnection, FileRotate, FileSink, HttpAuth, HttpConnection, HttpSink, SinkSpec, StreamSpec,
+};
 use opentag_core::sync::{lock, rlock, wlock};
 use opentag_north::plugin::Outbox as SafOutbox;
 use opentag_north::saf::OutMsg;
@@ -360,7 +362,8 @@ pub struct HttpSender {
 
 impl HttpSender {
     pub fn new(cfg: &ConnectionCfg, sinks: Arc<RwLock<HashMap<String, SinkSpec>>>) -> Option<HttpSender> {
-        let ConnectionCfg::Http { base_url, auth, token_env, username, password_env, timeout_ms } = cfg else {
+        let ConnectionCfg::Http(HttpConnection { base_url, auth, token_env, username, password_env, timeout_ms }) = cfg
+        else {
             return None;
         };
         // the node's TLS provider (the MQTT link installs it too), and the operating system's trust store, so a
@@ -430,7 +433,7 @@ pub fn classify(status: u16) -> Result<(), SendError> {
 impl Sender for HttpSender {
     fn send(&self, item: &Item) -> Result<(), SendError> {
         let sink = rlock(&self.sinks).get(&item.env.stream).cloned();
-        let Some(SinkSpec::Http { method, headers, .. }) = sink else {
+        let Some(SinkSpec::Http(HttpSink { method, headers, .. })) = sink else {
             return Err(SendError::Reject(format!(
                 "the stream {:?} is not part of the project any more",
                 item.env.stream
@@ -481,7 +484,7 @@ pub struct FileSender {
 
 impl FileSender {
     pub fn new(cfg: &ConnectionCfg, sinks: Arc<RwLock<HashMap<String, SinkSpec>>>) -> Option<FileSender> {
-        let ConnectionCfg::File { directory } = cfg else { return None };
+        let ConnectionCfg::File(FileConnection { directory }) = cfg else { return None };
         Some(FileSender { dir: PathBuf::from(directory), sinks, dirty: Mutex::new(Vec::new()) })
     }
 }
@@ -554,7 +557,7 @@ fn prune(live: &Path, max_files: usize) {
 impl Sender for FileSender {
     fn send(&self, item: &Item) -> Result<(), SendError> {
         let sink = rlock(&self.sinks).get(&item.env.stream).cloned();
-        let Some(SinkSpec::File { rotate, max_files, header, .. }) = sink else {
+        let Some(SinkSpec::File(FileSink { rotate, max_files, header, .. })) = sink else {
             return Err(SendError::Reject(format!(
                 "the stream {:?} is not part of the project any more",
                 item.env.stream
@@ -630,24 +633,24 @@ pub(crate) fn unsafe_path(p: &str) -> bool {
 /// The sender of a connection.
 pub fn sender_for(cfg: &ConnectionCfg, sinks: Arc<RwLock<HashMap<String, SinkSpec>>>) -> Option<Arc<dyn Sender>> {
     match cfg {
-        ConnectionCfg::Http { .. } => HttpSender::new(cfg, sinks).map(|s| Arc::new(s) as Arc<dyn Sender>),
-        ConnectionCfg::File { .. } => FileSender::new(cfg, sinks).map(|s| Arc::new(s) as Arc<dyn Sender>),
-        ConnectionCfg::Postgres { .. } => {
+        ConnectionCfg::Http(_) => HttpSender::new(cfg, sinks).map(|s| Arc::new(s) as Arc<dyn Sender>),
+        ConnectionCfg::File(_) => FileSender::new(cfg, sinks).map(|s| Arc::new(s) as Arc<dyn Sender>),
+        ConnectionCfg::Postgres(_) => {
             crate::streams_pg::PgSender::new(cfg, sinks).map(|s| Arc::new(s) as Arc<dyn Sender>)
         }
-        ConnectionCfg::Mysql { .. } => {
+        ConnectionCfg::Mysql(_) => {
             crate::streams_mysql::MysqlSender::new(cfg, sinks).map(|s| Arc::new(s) as Arc<dyn Sender>)
         }
-        ConnectionCfg::Sqlserver { .. } => {
+        ConnectionCfg::Sqlserver(_) => {
             crate::streams_mssql::MssqlSender::new(cfg, sinks).map(|s| Arc::new(s) as Arc<dyn Sender>)
         }
-        ConnectionCfg::Kafka { .. } => {
+        ConnectionCfg::Kafka(_) => {
             crate::streams_kafka::KafkaSender::new(cfg, sinks).map(|s| Arc::new(s) as Arc<dyn Sender>)
         }
-        ConnectionCfg::Nats { .. } => {
+        ConnectionCfg::Nats(_) => {
             crate::streams_nats::NatsSender::new(cfg, sinks).map(|s| Arc::new(s) as Arc<dyn Sender>)
         }
-        ConnectionCfg::Mqtt { .. } => None,
+        ConnectionCfg::Mqtt(_) => None,
     }
 }
 
@@ -983,7 +986,7 @@ mod tests {
             "s".to_string(),
             serde_json::from_value::<SinkSpec>(sink).unwrap(),
         )])));
-        let cfg = ConnectionCfg::File { directory: dir.to_string_lossy().into_owned() };
+        let cfg = ConnectionCfg::File(FileConnection { directory: dir.to_string_lossy().into_owned() });
         (FileSender::new(&cfg, sinks).unwrap(), dir)
     }
 

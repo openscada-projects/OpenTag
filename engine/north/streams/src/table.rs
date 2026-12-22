@@ -5,7 +5,7 @@
 //! statement, where the three databases differ. The names in a statement are checked by the load rules (letters, digits
 //! and `_`) and quoted here; the values are never part of its text.
 
-use opentag_core::config::streams::{FieldType, ShapeSpec, SinkSpec, StreamSpec, MESSAGE_NAMES};
+use opentag_core::config::streams::{ContentType, FieldType, ShapeSpec, SinkSpec, StreamSpec, MESSAGE_NAMES};
 use serde_json::Value as Json;
 
 /// The database behind a connection.
@@ -105,18 +105,16 @@ pub fn resolved_sink(spec: &StreamSpec, connection_kind: &str) -> SinkSpec {
     let mut sink = spec.sink.clone();
     let ShapeSpec::Fields { fields, content_type, .. } = &spec.shape else { return sink };
     match &mut sink {
-        SinkSpec::Sql { statement, params, table, key_column, .. } => {
-            if let (Some(t), Some(d)) = (table.take(), Dialect::of(connection_kind)) {
+        SinkSpec::Sql(sql) => {
+            if let (Some(t), Some(d)) = (sql.table.take(), Dialect::of(connection_kind)) {
                 let columns: Vec<(String, FieldType)> =
                     fields.iter().map(|f| (f.name.clone(), f.effective_type().unwrap_or(FieldType::Text))).collect();
-                let (s, p) = insert(d, &t, key_column.take().as_deref(), &columns);
-                (*statement, *params) = (Some(s), p);
+                let (s, p) = insert(d, &t, sql.key_column.take().as_deref(), &columns);
+                (sql.statement, sql.params) = (Some(s), p);
             }
         }
-        SinkSpec::File { header: header @ None, .. }
-            if *content_type == opentag_core::config::streams::ContentType::Csv =>
-        {
-            *header = Some(crate::fields::csv_header(fields));
+        SinkSpec::File(file) if file.header.is_none() && *content_type == ContentType::Csv => {
+            file.header = Some(crate::fields::csv_header(fields));
         }
         _ => {}
     }
@@ -238,11 +236,9 @@ mod tests {
             {"name": "ts", "source": "time"}, {"name": "v", "source": "value", "type": "number"}]})
         };
         let s = spec(fields("json"), json!({"type": "sql", "connection": "d", "table": "t", "key_column": "k"}));
-        let SinkSpec::Sql { statement, params, table, key_column, .. } = resolved_sink(&s, "postgres") else {
-            panic!()
-        };
-        assert!(statement.unwrap().starts_with("INSERT INTO \"t\" (\"k\", \"ts\", \"v\")"));
-        assert_eq!((params.join(","), table, key_column), ("_uid,ts,v".to_string(), None, None));
+        let SinkSpec::Sql(sql) = resolved_sink(&s, "postgres") else { panic!() };
+        assert!(sql.statement.unwrap().starts_with("INSERT INTO \"t\" (\"k\", \"ts\", \"v\")"));
+        assert_eq!((sql.params.join(","), sql.table, sql.key_column), ("_uid,ts,v".to_string(), None, None));
         let by_hand = json!({"type": "sql", "connection": "d", "statement": "SELECT $1", "params": ["v"]});
         let s = spec(fields("json"), by_hand);
         assert_eq!(resolved_sink(&s, "postgres"), s.sink);
@@ -255,7 +251,7 @@ mod tests {
             v
         };
         let header = |s: &StreamSpec| match resolved_sink(s, "file") {
-            SinkSpec::File { header, .. } => header,
+            SinkSpec::File(file) => file.header,
             _ => panic!(),
         };
         assert_eq!(header(&spec(fields("csv"), file(Json::Null))).as_deref(), Some("ts,v"));

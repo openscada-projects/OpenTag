@@ -126,28 +126,29 @@ impl RoutingSink {
         outs: &HashMap<String, Arc<StreamOut>>,
         dead: &Arc<DeadLetters>,
     ) -> (RoutingSink, HashMap<String, Arc<DeliveryStats>>) {
-        use opentag_core::config::streams::SinkSpec;
+        use opentag_core::config::streams::{FileSink, HttpSink, KafkaSink, MqttSink, NatsSink, SinkSpec, SqlSink};
         let mut routes = HashMap::new();
         let mut stats = HashMap::new();
         for s in specs.iter().filter(|s| s.enabled) {
             let (via, topic, qos, retain) = match &s.sink {
-                SinkSpec::Mqtt { connection, topic, qos, retain } => {
+                SinkSpec::Mqtt(MqttSink { connection, topic, qos, retain }) => {
                     let Some(link) = links.get(connection) else { continue };
                     (Via::Mqtt(link.clone()), topic.clone(), i64::from(*qos), *retain)
                 }
-                SinkSpec::Http { connection, path, .. } | SinkSpec::File { connection, path, .. } => {
+                SinkSpec::Http(HttpSink { connection, path, .. })
+                | SinkSpec::File(FileSink { connection, path, .. }) => {
                     let Some(out) = outs.get(connection) else { continue };
                     out_route(out, path, s)
                 }
-                SinkSpec::Sql { connection, .. } => {
+                SinkSpec::Sql(SqlSink { connection, .. }) => {
                     let Some(out) = outs.get(connection) else { continue };
                     out_route(out, "sql", s)
                 }
-                SinkSpec::Kafka { connection, topic, .. } => {
+                SinkSpec::Kafka(KafkaSink { connection, topic, .. }) => {
                     let Some(out) = outs.get(connection) else { continue };
                     out_route(out, topic, s)
                 }
-                SinkSpec::Nats { connection, subject } => {
+                SinkSpec::Nats(NatsSink { connection, subject }) => {
                     let Some(out) = outs.get(connection) else { continue };
                     out_route(out, subject, s)
                 }

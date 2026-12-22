@@ -4,7 +4,7 @@
 //! are templated like the payload. The levels 2 (`jq`) and 3 (script) return the same type, so a stream can move up a
 //! level without touching its trigger, sink or delivery.
 
-use opentag_core::config::streams::ContentType;
+use opentag_core::config::streams::{kafka_topic_ok, nats_subject_ok, ContentType};
 use serde_json::Value as Json;
 
 use crate::script_state::ScriptEnv;
@@ -85,11 +85,11 @@ impl TargetKind {
     pub fn of(sink: &opentag_core::config::streams::SinkSpec) -> TargetKind {
         use opentag_core::config::streams::SinkSpec as S;
         match sink {
-            S::Mqtt { .. } | S::Sql { .. } => TargetKind::Topic,
-            S::Http { .. } => TargetKind::HttpPath,
-            S::File { .. } => TargetKind::FilePath,
-            S::Kafka { .. } => TargetKind::KafkaTopic,
-            S::Nats { .. } => TargetKind::NatsSubject,
+            S::Mqtt(_) | S::Sql(_) => TargetKind::Topic,
+            S::Http(_) => TargetKind::HttpPath,
+            S::File(_) => TargetKind::FilePath,
+            S::Kafka(_) => TargetKind::KafkaTopic,
+            S::Nats(_) => TargetKind::NatsSubject,
         }
     }
 
@@ -250,8 +250,8 @@ impl Shaper {
             }
         };
         let key = match sink {
-            SinkSpec::Kafka { key, .. } => {
-                Some(Target::new(TargetKind::KafkaKey, key.as_deref().unwrap_or(DEFAULT_KAFKA_KEY))?)
+            SinkSpec::Kafka(kafka) => {
+                Some(Target::new(TargetKind::KafkaKey, kafka.key.as_deref().unwrap_or(DEFAULT_KAFKA_KEY))?)
             }
             _ => None,
         };
@@ -411,14 +411,14 @@ pub fn check_target(kind: TargetKind, t: &str) -> Result<(), &'static str> {
             }
         }
         TargetKind::KafkaTopic => {
-            if opentag_core::config::streams::kafka_topic_ok(t) {
+            if kafka_topic_ok(t) {
                 Ok(())
             } else {
                 Err("the topic is not a Kafka topic name (1 to 249 characters of a-z A-Z 0-9 . _ -, not . or ..)")
             }
         }
         TargetKind::NatsSubject => {
-            if opentag_core::config::streams::nats_subject_ok(t) {
+            if nats_subject_ok(t) {
                 Ok(())
             } else {
                 Err("the subject is empty, has an empty token, a wildcard, a space or a control character, starts with '$' or is longer than 255 bytes")

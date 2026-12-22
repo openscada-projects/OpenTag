@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Error, OptsBuilder, Params, SslOpts, Value};
-use opentag_core::config::streams::{ConnectionCfg, SinkSpec};
+use opentag_core::config::streams::{ConnectionCfg, MysqlConnection, SinkSpec, SqlSink};
 use opentag_core::sync::{lock, rlock};
 use rustls::pki_types::{pem::PemObject, CertificateDer};
 use tokio::runtime::Handle;
@@ -148,7 +148,7 @@ fn described(e: &Error) -> String {
 
 impl MysqlSender {
     pub fn new(cfg: &ConnectionCfg, sinks: Arc<RwLock<HashMap<String, SinkSpec>>>) -> Option<MysqlSender> {
-        let ConnectionCfg::Mysql {
+        let ConnectionCfg::Mysql(MysqlConnection {
             host,
             port,
             database,
@@ -158,7 +158,7 @@ impl MysqlSender {
             ca_file,
             trust_server_certificate,
             statement_timeout_ms,
-        } = cfg
+        }) = cfg
         else {
             return None;
         };
@@ -304,7 +304,7 @@ impl MysqlSender {
 impl Sender for MysqlSender {
     fn send(&self, item: &Item) -> Result<(), SendError> {
         let sink = rlock(&self.sinks).get(&item.env.stream).cloned();
-        let Some(SinkSpec::Sql { statement: Some(statement), params, .. }) = sink else {
+        let Some(SinkSpec::Sql(SqlSink { statement: Some(statement), params, .. })) = sink else {
             return Err(SendError::Reject(format!(
                 "the stream {:?} is not part of the project any more",
                 item.env.stream

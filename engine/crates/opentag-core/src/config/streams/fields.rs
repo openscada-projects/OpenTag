@@ -9,10 +9,13 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::alarms::split_tag_path;
-use super::logger::is_ident;
-use super::references::entry_selects;
-use super::streams::{ContentType, SelectSpec, SinkSpec, TriggerSpec};
+use super::select::SelectSpec;
+use super::shape::ContentType;
+use super::sink::{SinkSpec, SqlSink};
+use super::trigger::TriggerSpec;
+use crate::config::alarms::split_tag_path;
+use crate::config::logger::is_ident;
+use crate::config::references::entry_selects;
 
 /// Fields of one shape. A preview shows at most as many samples, so every tag of a snapshot is in it.
 pub const MAX_FIELDS: usize = 200;
@@ -291,7 +294,7 @@ pub(super) fn check_fields_in_stream(
             }
         }
     }
-    let SinkSpec::Sql { table, key_column, .. } = sink else { return Ok(()) };
+    let SinkSpec::Sql(SqlSink { table, key_column, .. }) = sink else { return Ok(()) };
     if content_type != ContentType::Json {
         return Err(format!("{path}.shape.content_type: a database takes json fields"));
     }
@@ -327,7 +330,7 @@ pub(super) fn check_fields_in_stream(
 mod tests {
     use serde_json::{json, Value as Json};
 
-    use super::super::streams::StreamSpec;
+    use super::super::StreamSpec;
 
     fn per_tag() -> Json {
         json!({"id": "s", "select": {"include": ["Plant A/PLC1/*"]}, "trigger": {"kind": "on_change"},

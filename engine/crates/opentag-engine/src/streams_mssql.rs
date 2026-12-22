@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use opentag_core::config::streams::{ConnectionCfg, SinkSpec};
+use opentag_core::config::streams::{ConnectionCfg, SinkSpec, SqlSink, SqlserverConnection};
 use opentag_core::sync::{lock, rlock};
 use tiberius::{error::Error as TdsError, AuthMethod, Client, Config, EncryptionLevel, ToSql};
 use tokio::net::TcpStream;
@@ -77,7 +77,7 @@ fn described(e: &TdsError) -> String {
 
 impl MssqlSender {
     pub fn new(cfg: &ConnectionCfg, sinks: Arc<RwLock<HashMap<String, SinkSpec>>>) -> Option<MssqlSender> {
-        let ConnectionCfg::Sqlserver {
+        let ConnectionCfg::Sqlserver(SqlserverConnection {
             host,
             port,
             database,
@@ -87,7 +87,7 @@ impl MssqlSender {
             ca_file,
             trust_server_certificate,
             statement_timeout_ms,
-        } = cfg
+        }) = cfg
         else {
             return None;
         };
@@ -244,7 +244,7 @@ impl MssqlSender {
 impl Sender for MssqlSender {
     fn send(&self, item: &Item) -> Result<(), SendError> {
         let sink = rlock(&self.sinks).get(&item.env.stream).cloned();
-        let Some(SinkSpec::Sql { statement: Some(statement), params, .. }) = sink else {
+        let Some(SinkSpec::Sql(SqlSink { statement: Some(statement), params, .. })) = sink else {
             return Err(SendError::Reject(format!(
                 "the stream {:?} is not part of the project any more",
                 item.env.stream

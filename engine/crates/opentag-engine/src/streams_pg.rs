@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use opentag_core::config::streams::{ConnectionCfg, SinkSpec};
+use opentag_core::config::streams::{ConnectionCfg, PostgresConnection, SinkSpec, SqlSink};
 use opentag_core::sync::{lock, rlock};
 use opentag_datalogger::sink::postgres::{described, refuses_rows, tls_connector};
 use opentag_streams::table::Own;
@@ -68,7 +68,7 @@ impl PgSender {
     /// Call from inside the runtime: the sender keeps its handle to drive the database client from the drain's
     /// blocking threads.
     pub fn new(cfg: &ConnectionCfg, sinks: Arc<RwLock<HashMap<String, SinkSpec>>>) -> Option<PgSender> {
-        let ConnectionCfg::Postgres {
+        let ConnectionCfg::Postgres(PostgresConnection {
             host,
             port,
             database,
@@ -77,7 +77,7 @@ impl PgSender {
             tls,
             ca_file,
             statement_timeout_ms,
-        } = cfg
+        }) = cfg
         else {
             return None;
         };
@@ -260,7 +260,7 @@ impl PgSender {
 impl Sender for PgSender {
     fn send(&self, item: &Item) -> Result<(), SendError> {
         let sink = rlock(&self.sinks).get(&item.env.stream).cloned();
-        let Some(SinkSpec::Sql { statement: Some(statement), params, .. }) = sink else {
+        let Some(SinkSpec::Sql(SqlSink { statement: Some(statement), params, .. })) = sink else {
             return Err(SendError::Reject(format!(
                 "the stream {:?} is not part of the project any more",
                 item.env.stream

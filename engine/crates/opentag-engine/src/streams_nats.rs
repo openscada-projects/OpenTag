@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use async_nats::jetstream::{self, context::PublishErrorKind, ErrorCode};
 use async_nats::{ConnectOptions, Event, HeaderMap};
-use opentag_core::config::streams::{nats_subject_ok, ConnectionCfg, NatsAuth, SinkSpec};
+use opentag_core::config::streams::{nats_subject_ok, ConnectionCfg, NatsAuth, NatsConnection, SinkSpec};
 use opentag_core::sync::{lock, rlock};
 use tokio::runtime::Handle;
 
@@ -55,7 +55,16 @@ pub struct NatsSender {
 impl NatsSender {
     /// Call from inside the runtime: the sender keeps its handle to drive the client from the drain's blocking threads.
     pub fn new(cfg: &ConnectionCfg, sinks: Arc<RwLock<HashMap<String, SinkSpec>>>) -> Option<NatsSender> {
-        let ConnectionCfg::Nats { servers, tls, ca_file, auth, token_env, user_env, password_env, timeout_ms } = cfg
+        let ConnectionCfg::Nats(NatsConnection {
+            servers,
+            tls,
+            ca_file,
+            auth,
+            token_env,
+            user_env,
+            password_env,
+            timeout_ms,
+        }) = cfg
         else {
             return None;
         };
@@ -268,7 +277,7 @@ fn headers_size(h: &HeaderMap) -> usize {
 impl Sender for NatsSender {
     fn send(&self, item: &Item) -> Result<(), SendError> {
         let sink = rlock(&self.sinks).get(&item.env.stream).cloned();
-        let Some(SinkSpec::Nats { .. }) = sink else {
+        let Some(SinkSpec::Nats(_)) = sink else {
             return Err(SendError::Reject(format!(
                 "the stream {:?} is not part of the project any more",
                 item.env.stream

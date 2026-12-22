@@ -27,7 +27,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use opentag_core::config::streams::{kafka_topic_ok, ConnectionCfg, KafkaSasl, SinkSpec};
+use opentag_core::config::streams::{kafka_topic_ok, ConnectionCfg, KafkaConnection, KafkaSasl, SinkSpec};
 use opentag_core::sync::rlock;
 use rskafka::client::error::{Error as KafkaError, ProtocolError};
 use rskafka::client::partition::{Compression, PartitionClient, UnknownTopicHandling};
@@ -65,7 +65,9 @@ pub struct KafkaSender {
 impl KafkaSender {
     /// Call from inside the runtime: the sender keeps its handle to drive the client from the drain's blocking threads.
     pub fn new(cfg: &ConnectionCfg, sinks: Arc<RwLock<HashMap<String, SinkSpec>>>) -> Option<KafkaSender> {
-        let ConnectionCfg::Kafka { brokers, tls, ca_file, sasl, user_env, password_env, timeout_ms } = cfg else {
+        let ConnectionCfg::Kafka(KafkaConnection { brokers, tls, ca_file, sasl, user_env, password_env, timeout_ms }) =
+            cfg
+        else {
             return None;
         };
         // the node's TLS provider (the MQTT link and the other sinks install it too)
@@ -349,7 +351,7 @@ pub fn refuses_record(e: &ProtocolError) -> bool {
 impl Sender for KafkaSender {
     fn send(&self, item: &Item) -> Result<(), SendError> {
         let sink = rlock(&self.sinks).get(&item.env.stream).cloned();
-        let Some(SinkSpec::Kafka { .. }) = sink else {
+        let Some(SinkSpec::Kafka(_)) = sink else {
             return Err(SendError::Reject(format!(
                 "the stream {:?} is not part of the project any more",
                 item.env.stream

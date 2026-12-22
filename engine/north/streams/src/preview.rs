@@ -262,7 +262,7 @@ pub fn preview(inp: &PreviewInput) -> Json {
     let mut skipped = false;
     // what a SQL sink runs: a table's statement is written here as the sender gets it
     let sql = match resolved_sink(spec, connection_kind.unwrap_or_default()) {
-        SinkSpec::Sql { statement: Some(s), params, .. } => Some((s, params)),
+        SinkSpec::Sql(sql) => sql.statement.map(|statement| (statement, sql.params)),
         _ => None,
     };
     if let Some(frame) = &frame_json {

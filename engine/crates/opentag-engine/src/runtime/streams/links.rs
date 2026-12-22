@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use opentag_core::config::streams::{ConnectionCfg, StreamSpec};
+use opentag_core::config::streams::{ConnectionCfg, MqttConnection, StreamSpec};
 use opentag_core::config::{MqttCfg, PollerConfig};
 use opentag_core::sync::lock;
 use opentag_north::mqtt::{LinkOptions, MqttLink};
@@ -238,7 +238,9 @@ impl Link {
 
 /// The settings of an MQTT connection as a link takes them; `None` for any other kind of connection.
 fn broker(name: &str, connection: &ConnectionCfg, instance: &str) -> Option<MqttCfg> {
-    let ConnectionCfg::Mqtt { host, port, tls, username, password_env, client_id } = connection else { return None };
+    let ConnectionCfg::Mqtt(MqttConnection { host, port, tls, username, password_env, client_id }) = connection else {
+        return None;
+    };
     Some(MqttCfg {
         host: host.clone(),
         port: i64::from(*port),
