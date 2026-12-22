@@ -6,6 +6,7 @@
 //! opentag-engine identity "Site 008/Device1"               # vendor/model if the device reports it
 //! opentag-engine field-check "Site 008/Device1"            # first check against a real device, with a report
 //! opentag-engine run [--config DIR] [--site NAME ...]      # poll, publish, serve the API
+//! opentag-engine modbus-map generate [--config DIR] ...   # a register map for the Modbus server from the tags
 //! opentag-engine drivers                                   # drivers this build implements (JSON)
 //! opentag-engine service install|uninstall|run [--config]  # Windows: a native service (#57)
 //! ```
@@ -95,6 +96,55 @@ enum TagsCmd {
         /// opentag dtype for `Default` rows, e.g. int16
         #[arg(long)]
         default_type: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum ModbusMapCmd {
+    /// Write the `modbus_server:` block of `node.yaml` (register map included) from the project's tags: bools to bit
+    /// tables, numbers to registers of the right width, in channel, device, tag order. Reads the project only; the map
+    /// is printed (or written with `--out`), never put into `node.yaml` for you.
+    Generate {
+        #[arg(short, long, default_value = "config")]
+        config: PathBuf,
+        /// Only this channel (repeatable)
+        #[arg(long)]
+        channel: Vec<String>,
+        /// Only this device, `<channel>/<device>` (repeatable)
+        #[arg(long)]
+        device: Vec<String>,
+        /// The unit id the map is for (`unit_ids`)
+        #[arg(long, default_value_t = 1)]
+        unit: i64,
+        /// The first address of every table
+        #[arg(long, default_value_t = 0)]
+        start: u32,
+        /// The table of the numbers
+        #[arg(long, default_value = "input", value_parser = ["input", "holding"])]
+        numbers: String,
+        /// The table of the bools
+        #[arg(long, default_value = "discrete", value_parser = ["discrete", "coils"])]
+        bools: String,
+        /// Word order of the values that take more than one register
+        #[arg(long, default_value = "big", value_parser = ["big", "little"])]
+        word_order: String,
+        /// Switch the quality block on (docs/northbound/modbus-server.md)
+        #[arg(long)]
+        quality: bool,
+        /// The table of the quality block
+        #[arg(long, default_value = "input", value_parser = ["input", "holding"])]
+        quality_table: String,
+        /// The address of its first register
+        #[arg(long, default_value_t = 60000)]
+        quality_address: i64,
+        /// `yaml` (the `node.yaml` block) or `csv` (one line per point, for the person who sets up the master)
+        #[arg(long, default_value = "yaml", value_parser = ["yaml", "csv"])]
+        format: String,
+        /// Write to this file instead of stdout; an existing file is never replaced without `--force`
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long)]
+        force: bool,
     },
 }
 
@@ -209,6 +259,11 @@ enum Cmd {
     Tags {
         #[command(subcommand)]
         cmd: TagsCmd,
+    },
+    /// The register map of the Modbus TCP server (north).
+    ModbusMap {
+        #[command(subcommand)]
+        cmd: ModbusMapCmd,
     },
     /// Import a KEPServerEX `project.json` export: writes a project (`project.json`, and `node.yaml` when there is
     /// none) into an empty directory and the review reports, or merges the export into an existing project with
@@ -443,6 +498,79 @@ async fn cmd_field_check(opts: fieldcheck::Options, report: Option<&Path>, json:
         }
     }
     Ok(code)
+}
+
+fn cmd_modbus_map(cmd: ModbusMapCmd) -> Result<i32> {
+    use opentag_core::config::modbus_server::{ModbusQualityBlock, ModbusTable, WordOrder};
+    use opentag_north_modbus::generate::{generate, render_csv, render_yaml, Options};
+    let table = |s: &str| match s {
+        "holding" => ModbusTable::Holding,
+        "coils" => ModbusTable::Coils,
+        "discrete" => ModbusTable::Discrete,
+        _ => ModbusTable::Input,
+    };
+    let ModbusMapCmd::Generate {
+        config,
+        channel,
+        device,
+        unit,
+        start,
+        numbers,
+        bools,
+        word_order,
+        quality,
+        quality_table,
+        quality_address,
+        format,
+        out,
+        force,
+    } = cmd;
+    // refuse before any work when the file is there
+    if let Some(path) = &out {
+        if path.exists() && !force {
+            eprintln!("modbus-map: {} exists; --force replaces it", path.display());
+            return Ok(1);
+        }
+    }
+    let loaded = load_config(&config).map_err(|e| anyhow::anyhow!("config: {e}"))?;
+    let opts = Options {
+        channels: channel,
+        devices: device,
+        unit,
+        start,
+        numbers: table(&numbers),
+        bools: table(&bools),
+        word_order: if word_order == "little" { WordOrder::Little } else { WordOrder::Big },
+        quality: quality.then(|| ModbusQualityBlock {
+            enabled: true,
+            table: table(&quality_table),
+            address: quality_address,
+        }),
+    };
+    let generated = match generate(&loaded.channels, &opts) {
+        Ok(g) => g,
+        Err(e) => {
+            eprintln!("modbus-map: {e}");
+            return Ok(1);
+        }
+    };
+    let text = if format == "csv" { render_csv(&generated) } else { render_yaml(&generated) };
+    let have = loaded.poller.modbus_server.map.len();
+    match &out {
+        Some(path) => {
+            std::fs::write(path, &text).with_context(|| format!("write {}", path.display()))?;
+            println!("wrote {} map entries to {}", generated.cfg.map.len(), path.display());
+        }
+        None => print!("{text}"),
+    }
+    for s in &generated.skipped {
+        eprintln!("skipped {}: {}", s.tag, s.reason);
+    }
+    eprintln!("{} mapped, {} skipped", generated.cfg.map.len(), generated.skipped.len());
+    if have > 0 && format == "yaml" {
+        eprintln!("note: node.yaml already has a modbus_server map of {have} entries; this one does not replace it, put the block there yourself");
+    }
+    Ok(0)
 }
 
 fn cmd_tags(cmd: TagsCmd) -> Result<i32> {
@@ -918,6 +1046,7 @@ fn main() {
                 Ok(0)
             }
             Cmd::Tags { cmd } => cmd_tags(cmd),
+            Cmd::ModbusMap { cmd } => cmd_modbus_map(cmd),
             Cmd::ImportKep { project, config, reports, into, dry_run, prefer } => match into {
                 Some(dir) => cmd_import_kep_into(&project, &dir, &reports, dry_run, &prefer),
                 None if dry_run => bail!("--dry-run belongs to --into <dir> (merging into an existing project)"),

@@ -6,6 +6,7 @@
 //! [`map`] (the register map and value encoding) and [`pdu`] (one request to one response); the socket loop is
 //! [`server`].
 
+pub mod generate;
 pub mod map;
 pub mod pdu;
 pub mod server;

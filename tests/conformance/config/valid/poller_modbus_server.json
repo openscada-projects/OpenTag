@@ -34,7 +34,12 @@
           "address": 0,
           "type": "bool"
         }
-      ]
+      ],
+      "quality_block": {
+        "enabled": true,
+        "table": "holding",
+        "address": 100
+      }
     }
   }
 }

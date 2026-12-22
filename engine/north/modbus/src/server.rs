@@ -127,6 +127,7 @@ impl ModbusNorth {
     pub fn new(cfg: ModbusServerCfg, devices: &[Device]) -> Result<Self, String> {
         cfg.validate()?;
         let (tables, skipped) = Tables::build(&cfg.map, devices);
+        let tables = tables.with_quality(&cfg.quality_block);
         let skipped: Vec<String> = skipped.into_iter().map(|(_, tag)| tag).collect();
         for tag in &skipped {
             warn!(tag = %tag, "modbus_server_tag_not_in_project");
