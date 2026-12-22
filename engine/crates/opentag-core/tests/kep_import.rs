@@ -1,17 +1,16 @@
 //! The KEPServerEX importer (`opentag-core::config::kep_import`): the golden output of the Python importer for
 //! the sample export, and the cases the heuristics and the device mappings turn on.
 
-use std::path::{Path, PathBuf};
+mod common;
 
+use std::path::PathBuf;
+
+use common::repo;
 use opentag_core::config::kep_import::{
     classify_pair, env_slug, import_kep, parse_device_id, same_address_csv_text, stub_sub_device_id,
 };
 use opentag_core::config::{DeviceDefaults, PollerConfig};
 use serde_json::{json, Value};
-
-fn repo(p: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(p)
-}
 
 fn defaults() -> DeviceDefaults {
     PollerConfig::default().defaults

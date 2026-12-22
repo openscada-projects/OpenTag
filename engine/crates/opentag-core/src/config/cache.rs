@@ -136,7 +136,7 @@ impl<T: Clone> DirCache<T> {
 pub(crate) fn project_sections(dir: &Path) -> Result<std::sync::Arc<serde_json::Value>, super::writes::WriteFailure> {
     static CACHE: OnceLock<DirCache<std::sync::Arc<serde_json::Value>>> = OnceLock::new();
     CACHE.get_or_init(DirCache::default).get_or(dir, || {
-        let mut doc = super::stream_edit::read_project(dir)?;
+        let (_, mut doc) = super::project_doc::read(dir)?;
         if let Some(o) = doc.as_object_mut() {
             o.remove("channels");
         }

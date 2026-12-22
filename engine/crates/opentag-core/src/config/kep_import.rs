@@ -42,7 +42,6 @@ use super::models::{
     RESERVED_CHANNEL_NAMES, RESERVED_DEVICE_NAMES, RESERVED_TAG_GROUPS,
 };
 use super::reader::without_nulls;
-use super::writes::devices_json_text;
 use crate::files::replace;
 use crate::pyfmt::{py_repr_json, py_repr_str, py_str, py_truthy};
 use crate::text::csv_field;
@@ -2168,7 +2167,7 @@ pub fn v2_from_import(result: &ImportResult) -> V2Import {
 
 /// `project.json` text (pretty JSON, one tag per line).
 pub fn project_v2_text(project: &super::models::ProjectV2) -> String {
-    devices_json_text(&without_nulls(serde_json::to_value(project).unwrap_or(Json::Null)))
+    super::project_doc::text(without_nulls(serde_json::to_value(project).unwrap_or(Json::Null)))
 }
 
 /// `opentag-engine import-kep` into an **empty** config directory: writes `project.json` (and a `node.yaml` when

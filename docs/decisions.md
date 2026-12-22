@@ -7273,3 +7273,23 @@ the first of the two is about. Folders below `src` were not read, and after a `'
 that is forbidden. Unit tests inside `src` are not looked at now in any crate; a few guards did.
 
 **Check.** Each rule was broken once in a copy of the tree, 48 changes in all: the new guards see every one, the old ones did not see 13.
+
+### D-723 One way to change a project, and one set of edits for every list in it
+
+**Decision.** Every edit of `project.json` is one procedure, `opentag_core::config::change`: `If-Match`, the edit in the parsed file, the check that
+no write grant came or went, the file text, the check that the engine would load it, the atomic write with its `.bak`, the audit entry, and the way
+back when the entry cannot be written. A list of the project (streams, derived tags, alarms, log groups) is an implementation of
+`list_edit::ListItem`: its key, its route, its words and its own check; reading, creating, replacing, patching and deleting are written once.
+Channels and devices are in `device_edit.rs`, tags in `tag_edit.rs`. They were in `writes.rs`, and three copies of the procedure with them.
+
+**What changed for a user.**
+- An edit keeps the order of the keys in `project.json`; adding a stream moved the last key of the file into the place of the list.
+- The check loads the new text in memory. It copied the configuration to a temporary folder, so no edit worked with that folder full or read-only.
+- Editing many tags of a device takes a time that grows with their number, not with its square: 5,000 tags of a project with 200,000
+  went from 19.7 s to 2.2 s, a single tag from 3.0 s to 2.2 s.
+- `PATCH` can repair an entry of a list that someone broke by hand; it was refused because the entry did not parse.
+- A missing project has one text everywhere, and it says how to make one (an import answered 503, now 409 like the rest).
+- An alarm's tag is looked up in the new project as it was loaded, so a missing `If-Match` and an alarm that does not exist are reported before it.
+- A refusal names `project.json` and `node.yaml` without a folder, and its `loc` for a channel, device or tag is `["channels"]`, not
+  `["channels", ""]`. The web UI shows it without the file name, a tag the project does not allow at the Tags page of the wizard. It looked for the
+  name of the file of the old layout, which no message has had since D-424.

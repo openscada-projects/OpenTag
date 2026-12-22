@@ -16,9 +16,12 @@ use axum::routing::get;
 use axum::Extension;
 use axum::{Json, Router};
 use opentag_core::config::audit::{Actor, AuditFilter, AuditLog};
+use opentag_core::config::derived::{DerivedKind, DerivedSpec};
+use opentag_core::config::list_edit::{patched, read_list, read_one};
 use opentag_core::config::reader::{
     apply_query, CollectionQuery, ConfigReader, ReadError, CHANNEL_SORT, DEVICE_SORT, MAX_LIMIT, TAG_SORT,
 };
+use opentag_core::config::streams::StreamSpec;
 use opentag_core::config::writes::{ConfigWriter, Outcome, WriteFailure};
 use serde_json::{json, Value};
 
@@ -536,7 +539,7 @@ async fn streams_status(Extension(view): Extension<PreviewView>) -> Response {
 
 async fn list_streams(State(r): State<Reader>) -> Response {
     crate::off_runtime(move || match reader(&r) {
-        Ok(rd) => opentag_core::config::stream_edit::read_streams(rd.dir()).map_or_else(write_failure, with_rev),
+        Ok(rd) => read_list::<StreamSpec>(rd.dir()).map_or_else(write_failure, with_rev),
         Err(e) => e,
     })
     .await
@@ -548,7 +551,7 @@ async fn get_stream(State(r): State<Reader>, Path(id): Path<String>) -> Response
             Ok(rd) => rd,
             Err(e) => return e,
         };
-        match opentag_core::config::stream_edit::read_stream(rd.dir(), &id) {
+        match read_one::<StreamSpec>(rd.dir(), &id) {
             Ok(Some((revision, stream))) => {
                 let mut resp = Json(stream).into_response();
                 if let Ok(v) = HeaderValue::from_str(&format!("\"{revision}\"")) {
@@ -585,7 +588,7 @@ async fn create_stream(
     };
     let id = body.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
     let mut resp = run_write(&w, audit, principal, caller, &headers, StatusCode::CREATED, move |w, a, who, im| {
-        w.create_stream(a, who, &body, im)
+        w.create_item::<StreamSpec>(a, who, &body, im)
     })
     .await;
     if resp.status() == StatusCode::CREATED {
@@ -610,7 +613,7 @@ async fn put_stream(
         Err(r) => return r,
     };
     run_write(&w, audit, principal, caller, &headers, StatusCode::OK, move |w, a, who, im| {
-        w.put_stream(a, who, &id, &body, im)
+        w.replace_item::<StreamSpec>(a, who, &id, &body, im)
     })
     .await
 }
@@ -629,7 +632,7 @@ async fn patch_stream(
         Err(r) => return r,
     };
     run_write(&w, audit, principal, caller, &headers, StatusCode::OK, move |w, a, who, im| {
-        w.patch_stream(a, who, &id, &body, im)
+        w.patch_item::<StreamSpec>(a, who, &id, &body, im)
     })
     .await
 }
@@ -643,7 +646,7 @@ async fn delete_stream(
     Path(id): Path<String>,
 ) -> Response {
     run_write(&w, audit, principal, caller, &headers, StatusCode::OK, move |w, a, who, im| {
-        w.delete_stream(a, who, &id, im)
+        w.delete_item::<StreamSpec>(a, who, &id, im)
     })
     .await
 }
@@ -652,7 +655,7 @@ async fn delete_stream(
 
 async fn list_derived(State(r): State<Reader>) -> Response {
     crate::off_runtime(move || match reader(&r) {
-        Ok(rd) => opentag_core::config::derived_edit::read_derived(rd.dir()).map_or_else(write_failure, with_rev),
+        Ok(rd) => read_list::<DerivedSpec>(rd.dir()).map_or_else(write_failure, with_rev),
         Err(e) => e,
     })
     .await
@@ -664,7 +667,7 @@ async fn get_derived(State(r): State<Reader>, Path(id): Path<String>) -> Respons
             Ok(rd) => rd,
             Err(e) => return e,
         };
-        match opentag_core::config::derived_edit::read_derived_one(rd.dir(), &id) {
+        match read_one::<DerivedSpec>(rd.dir(), &id) {
             Ok(Some((revision, spec))) => {
                 let mut resp = Json(serde_json::to_value(&spec).unwrap_or(Value::Null)).into_response();
                 if let Ok(v) = HeaderValue::from_str(&format!("\"{revision}\"")) {
@@ -693,7 +696,6 @@ fn dtype_lookup(
 /// 422 for a definition that parses and validates but that the script engine cannot compile (a syntax error with its
 /// line and column, a name that does not exist). A body that does not validate is the writer's 422.
 async fn derived_precheck(view: &Arc<dyn crate::EngineView>, body: &Value) -> Option<Response> {
-    use opentag_core::config::derived::{DerivedKind, DerivedSpec};
     let spec: DerivedSpec = opentag_core::config::loader::from_json(body.clone()).ok()?;
     spec.validate(&format!("derived[0] ({})", spec.id)).ok()?;
     let lookup = dtype_lookup(view.clone());
@@ -727,7 +729,7 @@ async fn create_derived(
     }
     let id = body.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
     let mut resp = run_write(&w, audit, principal, caller, &headers, StatusCode::CREATED, move |w, a, who, im| {
-        w.create_derived(a, who, &body, im)
+        w.create_item::<DerivedSpec>(a, who, &body, im)
     })
     .await;
     if resp.status() == StatusCode::CREATED {
@@ -760,7 +762,7 @@ async fn put_derived(
         return r;
     }
     run_write(&w, audit, principal, caller, &headers, StatusCode::OK, move |w, a, who, im| {
-        w.put_derived(a, who, &id, &body, im)
+        w.replace_item::<DerivedSpec>(a, who, &id, &body, im)
     })
     .await
 }
@@ -782,16 +784,14 @@ async fn patch_derived(
     };
     // the check runs on what the patch would make of the stored tag
     if let Ok(rd) = reader(&r) {
-        if let Ok(Some((_, stored))) = opentag_core::config::derived_edit::read_derived_one(rd.dir(), &id) {
-            let mut merged = serde_json::to_value(&stored).unwrap_or(Value::Null);
-            opentag_core::config::derived_edit::merge_patch(&mut merged, &body);
-            if let Some(r) = derived_precheck(&view, &merged).await {
+        if let Ok(Some((_, stored))) = read_one::<DerivedSpec>(rd.dir(), &id) {
+            if let Some(r) = derived_precheck(&view, &patched(&stored, &body)).await {
                 return r;
             }
         }
     }
     run_write(&w, audit, principal, caller, &headers, StatusCode::OK, move |w, a, who, im| {
-        w.patch_derived(a, who, &id, &body, im)
+        w.patch_item::<DerivedSpec>(a, who, &id, &body, im)
     })
     .await
 }
@@ -816,7 +816,7 @@ async fn preview_derived(Extension(PreviewView(view)): Extension<PreviewView>, b
         )
             .into_response();
     };
-    let spec = match opentag_core::config::loader::from_json::<opentag_core::config::derived::DerivedSpec>(draft.clone())
+    let spec = match opentag_core::config::loader::from_json::<DerivedSpec>(draft.clone())
     {
         Ok(s) => s,
         Err(e) => return Json(json!({"ok": false, "engine": null, "result": null, "inputs": [], "errors": [{"stage": "spec", "message": e}]})).into_response(),
@@ -945,7 +945,7 @@ async fn delete_derived(
     Path(id): Path<String>,
 ) -> Response {
     run_write(&w, audit, principal, caller, &headers, StatusCode::OK, move |w, a, who, im| {
-        w.delete_derived(a, who, &id, im)
+        w.delete_item::<DerivedSpec>(a, who, &id, im)
     })
     .await
 }
@@ -980,18 +980,17 @@ async fn preview_stream(
     let Some(stream) = body.get("stream").filter(|s| s.is_object()) else {
         return bad("the body needs a \"stream\" object");
     };
-    let spec =
-        match opentag_core::config::loader::from_json::<opentag_core::config::streams::StreamSpec>(stream.clone()) {
-            Ok(s) => s,
-            Err(e) => {
-                // a draft that does not parse is an answer for the editor, not an HTTP error
-                return Json(
-                    json!({"ok": false, "stream": stream.get("id"), "select": null, "frame": null, "messages": [],
+    let spec = match opentag_core::config::loader::from_json::<StreamSpec>(stream.clone()) {
+        Ok(s) => s,
+        Err(e) => {
+            // a draft that does not parse is an answer for the editor, not an HTTP error
+            return Json(
+                json!({"ok": false, "stream": stream.get("id"), "select": null, "frame": null, "messages": [],
                                "warnings": [], "errors": [{"stage": "spec", "message": e}]}),
-                )
-                .into_response();
-            }
-        };
+            )
+            .into_response();
+        }
+    };
     let supplied = body.get("frame").filter(|f| !f.is_null()).cloned();
     match run_preview(view.0.clone(), rd.dir().to_path_buf(), spec, supplied).await {
         Ok(v) => Json(v).into_response(),
@@ -1003,7 +1002,7 @@ async fn preview_stream(
 async fn run_preview(
     view: Arc<dyn crate::EngineView>,
     dir: std::path::PathBuf,
-    spec: opentag_core::config::streams::StreamSpec,
+    spec: StreamSpec,
     supplied: Option<Value>,
 ) -> Result<Value, Response> {
     let out = tokio::task::spawn_blocking(move || {
@@ -1188,13 +1187,10 @@ async fn test_publish_stream(
             Err(r) => return r,
         }
     };
-    let stored = match opentag_core::config::stream_edit::read_stream(rd.dir(), &id) {
+    let spec = match read_one::<StreamSpec>(rd.dir(), &id) {
         Ok(Some((_, s))) => s,
         Ok(None) => return detail(StatusCode::NOT_FOUND, format!("no stream {id:?}")),
         Err(f) => return write_failure(f),
-    };
-    let Ok(spec) = opentag_core::config::loader::from_json::<opentag_core::config::streams::StreamSpec>(stored) else {
-        return detail(StatusCode::CONFLICT, format!("the stream {id:?} in the project does not parse"));
     };
     let out = match run_preview(view.0.clone(), rd.dir().to_path_buf(), spec, supplied).await {
         Ok(v) => v,
@@ -1566,7 +1562,7 @@ pub async fn tags_generate(
     body: axum::body::Bytes,
 ) -> Response {
     use opentag_core::config::generate::{generate, MAX_GENERATED};
-    use opentag_core::config::writes::OnDuplicate;
+    use opentag_core::config::tag_edit::OnDuplicate;
     let body = match json_body(&body) {
         Ok(b) => b,
         Err(r) => return r,

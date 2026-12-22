@@ -4,15 +4,14 @@
 //! `*_HASHED_LEGACY_BLOB` containers and the BOM. Secrets in the fixture are `CANARY_*` strings: no output may
 //! ever contain one.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 
+use common::repo;
 use opentag_core::config::kep_import::{import_kep, write_outputs_v2};
 use opentag_core::config::{DeviceDefaults, PollerConfig};
 use serde_json::{json, Value};
-
-fn repo(p: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(p)
-}
 
 fn defaults() -> DeviceDefaults {
     PollerConfig::default().defaults

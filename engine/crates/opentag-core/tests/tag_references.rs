@@ -1,9 +1,12 @@
 //! Renaming and deleting one tag looks at what names it (D-512): the rule of the group routes, for one tag.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use opentag_core::config::audit::{Actor, AuditLog};
+use common::{actor, directory, project, with_sections, NODE};
+use opentag_core::config::audit::AuditLog;
 use opentag_core::config::writes::ConfigWriter;
 use opentag_core::config::{config_revision, load_config};
 use serde_json::{json, Value};
@@ -18,32 +21,15 @@ fn stream(id: &str, include: Value, exclude: Value) -> Value {
 }
 
 fn setup(name: &str, extra: Value) -> (PathBuf, ConfigWriter, AuditLog) {
-    let d = std::env::temp_dir().join(format!("opentag-tag-refs-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
-    let mut project = json!({"version": 2, "revision": 3, "name": "p", "title": "T", "channels": [{"name": "Plant A", "devices": [
+    let plant = json!({"version": 2, "revision": 3, "name": "p", "title": "T", "channels": [{"name": "Plant A", "devices": [
         {"id": ID, "channel": "Plant A", "name": "PLC1", "driver": "simulator", "host": "192.0.2.1", "port": 502, "tags": [
             {"name": "LEVEL", "address": "1", "dtype": "int16"},
             {"name": "Pump.Speed", "address": "2", "dtype": "int16"},
             {"name": "Pump.Run", "address": "3", "dtype": "int16"},
             {"name": "Spare", "address": "4", "dtype": "int16"}]}]}]});
-    for (k, v) in extra.as_object().unwrap() {
-        project[k] = v.clone();
-    }
-    fs::write(d.join("project.json"), serde_json::to_string_pretty(&project).unwrap()).unwrap();
-    let node = "instance: t\nconnections:\n  broker:\n    type: mqtt\n    host: 192.0.2.31\nlogger:\n  destinations:\n    files:\n      type: csv\n      directory: data/logs\n";
-    fs::write(d.join("node.yaml"), node).unwrap();
-    load_config(&d).expect("the fixture project loads");
-    let audit = AuditLog::new(Some(d.join("audit.jsonl")));
-    (d.clone(), ConfigWriter::new(d), audit)
-}
-
-fn actor() -> Actor {
-    Actor { who: "ops".into(), role: "admin".into(), via: "api".into() }
-}
-
-fn file(d: &Path) -> Value {
-    serde_json::from_str(&fs::read_to_string(d.join("project.json")).unwrap()).unwrap()
+    let made = directory(&format!("tag-refs-{name}"), &with_sections(plant, &extra), NODE);
+    load_config(&made.0).expect("the fixture project loads");
+    made
 }
 
 fn everything() -> Value {
@@ -65,7 +51,7 @@ fn a_rename_rewrites_every_kind_of_literal_reference_and_leaves_the_patterns_alo
     let (d, w, audit) = setup("rename", everything());
     let rev = config_revision(&d);
     let o = w.update_tag(&audit, &actor(), ID, "Pump.Speed", &json!({"name": "Speed2"}), true, Some(&rev)).unwrap();
-    let f = file(&d);
+    let f = project(&d);
     let me = "Plant A/PLC1/Speed2";
     assert_eq!(f["alarms"][0]["tag"], me);
     assert_eq!(f["derived"][0]["inputs"], json!({"a": me, "b": "Plant A/PLC1/LEVEL"}));
@@ -123,7 +109,7 @@ fn a_rename_into_a_pattern_or_out_of_an_exclude_is_a_notice() {
 }
 
 fn with_grants(d: &Path) {
-    let mut f = file(d);
+    let mut f = project(d);
     let grant = json!({"roles": ["operator"], "interfaces": ["rest"], "min": 0, "max": 85, "max_step": 10,
                        "max_per_minute": 6, "confirm": "single", "read_back": true});
     let dev = &mut f["channels"][0]["devices"][0];
@@ -212,7 +198,7 @@ fn a_delete_is_refused_while_a_literal_names_the_tag_and_a_pattern_does_not_coun
     let o = w.delete_tags(&audit, &actor(), ID, &["Spare".to_string()], Some(&rev)).unwrap();
     assert_eq!(o.action, "tag.delete");
     // once the references are gone, the tag can be
-    let mut f = file(&d);
+    let mut f = project(&d);
     f["alarms"] = json!([]);
     f["derived"] = json!([]);
     f["streams"] = json!([]);
@@ -249,7 +235,7 @@ fn a_log_groups_condition_tags_follow_a_rename_and_refuse_a_delete() {
     assert_eq!(e.errors[0]["loc"], json!(["log_groups", "gated", "run.start.tag"]));
     // a rename rewrites each of them, and the project still loads
     let o = w.update_tag(&audit, &actor(), ID, "Pump.Speed", &json!({"name": "Rpm"}), true, Some(&rev)).unwrap();
-    let f = file(&d);
+    let f = project(&d);
     assert_eq!(f["log_groups"][0]["trigger"]["when"]["and"][0]["tag"], "Plant A/PLC1/Rpm");
     assert_eq!(f["log_groups"][0]["trigger"]["when"]["and"][1]["tag"], "Plant A/PLC1/Spare");
     assert_eq!(f["log_groups"][0]["run"]["stop"]["or"][0]["tag"], "Plant A/PLC1/Rpm");
@@ -257,7 +243,7 @@ fn a_log_groups_condition_tags_follow_a_rename_and_refuse_a_delete() {
     assert_eq!(fields, ["trigger.when.and[0].tag", "run.stop.or[0].tag"]);
     let rev = config_revision(&d);
     w.update_tag(&audit, &actor(), ID, "Pump.Run", &json!({"name": "Go"}), true, Some(&rev)).unwrap();
-    assert_eq!(file(&d)["log_groups"][0]["run"]["start"]["tag"], "Plant A/PLC1/Go");
+    assert_eq!(project(&d)["log_groups"][0]["run"]["start"]["tag"], "Plant A/PLC1/Go");
     load_config(&d).expect("the project loads with the new names");
     fs::remove_dir_all(&d).unwrap();
 }
@@ -273,14 +259,14 @@ fn a_field_of_a_streams_snapshot_row_follows_a_rename_and_stands_in_the_way_of_a
     let (d, w, audit) = setup("fields", json!({"streams": [snap]}));
     // a delete: refused, with the field named, and nothing changed
     let rev = config_revision(&d);
-    let before = file(&d);
+    let before = project(&d);
     let e = w.delete_tag(&audit, &actor(), ID, "LEVEL", Some(&rev)).unwrap_err();
     assert_eq!((e.status, e.errors[0]["loc"].clone()), (409, json!(["streams", "snap", "shape.fields[2].tag"])));
-    assert_eq!(file(&d), before);
+    assert_eq!(project(&d), before);
     // a rename: the field reads the tag by its new name
     let o = w.update_tag(&audit, &actor(), ID, "Pump.Speed", &json!({"name": "Speed2"}), true, Some(&rev)).unwrap();
-    assert_eq!(file(&d)["streams"][0]["shape"]["fields"][1]["tag"], "Plant A/PLC1/Speed2");
-    assert_eq!(file(&d)["streams"][0]["shape"]["fields"][2]["tag"], "Plant A/PLC1/LEVEL");
+    assert_eq!(project(&d)["streams"][0]["shape"]["fields"][1]["tag"], "Plant A/PLC1/Speed2");
+    assert_eq!(project(&d)["streams"][0]["shape"]["fields"][2]["tag"], "Plant A/PLC1/LEVEL");
     assert_eq!(o.references_updated.len(), 1, "{:?}", o.references_updated);
     assert_eq!(o.references_updated[0]["field"], "shape.fields[1].tag");
     load_config(&d).unwrap();

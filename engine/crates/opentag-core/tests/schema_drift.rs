@@ -6,15 +6,14 @@
 //! committed schema. A key the Rust models write that the schema does not list (the schema forbids
 //! additional properties), or a `required` key the Rust models do not write, is a drift.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 
+use common::repo;
 use opentag_core::config::loader::from_json;
 use opentag_core::config::{DType, DevicesFile, PollerConfig, ProjectV2, KNOWN_DRIVERS};
 use serde_json::Value;
-
-fn repo(path: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(path)
-}
 
 fn read(path: &Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display())))

@@ -242,7 +242,7 @@
         function put(key, msg) { if (!fields[key]) fields[key] = msg; }
         if (e.status === 422 && e.data && Array.isArray(e.data.detail)) {
           e.data.detail.forEach(function (x) {
-            var loc = (x.loc || []).map(String), msg = String(x.msg || ""), field = "";
+            var loc = (x.loc || []).map(String), msg = self.clean(x.msg), field = "";
             if (loc[0] === "body") loc.shift();
             if (loc[0] === "devices" && /^\d+$/.test(loc[1] || "")) loc = loc.slice(2);
             else if (isChannel && loc.length === 1 && (loc[0] === "name" || loc[0] === "enabled")) { put("channel." + loc[0], msg); return; }
@@ -250,10 +250,10 @@
             if (field === "tags" && loc.length > 1) { put("tags", msg); return; }     // the planner's refusal already names the tag
             if (!field) {
               // a model check names its field in the text: "channels.0.devices.0.port: invalid type ..." or
-              // ".../devices.json: Plant/Press1: driver: Input should be ..."
-              var m = /devices\.\d+\.([a-z_]+)(?:\.([^:\s]+))?:\s*(.*)$/s.exec(msg) || /devices\.json: [^:]+: ([a-z_]+)(?:\.([^:\s]+))?:\s*(.*)$/s.exec(msg);
+              // "Plant/Press1: driver: Input should be ..."; a rule for names says which tag breaks it
+              var m = /devices\.\d+\.([a-z_]+)(?:\.([^:\s]+))?:\s*(.*)$/s.exec(msg) || /^[^:]+: ([a-z_]+)(?:\.([^:\s]+))?:\s*(.*)$/s.exec(msg);
               if (m && PAGE_OF[m[1]]) { put(m[1], (m[2] ? m[2] + ": " : "") + m[3]); return; }
-              if (/duplicate tag names/.test(msg)) { put("tags", msg.replace(/^.*devices\.json: /, "")); return; }
+              if (/^[^:]+: (?:duplicate )?tag /.test(msg)) { put("tags", msg); return; }
               general.push(msg);
               return;
             }

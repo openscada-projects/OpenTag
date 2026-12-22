@@ -18,7 +18,9 @@ use serde_json::{json, Value};
 use opentag_alarms::{
     AckFailure, ActiveQuery, AlarmState, Event, Filter, HistoryQuery, Now, Record, Service, Sort, MAX_HISTORY_PAGE,
 };
+use opentag_core::config::alarms::AlarmSpec;
 use opentag_core::config::audit::{Actor, AuditLog, Change};
+use opentag_core::config::list_edit::read_one;
 use opentag_core::config::reader::MAX_LIMIT;
 use opentag_core::value::iso_utc;
 
@@ -328,7 +330,7 @@ async fn definition(State(r): State<Reader>, Path(id): Path<String>) -> Response
             Ok(rd) => rd,
             Err(e) => return e,
         };
-        match opentag_core::config::alarm_edit::read_alarm(rd.dir(), &id) {
+        match read_one::<AlarmSpec>(rd.dir(), &id) {
             Ok(Some((revision, alarm))) => {
                 let mut resp = Json(alarm).into_response();
                 if let Ok(v) = HeaderValue::from_str(&format!("\"{revision}\"")) {
@@ -357,7 +359,7 @@ async fn create(
     };
     let id = body.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
     let mut resp = run_write(&w, audit, principal, caller, &headers, StatusCode::CREATED, move |w, a, who, im| {
-        w.create_alarm(a, who, &body, im)
+        w.create_item::<AlarmSpec>(a, who, &body, im)
     })
     .await;
     if resp.status() == StatusCode::CREATED {
@@ -382,7 +384,7 @@ async fn replace(
         Err(r) => return r,
     };
     run_write(&w, audit, principal, caller, &headers, StatusCode::OK, move |w, a, who, im| {
-        w.put_alarm(a, who, &id, &body, im)
+        w.replace_item::<AlarmSpec>(a, who, &id, &body, im)
     })
     .await
 }
@@ -396,7 +398,7 @@ async fn remove(
     Path(id): Path<String>,
 ) -> Response {
     run_write(&w, audit, principal, caller, &headers, StatusCode::OK, move |w, a, who, im| {
-        w.delete_alarm(a, who, &id, im)
+        w.delete_item::<AlarmSpec>(a, who, &id, im)
     })
     .await
 }

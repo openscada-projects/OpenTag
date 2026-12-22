@@ -1858,8 +1858,8 @@
         wrIsDelete: function () { return this.wr.mode === "delete"; },
         wrDisabled: function () { return this.wr.busy || (this.wr.mode === "new" && !this.wr.name.trim()); },
         // the message for a refused change: what the engine said, or that it does not serve the route
-        // the loader's message names the probe copy of devices.json it validated; the person needs only what is wrong
-        clean: function (text) { return String(text || "").replace(/(^|\s)\S*opentag-probe[^\s:]*\/devices\.json: /g, "$1"); },
+        // the loader's message names the file it read; the person needs only what is wrong
+        clean: function (text) { return String(text || "").replace(/(^|\s)(?:channels: )?(?:\S*\/)?project\.json: /g, "$1"); },
         failText: function (e) {
           var d404 = e.data && typeof e.data.detail === "string" ? e.data.detail : "";
           // the engine's own words, verbatim, when it gives them; the generic line only when it says nothing

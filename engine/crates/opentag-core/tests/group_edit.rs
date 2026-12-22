@@ -1,10 +1,13 @@
 //! Editing the tag groups of a device (`config::group_edit`, TAG-15 / API-24): what the writer does on disk, and what
 //! the rest of the project does when a group is renamed, moved or deleted.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use opentag_core::config::audit::{Actor, AuditLog};
+use common::{actor, directory, project, with_sections, NODE};
+use opentag_core::config::audit::AuditLog;
 use opentag_core::config::group_edit::{get_group, list_groups};
 use opentag_core::config::reader::ConfigReader;
 use opentag_core::config::writes::ConfigWriter;
@@ -24,38 +27,21 @@ fn tags() -> Value {
 }
 
 fn setup_with(name: &str, extra: Value) -> (PathBuf, ConfigWriter, AuditLog) {
-    let d = std::env::temp_dir().join(format!("opentag-group-edit-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
-    let mut project = json!({"version": 2, "revision": 3, "name": "p", "title": "T", "channels": [{"name": "Plant A", "devices": [
+    let plant = json!({"version": 2, "revision": 3, "name": "p", "title": "T", "channels": [{"name": "Plant A", "devices": [
         {"id": ID, "channel": "Plant A", "name": "PLC1", "driver": "simulator", "host": "192.0.2.1", "port": 502, "tags": tags()},
         {"id": "Plant A/PLC2", "channel": "Plant A", "name": "PLC2", "driver": "simulator", "host": "192.0.2.2", "port": 502,
          "tags": [{"name": "Pump.Speed", "address": "1", "dtype": "int16"}]}]}]});
-    for (k, v) in extra.as_object().unwrap() {
-        project[k] = v.clone();
-    }
-    fs::write(d.join("project.json"), serde_json::to_string_pretty(&project).unwrap()).unwrap();
-    let node = "instance: t\nconnections:\n  broker:\n    type: mqtt\n    host: 192.0.2.31\nlogger:\n  destinations:\n    files:\n      type: csv\n      directory: data/logs\n";
-    fs::write(d.join("node.yaml"), node).unwrap();
-    load_config(&d).expect("the fixture project loads");
-    let audit = AuditLog::new(Some(d.join("audit.jsonl")));
-    (d.clone(), ConfigWriter::new(d), audit)
+    let made = directory(&format!("group-edit-{name}"), &with_sections(plant, &extra), NODE);
+    load_config(&made.0).expect("the fixture project loads");
+    made
 }
 
 fn setup(name: &str) -> (PathBuf, ConfigWriter, AuditLog) {
     setup_with(name, json!({}))
 }
 
-fn actor() -> Actor {
-    Actor { who: "ops".into(), role: "admin".into(), via: "api".into() }
-}
-
-fn file(d: &Path) -> Value {
-    serde_json::from_str(&fs::read_to_string(d.join("project.json")).unwrap()).unwrap()
-}
-
 fn device(d: &Path) -> Value {
-    file(d)["channels"][0]["devices"][0].clone()
+    project(d)["channels"][0]["devices"][0].clone()
 }
 
 fn tag_names(d: &Path) -> Vec<String> {
@@ -188,7 +174,7 @@ fn a_rename_renames_every_tag_below_in_one_audited_change() {
     assert_eq!(o.data["group"]["path"], json!("P101"));
     assert_eq!(o.files, ["project.json"]);
     // the other device's group of the same name is not this one
-    assert_eq!(file(&d)["channels"][0]["devices"][1]["tags"][0]["name"], json!("Pump.Speed"));
+    assert_eq!(project(&d)["channels"][0]["devices"][1]["tags"][0]["name"], json!("Pump.Speed"));
     // the addresses, types and order of the tags are what they were
     assert_eq!(
         device(&d)["tags"][3],
@@ -255,7 +241,7 @@ fn what_names_the_tags_of_a_renamed_group_follows_it() {
     let (d, w, audit) = setup_with("follow", extra);
     let rev = config_revision(&d);
     let o = w.update_group(&audit, &actor(), ID, "Pump", &json!({"name": "P101"}), Some(&rev)).unwrap();
-    let f = file(&d);
+    let f = project(&d);
     assert_eq!(f["alarms"][0]["tag"], json!("Plant A/PLC1/P101.Run"));
     assert_eq!(f["alarms"][1]["tag"], json!("Plant A/PLC1/LEVEL"));
     assert_eq!(
@@ -356,7 +342,7 @@ fn a_write_grant_refuses_the_rename_and_goes_with_a_deleted_tag() {
     let (d, w, audit) = setup("grant");
     // the grants are put there by hand: no route of the API adds one. One is on a tag of the group `Valve`, the other
     // is on `LEVEL` and reads `Pump.Run` in an interlock.
-    let mut f = file(&d);
+    let mut f = project(&d);
     let grant = json!({"roles": ["operator"], "interfaces": ["rest"], "min": 0, "max": 85, "max_step": 10,
                        "max_per_minute": 6, "confirm": "single", "read_back": true});
     {
@@ -461,7 +447,7 @@ fn deleting_a_group_needs_the_choice_and_nothing_that_names_it() {
 #[test]
 fn a_hand_written_group_object_is_checked_at_load() {
     let (d, _w, _audit) = setup("load");
-    let original = file(&d);
+    let original = project(&d);
     let with = |groups: Value, tags: Option<Value>| -> Result<Vec<String>, String> {
         let mut f = original.clone();
         f["channels"][0]["devices"][0]["groups"] = groups;
@@ -509,7 +495,7 @@ fn a_project_without_group_objects_is_written_as_before() {
     let rev = config_revision(&d);
     let o = w.create_group(&audit, &actor(), ID, &json!({"path": "Spare"}), Some(&rev)).unwrap();
     let o = w.delete_group(&audit, &actor(), ID, "Spare", false, Some(&o.revision)).unwrap();
-    let f = file(&d);
+    let f = project(&d);
     assert!(f["channels"][0]["devices"][0].get("groups").is_none());
     assert!(f["channels"][0]["devices"][1].get("groups").is_none());
     let names: Vec<&str> = f["channels"][0]["devices"][0]["tags"]

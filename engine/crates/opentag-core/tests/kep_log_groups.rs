@@ -3,10 +3,13 @@
 //! variations a project can have (triggers, units, aliases, system tags, an excluded device, deadbands, secrets). The
 //! shape of the keys is real; the meaning of the code numbers is not verified beyond that one group.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use opentag_core::config::audit::{Actor, AuditLog};
+use common::{actor, empty_directory, repo};
+use opentag_core::config::audit::AuditLog;
 use opentag_core::config::import_project::BASE_FILE;
 use opentag_core::config::kep_import::{import_kep, v2_from_import, write_outputs_v2};
 use opentag_core::config::logger::LogTrigger;
@@ -14,19 +17,8 @@ use opentag_core::config::writes::ConfigWriter;
 use opentag_core::config::{config_revision, load_config, PollerConfig};
 use serde_json::{json, Value};
 
-fn repo(p: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(p)
-}
-
 fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("opentag-kep-log-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
-    d
-}
-
-fn actor() -> Actor {
-    Actor { who: "ops".into(), role: "admin".into(), via: "api".into() }
+    empty_directory(&format!("kep-log-{name}"))
 }
 
 fn defaults() -> opentag_core::config::DeviceDefaults {

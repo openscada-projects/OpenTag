@@ -15,6 +15,8 @@ use axum::{Extension, Json, Router};
 use serde_json::{json, Value};
 
 use opentag_core::config::audit::AuditLog;
+use opentag_core::config::list_edit::{read_list, read_one};
+use opentag_core::config::logger::LogGroup;
 
 use crate::config_api::{detail, json_body, reader, run_write, with_rev, write_failure, PreviewView, Reader, Writes};
 use crate::{Caller, Principal};
@@ -89,7 +91,7 @@ async fn backlog(
 
 async fn groups(State(r): State<Reader>) -> Response {
     crate::off_runtime(move || match reader(&r) {
-        Ok(rd) => opentag_core::config::logger_edit::read_groups(rd.dir()).map_or_else(write_failure, with_rev),
+        Ok(rd) => read_list::<LogGroup>(rd.dir()).map_or_else(write_failure, with_rev),
         Err(e) => e,
     })
     .await
@@ -101,7 +103,7 @@ async fn group(State(r): State<Reader>, Path(id): Path<String>) -> Response {
             Ok(rd) => rd,
             Err(e) => return e,
         };
-        match opentag_core::config::logger_edit::read_group(rd.dir(), &id) {
+        match read_one::<LogGroup>(rd.dir(), &id) {
             Ok(Some((revision, group))) => {
                 let mut resp = Json(group).into_response();
                 if let Ok(v) = HeaderValue::from_str(&format!("\"{revision}\"")) {
@@ -130,7 +132,7 @@ async fn create(
     };
     let id = body.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
     let mut resp = run_write(&w, audit, principal, caller, &headers, StatusCode::CREATED, move |w, a, who, im| {
-        w.create_log_group(a, who, &body, im)
+        w.create_item::<LogGroup>(a, who, &body, im)
     })
     .await;
     if resp.status() == StatusCode::CREATED {
@@ -155,7 +157,7 @@ async fn replace(
         Err(r) => return r,
     };
     run_write(&w, audit, principal, caller, &headers, StatusCode::OK, move |w, a, who, im| {
-        w.put_log_group(a, who, &id, &body, im)
+        w.replace_item::<LogGroup>(a, who, &id, &body, im)
     })
     .await
 }
@@ -169,7 +171,7 @@ async fn remove(
     Path(id): Path<String>,
 ) -> Response {
     run_write(&w, audit, principal, caller, &headers, StatusCode::OK, move |w, a, who, im| {
-        w.delete_log_group(a, who, &id, im)
+        w.delete_item::<LogGroup>(a, who, &id, im)
     })
     .await
 }

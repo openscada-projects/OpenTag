@@ -1,16 +1,12 @@
-//! Config loader: a line-by-line port of `src/opentag/config/loader.py`.
+//! Loading a config directory: the project (`project.json`, ADR-0013) and the node's settings (`node.yaml`, optional).
 //!
-//! Reads `poller.yaml` (optional), `devices.json` (required), `overrides.yaml` (optional)
-//! and `devices_map.yaml` (optional) and applies them in the same order:
+//! Both files are parsed into their models and checked, then the project is made ready to run ([`finalize_project`]): the
+//! settings of tag groups folded into their tags, the topics nobody set, what two sections must agree on (a stream's
+//! connection, a log group's destination, an alarm's tag), and the checks the driver crates add
+//! ([`register_load_check`]). What does not stop the engine is a warning (printed by `opentag-engine check`).
 //!
-//! 1. `devices.json`
-//! 2. `overrides.yaml` device fields, `params` (dict merge) and per-tag fields
-//! 3. publish settings, lowest priority first: devices.json `publish` ->
-//!    `devices_map.yaml` `defaults` -> `overrides.yaml` `publish` -> the device's
-//!    `devices_map.yaml` entry (`sub_device_id`, `topic`, `env`)
-//! 4. `publish.topic` still unset -> `default_topic(device, poller.mqtt.topic_prefix)`
-//!
-//! Warnings have the same text as Python's (they are printed by `check`).
+//! [`load_config`] loads what is on disk, [`load_with`] the directory with another project in place of the one on disk:
+//! what a change through the API is checked with before it is written.
 
 use std::fmt;
 use std::path::Path;
@@ -24,11 +20,9 @@ use super::{default_topic, ids_text};
 use crate::pyfmt::py_repr_str as r;
 use crate::sync::lock;
 
-pub const POLLER_FILE: &str = "poller.yaml";
-pub const DEVICES_FILE: &str = "devices.json";
-pub const MAP_FILE: &str = "devices_map.yaml";
-pub const OVERRIDES_FILE: &str = "overrides.yaml";
-pub const PROJECT_FILE: &str = "project.json"; // project v2 (ADR-0013)
+/// The project (ADR-0013): channels, devices, tags, streams, alarms, derived tags and log groups.
+pub const PROJECT_FILE: &str = "project.json";
+/// The settings of the node that runs it.
 pub const NODE_FILE: &str = "node.yaml";
 
 /// A check the driver crates add to every load: it sees the channels as loaded (overrides applied) and
@@ -117,13 +111,18 @@ pub fn read_yaml(path: &Path) -> Result<Map<String, Json>, ConfigError> {
         return Ok(Map::new());
     }
     let text = std::fs::read_to_string(path).map_err(|e| invalid(format!("{}: cannot read: {e}", path.display())))?;
+    yaml_from(path, &text)
+}
+
+/// `text` as a mapping; `path` is how a message names the file.
+fn yaml_from(path: &Path, text: &str) -> Result<Map<String, Json>, ConfigError> {
     let has_content =
         text.lines().any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#') && l.trim() != "---");
     if !has_content {
         return Ok(Map::new());
     }
     let data: Json =
-        serde_yaml_ng::from_str(&text).map_err(|e| invalid(format!("{}: invalid YAML: {e}", path.display())))?;
+        serde_yaml_ng::from_str(text).map_err(|e| invalid(format!("{}: invalid YAML: {e}", path.display())))?;
     match data {
         Json::Null => Ok(Map::new()),
         Json::Object(m) => Ok(m),
@@ -206,7 +205,7 @@ fn sparkplug_checks(poller: &PollerConfig, channels: &[Channel]) -> Result<Vec<S
         .devices
         .keys()
         .filter(|dev| !ids.contains(dev.as_str()))
-        .map(|dev| format!("{POLLER_FILE}: sparkplug.devices: unknown device id {}; entry ignored", r(dev)))
+        .map(|dev| format!("{NODE_FILE}: sparkplug.devices: unknown device id {}; entry ignored", r(dev)))
         .collect();
     if !cfg.enabled {
         return Ok(warnings);
@@ -215,11 +214,11 @@ fn sparkplug_checks(poller: &PollerConfig, channels: &[Channel]) -> Result<Vec<S
     for d in channels.iter().flat_map(|c| &c.devices).filter(|d| d.enabled) {
         let sp = cfg.device_id(d);
         if let Some(err) = crate::config::models::sparkplug_id_error(&format!("device id of {}", r(&d.id)), &sp) {
-            return Err(format!("{POLLER_FILE}: {err}; map it in sparkplug.devices"));
+            return Err(format!("{NODE_FILE}: {err}; map it in sparkplug.devices"));
         }
         if let Some(other) = seen.get(&sp) {
             return Err(format!(
-                "{POLLER_FILE}: sparkplug: {} and {} both get the Sparkplug device id {}; map one in sparkplug.devices",
+                "{NODE_FILE}: sparkplug: {} and {} both get the Sparkplug device id {}; map one in sparkplug.devices",
                 r(other),
                 r(&d.id),
                 r(&sp)
@@ -250,9 +249,19 @@ fn duplicate_warnings(devices: &[&Device]) -> Vec<String> {
     out
 }
 
-/// `poller.yaml` / `node.yaml`: parse and validate the node settings (missing file = defaults).
+/// `node.yaml`: parse and validate the node's settings (missing file = defaults).
 pub fn load_node(path: &Path) -> Result<PollerConfig, ConfigError> {
-    let poller: PollerConfig = model(path, Json::Object(read_yaml(path)?))?;
+    node_model(path, read_yaml(path)?)
+}
+
+/// `text` as the node's settings, checked as [`load_node`] does; messages name the file without a directory.
+pub fn node_from_text(text: &str) -> Result<PollerConfig, ConfigError> {
+    let path = Path::new(NODE_FILE);
+    node_model(path, yaml_from(path, text)?)
+}
+
+fn node_model(path: &Path, settings: Map<String, Json>) -> Result<PollerConfig, ConfigError> {
+    let poller: PollerConfig = model(path, Json::Object(settings))?;
     poller.mqtt.validate().map_err(|e| invalid(format!("{}: mqtt: {e}", path.display())))?;
     poller.api.validate().map_err(|e| invalid(format!("{}: api: {e}", path.display())))?;
     poller.payload.validate().map_err(|e| invalid(format!("{}: {e}", path.display())))?;
@@ -317,7 +326,12 @@ pub fn load_config(config_dir: &Path) -> Result<LoadedConfig, ConfigError> {
 /// Parse and validate `project.json`.
 pub fn load_project(path: &Path) -> Result<ProjectV2, ConfigError> {
     let raw = std::fs::read(path).map_err(|e| invalid(format!("{}: cannot read: {e}", path.display())))?;
-    let raw = raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&raw); // utf-8-sig
+    project_from(path, &raw)
+}
+
+/// `raw` as a project; `path` is how a message names the file.
+fn project_from(path: &Path, raw: &[u8]) -> Result<ProjectV2, ConfigError> {
+    let raw = raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(raw); // utf-8-sig
     let data: Json =
         serde_json::from_slice(raw).map_err(|e| invalid(format!("{}: invalid JSON: {e}", path.display())))?;
     if let Json::Object(o) = &data {
@@ -337,6 +351,19 @@ pub fn load_project(path: &Path) -> Result<ProjectV2, ConfigError> {
 
 /// Project v2: `project.json` as written plus `node.yaml`, then the finalize steps.
 pub fn load_v2(config_dir: &Path) -> Result<LoadedConfig, ConfigError> {
+    load_from(config_dir, || load_project(&config_dir.join(PROJECT_FILE)))
+}
+
+/// The directory as [`load_config`] would load it with `project` as the text of its `project.json`. Nothing is written;
+/// messages name the project's file without a directory.
+pub fn load_with(config_dir: &Path, project: &str) -> Result<LoadedConfig, ConfigError> {
+    load_from(config_dir, || project_from(Path::new(PROJECT_FILE), project.as_bytes()))
+}
+
+fn load_from(
+    config_dir: &Path,
+    project: impl FnOnce() -> Result<ProjectV2, ConfigError>,
+) -> Result<LoadedConfig, ConfigError> {
     let mut warnings: Vec<String> = Vec::new();
     let node = load_node(&config_dir.join(NODE_FILE))?;
     for name in LEGACY_FILES {
@@ -344,7 +371,7 @@ pub fn load_v2(config_dir: &Path) -> Result<LoadedConfig, ConfigError> {
             warnings.push(format!("{name} is not read: {PROJECT_FILE} and {NODE_FILE} are the configuration"));
         }
     }
-    finalize_project(&load_project(&config_dir.join(PROJECT_FILE))?, node, warnings)
+    finalize_project(&project()?, node, warnings)
 }
 
 /// The load-time steps a project v2 shares with v1: unmapped serial devices disabled, default

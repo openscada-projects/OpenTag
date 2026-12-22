@@ -1,4 +1,4 @@
-//! Staged imports: the KEPServerEX import wizard's API (#33; the Python `api/imports.py` and `config/store.py`).
+//! Staged imports: the KEPServerEX import wizard's API (#33).
 //!
 //! ```text
 //! POST   /api/v1/project/import?stage=true            upload, run the importer, keep its output, answer the report
@@ -13,13 +13,12 @@
 //! output, which holds environment-variable names instead of credentials. A staged import goes when it is applied or
 //! discarded, or [`TTL_S`] after it was made (checked on every call).
 //!
-//! **Never a write grant.** The importer produces a v1 `devices.json` (tags have no `write` block), the map stubs and
-//! an overrides template; nothing here can create a grant (RFC 0002 section 14).
+//! **Never a write grant.** The importer's channels, devices and tags have no `write` block; nothing here can create a
+//! grant (RFC 0002 section 14).
 //!
-//! **v1 and project v2.** Into a v1 config the import replaces `devices.json` and appends stubs to
-//! `devices_map.yaml`. Into a project v2 it is the three-way merge of [`import_project`](super::import_project)
-//! (D-412): the same routes, the report has a `merge` section, and applying writes `project.json` and the recorded
-//! base. The opentag export format (`GET /api/v1/project`) is not accepted yet (422).
+//! Applying a staged import is the three-way merge of [`import_project`](super::import_project) (D-412), whose summary is
+//! the `merge` section of the report; it writes `project.json` and the recorded base. The opentag export format
+//! (`GET /api/v1/project`) is not accepted yet (422).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -30,8 +29,9 @@ use super::audit::{Actor, AuditLog};
 use super::config_revision;
 use super::import_merge::Prefer;
 use super::kep_import::{import_kep, v2_from_import, ImportResult, V2Import};
-use super::loader::NODE_FILE;
+use super::loader::{is_v2, NODE_FILE};
 use super::models::{DevicesFile, PollerConfig};
+use super::project_doc::no_project;
 use super::reader::without_nulls;
 use super::writer::check_if_match;
 use super::writes::{ConfigWriter, WriteFailure};
@@ -380,7 +380,9 @@ impl ConfigWriter {
         who: &str,
         prefer: Prefer,
     ) -> Result<Json, WriteFailure> {
-        self.require_project()?;
+        if !is_v2(&self.dir) {
+            return Err(no_project());
+        }
         sweep(&self.dir);
         let root = self.dir.join(STAGING_DIR);
         fs::create_dir_all(&root).map_err(|e| {
