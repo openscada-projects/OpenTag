@@ -7326,3 +7326,21 @@ names nothing is 404. A method that a path does not take is 405, and `Allow` has
 **Why.** The handlers looked at the end of the path. A tag called `status`, `values`, `plan`, `identity`, `browse` or `dynamic-tags` could not be read
 alone, one called `plan` or `identity` not be changed or deleted alone, and a device with such a name could not be read. The 501 said "not implemented in
 the Rust engine yet", of `PUT` on the list of tags and of a mistyped path as well.
+
+### D-727 A message that waits holds up only what comes after it
+
+**Decision.** When a statement fails for a reason other than its row (a missing table, a deadlock, a wrong statement), the SQL sender goes back to the
+savepoint of that message, the drain commits what came before it, and the connection is made anew for the next attempt. Only when the server gives no
+answer, or has ended the transaction, are the earlier messages of the batch written again.
+
+**Why.** The connection was dropped at once and its transaction with it. The messages before the one that waits were rolled back at every attempt, so they
+did not arrive as long as it waited: with two streams on one connection and the table of one of them missing, the other wrote nothing either.
+
+**What else was wrong in the drain and its senders, and is now covered by tests:**
+- a row that SQL Server refuses while it ends the whole transaction (most values that do not convert) was tried again for ever, and everything behind
+  it waited. It is a dead letter as on the other databases, and the rest of its batch is written again;
+- a statement that PostgreSQL never answered was waited for without a limit. It is given up five seconds after the server's own limit;
+- a sender that panicked while it committed counted as done, and the messages were deleted from the outbox;
+- the status of a connection showed what followed from a failure ("the connection was lost") in place of its cause;
+- a stop let the whole batch go on. A link gets one second to end, so with a slow service the rest was cut off in the middle and sent twice after a
+  reload. It now ends after the message in hand.

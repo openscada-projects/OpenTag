@@ -9,8 +9,9 @@
 //!   NULL, a value that does not convert or does not fit) is rolled back alone and becomes a dead letter; the rest of the
 //!   batch goes on.
 //! - A lost connection, a stopped server, a timeout, a deadlock or a statement that is wrong (a missing table, a syntax
-//!   error) keeps the message at the head of the outbox and is tried again; the cause shows in the connection's status.
-//!   What was in the open transaction when the connection was lost is written again: delivery is **at least once**
+//!   error) keeps the message at the head of the outbox and is tried again on a new connection; the cause shows in the
+//!   connection's status. The messages before it in the batch are committed when the transaction still stands, and written
+//!   again when it was lost: delivery is **at least once**
 //!   (a crash between the commit and the outbox delete repeats a batch). A parameter can be `_key`, the message's stable
 //!   key, so a statement that leaves a row alone whose key is there already makes it exactly once. For a `table` OpenTag
 //!   writes that statement (`opentag_streams::table`, D-684).
@@ -80,6 +81,8 @@ struct Session<C> {
     /// A transaction is open and holds `pending` messages.
     in_tx: bool,
     pending: usize,
+    /// A statement failed for a reason that may lie in the connection: it is closed after the next commit.
+    worn: bool,
 }
 
 struct State<C> {
@@ -106,53 +109,63 @@ impl<D: Database> SqlSender<D> {
         SqlSender { database, state: Mutex::new(State { session: None, lost: None }) }
     }
 
+    /// Run the statement of one message in the open transaction.
     async fn write(
         &self,
         state: &mut State<D::Conn>,
         statement: &str,
         params: &[Option<String>],
     ) -> Result<(), SendError> {
+        if let Err(why) = self.make_ready(state).await {
+            state.give_up();
+            return Err(SendError::Retry(why));
+        }
+        let s = state.session.as_mut().expect("a session");
+        let limit = self.database.limit();
+        let ran = async { Ok(D::execute(&mut s.conn, statement, params).await) };
+        let (failure, stands) = match limited::<D, _>(limit, "the statement", ran).await {
+            Ok(Ok(())) => match self.release(s).await {
+                Ok(()) => return Ok(()),
+                Err(why) => (Failure::Other(why), false),
+            },
+            // the server has answered: what came before in the transaction stands if it can go back to the savepoint
+            Ok(Err(failure)) => (failure, self.control(s, D::ROLLBACK).await.is_ok()),
+            Err(why) => (Failure::Other(why), false),
+        };
+        s.worn = matches!(failure, Failure::Other(_));
+        if !stands {
+            state.give_up();
+        }
+        Err(match failure {
+            Failure::Row(why) => SendError::Reject(why),
+            Failure::Other(why) => SendError::Retry(why),
+        })
+    }
+
+    /// Up to the savepoint of a new message.
+    async fn make_ready(&self, state: &mut State<D::Conn>) -> Result<(), String> {
         if state.session.as_ref().is_some_and(|s| D::closed(&s.conn)) {
             state.give_up();
         }
         if state.session.is_none() {
-            let conn = limited::<D, _>(CONNECT_LIMIT, "the connection", self.database.connect()).await;
-            let conn = conn.map_err(SendError::Retry)?;
-            state.session = Some(Session { conn, in_tx: false, pending: 0 });
+            let conn = limited::<D, _>(CONNECT_LIMIT, "the connection", self.database.connect()).await?;
+            state.session = Some(Session { conn, in_tx: false, pending: 0, worn: false });
         }
-        let session = state.session.as_mut().expect("a session");
-        let written = self.write_on(session, statement, params).await;
-        // after a refused message the connection is fine; after anything else it is made anew
-        if matches!(written, Err(SendError::Retry(_))) {
-            state.give_up();
-        }
-        written
-    }
-
-    async fn write_on(
-        &self,
-        s: &mut Session<D::Conn>,
-        statement: &str,
-        params: &[Option<String>],
-    ) -> Result<(), SendError> {
+        let s = state.session.as_mut().expect("a session");
         if !s.in_tx {
-            self.control(s, &self.database.begin()).await.map_err(SendError::Retry)?;
+            self.control(s, &self.database.begin()).await?;
             s.in_tx = true;
         }
-        self.control(s, D::SAVEPOINT).await.map_err(SendError::Retry)?;
-        let run = D::execute(&mut s.conn, statement, params);
-        match limited::<D, _>(self.database.limit(), "the statement", async { Ok(run.await) }).await {
-            Ok(Ok(())) => {
-                if let Some(release) = D::RELEASE {
-                    self.control(s, release).await.map_err(SendError::Retry)?;
-                }
-                s.pending += 1;
-                Ok(())
-            }
-            // a failure to go back to the savepoint means that the transaction is gone
-            Ok(Err(Failure::Row(why))) if self.control(s, D::ROLLBACK).await.is_ok() => Err(SendError::Reject(why)),
-            Ok(Err(Failure::Row(why) | Failure::Other(why))) | Err(why) => Err(SendError::Retry(why)),
+        self.control(s, D::SAVEPOINT).await
+    }
+
+    /// The message is part of the transaction.
+    async fn release(&self, s: &mut Session<D::Conn>) -> Result<(), String> {
+        if let Some(release) = D::RELEASE {
+            self.control(s, release).await?;
         }
+        s.pending += 1;
+        Ok(())
     }
 
     async fn control(&self, s: &mut Session<D::Conn>, sql: &str) -> Result<(), String> {
@@ -172,7 +185,7 @@ impl<D: Database> SqlSender<D> {
             limited::<D, _>(COMMIT_LIMIT, "the commit", D::control(&mut s.conn, D::COMMIT)).await?;
             (s.in_tx, s.pending) = (false, 0);
         }
-        state.session = Some(s);
+        state.session = Some(s).filter(|s| !s.worn);
         Ok(())
     }
 }
@@ -208,7 +221,132 @@ fn bind(item: &Item, names: &[String]) -> Result<Vec<Option<String>>, SendError>
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use serde_json::json;
+
     use super::*;
+    use crate::streams::samples::Drain;
+
+    /// A database whose rows say what happens to them. It writes down what it is asked.
+    #[derive(Default)]
+    struct Fake(Arc<Seen>);
+
+    #[derive(Default)]
+    struct Seen {
+        connections: Mutex<usize>,
+        asked: Mutex<Vec<String>>,
+        committed: Mutex<Vec<String>>,
+        /// How often a row that waits has failed.
+        failed: Mutex<usize>,
+    }
+
+    struct FakeConn {
+        seen: Arc<Seen>,
+        in_tx: Option<Vec<String>>,
+    }
+
+    impl Database for Fake {
+        const NAME: &'static str = "fake";
+        type Conn = FakeConn;
+
+        fn begin(&self) -> String {
+            "BEGIN".into()
+        }
+
+        fn limit(&self) -> Duration {
+            Duration::from_millis(50)
+        }
+
+        async fn connect(&self) -> Result<FakeConn, String> {
+            *lock(&self.0.connections) += 1;
+            Ok(FakeConn { seen: self.0.clone(), in_tx: None })
+        }
+
+        async fn control(conn: &mut FakeConn, sql: &str) -> Result<(), String> {
+            let word = sql.split(' ').next().unwrap();
+            lock(&conn.seen.asked).push(word.into());
+            match word {
+                "BEGIN" => conn.in_tx = Some(Vec::new()),
+                _ if conn.in_tx.is_none() => return Err("there is no transaction".into()),
+                "COMMIT" => lock(&conn.seen.committed).extend(conn.in_tx.take().unwrap()),
+                _ => {}
+            }
+            Ok(())
+        }
+
+        async fn execute(conn: &mut FakeConn, _: &str, params: &[Option<String>]) -> Result<(), Failure> {
+            let row = params[0].clone().unwrap();
+            lock(&conn.seen.asked).push(row.clone());
+            let first_times = |n: usize| {
+                let mut failed = lock(&conn.seen.failed);
+                *failed += 1;
+                *failed <= n
+            };
+            match row.as_str() {
+                "refused" => return Err(Failure::Row("a duplicate key".into())),
+                "refused, transaction ended" => {
+                    conn.in_tx = None;
+                    return Err(Failure::Row("not a number".into()));
+                }
+                "no such table" if first_times(3) => return Err(Failure::Other("no such table".into())),
+                "deadlock" if first_times(1) => {
+                    conn.in_tx = None;
+                    return Err(Failure::Other("a deadlock".into()));
+                }
+                "no answer" if first_times(1) => std::future::pending().await,
+                _ => {}
+            }
+            conn.in_tx.as_mut().unwrap().push(row);
+            Ok(())
+        }
+    }
+
+    /// What the database has seen after the stream has sent `rows`, and how many of them became dead letters.
+    async fn sent(rows: &[&str]) -> (Arc<Seen>, u64) {
+        let sink =
+            json!({"type": "sql", "connection": "erp", "statement": "INSERT INTO t VALUES ($1)", "params": ["v"]});
+        let d = Drain::new("postgres", sink);
+        let rows: Vec<String> = rows.iter().map(|row| json!({"v": row}).to_string()).collect();
+        d.queue(&rows.iter().map(String::as_str).collect::<Vec<_>>());
+        let seen = Arc::new(Seen::default());
+        d.empty(Arc::new(SqlSender::new(Fake(seen.clone())))).await;
+        (seen, d.dead.count("s"))
+    }
+
+    #[tokio::test]
+    async fn a_batch_is_one_transaction_and_a_refused_row_is_taken_out_of_it_alone() {
+        let (seen, dead) = sent(&["a", "refused", "b"]).await;
+        assert_eq!(*lock(&seen.committed), ["a", "b"]);
+        assert_eq!((dead, *lock(&seen.connections)), (1, 1));
+        let asked = ["BEGIN", "SAVEPOINT", "a", "SAVEPOINT", "refused", "ROLLBACK", "SAVEPOINT", "b", "COMMIT"];
+        assert_eq!(*lock(&seen.asked), asked);
+    }
+
+    #[tokio::test]
+    async fn what_came_before_a_message_that_waits_is_written_while_it_waits() {
+        let (seen, dead) = sent(&["a", "b", "no such table", "c"]).await;
+        assert_eq!(*lock(&seen.committed), ["a", "b", "no such table", "c"]);
+        let times = |row: &str| lock(&seen.asked).iter().filter(|asked| *asked == row).count();
+        assert_eq!((times("a"), times("no such table")), (1, 4), "a was not held up: {:?}", lock(&seen.asked));
+        assert_eq!((dead, *lock(&seen.connections)), (0, 4), "every attempt has a connection of its own");
+    }
+
+    /// SQL Server ends the transaction when a value does not convert.
+    #[tokio::test]
+    async fn a_refused_row_that_ends_the_transaction_is_refused_all_the_same() {
+        let (seen, dead) = sent(&["a", "refused, transaction ended", "b"]).await;
+        assert_eq!((lock(&seen.committed).clone(), dead), (vec!["a".to_string(), "b".into()], 1));
+    }
+
+    #[tokio::test]
+    async fn a_batch_whose_transaction_is_lost_is_written_again() {
+        for cause in ["deadlock", "no answer"] {
+            let (seen, dead) = sent(&["a", cause, "b"]).await;
+            assert_eq!(*lock(&seen.committed), ["a", cause, "b"], "{cause}");
+            assert_eq!((dead, *lock(&seen.connections)), (0, 2), "{cause}");
+        }
+    }
 
     fn names(n: &[&str]) -> Vec<String> {
         n.iter().map(|s| s.to_string()).collect()

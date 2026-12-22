@@ -252,7 +252,7 @@ impl StreamOut {
 
     // ---------------------------------------------------------------------------------------------- the drain
 
-    /// Drain until `stop`, with a pause after a failure that grows from `retry.0` to `retry.1`. A send in progress is
+    /// Drain until `stop`, with a pause after a failure that grows from `retry.0` to `retry.1`. The message in hand is
     /// finished first.
     pub async fn run(self: Arc<Self>, sender: Arc<dyn Sender>, retry: (Duration, Duration), stop: CancellationToken) {
         let mut pause = retry.0;
@@ -266,7 +266,7 @@ impl StreamOut {
                 }
                 continue;
             }
-            match self.send_batch(&sender, rows).await {
+            match self.send_batch(&sender, rows, &stop).await {
                 Ok(()) => pause = retry.0,
                 Err(why) => {
                     self.failed(why);
@@ -305,12 +305,20 @@ impl StreamOut {
     }
 
     /// Send `rows` in order and delete from the outbox what is dealt with. `Err`: why the rest of them wait.
-    async fn send_batch(&self, sender: &Arc<dyn Sender>, rows: Vec<OutMsg>) -> Result<(), String> {
+    async fn send_batch(
+        &self,
+        sender: &Arc<dyn Sender>,
+        rows: Vec<OutMsg>,
+        stop: &CancellationToken,
+    ) -> Result<(), String> {
         // what the sender accepted is safe once it has flushed; what became a dead letter or cannot be read is dealt with
         // whatever happens, and must not come round a second time
         let (mut sent, mut done) = (Vec::new(), Vec::new());
         let mut waits = Ok(());
         for row in rows {
+            if stop.is_cancelled() {
+                break;
+            }
             let id = row.id;
             let Some(item) = Item::read(row, &self.instance) else {
                 warn!(connection = %self.name, id, "stream.outbox_row_unreadable");
@@ -339,12 +347,14 @@ impl StreamOut {
             }
         }
         let s = sender.clone();
-        match tokio::task::spawn_blocking(move || s.flush()).await {
-            Ok(Err(why)) => waits = Err(why),
-            _ => {
+        let flushed = tokio::task::spawn_blocking(move || s.flush()).await;
+        match flushed.unwrap_or_else(|e| Err(format!("the sender failed: {e}"))) {
+            Ok(()) => {
                 self.delivered.fetch_add(sent.len() as u64, Ordering::Relaxed);
                 done.append(&mut sent);
             }
+            // a message that waits already has the reason: this is what follows from it
+            Err(why) => waits = waits.and(Err(why)),
         }
         self.ack(&done);
         waits
@@ -372,6 +382,7 @@ impl StreamOut {
 
 #[cfg(test)]
 mod tests {
+    use opentag_testkit::wait::eventually;
     use serde_json::json;
 
     use super::*;
@@ -428,6 +439,67 @@ mod tests {
         assert_eq!(d.dead.count("s"), 1, "the rejected row is a dead letter once, not once per pass");
         assert_eq!(d.stats.rejected.load(Ordering::Relaxed), 1);
         assert_eq!(d.out.delivered(), 2, "a row counts when it is safe, not each time it is written");
+    }
+
+    #[tokio::test]
+    async fn a_flush_that_panics_is_one_that_failed() {
+        struct Panics(FlushFails);
+        impl Sender for Panics {
+            fn send(&self, item: &Item, sink: &SinkSpec) -> Result<(), SendError> {
+                self.0.send(item, sink)
+            }
+
+            fn flush(&self) -> Result<(), String> {
+                self.0.flush().unwrap();
+                Ok(())
+            }
+        }
+        let d = drain();
+        d.queue(&["a"]);
+        let sender = Arc::new(Panics(FlushFails::default()));
+        d.empty(sender.clone()).await;
+        assert_eq!(*lock(&sender.0.written), ["a", "a"], "it was not deleted before it was safe");
+    }
+
+    #[tokio::test]
+    async fn the_reason_a_message_waits_is_not_covered_by_what_follows_from_it() {
+        struct Down;
+        impl Sender for Down {
+            fn send(&self, _: &Item, _: &SinkSpec) -> Result<(), SendError> {
+                Err(SendError::Retry("the table does not exist".into()))
+            }
+
+            fn flush(&self) -> Result<(), String> {
+                Err("the connection was dropped".into())
+            }
+        }
+        let d = drain();
+        d.queue(&["a"]);
+        let stop = CancellationToken::new();
+        let task =
+            tokio::spawn(d.out.clone().run(Arc::new(Down), (Duration::from_secs(60), Duration::MAX), stop.clone()));
+        eventually("a failure", 10, || d.out.last_error().is_some()).await;
+        assert_eq!(d.out.last_error().as_deref(), Some("the table does not exist"));
+        stop.cancel();
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_stop_ends_a_batch_after_the_message_in_hand_which_is_not_sent_again() {
+        struct Stops(FlushFails, CancellationToken);
+        impl Sender for Stops {
+            fn send(&self, item: &Item, sink: &SinkSpec) -> Result<(), SendError> {
+                self.1.cancel();
+                self.0.send(item, sink)
+            }
+        }
+        let d = drain();
+        d.queue(&["a", "b", "c"]);
+        let stop = CancellationToken::new();
+        let sender = Arc::new(Stops(FlushFails::default(), stop.clone()));
+        d.out.clone().run(sender.clone(), (Duration::ZERO, Duration::ZERO), stop).await;
+        assert_eq!(*lock(&sender.0.written), ["a"]);
+        assert_eq!((lock(&d.outbox).count(), d.out.delivered()), (2, 1));
     }
 
     #[tokio::test]

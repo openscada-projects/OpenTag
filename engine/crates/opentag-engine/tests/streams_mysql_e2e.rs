@@ -24,6 +24,7 @@ mod common;
 use common::{stream_tables, until, Node};
 
 const TABLE: &str = "streams_e2e_counts";
+const LATE: &str = "streams_e2e_late";
 
 /// The first test stops the server that both use: one at a time.
 static SERVER: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -94,6 +95,45 @@ fn node_for(name: &str, project: serde_json::Value) -> Node {
         var("DB")
     ));
     node
+}
+
+/// Two streams share the connection, and the table of the second is missing: its messages wait and are tried again, and what
+/// came before them in the same batch is written meanwhile, once (D-727).
+#[test]
+#[ignore = "needs a MySQL or MariaDB server (OPENTAG_TEST_MYSQL_*)"]
+fn a_stream_writes_what_came_before_a_statement_that_waits() {
+    let _one = SERVER.lock().unwrap_or_else(|e| e.into_inner());
+    until("the server to answer", 90, answers);
+    let columns = "(seq BIGINT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(190) NOT NULL, ts DATETIME(3) NOT NULL, value BIGINT) ENGINE=InnoDB";
+    query(&format!("DROP TABLE IF EXISTS {TABLE}, {LATE}"));
+    query(&format!("CREATE TABLE {TABLE} {columns}"));
+    let mut two = project();
+    let mut late = two["streams"][0].clone();
+    late["id"] = json!("to-db-late");
+    let statement = late["sink"]["statement"].as_str().unwrap().replace(TABLE, LATE);
+    late["sink"]["statement"] = json!(statement);
+    two["streams"].as_array_mut().unwrap().push(late);
+    let mut node = node_for("streams-mysql-late", two);
+    // messages of both streams wait together
+    sh(&var("STOP"));
+    node.start();
+    let waiting = || node.http("GET", "/api/v1/north/streams-hist/outbox", "vera", None).1["messages"].as_u64();
+    until("messages of both streams", 30, || waiting().unwrap_or(0) >= 6);
+    sh(&var("START"));
+    until("the server to answer", 90, answers);
+    let written = |table: &str| number(&format!("SELECT count(*) FROM {table}"));
+    until("the first message", 60, || written(TABLE) >= 1);
+    until("the reason", 30, || {
+        let status = node.http("GET", "/api/v1/streams/_status", "vera", None).1.to_string();
+        status.contains(LATE) && status.contains("doesn't exist")
+    });
+    query(&format!("CREATE TABLE {LATE} {columns}"));
+    until("the rows of both", 60, || written(TABLE) >= 5 && written(LATE) >= 5);
+    node.stop();
+    for table in [TABLE, LATE] {
+        assert_eq!(number(&format!("SELECT count(*) - count(DISTINCT k) FROM {table}")), 0, "{table}");
+        assert_eq!(number(&format!("SELECT max(value) - count(*) FROM {table}")), 1, "{table}: 2, 3, 4 and so on");
+    }
 }
 
 /// A stream that names a table instead of a statement: every type of field arrives as its column's type, a column with a reserved

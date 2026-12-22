@@ -21,6 +21,7 @@ mod pg;
 use pg::Pg;
 
 const TABLE: &str = "streams_e2e_counts";
+const LATE: &str = "streams_e2e_late";
 
 /// The first test stops the server that both may share: one at a time.
 static SERVER: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -120,6 +121,55 @@ fn a_stream_writes_every_message_once_through_outages_crashes_and_a_refused_row(
     }
     assert!(!values.contains(&5), "the refused value was written: {values:?}");
     assert_eq!(number(&server, &format!("SELECT count(*) - count(DISTINCT key) FROM {TABLE}")), 0);
+}
+
+/// Two streams share the connection, and the table of the second is missing: its messages wait and are tried again, and what
+/// came before them in the same batch is written meanwhile, once (D-727).
+#[test]
+#[ignore = "needs a PostgreSQL server (CI job: data logger against PostgreSQL)"]
+fn a_stream_writes_what_came_before_a_statement_that_waits() {
+    let _one = SERVER.lock().unwrap_or_else(|e| e.into_inner());
+    let mut server = Pg::from_env_or_local("streams-late");
+    let columns = "(seq bigserial, key text NOT NULL, ts timestamptz NOT NULL, value bigint)";
+    server.query(&format!("DROP TABLE IF EXISTS {TABLE}, {LATE}"));
+    server.query(&format!("CREATE TABLE {TABLE} {columns}"));
+    let mut two = project();
+    let mut late = two["streams"][0].clone();
+    late["id"] = json!("to-db-late");
+    let statement = late["sink"]["statement"].as_str().unwrap().replace(TABLE, LATE);
+    late["sink"]["statement"] = json!(statement);
+    two["streams"].as_array_mut().unwrap().push(late);
+    // a statement that writes a repeated message twice
+    for stream in two["streams"].as_array_mut().unwrap() {
+        let statement = stream["sink"]["statement"].as_str().unwrap().replace(" ON CONFLICT (key) DO NOTHING", "");
+        stream["sink"]["statement"] = json!(statement);
+    }
+    let mut node = node_for(&server, "streams-pg-late", two);
+    // messages of both streams wait together
+    server.stop();
+    node.start();
+    let waiting = || node.http("GET", "/api/v1/north/streams-hist/outbox", "vera", None).1["messages"].as_u64();
+    until("messages of both streams", 30, || waiting().unwrap_or(0) >= 6);
+    server.start();
+    let written = |table: &str| number(&server, &format!("SELECT count(*) FROM {table}"));
+    until("the first message", 60, || written(TABLE) >= 1);
+    until("the reason", 30, || {
+        node.http("GET", "/api/v1/streams/_status", "vera", None)
+            .1
+            .to_string()
+            .contains(&format!("{LATE}\\\" does not exist"))
+    });
+    server.query(&format!("CREATE TABLE {LATE} {columns}"));
+    until("the rows of both", 60, || written(TABLE) >= 5 && written(LATE) >= 5);
+    drop(node);
+    for table in [TABLE, LATE] {
+        assert_eq!(number(&server, &format!("SELECT count(*) - count(DISTINCT key) FROM {table}")), 0, "{table}");
+        assert_eq!(
+            number(&server, &format!("SELECT max(value) - count(*) FROM {table}")),
+            1,
+            "{table}: 2, 3, 4 and so on"
+        );
+    }
 }
 
 /// A stream that names a table instead of a statement: every type of field arrives as its column's type, a table in a schema and
