@@ -21,6 +21,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+opentag-testkit = { path = "../../crates/opentag-testkit" }
 tokio-modbus.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "io-util"] }
 

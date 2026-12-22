@@ -9,24 +9,9 @@ use opentag_testkit::{EnipOptions, EnipSim};
 use serde_json::{json, Value};
 
 mod common;
-use common::Node;
+use common::{until, Node};
 
 const DEV: &str = "IO/D1";
-
-/// The node with these channels as its project (and the harness's `node.yaml` without its `writes:` section).
-fn project_node(name: &str, devices: Value) -> Node {
-    let node = Node::prepare(name, json!({"version": 2, "revision": 1, "name": "x", "channels": []}), false);
-    let cfg = node.dir.join("cfg");
-    let yaml = std::fs::read_to_string(cfg.join("node.yaml")).unwrap();
-    let yaml: String = yaml.lines().take_while(|l| !l.starts_with("writes:")).map(|l| format!("{l}\n")).collect();
-    std::fs::write(cfg.join("node.yaml"), yaml).unwrap();
-    std::fs::write(
-        cfg.join("project.json"),
-        json!({"version": 2, "revision": 1, "name": "x", "channels": devices}).to_string(),
-    )
-    .unwrap();
-    node
-}
 
 fn device(id: &str, host: &str, port: u16, tags: Value) -> Value {
     let (channel, name) = id.split_once('/').unwrap();
@@ -36,26 +21,6 @@ fn device(id: &str, host: &str, port: u16, tags: Value) -> Value {
 
 fn tag(name: &str, address: &str, dtype: &str) -> Value {
     json!({"name": name, "address": address, "dtype": dtype})
-}
-
-fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
-    let t0 = Instant::now();
-    while !ok() {
-        assert!(t0.elapsed() < Duration::from_secs(30), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
-
-fn run(node: &Node, args: &[&str]) -> (bool, String) {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_opentag-engine"))
-        .args(args)
-        .arg("--config")
-        .arg(node.dir.join("cfg"))
-        .current_dir(&node.dir)
-        .output()
-        .unwrap();
-    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    (out.status.success(), text)
 }
 
 async fn drive() -> EnipSim {
@@ -80,9 +45,12 @@ fn check_plans_an_enip_device_without_a_socket() {
         tag("Name", "attr:0x0F/7/1", "string"),
         tag("Bad", "write:asm:100", "uint16"),
     ]);
-    let node = project_node("enip-check", json!([{"name": "IO", "devices": [device(DEV, "192.0.2.77", 44818, tags)]}]));
+    let node = Node::prepare_channels(
+        "enip-check",
+        json!([{"name": "IO", "devices": [device(DEV, "192.0.2.77", 44818, tags)]}]),
+    );
     let started = Instant::now();
-    let (_, text) = run(&node, &["check", "--verbose"]);
+    let (_, text) = node.cli(&["check", "--verbose"]);
     assert!(started.elapsed() < Duration::from_secs(10), "{text}");
     assert!(text.contains("Get_Attribute_Single 0x04/100/3 (3 tags, 13 bytes)"), "{text}");
     assert!(text.contains("Get_Attribute_Single 0x0f/7/1"), "{text}");
@@ -100,10 +68,12 @@ async fn the_engine_reads_an_ethernet_ip_device_and_only_reads() {
         tag("Name", "attr:0x0F/7/1", "string"),
         tag("Missing", "attr:0x0F/7/9", "uint16"),
     ]);
-    let mut node =
-        project_node("enip-e2e", json!([{"name": "IO", "devices": [device(DEV, "127.0.0.1", sim.port(), tags)]}]));
+    let mut node = Node::prepare_channels(
+        "enip-e2e",
+        json!([{"name": "IO", "devices": [device(DEV, "127.0.0.1", sim.port(), tags)]}]),
+    );
     node.start();
-    wait_for("the first read", || {
+    until("the first read", 30, || {
         node.value(DEV, "Status") == json!(0x83)
             && node.value(DEV, "Speed") == json!(1450.5)
             && node.value(DEV, "Fault") == json!(true)
@@ -115,7 +85,7 @@ async fn the_engine_reads_an_ethernet_ip_device_and_only_reads() {
     let mut a = vec![0u8; 16];
     a[6..10].copy_from_slice(&900u32.to_le_bytes());
     sim.set_assembly(100, &a);
-    wait_for("the change", || node.value(DEV, "Count") == json!(900));
+    until("the change", 30, || node.value(DEV, "Count") == json!(900));
 
     // an attribute the device does not have is a configuration problem, not a reason to stop reading the others
     let (st, vals) = node.http("GET", &format!("/api/v1/devices/{DEV}/values"), "ada", None);
@@ -129,10 +99,10 @@ async fn the_engine_reads_an_ethernet_ip_device_and_only_reads() {
 
     // the command line
     // `read` exits with an error because of the tag the device does not have; the others are read
-    let (_, read) = run(&node, &["read", DEV]);
+    let (_, read) = node.cli(&["read", DEV]);
     assert!(read.contains("900") && read.contains("Missing") && read.contains("bad_config"), "{read}");
-    let (ok, identity) = run(&node, &["identity", DEV]);
-    assert!(ok && identity.contains("PowerFlex 525"), "{identity}");
+    let (code, identity) = node.cli(&["identity", DEV]);
+    assert!(code == 0 && identity.contains("PowerFlex 525"), "{identity}");
 
     let c = sim.counters();
     assert_eq!(c.not_reads(), 0, "only reads reach the device: {c:?}");

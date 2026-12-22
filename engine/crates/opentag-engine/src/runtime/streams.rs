@@ -575,7 +575,8 @@ impl Poller {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::tests::{until, Rig};
+    use crate::runtime::tests::Rig;
+    use opentag_testkit::wait::eventually;
 
     /// No stream runs on a standby, which is no fault of a stream: it is idle, the page says why, and the log does not say
     /// that it cannot deliver.
@@ -600,7 +601,7 @@ mod tests {
         let rig = Rig::start("streams-standby", &project, node).await;
         let engine = &rig.poller;
         let state = || engine.streams.states().remove(0).state;
-        until("the stream to deliver", || state() == "ok").await;
+        eventually("the stream to deliver", 20, || state() == "ok").await;
 
         engine.set_active(false).await;
         assert_eq!(state(), "idle");
@@ -618,9 +619,9 @@ mod tests {
         control(StreamOp::Pause).expect("a pause on a standby");
 
         engine.set_active(true).await;
-        until("the stream to be paused", || state() == "paused").await;
+        eventually("the stream to be paused", 20, || state() == "paused").await;
         control(StreamOp::Resume).expect("the end of the pause");
-        until("the stream to deliver again", || state() == "ok").await;
+        eventually("the stream to deliver again", 20, || state() == "ok").await;
         rig.finish().await;
     }
 }

@@ -223,15 +223,6 @@ fn node(name: &str, grants: bool, writes_enabled: bool) -> Node {
     Node::with_project(name, project(grants), writes_enabled)
 }
 
-fn rev(n: &Node) -> String {
-    n.http("GET", "/api/v1/project/status", "ada", None).1["revision"].as_str().expect("a revision").to_string()
-}
-
-/// A change with the current revision in `If-Match`.
-fn change(n: &Node, method: &str, path: &str, body: Option<&Value>) -> (u16, Value) {
-    n.try_http(method, path, Some("ada"), &[("If-Match", format!("\"{}\"", rev(n)))], body).expect("http")
-}
-
 /// A project v2 with grants, edited over the config API as the UI does (D-417, D-420): an edit that leaves the grants
 /// alone keeps them and writes still work; an edit that adds, changes or drops one is refused and the file is unchanged.
 #[test]
@@ -264,9 +255,9 @@ fn editing_a_device_over_the_api_keeps_its_grants_and_cannot_change_them() {
 
     // a field of the device and of a granted tag changes; the grants are what they were
     let dev_path = "/api/v1/devices/Water%20Plant%2FTank1";
-    assert_eq!(change(&n, "PATCH", dev_path, Some(&json!({"scan_ms": 2000}))).0, 200);
+    assert_eq!(n.change("PATCH", dev_path, Some(&json!({"scan_ms": 2000}))).0, 200);
     let tag_path = format!("{dev_path}/tags/Setpoint_pct");
-    let (code, out) = change(&n, "PATCH", &tag_path, Some(&json!({"description": "setpoint"})));
+    let (code, out) = n.change("PATCH", &tag_path, Some(&json!({"description": "setpoint"})));
     assert_eq!(code, 200, "{out}");
     let after = read(&file);
     assert_eq!(grants(&after), grants(&before), "grants are untouched by an edit that does not mention them");
@@ -279,21 +270,19 @@ fn editing_a_device_over_the_api_keeps_its_grants_and_cannot_change_them() {
     let mut whole = got["device"].clone();
     assert!(whole["tags"][0].is_object(), "the editable document has its tags: {whole}");
     whole["scan_ms"] = json!(3000);
-    let (code, out) = change(&n, "PUT", dev_path, Some(&whole));
+    let (code, out) = n.change("PUT", dev_path, Some(&whole));
     assert_eq!(code, 200, "a device read from the API and put back whole is accepted: {out}");
     assert_eq!(grants(&read(&file)), grants(&before), "the whole device came back with its grants");
 
     // refused, and the file stays as it was: change a grant, add one, drop one
-    let (code, out) = change(
-        &n,
+    let (code, out) = n.change(
         "PATCH",
         &tag_path,
         Some(&json!({"write": {"roles": ["viewer"], "interfaces": ["rest"], "min": 0, "max": 100000}})),
     );
     assert_eq!((code, out.to_string().contains("grant")), (422, true), "{out}");
     let level = format!("{dev_path}/tags/Level_pct");
-    let (code, out) = change(
-        &n,
+    let (code, out) = n.change(
         "PATCH",
         &level,
         Some(&json!({"write": {"roles": ["operator"], "interfaces": ["rest"], "min": 0, "max": 100}})),
@@ -304,14 +293,14 @@ fn editing_a_device_over_the_api_keeps_its_grants_and_cannot_change_them() {
         t.as_object_mut().unwrap().remove("write");
     }
     // an editor that does not know about grants does not lose them (and is not refused): they are carried over
-    let (code, out) = change(&n, "PUT", dev_path, Some(&stripped));
+    let (code, out) = n.change("PUT", dev_path, Some(&stripped));
     assert_eq!(code, 200, "a device put back without its grants keeps them: {out}");
     assert_eq!(grants(&read(&file)), grants(&before), "the grants are still there");
     // but dropping one on purpose is refused, and the file stays as it was
     let mut dropped = whole.clone();
     dropped["tags"][4]["write"] = Value::Null;
     let snapshot = std::fs::read(&file).unwrap();
-    let (code, out) = change(&n, "PUT", dev_path, Some(&dropped));
+    let (code, out) = n.change("PUT", dev_path, Some(&dropped));
     assert_eq!((code, out.to_string().contains("grant")), (422, true), "a grant cannot be dropped over the API: {out}");
     assert_eq!(std::fs::read(&file).unwrap(), snapshot, "nothing was written by a refused edit");
 
@@ -330,12 +319,8 @@ fn editing_a_device_over_the_api_keeps_its_grants_and_cannot_change_them() {
     let sp = tags.iter_mut().find(|t| t["name"] == "Setpoint_pct").unwrap();
     sp["write"]["max"] = json!(90);
     std::fs::write(&file, serde_json::to_vec_pretty(&doc).unwrap()).unwrap();
-    let checked = std::process::Command::new(env!("CARGO_BIN_EXE_opentag-engine"))
-        .args(["check", "--config"])
-        .arg(n.dir.join("cfg"))
-        .output()
-        .unwrap();
-    assert!(checked.status.success(), "check: {}", String::from_utf8_lossy(&checked.stderr));
+    let (code, text) = n.cli(&["check"]);
+    assert_eq!(code, 0, "check: {text}");
     assert_eq!(
         n.request("olga", "e3", TANK, "Setpoint_pct", json!(95)).1["reason"],
         json!(null),

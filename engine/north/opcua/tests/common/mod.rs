@@ -222,15 +222,6 @@ pub async fn read_attr(s: &Session, id: &NodeId, attr: AttributeId) -> DataValue
     s.read(&[rv(id, attr)], TimestampsToReturn::Both, 0.0).await.unwrap().remove(0)
 }
 
-/// Poll `f` until it holds (the status numbers are refreshed once a second).
-pub async fn eventually(what: &str, mut f: impl FnMut() -> bool) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(20);
-    while !f() {
-        assert!(std::time::Instant::now() < deadline, "timed out waiting for: {what}");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-}
-
 // --- the alarm service the Alarms and Conditions tests run the server on ---
 
 pub struct Dir(pub PathBuf);

@@ -6,13 +6,13 @@
 //! `Node::stop` kills the child (SIGKILL), so every `stop` here is a crash.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
 mod common;
-use common::Node;
+use common::{until, Node};
 
 const AGENT: &str = "logger-db";
 
@@ -27,23 +27,12 @@ fn project() -> Value {
 
 fn node(name: &str, destination: &str) -> Node {
     let node = Node::prepare(name, project(), false);
-    let yaml = node.dir.join("cfg/node.yaml");
-    let mut text = std::fs::read_to_string(&yaml).unwrap();
-    text.push_str(&format!(
+    node.add_yaml(&format!(
         "logger:\n  outbox_dir: '{}'\n  destinations:\n    db: {{type: sqlite, path: '{}'}}\n",
         node.dir.join("outbox").display(),
         node.dir.join(destination).display(),
     ));
-    std::fs::write(&yaml, text).unwrap();
     node
-}
-
-fn until(what: &str, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(90), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(100));
-    }
 }
 
 fn backlog(n: &Node) -> u64 {
@@ -106,7 +95,7 @@ fn a_backlog_drained_through_repeated_crashes_is_written_exactly_once_and_in_ord
     // the database cannot be opened: the rows collect in the outbox
     std::fs::write(n.dir.join("blocker"), "not a directory").unwrap();
     n.start();
-    until("a backlog", || backlog(&n) >= 60);
+    until("a backlog", 90, || backlog(&n) >= 60);
     n.stop();
 
     // the database works again; the node is killed again and again while it drains and logs
@@ -119,7 +108,7 @@ fn a_backlog_drained_through_repeated_crashes_is_written_exactly_once_and_in_ord
     }
     // a last run, killed after it has caught up: whatever was queued before the first crash must be there
     n.start();
-    until("the outbox to be drained", || backlog(&n) <= 5 && written(&n) > 0);
+    until("the outbox to be drained", 90, || backlog(&n) <= 5 && written(&n) > 0);
     n.stop();
 
     integrity(&n.dir.join("outbox/db.sqlite"));
@@ -165,10 +154,7 @@ fn a_stream_outbox_filled_through_repeated_crashes_is_delivered_when_the_broker_
         "sink": {"type": "mqtt", "connection": "hist", "topic": "plant/n", "qos": 1},
         "delivery": {"retry": {"initial_ms": 100, "max_ms": 500}}}]);
     let mut n = Node::prepare("crash-stream", p, false);
-    let cfg = n.dir.join("cfg/node.yaml");
-    let text = std::fs::read_to_string(&cfg).unwrap();
-    std::fs::write(&cfg, format!("{text}connections:\n  hist: {{type: mqtt, host: 127.0.0.1, port: {port}}}\n"))
-        .unwrap();
+    n.add_yaml(&format!("connections:\n  hist: {{type: mqtt, host: 127.0.0.1, port: {port}}}\n"));
 
     // no broker: each run queues about ten messages, and is killed
     for cycle in 0..6 {
@@ -186,7 +172,7 @@ fn a_stream_outbox_filled_through_repeated_crashes_is_delivered_when_the_broker_
 
     let broker = MiniBroker::start(port);
     n.start();
-    until("the backlog to be delivered", || broker.published().len() as i64 >= queued);
+    until("the backlog to be delivered", 90, || broker.published().len() as i64 >= queued);
     n.stop();
 
     let got: Vec<String> = broker
@@ -212,27 +198,20 @@ fn a_north_agent_that_fails_is_reported_and_started_again_when_it_can_run() {
     let mut p = project();
     p.as_object_mut().unwrap().remove("log_groups");
     let mut n = Node::prepare("supervise", p, false);
-    let cfg = n.dir.join("cfg/node.yaml");
-    let text = std::fs::read_to_string(&cfg).unwrap();
-    std::fs::write(
-        &cfg,
-        format!(
-            "{text}opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:{port}/opentag\n  anonymous: true\n"
-        ),
-    )
-    .unwrap();
+    n.add_yaml(&format!(
+        "opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:{port}/opentag\n  anonymous: true\n"
+    ));
     n.start();
-    let health = |n: &Node| n.try_http("GET", "/health", None, &[], None).unwrap().1;
 
-    until("the failed agent to be reported", || health(&n)["north_failed"] == json!(["opcua"]));
-    let h = health(&n);
+    until("the failed agent to be reported", 90, || n.health()["north_failed"] == json!(["opcua"]));
+    let h = n.health();
     assert_eq!(h["status"], "degraded", "{h}");
     assert_eq!(n.try_http("GET", "/health/ready", None, &[], None).unwrap().0, 200, "polling goes on");
-    until("a restart attempt", || health(&n)["north_restarts"].as_u64().unwrap_or(0) >= 1);
+    until("a restart attempt", 90, || n.health()["north_restarts"].as_u64().unwrap_or(0) >= 1);
 
     drop(taken); // the port is free
-    until("the server to be running again", || {
-        let h = health(&n);
+    until("the server to be running again", 90, || {
+        let h = n.health();
         h["north_failed"] == json!([]) && h["status"] == "ok"
     });
     assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_ok(), "the OPC UA server listens");
@@ -253,7 +232,7 @@ fn the_engine_pings_the_systemd_watchdog_while_it_is_alive() {
     n.set_env("WATCHDOG_USEC", "2000000"); // 2 s: a ping every second
     n.start();
     let mut pings = 0;
-    let t = Instant::now();
+    let t = std::time::Instant::now();
     let mut buf = [0u8; 256];
     while pings < 3 {
         assert!(t.elapsed() < Duration::from_secs(20), "only {pings} pings");

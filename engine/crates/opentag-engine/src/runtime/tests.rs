@@ -8,6 +8,7 @@ use tokio::net::TcpListener;
 
 use opentag_api::EngineView;
 use opentag_core::value::Value as V;
+use opentag_testkit::wait::eventually;
 
 use super::agent::NorthAgent;
 use super::*;
@@ -38,16 +39,6 @@ async fn fake_modbus(port: u16, stop: Arc<AtomicBool>) -> JoinHandle<()> {
             });
         }
     })
-}
-
-pub(super) async fn until(what: &str, mut pred: impl FnMut() -> bool) {
-    for _ in 0..400 {
-        if pred() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    panic!("timed out waiting for {what}");
 }
 
 /// Spec section 13.2 test 2: kill one device, bring it back; the tags follow, and equal the
@@ -88,7 +79,7 @@ async fn system_tags_follow_a_killed_device() {
 
     let tag = |folder: &str, name: &str| poller.store.get(folder, name).and_then(|t| t.value);
     let sys = "Plant A.PLC1._System";
-    until("the device to be ok", || tag(sys, "_State") == Some(V::Str("ok".into()))).await;
+    eventually("the device to be ok", 20, || tag(sys, "_State") == Some(V::Str("ok".into()))).await;
     assert_eq!(tag(sys, "_Error"), Some(V::Bool(false)));
     assert_eq!(tag(sys, "_Driver"), Some(V::Str("modbus_tcp".into())));
     assert_eq!(tag("_System", "_Engine"), Some(V::Str("rust".into())));
@@ -97,9 +88,9 @@ async fn system_tags_follow_a_killed_device() {
     // kill the PLC
     stop.store(true, Ordering::SeqCst);
     server.await.unwrap();
-    until("_Error", || tag(sys, "_Error") == Some(V::Bool(true))).await;
-    until("auto-demotion", || tag(sys, "_AutoDemoted") == Some(V::Bool(true))).await;
-    until("_DevicesDemoted", || tag("_System", "_DevicesDemoted") == Some(V::Int(1))).await;
+    eventually("_Error", 20, || tag(sys, "_Error") == Some(V::Bool(true))).await;
+    eventually("auto-demotion", 20, || tag(sys, "_AutoDemoted") == Some(V::Bool(true))).await;
+    eventually("_DevicesDemoted", 20, || tag("_System", "_DevicesDemoted") == Some(V::Int(1))).await;
     assert_eq!(tag(sys, "_NoError"), Some(V::Bool(false)));
     assert_eq!(tag(sys, "_State"), Some(V::Str("demoted".into())));
     assert_eq!(tag("_System", "_DevicesOk"), Some(V::Int(0)));
@@ -110,7 +101,7 @@ async fn system_tags_follow_a_killed_device() {
     let counts = opentag_core::metrics::device_counts("Plant A/PLC1").snapshot();
     assert!(counts.timeout + counts.conn_error > 0);
     assert!(counts.failed_reads > 0);
-    until("_Timeouts and _ConnErrors to match the counters", || {
+    eventually("_Timeouts and _ConnErrors to match the counters", 20, || {
         let c = opentag_core::metrics::device_counts("Plant A/PLC1").snapshot();
         tag("Plant A.PLC1._Statistics", "_Timeouts") == Some(V::from_u64(c.timeout))
             && tag("Plant A.PLC1._Statistics", "_ConnErrors") == Some(V::from_u64(c.conn_error))
@@ -121,9 +112,11 @@ async fn system_tags_follow_a_killed_device() {
     // bring it back: the probe succeeds and the failure clears
     stop.store(false, Ordering::SeqCst);
     let server = fake_modbus(port, stop.clone()).await;
-    until("recovery", || tag(sys, "_Error") == Some(V::Bool(false)) && tag(sys, "_State") == Some(V::Str("ok".into())))
-        .await;
-    until("_DevicesOk", || tag("_System", "_DevicesOk") == Some(V::Int(1))).await;
+    eventually("recovery", 20, || {
+        tag(sys, "_Error") == Some(V::Bool(false)) && tag(sys, "_State") == Some(V::Str("ok".into()))
+    })
+    .await;
+    eventually("_DevicesOk", 20, || tag("_System", "_DevicesOk") == Some(V::Int(1))).await;
     assert_eq!(tag(sys, "_SecondsInError"), Some(V::Int(0)));
 
     // system tags are read-only by construction and listed by the API view
@@ -179,7 +172,7 @@ async fn dynamic_tags_are_read_by_the_channel_without_an_opc_ua_client() {
     let got = reg.acquire("Sim/S1", "CONST(42)", None).expect("the simulator's default type is float64");
     assert_eq!(got.key, "CONST(42)@float64");
     let slot = slot_name("Sim/S1");
-    until("the channel to read the dynamic tag", || {
+    eventually("the channel to read the dynamic tag", 20, || {
         poller.store.get(&slot, &got.key).and_then(|t| t.value) == Some(V::Float(42.0))
     })
     .await;
@@ -202,13 +195,13 @@ async fn dynamic_tags_are_read_by_the_channel_without_an_opc_ua_client() {
     assert!(matches!(reg.acquire("Sim/S1", "nonsense", None), Err(Refusal::Invalid(_)) | Err(Refusal::Cap { .. })));
     // release: the worker drops it from the slot
     assert!(reg.release("Sim/S1", &got.key));
-    until("the slot to lose the tag", || poller.store.get(&slot, &got.key).is_none()).await;
+    eventually("the slot to lose the tag", 20, || poller.store.get(&slot, &got.key).is_none()).await;
     assert!(poller.store.get("Sim/S1", "N").is_some_and(|t| t.value.is_some()), "the configured tag is read all along");
     // the feature switched off and reloaded: no tags, no slot
     write(Value::Null);
     poller.reload().await.expect("reload");
     assert!(!reg.is_enabled("Sim/S1"));
-    until("the slot to go", || !poller.store.contains(&slot)).await;
+    eventually("the slot to go", 20, || !poller.store.contains(&slot)).await;
     assert!(EngineView::device_dynamic_tags(&*poller, "Sim/S1").is_none());
     poller.stop().await;
     let _ = std::fs::remove_dir_all(&dir);
@@ -532,7 +525,7 @@ async fn a_node_that_becomes_the_standby_stops_its_scada_servers_and_starts_them
         items.iter().filter(|s| s["running"] == true).map(|s| s["name"].as_str().unwrap().to_string()).collect()
     };
     let all: Vec<String> = ["opcua", "modbus", "iec104", "dnp3"].map(String::from).to_vec();
-    until("the servers to listen", || running() == all).await;
+    eventually("the servers to listen", 20, || running() == all).await;
     assert!(ports.into_iter().all(listening));
 
     rig.poller.set_active(false).await;
@@ -545,7 +538,7 @@ async fn a_node_that_becomes_the_standby_stops_its_scada_servers_and_starts_them
     }
 
     rig.poller.set_active(true).await;
-    until("the servers to listen again", || running() == all).await;
+    eventually("the servers to listen again", 20, || running() == all).await;
     assert!(ports.into_iter().all(listening));
     for (name, task, _) in rig.agents().await {
         assert!(task.is_some(), "{name} runs on the active node");
@@ -582,7 +575,7 @@ async fn the_system_tags_of_the_opc_ua_server_follow_it() {
     let rig = Rig::with_agents("agents-opcua-tags", true).await;
     let tag = |name: &str| rig.poller.store.get("_System._North.opcua_server", name).and_then(|t| t.value);
     assert_eq!(tag("_Enabled"), Some(V::Bool(true)));
-    until("_Running to say that the server listens", || tag("_Running") == Some(V::Bool(true))).await;
+    eventually("_Running to say that the server listens", 20, || tag("_Running") == Some(V::Bool(true))).await;
     assert_eq!(tag("_Clients"), Some(V::Int(0)));
     assert_eq!(tag("_LastError"), Some(V::Str("".into())));
     rig.finish().await;

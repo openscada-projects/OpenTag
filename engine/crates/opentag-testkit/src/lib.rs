@@ -17,6 +17,7 @@ pub mod mqtt;
 pub mod proxy;
 pub mod rtu;
 pub mod snmp;
+pub mod wait;
 
 pub use ads::{AdsOptions, AdsSim, SimField, SimSymbol, SimType};
 pub use bacnet::{BacnetOptions, BacnetSim};

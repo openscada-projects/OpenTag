@@ -22,6 +22,7 @@ use opentag_core::worker::{ChannelWorker, WorkerOptions};
 use opentag_driver_opcua_client::{OpcUaClientDriver, OpcUaParams};
 use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
 use opentag_north_opcua::OpcUaNorth;
+use opentag_testkit::wait::eventually;
 
 fn scratch(tag: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!(
@@ -31,14 +32,6 @@ fn scratch(tag: &str) -> std::path::PathBuf {
     ));
     std::fs::create_dir_all(&d).unwrap();
     d
-}
-
-async fn wait_for(what: &str, timeout_s: f64, mut pred: impl FnMut() -> bool) {
-    let deadline = mono() + timeout_s;
-    while !pred() {
-        assert!(mono() < deadline, "timed out after {timeout_s}s waiting for {what}");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
 }
 
 /// The OPC UA server under test. Its values are those of the device `SITE/PLC` in its own tag store, which
@@ -195,7 +188,7 @@ impl Client {
     }
 
     async fn subscribed(&self) {
-        wait_for("the subscription", 20.0, || self.worker.device_status(&self.dev.id).unwrap().push.unwrap().live)
+        eventually("the subscription", 20.0, || self.worker.device_status(&self.dev.id).unwrap().push.unwrap().live)
             .await;
     }
 }
@@ -221,14 +214,14 @@ async fn a_change_arrives_well_inside_one_scan_period_with_the_servers_timestamp
     ));
     c.subscribed().await;
     // the server reports each item's current value when the item is created
-    wait_for("the initial values", 20.0, || c.int("Pv") == Some(0) && c.int("Count") == Some(1)).await;
+    eventually("the initial values", 20.0, || c.int("Pv") == Some(0) && c.int("Count") == Some(1)).await;
     let push = c.push();
     assert_eq!((push.subscribed_tags, push.refused.len()), (2, 0));
 
     let changed = now_utc();
     let t0 = mono();
     s.set("Pv", 42, changed);
-    wait_for("the change", 20.0, || c.int("Pv") == Some(42)).await;
+    eventually("the change", 20.0, || c.int("Pv") == Some(42)).await;
     let took = mono() - t0;
     assert!(took < 15.0, "{took:.1} s is not well inside the 60 s scan period");
     // the server's time for the change: its own, or, when it came inside the 100 ms sampling interval of the
@@ -253,14 +246,14 @@ async fn a_change_inside_the_sampling_interval_of_the_last_one_still_arrives() {
         json!({"publishing_interval_ms": 50, "sampling_interval_ms": 400}),
     ));
     c.subscribed().await;
-    wait_for("the initial value", 20.0, || c.int("Pv") == Some(0)).await;
+    eventually("the initial value", 20.0, || c.int("Pv") == Some(0)).await;
     let mut rx = c.store.subscribe("test");
     let t0 = mono();
     s.set("Pv", 1, now_utc());
-    wait_for("the first change", 20.0, || c.int("Pv") == Some(1)).await;
+    eventually("the first change", 20.0, || c.int("Pv") == Some(1)).await;
     // inside the 400 ms of the value just reported, and then no change at all
     s.set("Pv", 2, now_utc());
-    wait_for("the second change", 20.0, || c.int("Pv") == Some(2)).await;
+    eventually("the second change", 20.0, || c.int("Pv") == Some(2)).await;
     let took = mono() - t0;
     assert!(took < 5.0, "{took:.1} s for two changes at 400 ms sampling");
     let mut seen = Vec::new();
@@ -280,10 +273,10 @@ async fn with_the_defaults_a_change_of_a_slow_tag_arrives_within_the_publishing_
     let s = serve_since(&["Pv"], &|_| {}, now_utc() - chrono::Duration::hours(1)).await;
     let c = Client::start(device(s.port, &["Pv"], 60_000, json!({})));
     c.subscribed().await;
-    wait_for("the initial value", 20.0, || c.int("Pv") == Some(0)).await;
+    eventually("the initial value", 20.0, || c.int("Pv") == Some(0)).await;
     let t0 = mono();
     s.set("Pv", 42, now_utc());
-    wait_for("the change", 30.0, || c.int("Pv") == Some(42)).await;
+    eventually("the change", 30.0, || c.int("Pv") == Some(42)).await;
     let took = mono() - t0;
     assert!(took < 20.0, "{took:.1} s: the 60 s scan rate is not what delivered it");
     c.worker.stop().await;
@@ -301,7 +294,7 @@ async fn several_changes_between_two_scans_are_all_seen_in_order() {
         json!({"publishing_interval_ms": 1000, "sampling_interval_ms": 0}),
     ));
     c.subscribed().await;
-    wait_for("the initial value", 20.0, || c.int("Pv") == Some(0)).await;
+    eventually("the initial value", 20.0, || c.int("Pv") == Some(0)).await;
     let mut rx = c.store.subscribe("test");
     let t0 = now_utc();
     let at = |i: i64| t0 + chrono::Duration::milliseconds(i);
@@ -311,7 +304,7 @@ async fn several_changes_between_two_scans_are_all_seen_in_order() {
         // an outcome)
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    wait_for("the last change", 20.0, || c.int("Pv") == Some(105)).await;
+    eventually("the last change", 20.0, || c.int("Pv") == Some(105)).await;
     let mut seen = Vec::new();
     changes_of(&mut rx, "Pv", &mut seen);
     let got: Vec<(Option<Value>, Option<DateTime<Utc>>)> =
@@ -335,7 +328,7 @@ async fn a_node_the_server_refuses_to_monitor_is_polled_and_reported() {
         json!({"publishing_interval_ms": 50, "sampling_interval_ms": 0}),
     ));
     c.subscribed().await;
-    wait_for("every tag that exists", 20.0, || (c.int("A"), c.int("B"), c.int("C")) == (Some(0), Some(1), Some(2)))
+    eventually("every tag that exists", 20.0, || (c.int("A"), c.int("B"), c.int("C")) == (Some(0), Some(1), Some(2)))
         .await;
     let push = c.push();
     assert_eq!(push.subscribed_tags, 2, "{push:?}");
@@ -346,7 +339,7 @@ async fn a_node_the_server_refuses_to_monitor_is_polled_and_reported() {
     assert!(capped.1.contains("BadTooManyMonitoredItems"), "{refused:?}");
     assert_eq!(c.worker.device_status(&c.dev.id).unwrap().scanned_tags, 4);
     // the node that does not exist is read like any polled one: bad_config, as in poll mode
-    wait_for("the missing node", 20.0, || c.get("Nope").quality == Quality::BadConfig).await;
+    eventually("the missing node", 20.0, || c.get("Nope").quality == Quality::BadConfig).await;
 
     // the refused tag still follows the server, by reads at the scan rate; a monitored one by notification
     let polled = capped.0;
@@ -354,8 +347,8 @@ async fn a_node_the_server_refuses_to_monitor_is_polled_and_reported() {
     let before = c.push().updates;
     s.set(polled, 70, now_utc());
     s.set(monitored, 80, now_utc());
-    wait_for("the polled tag", 20.0, || c.int(polled) == Some(70)).await;
-    wait_for("the monitored tag", 20.0, || c.int(monitored) == Some(80)).await;
+    eventually("the polled tag", 20.0, || c.int(polled) == Some(70)).await;
+    eventually("the monitored tag", 20.0, || c.int(monitored) == Some(80)).await;
     assert_eq!(c.push().updates - before, 1, "one value came by push, the other by a read");
     c.worker.stop().await;
     s.stop().await;
@@ -368,7 +361,7 @@ async fn a_server_that_caps_a_subscription_is_served_by_several_subscriptions() 
     let names = ["A", "B", "C", "D"];
     let one = Client::start(device(s.port, &names, 200, json!({"publishing_interval_ms": 50})));
     one.subscribed().await;
-    wait_for("every tag, polled", 20.0, || names.iter().all(|n| one.int(n).is_some())).await;
+    eventually("every tag, polled", 20.0, || names.iter().all(|n| one.int(n).is_some())).await;
     let push = one.push();
     assert_eq!((push.subscribed_tags, push.refused.len()), (0, 4), "{push:?}");
     assert!(push.refused["A"].contains("BadTooManyMonitoredItems"), "{push:?}");
@@ -382,11 +375,11 @@ async fn a_server_that_caps_a_subscription_is_served_by_several_subscriptions() 
         json!({"publishing_interval_ms": 50, "sampling_interval_ms": 0, "max_items_per_subscription": 2}),
     ));
     two.subscribed().await;
-    wait_for("every tag, pushed", 20.0, || names.iter().all(|n| two.int(n).is_some())).await;
+    eventually("every tag, pushed", 20.0, || names.iter().all(|n| two.int(n).is_some())).await;
     let push = two.push();
     assert_eq!((push.subscribed_tags, push.refused.len()), (4, 0), "{push:?}");
     s.set("D", 9, now_utc());
-    wait_for("a change on the second subscription", 20.0, || two.int("D") == Some(9)).await;
+    eventually("a change on the second subscription", 20.0, || two.int("D") == Some(9)).await;
     two.worker.stop().await;
     s.stop().await;
 }
@@ -397,24 +390,24 @@ async fn a_restarted_server_gets_its_subscriptions_again() {
     let port = s.port;
     let c = Client::start(device(port, &["Pv"], 200, json!({"publishing_interval_ms": 50, "sampling_interval_ms": 0})));
     c.subscribed().await;
-    wait_for("the initial value", 20.0, || c.int("Pv") == Some(0)).await;
+    eventually("the initial value", 20.0, || c.int("Pv") == Some(0)).await;
     s.set("Pv", 5, now_utc());
-    wait_for("a change", 20.0, || c.int("Pv") == Some(5)).await;
+    eventually("a change", 20.0, || c.int("Pv") == Some(5)).await;
 
     s.stop().await;
-    wait_for("bad_comm without a server", 20.0, || c.get("Pv").quality == Quality::BadComm).await;
+    eventually("bad_comm without a server", 20.0, || c.get("Pv").quality == Quality::BadComm).await;
     assert_eq!(c.get("Pv").value, Some(Value::Int(5)), "the last value is kept");
     assert!(!c.push().live);
 
     let s = serve_again(port, &["Pv"]).await;
     // nobody tells the worker: it connects again and subscribes again
-    wait_for("the new server's value", 30.0, || c.int("Pv") == Some(0)).await;
+    eventually("the new server's value", 30.0, || c.int("Pv") == Some(0)).await;
     c.subscribed().await;
     let before = c.push().updates;
     s.set("Pv", 6, now_utc());
-    wait_for("a change from the new subscription", 20.0, || c.int("Pv") == Some(6)).await;
+    eventually("a change from the new subscription", 20.0, || c.int("Pv") == Some(6)).await;
     assert!(c.push().updates > before, "it came by notification: the device has nothing to poll");
-    wait_for("state ok", 20.0, || c.worker.device_status(&c.dev.id).unwrap().state == State::Ok).await;
+    eventually("state ok", 20.0, || c.worker.device_status(&c.dev.id).unwrap().state == State::Ok).await;
     c.worker.stop().await;
     s.stop().await;
 }
@@ -428,7 +421,7 @@ async fn a_quiet_subscription_stays_good_by_its_keep_alives_and_stop_ends_the_se
     dev.timeout_ms = 1000;
     let c = Client::start(dev);
     c.subscribed().await;
-    wait_for("the initial value", 20.0, || c.int("Pv") == Some(0)).await;
+    eventually("the initial value", 20.0, || c.int("Pv") == Some(0)).await;
     let mut rx = c.store.subscribe("test");
     let mut seen = Vec::new();
     let until = mono() + 4.0; // the value does not change: only keep-alives arrive
@@ -446,7 +439,7 @@ async fn a_quiet_subscription_stays_good_by_its_keep_alives_and_stop_ends_the_se
 
     c.worker.stop().await;
     s.stop().await;
-    wait_for("the session's tasks to end", 20.0, || {
+    eventually("the session's tasks to end", 20.0, || {
         tokio::runtime::Handle::current().metrics().num_alive_tasks() <= baseline
     })
     .await;
@@ -461,7 +454,7 @@ async fn a_few_thousand_items_are_monitored_and_follow_their_changes() {
     let mut dev = device(s.port, &refs, 2000, json!({"publishing_interval_ms": 100, "max_items": 1000}));
     dev.timeout_ms = 10_000;
     let c = Client::start(dev);
-    wait_for("the subscription", 60.0, || c.push().live).await;
+    eventually("the subscription", 60.0, || c.push().live).await;
     let push = c.push();
     assert_eq!((push.subscribed_tags, push.refused.len()), (N as u64, 0));
     // (a wait that says how far it got)
@@ -517,7 +510,7 @@ async fn the_driver_names_its_keep_alive_delivers_initial_values_and_reports_a_l
     // publishing at the 1 s scan rate, a keep-alive after 5 of them: dead after two missed and the 3 s timeout
     assert_eq!(outcome.keepalive, Some(Duration::from_secs(13)));
     let mut got: BTreeMap<String, Option<Value>> = BTreeMap::new();
-    wait_for("both initial values", 20.0, || {
+    eventually("both initial values", 20.0, || {
         got.extend(queue.take().into_iter().map(|u| (u.tag, u.value.value)));
         got.len() == 2
     })
@@ -526,7 +519,7 @@ async fn the_driver_names_its_keep_alive_delivers_initial_values_and_reports_a_l
     assert_eq!(queue.lost(), None);
 
     s.stop().await;
-    wait_for("the lost session", 20.0, || queue.lost().is_some()).await;
+    eventually("the lost session", 20.0, || queue.lost().is_some()).await;
     assert!(queue.lost().unwrap().contains("the session ended"), "{:?}", queue.lost());
     assert!(!d.connected());
     d.close().await;
@@ -609,13 +602,13 @@ async fn a_disabled_group_is_not_subscribed_and_a_group_rate_reaches_the_plan() 
     assert_eq!(rates, [(30_000, 1), (60_000, 1)], "{j}");
     let c = Client::start(dev);
     c.subscribed().await;
-    wait_for("the initial values", 20.0, || c.int("Pv") == Some(0) && c.int("Slow.B") == Some(2)).await;
+    eventually("the initial values", 20.0, || c.int("Pv") == Some(0) && c.int("Slow.B") == Some(2)).await;
     assert_eq!(c.push().subscribed_tags, 2, "Pv and Slow.B; Off.A is not monitored");
     assert!(c.store.get(&c.dev.id, "Off.A").is_none(), "the store has no such tag");
     // a change of its node reaches nobody: the other two follow theirs
     s.set("A", 7, now_utc());
     s.set("Pv", 8, now_utc());
-    wait_for("the monitored change", 20.0, || c.int("Pv") == Some(8)).await;
+    eventually("the monitored change", 20.0, || c.int("Pv") == Some(8)).await;
     assert!(c.store.get(&c.dev.id, "Off.A").is_none());
     c.worker.stop().await;
     s.stop().await;

@@ -22,6 +22,7 @@ use opentag_dnp3::transport::{segment, Reassembler};
 use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
 use opentag_north::server::{Server, ServerReport};
 use opentag_north_dnp3::{Dnp3North, Dnp3Status};
+use opentag_testkit::wait::eventually;
 
 const OUTSTATION: u16 = 10;
 const MASTER: u16 = 1;
@@ -620,19 +621,10 @@ async fn an_idle_connection_is_closed_even_while_the_store_changes_and_a_stop_cl
 
 // ---- the status (`GET /api/v1/dnp3-server/status`, D-610)
 
-/// Wait until `f` holds: the server updates its status after it has answered, so a read right after a reply may be early.
-async fn until(what: &str, f: impl Fn() -> bool) {
-    let t0 = std::time::Instant::now();
-    while !f() {
-        assert!(t0.elapsed() < Duration::from_secs(5), "timed out waiting for {what}");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
-
 #[tokio::test]
 async fn the_status_says_it_listens_which_points_it_serves_and_which_it_could_not_resolve() {
     let r = rig(|_| {}).await;
-    until("the server to listen", || r.status.core().running()).await;
+    eventually("the server to listen", 5, || r.status.core().running()).await;
     let v = r.status.snapshot();
     assert_eq!((v["name"].clone(), v["running"].clone()), (serde_json::json!("dnp3"), serde_json::json!(true)));
     assert_eq!(v["listen"], format!("127.0.0.1:{}", r.port));
@@ -656,14 +648,14 @@ async fn a_master_is_listed_with_its_address_and_a_link_frame_and_a_read_are_ans
     let r = rig(|_| {}).await;
     let mut m = Master::connect(r.port).await;
     let core = r.status.core().clone();
-    until("the connection", || core.connections() == 1).await;
+    eventually("the connection", 5, || core.connections() == 1).await;
     // not heard from yet: the master's address is not known
     assert!(r.status.snapshot()["connections"]["listed"][0]["master"].is_null());
     // a link frame (request link status) and an integrity poll
     m.send_frame(0xC9, OUTSTATION, vec![]).await;
     assert_eq!(m.frame().await.unwrap().control, 0x0B);
     let _ = m.read(2, "3C 02 06 3C 03 06 3C 04 06 3C 01 06").await;
-    until("the poll to be counted", || core.answered() == 2).await;
+    eventually("the poll to be counted", 5, || core.answered() == 2).await;
     let v = r.status.snapshot();
     assert_eq!(v["requests"], serde_json::json!({"answered": 2, "refused": 0, "refused_commands": 0}));
     assert_eq!((v["link_replies"].clone(), v["reads"].clone()), (1.into(), 1.into()));
@@ -675,7 +667,7 @@ async fn a_master_is_listed_with_its_address_and_a_link_frame_and_a_read_are_ans
     assert_eq!(v["bytes"]["in"], conn["bytes_in"]);
     assert_eq!(v["connections"]["max"], 4, "the default limit of connections");
     drop(m);
-    until("the connection to leave", || core.connections() == 0).await;
+    eventually("the connection to leave", 5, || core.connections() == 0).await;
     let v = r.status.snapshot();
     assert_eq!((v["connections"]["total"].clone(), v["requests"]["answered"].clone()), (1.into(), 2.into()));
     r.stop().await;
@@ -708,7 +700,7 @@ async fn controls_writes_and_restarts_are_refused_and_counted_as_commands_other_
         m.send(&request_of(code)).await;
         let _ = m.app().await;
     }
-    until("nine requests", || core.answered() + core.refused() == 10).await;
+    eventually("nine requests", 5, || core.answered() + core.refused() == 10).await;
     let v = r.status.snapshot();
     assert_eq!(v["requests"], serde_json::json!({"answered": 1, "refused": 9, "refused_commands": 7}));
     let by_function = v["refused_by_function"].as_array().unwrap();
@@ -731,21 +723,21 @@ async fn events_are_counted_as_buffered_confirmed_and_overflowed_and_the_buffer_
     for n in 0..5 {
         r.set("Run", Value::Bool(n % 2 == 1));
     }
-    until("the events", || r.status.counters.events_buffered.load(Ordering::Relaxed) == 5).await;
+    eventually("the events", 5, || r.status.counters.events_buffered.load(Ordering::Relaxed) == 5).await;
     let v = r.status.snapshot();
     assert_eq!(v["events"], serde_json::json!({"buffered": 5, "confirmed": 0, "overflowed": 2, "buffer_size": 3}));
-    until("the depth", || r.status.snapshot()["connections"]["listed"][0]["event_buffer"] == 3).await;
+    eventually("the depth", 5, || r.status.snapshot()["connections"]["listed"][0]["event_buffer"] == 3).await;
     // the master takes the class 1 events and confirms them
     let resp = m.read(1, "3C 02 06").await;
     assert_eq!(resp.measurements.len(), 3);
     m.confirm(1).await;
-    until("the confirm", || r.status.counters.events_confirmed.load(Ordering::Relaxed) == 3).await;
+    eventually("the confirm", 5, || r.status.counters.events_confirmed.load(Ordering::Relaxed) == 3).await;
     let v = r.status.snapshot();
     assert_eq!(v["events"]["confirmed"], 3);
     assert_eq!(v["connections"]["listed"][0]["event_buffer"], 0);
     assert_eq!(v["confirms"], 1);
     drop(m);
-    until("the connection to leave", || core.connections() == 0).await;
+    eventually("the connection to leave", 5, || core.connections() == 0).await;
     r.stop().await;
 }
 

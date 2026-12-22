@@ -31,4 +31,5 @@ jaq-json = "2"
 workspace = true
 
 [dev-dependencies]
+opentag-testkit = { path = "../../crates/opentag-testkit" }
 tokio = { workspace = true, features = ["test-util"] }

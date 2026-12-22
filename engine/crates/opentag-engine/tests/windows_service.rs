@@ -16,7 +16,9 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use opentag_testkit::wait::until;
 
 const SERVICE: &str = "opentag-engine";
 
@@ -80,17 +82,6 @@ fn health(port: u16) -> Option<String> {
     s.read_to_string(&mut text).ok()?;
     let (head, body) = text.split_once("\r\n\r\n")?;
     head.starts_with("HTTP/1.0 200").then(|| body.to_string())
-}
-
-fn wait_for(what: &str, timeout: Duration, mut probe: impl FnMut() -> bool) {
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if probe() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(500));
-    }
-    panic!("timed out after {timeout:?} waiting for {what}");
 }
 
 fn write_config(dir: &Path, api_port: u16) {
@@ -183,13 +174,11 @@ fn windows_service_installs_runs_stops_cleanly_and_uninstalls() {
 
     run_ok(engine(), &["service", "start"]);
     assert_eq!(run(engine(), &["service", "status"]).1, 0, "status exits 0 while running");
-    wait_for("/health with the device ok", Duration::from_secs(90), || {
-        health(api_port).is_some_and(|h| h.contains("\"ok\":1"))
-    });
+    until("/health with the device ok", 90, || health(api_port).is_some_and(|h| h.contains("\"ok\":1")));
     assert_eq!(sc_state().0, "RUNNING");
 
     run_ok(engine(), &["service", "stop"]);
-    wait_for("STOPPED", Duration::from_secs(60), || sc_state().0 == "STOPPED");
+    until("STOPPED", 60, || sc_state().0 == "STOPPED");
     assert_eq!(run(engine(), &["service", "status"]).1, 3, "status exits 3 while stopped");
     let (state, exit_code) = sc_state();
     log(&format!("sc query: {state}, WIN32_EXIT_CODE {exit_code}"));

@@ -11,13 +11,28 @@
 //! job sets it) turns a missing broker into a failure, so CI cannot skip these silently.
 #![allow(dead_code)] // each test file uses part of it
 
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-pub fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+use super::{free_port, until};
+
+/// Values per life of the engine (the counter of the simulator starts again at 1 after a restart).
+pub fn runs(values: &[i64]) -> Vec<Vec<i64>> {
+    let mut runs: Vec<Vec<i64>> = vec![Vec::new()];
+    for v in values {
+        if runs.last().unwrap().last().is_some_and(|last| v <= last) {
+            runs.push(Vec::new());
+        }
+        runs.last_mut().unwrap().push(*v);
+    }
+    runs
+}
+
+/// A runtime for the client the test reads with.
+pub fn rt() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
 }
 
 /// A test that needs `what` and cannot have it: skip with the reason, or fail when the run requires brokers.
@@ -44,14 +59,6 @@ fn var(name: &str) -> Option<String> {
 
 fn on_path(program: &str) -> Option<PathBuf> {
     std::env::var_os("PATH")?.to_str()?.split(':').map(|d| Path::new(d).join(program)).find(|p| p.is_file())
-}
-
-fn until(what: &str, secs: u64, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(secs), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(200));
-    }
 }
 
 fn listening(port: u16) -> bool {

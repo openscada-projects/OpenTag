@@ -30,6 +30,7 @@ use opentag_core::value::{now_utc, Quality, TagValue, Value};
 use opentag_dnp3::link::Decoder;
 use opentag_dnp3::transport::Reassembler;
 use opentag_driver_dnp3::DnpDriver;
+use opentag_testkit::wait::eventually;
 
 const T0: i64 = 1_767_323_045_678;
 
@@ -240,16 +241,6 @@ fn tags(list: &[(&str, DType)]) -> Vec<(String, String, DType)> {
 
 async fn read(d: &mut DnpDriver, block: &BlockRef) -> HashMap<String, TagValue> {
     d.read(block.as_ref()).await.unwrap()
-}
-
-async fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while !done() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("{what}"));
 }
 
 fn read_only(peer: &mut Peer, wire: &Mutex<Wire>, unsolicited: bool) {
@@ -481,7 +472,7 @@ async fn opendnp3_multi_fragment_responses_overflow_and_link_keep_alive() {
     read(&mut d, &block).await;
     assert!(!d.station().lock().unwrap().need_integrity);
     // opendnp3 sends REQUEST_LINK_STATUS after two idle seconds and closes a link that does not answer
-    wait_for("a link status request", || wire.lock().unwrap().outstation_link.contains(&9)).await;
+    eventually("a link status request", 10, || wire.lock().unwrap().outstation_link.contains(&9)).await;
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert!(d.connected(), "the link was kept");
     read(&mut d, &block).await;
@@ -504,7 +495,7 @@ async fn opendnp3_unsolicited_reports_when_asked_for() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     let before = reports();
     peer.apply(&format!("bi 0 0 1 {}", T0 + 200_000));
-    wait_for("an unsolicited report", || reports() > before).await;
+    eventually("an unsolicited report", 10, || reports() > before).await;
     // read without the driver polling for it: the value was pushed
     let v = station.lock().unwrap().read(&opentag_driver_dnp3::parse_point("BI:0").unwrap(), DType::Bool);
     assert_eq!((v.value, v.source_ts), (Some(Value::Bool(false)), Some(t(T0 + 200_000))));

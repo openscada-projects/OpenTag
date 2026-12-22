@@ -17,22 +17,10 @@ use async_nats::jetstream::{self, stream};
 use serde_json::json;
 
 mod common;
-use common::brokers::Nats;
-use common::Node;
+use common::brokers::{rt, runs, Nats};
+use common::{until, Node};
 
 const STREAM: &str = "OPENTAG_E2E";
-
-fn rt() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
-}
-
-fn until(what: &str, secs: u64, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(secs), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(250));
-    }
-}
 
 /// What a JetStream stream holds: `(subject, Nats-Msg-Id, payload)` in stream order.
 fn stored(rt: &tokio::runtime::Runtime, url: &str, name: &str) -> Vec<(String, Option<String>, String)> {
@@ -73,18 +61,6 @@ fn create_stream(rt: &tokio::runtime::Runtime, url: &str, name: &str, subjects: 
     });
 }
 
-/// Values per life of the engine (the counter starts again at 1 after a restart).
-fn runs(values: &[i64]) -> Vec<Vec<i64>> {
-    let mut runs: Vec<Vec<i64>> = vec![Vec::new()];
-    for v in values {
-        if runs.last().unwrap().last().is_some_and(|last| v <= last) {
-            runs.push(Vec::new());
-        }
-        runs.last_mut().unwrap().push(*v);
-    }
-    runs
-}
-
 fn project(subject: &str) -> serde_json::Value {
     // the value 5 makes a message of 400 bytes, which the JetStream stream (max 300) refuses for good
     let pad = "x".repeat(400);
@@ -100,10 +76,7 @@ fn project(subject: &str) -> serde_json::Value {
 }
 
 fn with_connection(node: &Node, line: &str) {
-    let yaml = node.dir.join("cfg/node.yaml");
-    let mut text = std::fs::read_to_string(&yaml).unwrap();
-    text.push_str(&format!("connections:\n  bus: {line}\n"));
-    std::fs::write(&yaml, text).unwrap();
+    node.add_yaml(&format!("connections:\n  bus: {line}\n"));
 }
 
 #[test]
@@ -273,7 +246,8 @@ fn tls_with_the_tests_own_authority_and_a_token_from_the_environment_a_wrong_tok
     // the token is put right: the backlog of the first life is delivered first, in order, then the second life's own
     node.set_env("E2E_NATS_TOKEN", "right-token");
     node.start();
-    until("the messages", 60, || count(&rt).len() >= 10);
+    // the backlog of the first life can be any size: a number of messages does not say that the second has sent its own
+    until("messages of the second life", 60, || runs(&count(&rt)).len() == 2);
     node.stop();
     let values = count(&rt);
     let r = runs(&values);

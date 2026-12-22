@@ -7,12 +7,12 @@
 
 #![cfg(unix)]
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 
 mod common;
-use common::Node;
+use common::{until, Node};
 
 #[path = "../../../north/datalogger/tests/pg/mod.rs"]
 mod pg;
@@ -42,14 +42,6 @@ fn project() -> serde_json::Value {
     ]})
 }
 
-fn until(what: &str, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(60), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(250));
-    }
-}
-
 fn number(pg: &Pg, sql: &str) -> i64 {
     pg.query(sql)[0].parse().unwrap()
 }
@@ -73,16 +65,13 @@ fn no_row_is_lost_and_order_is_kept_across_a_database_outage_and_a_killed_engine
         None => "",
     };
     let mut node = Node::prepare("logger-pg", project(), false);
-    let yaml = node.dir.join("cfg/node.yaml");
-    let mut text = std::fs::read_to_string(&yaml).unwrap();
-    text.push_str(&format!(
+    node.add_yaml(&format!(
         "logger:\n  destinations:\n    plant: {{type: postgres, host: '{}', port: {}, database: '{}', user_env: E2E_PG_USER{password}, tls: false}}\n",
         server.host, server.port, server.database
     ));
-    std::fs::write(&yaml, text).unwrap();
     node.start();
 
-    until("rows in the database", || number(&server, &format!("SELECT count(*) FROM {COUNTS}")) >= 10);
+    until("rows in the database", 60, || number(&server, &format!("SELECT count(*) FROM {COUNTS}")) >= 10);
 
     // the database goes away; the engine goes on
     let before = number(&server, &format!("SELECT count(*) FROM {COUNTS}"));
@@ -97,7 +86,7 @@ fn no_row_is_lost_and_order_is_kept_across_a_database_outage_and_a_killed_engine
     let up = chrono::Utc::now();
     server.start();
 
-    until("the backlog to be written", || {
+    until("the backlog to be written", 60, || {
         number(&server, &format!("SELECT count(*) FROM {COUNTS} WHERE time > '{}'", up.to_rfc3339())) >= 5
     });
     node.stop();
@@ -172,18 +161,15 @@ fn connection_resets_server_crashes_and_engine_kills_lose_and_repeat_no_row() {
     p["log_groups"] = json!([{"id": "counts", "select": {"include": ["Sim/S1/N"]}, "trigger": {"kind": "on_change"},
         "destination": "plant", "table": table, "layout": "wide", "create_table": false}]);
     let mut node = Node::prepare("logger-pg-crash", p, false);
-    let yaml = node.dir.join("cfg/node.yaml");
-    let mut text = std::fs::read_to_string(&yaml).unwrap();
-    text.push_str(&format!(
+    node.add_yaml(&format!(
         "logger:\n  destinations:\n    plant: {{type: postgres, host: '{}', port: {}, database: '{}', user_env: E2E_PG_USER{password}, tls: false}}\n",
         server.host, server.port, server.database
     ));
-    std::fs::write(&yaml, text).unwrap();
 
     let mut lives = 0;
     node.start();
     lives += 1;
-    until("rows in the database", || number(&server, &format!("SELECT count(*) FROM {table}")) >= 5);
+    until("rows in the database", 60, || number(&server, &format!("SELECT count(*) FROM {table}")) >= 5);
     for cycle in 0..6u64 {
         std::thread::sleep(Duration::from_millis(700 + (cycle * 397) % 900));
         match cycle % 3 {
@@ -200,7 +186,7 @@ fn connection_resets_server_crashes_and_engine_kills_lose_and_repeat_no_row() {
             }
         }
         let n = number(&server, &format!("SELECT count(*) FROM {table}"));
-        until("the logger to write again", || number(&server, &format!("SELECT count(*) FROM {table}")) > n);
+        until("the logger to write again", 60, || number(&server, &format!("SELECT count(*) FROM {table}")) > n);
     }
     node.stop();
 

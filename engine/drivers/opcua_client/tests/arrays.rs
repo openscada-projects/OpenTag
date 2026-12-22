@@ -21,6 +21,7 @@ use opentag_core::value::{mono, now_utc, Quality, TagValue, Value};
 use opentag_driver_opcua_client::OpcUaClientDriver;
 use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
 use opentag_north_opcua::OpcUaNorth;
+use opentag_testkit::wait::eventually;
 
 fn scratch(tag: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!(
@@ -30,14 +31,6 @@ fn scratch(tag: &str) -> std::path::PathBuf {
     ));
     std::fs::create_dir_all(&d).unwrap();
     d
-}
-
-async fn wait_for(what: &str, timeout_s: f64, mut pred: impl FnMut() -> bool) {
-    let deadline = mono() + timeout_s;
-    while !pred() {
-        assert!(mono() < deadline, "timed out after {timeout_s}s waiting for {what}");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
 }
 
 fn shaped(name: &str, address: &str, dtype: DType, dims: &[u32]) -> Tag {
@@ -198,7 +191,7 @@ async fn a_monitored_item_delivers_an_array_or_a_date_exactly_as_a_read_does() {
     let outcome = subscribed.subscribe(&request, queue.open()).await.unwrap();
     assert!(outcome.refused.is_empty(), "{outcome:?}");
     let mut pushed: BTreeMap<String, TagValue> = BTreeMap::new();
-    wait_for("the first value of every tag", 20.0, || {
+    eventually("the first value of every tag", 20.0, || {
         pushed.extend(queue.take().into_iter().map(|u| (u.tag, u.value)));
         pushed.len() == sub_dev.tags.len()
     })
@@ -214,7 +207,7 @@ async fn a_monitored_item_delivers_an_array_or_a_date_exactly_as_a_read_does() {
     s.set("Grid", Value::List(vec![floats(&[0.5, 0.25, 0.125]), floats(&[9.0, 8.0, 7.0])]), t1);
     s.set("Stamp", Value::Str(later.into()), t1);
     s.set("Stamps", texts(&[later, later]), t1);
-    wait_for("the changed values", 20.0, || {
+    eventually("the changed values", 20.0, || {
         pushed.extend(queue.take().into_iter().map(|u| (u.tag, u.value)));
         pushed["Levels"].value == Some(ints(&[1, 2, 3]))
             && pushed["LevelsWide"].value == Some(floats(&[1.0, 2.0, 3.0]))

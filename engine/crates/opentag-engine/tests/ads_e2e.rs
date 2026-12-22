@@ -9,24 +9,9 @@ use opentag_testkit::{AdsOptions, AdsSim, SimField, SimSymbol, SimType};
 use serde_json::{json, Value};
 
 mod common;
-use common::Node;
+use common::{until, Node};
 
 const DEV: &str = "PLC/T1";
-
-/// The node with these channels as its project (and the harness's `node.yaml` without its `writes:` section).
-fn project_node(name: &str, devices: Value) -> Node {
-    let node = Node::prepare(name, json!({"version": 2, "revision": 1, "name": "x", "channels": []}), false);
-    let cfg = node.dir.join("cfg");
-    let yaml = std::fs::read_to_string(cfg.join("node.yaml")).unwrap();
-    let yaml: String = yaml.lines().take_while(|l| !l.starts_with("writes:")).map(|l| format!("{l}\n")).collect();
-    std::fs::write(cfg.join("node.yaml"), yaml).unwrap();
-    std::fs::write(
-        cfg.join("project.json"),
-        json!({"version": 2, "revision": 1, "name": "x", "channels": devices}).to_string(),
-    )
-    .unwrap();
-    node
-}
 
 fn device(id: &str, host: &str, port: u16, tags: Value) -> Value {
     let (channel, name) = id.split_once('/').unwrap();
@@ -37,26 +22,6 @@ fn device(id: &str, host: &str, port: u16, tags: Value) -> Value {
 
 fn tag(name: &str, address: &str, dtype: &str) -> Value {
     json!({"name": name, "address": address, "dtype": dtype})
-}
-
-fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
-    let t0 = Instant::now();
-    while !ok() {
-        assert!(t0.elapsed() < Duration::from_secs(30), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
-
-fn run(node: &Node, args: &[&str]) -> (bool, String) {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_opentag-engine"))
-        .args(args)
-        .arg("--config")
-        .arg(node.dir.join("cfg"))
-        .current_dir(&node.dir)
-        .output()
-        .unwrap();
-    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    (out.status.success(), text)
 }
 
 async fn plc() -> AdsSim {
@@ -91,9 +56,12 @@ fn check_plans_an_ads_device_without_a_socket() {
         tag("W2", "%MW12", "uint16"),
         tag("Bad", "write:MAIN.nCounter", "uint32"),
     ]);
-    let node = project_node("ads-check", json!([{"name": "PLC", "devices": [device(DEV, "192.0.2.77", 48898, tags)]}]));
+    let node = Node::prepare_channels(
+        "ads-check",
+        json!([{"name": "PLC", "devices": [device(DEV, "192.0.2.77", 48898, tags)]}]),
+    );
     let started = Instant::now();
-    let (_, text) = run(&node, &["check", "--verbose"]);
+    let (_, text) = node.cli(&["check", "--verbose"]);
     assert!(started.elapsed() < Duration::from_secs(10), "{text}");
     assert!(text.contains("Read symbols MAIN.nCounter .. MAIN.stPump.rSpeed (2 symbols)"), "{text}");
     assert!(text.contains("Read 0x4020:10..14 (4 bytes)"), "{text}");
@@ -108,10 +76,12 @@ async fn the_engine_reads_and_browses_a_twincat_device_and_only_reads() {
         tag("Speed", "MAIN.stPump.rSpeed", "float32"),
         tag("Word", "0x4020:10", "uint16"),
     ]);
-    let mut node =
-        project_node("ads-e2e", json!([{"name": "PLC", "devices": [device(DEV, "127.0.0.1", sim.port(), tags)]}]));
+    let mut node = Node::prepare_channels(
+        "ads-e2e",
+        json!([{"name": "PLC", "devices": [device(DEV, "127.0.0.1", sim.port(), tags)]}]),
+    );
     node.start();
-    wait_for("the first read", || {
+    until("the first read", 30, || {
         node.value(DEV, "Counter") == json!(777)
             && node.value(DEV, "Speed") == json!(1450.0)
             && node.value(DEV, "Word") == json!(0x1234)
@@ -119,7 +89,7 @@ async fn the_engine_reads_and_browses_a_twincat_device_and_only_reads() {
 
     // a change in the PLC shows at the next scan
     sim.set_u32(GROUP_DATA, 0, 900);
-    wait_for("the change", || node.value(DEV, "Counter") == json!(900));
+    until("the change", 30, || node.value(DEV, "Counter") == json!(900));
 
     // browse: the programs, then everything with its type and comment
     let (st, root) = node.http("GET", &format!("/api/v1/devices/{DEV}/browse"), "ada", None);
@@ -149,19 +119,11 @@ async fn the_engine_reads_and_browses_a_twincat_device_and_only_reads() {
     let path = format!("/api/v1/devices/{DEV}/tags:generate");
     let (st, dry) = node.http("POST", &path, "ada", Some(&json!({"tags": generated, "on_duplicate": "skip"})));
     assert_eq!((st, &dry["summary"]["invalid"]), (200, &json!(0)), "{dry}");
-    let rev = format!("\"{}\"", dry["revision"].as_str().unwrap());
-    let (st, done) = node
-        .try_http(
-            "POST",
-            &path,
-            Some("ada"),
-            &[("If-Match", rev)],
-            Some(&json!({"tags": generated, "on_duplicate": "skip", "dry_run": false})),
-        )
-        .unwrap();
+    let body = json!({"tags": generated, "on_duplicate": "skip", "dry_run": false});
+    let (st, done) = node.change_from(dry["revision"].as_str().unwrap(), "POST", &path, Some(&body));
     assert_eq!(st, 200, "{done}");
     assert_eq!(node.http("POST", "/api/v1/reload", "ada", None).0, 200);
-    wait_for("the generated tags", || {
+    until("the generated tags", 30, || {
         let name =
             generated.iter().find(|t| t["address"] == "GVL.sName").unwrap()["name"].as_str().unwrap().to_string();
         node.value(DEV, &name) == json!("Line 1")
@@ -173,10 +135,10 @@ async fn the_engine_reads_and_browses_a_twincat_device_and_only_reads() {
     assert!(project.contains("127.0.0.1.1.1"), "{project}");
 
     // the command line
-    let (ok, read) = run(&node, &["read", DEV]);
-    assert!(ok && read.contains("900"), "{read}");
-    let (ok, identity) = run(&node, &["identity", DEV]);
-    assert!(ok && identity.contains("Beckhoff") && identity.contains("Plc30 App"), "{identity}");
+    let (code, read) = node.cli(&["read", DEV]);
+    assert!(code == 0 && read.contains("900"), "{read}");
+    let (code, identity) = node.cli(&["identity", DEV]);
+    assert!(code == 0 && identity.contains("Beckhoff") && identity.contains("Plc30 App"), "{identity}");
 
     let c = sim.counters();
     assert_eq!(c.not_reads(), 0, "only reads reach the PLC: {c:?}");

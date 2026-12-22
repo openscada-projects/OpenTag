@@ -9,12 +9,12 @@
 
 #![cfg(unix)]
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 
 mod common;
-use common::{stream_tables, Node};
+use common::{stream_tables, until, Node};
 
 #[path = "../../../north/datalogger/tests/pg/mod.rs"]
 mod pg;
@@ -24,14 +24,6 @@ const TABLE: &str = "streams_e2e_counts";
 
 /// The first test stops the server that both may share: one at a time.
 static SERVER: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-fn until(what: &str, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(90), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(250));
-    }
-}
 
 fn number(pg: &Pg, sql: &str) -> i64 {
     pg.query(sql)[0].parse().unwrap()
@@ -61,13 +53,10 @@ fn node_for(server: &Pg, name: &str, project: serde_json::Value) -> Node {
         None => "",
     };
     let node = Node::prepare(name, project, false);
-    let yaml = node.dir.join("cfg/node.yaml");
-    let mut text = std::fs::read_to_string(&yaml).unwrap();
-    text.push_str(&format!(
+    node.add_yaml(&format!(
         "connections:\n  hist: {{type: postgres, host: '{}', port: {}, database: '{}', user_env: E2E_PG_USER{password}, tls: false}}\n",
         server.host, server.port, server.database
     ));
-    std::fs::write(&yaml, text).unwrap();
     node
 }
 
@@ -84,7 +73,7 @@ fn a_stream_writes_every_message_once_through_outages_crashes_and_a_refused_row(
     let mut node = node_for(&server, "streams-pg", project());
     node.start();
 
-    until("rows in the database", || number(&server, &format!("SELECT count(*) FROM {TABLE}")) >= 10);
+    until("rows in the database", 90, || number(&server, &format!("SELECT count(*) FROM {TABLE}")) >= 10);
     let status = node.http("GET", "/api/v1/north/streams-hist/outbox", "vera", None).1;
     assert_eq!(status["kind"], "streams", "{status}");
 
@@ -96,13 +85,13 @@ fn a_stream_writes_every_message_once_through_outages_crashes_and_a_refused_row(
     std::thread::sleep(Duration::from_secs(3));
     // the server dies without a clean shutdown, and comes back
     server.start();
-    until("the backlog to be written", || {
+    until("the backlog to be written", 90, || {
         number(&server, &format!("SELECT count(*) FROM {TABLE} WHERE value > 12")) >= 5
     });
     server.crash();
     std::thread::sleep(Duration::from_secs(2));
     server.start();
-    until("rows after the crash", || {
+    until("rows after the crash", 90, || {
         let n = number(&server, &format!("SELECT max(seq) FROM {TABLE}"));
         std::thread::sleep(Duration::from_millis(1500));
         number(&server, &format!("SELECT max(seq) FROM {TABLE}")) > n
@@ -154,7 +143,7 @@ fn a_named_table_gets_typed_rows_once_each() {
     let mut node = node_for(&server, "streams-pg-tables", project.clone());
     node.start();
     let rows = || number(&server, &format!("SELECT count(*) FROM e2e_plant.{READINGS}"));
-    until("rows in both tables", || {
+    until("rows in both tables", 90, || {
         rows() >= 5 && number(&server, &format!("SELECT count(*) FROM e2e_plant.{SNAPSHOT} WHERE n > 1")) >= 2
     });
 
@@ -187,7 +176,7 @@ fn a_named_table_gets_typed_rows_once_each() {
     delete_outboxes(&node);
     let before = rows();
     node.start();
-    until("rows of the new outbox", || rows() >= before + 5);
+    until("rows of the new outbox", 90, || rows() >= before + 5);
     node.stop();
     assert_eq!(
         number(&server, &format!("SELECT count(*) FROM e2e_plant.{READINGS} WHERE n = 3 AND seq > {before}")),

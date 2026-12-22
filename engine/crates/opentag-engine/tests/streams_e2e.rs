@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 mod common;
 use common::minibroker::MiniBroker;
-use common::Node;
+use common::{until, Node};
 
 fn project() -> Value {
     json!({"version": 2, "revision": 1, "name": "streams-e2e", "title": "", "channels": [{"name": "Plant", "devices": [{
@@ -27,6 +27,11 @@ fn project() -> Value {
     ]})
 }
 
+/// The connection `hist` to a broker of the test on this port.
+fn hist(n: &Node, port: u16) {
+    n.add_yaml(&format!("connections:\n  hist: {{type: mqtt, host: 127.0.0.1, port: {port}}}\n"));
+}
+
 fn status(n: &Node, token: &str) -> Value {
     n.http("GET", "/api/v1/streams/_status", token, None).1
 }
@@ -35,24 +40,14 @@ fn stream(st: &Value, id: &str) -> Value {
     st["streams"].as_array().unwrap().iter().find(|s| s["id"] == id).cloned().unwrap_or(Value::Null)
 }
 
-fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
-    let t0 = std::time::Instant::now();
-    while !ok() {
-        assert!(t0.elapsed() < std::time::Duration::from_secs(30), "timed out waiting for {what}");
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-}
-
 #[test]
 fn streams_run_report_their_numbers_and_follow_a_reload() {
     let mut n = Node::prepare("streams", project(), false);
-    let node = n.dir.join("cfg/node.yaml");
-    let text = std::fs::read_to_string(&node).unwrap();
-    std::fs::write(&node, format!("{text}connections:\n  hist: {{type: mqtt, host: 192.0.2.30}}\n")).unwrap();
+    n.add_yaml("connections:\n  hist: {type: mqtt, host: 192.0.2.30}\n");
     n.start();
 
     // the streams that can run do, the one that cannot says why, the disabled one is listed as such
-    wait_for("the first messages", || {
+    until("the first messages", 30, || {
         stream(&status(&n, "vera"), "every-second")["messages"].as_u64().unwrap_or(0) >= 2
     });
     let st = status(&n, "vera");
@@ -69,37 +64,27 @@ fn streams_run_report_their_numbers_and_follow_a_reload() {
     assert_eq!(st["builtin"][0]["preset"], json!("subdevice_json"), "{st}");
     // it keeps counting
     let first = s["messages"].as_u64().unwrap();
-    wait_for("more messages", || stream(&status(&n, "vera"), "every-second")["messages"].as_u64().unwrap() > first);
+    until("more messages", 30, || stream(&status(&n, "vera"), "every-second")["messages"].as_u64().unwrap() > first);
 
     // disable it through the API and reload: it stops, and the other streams are as they were
-    let rev = n.http("GET", "/api/v1/project/status", "ada", None).1["revision"].as_str().unwrap().to_string();
     let mut body = project()["streams"][0].clone();
     body["enabled"] = json!(false);
     let pending = || n.http("GET", "/api/v1/project/pending", "ada", None).1["pending_reload"].clone();
     assert_eq!(pending(), json!(false));
-    let put = n
-        .try_http(
-            "PUT",
-            "/api/v1/streams/every-second",
-            Some("ada"),
-            &[("If-Match", format!("\"{rev}\""))],
-            Some(&body),
-        )
-        .unwrap();
+    let put = n.change("PUT", "/api/v1/streams/every-second", Some(&body));
     assert_eq!(put.0, 200, "{}", put.1);
     // a saved stream alone is a change the node has not applied (D-685)
     assert_eq!(pending(), json!(true));
     assert_eq!(n.http("POST", "/api/v1/reload", "ada", None).0, 200);
     assert_eq!(pending(), json!(false));
-    wait_for("the stream to stop", || stream(&status(&n, "vera"), "every-second")["state"] == json!("disabled"));
+    until("the stream to stop", 30, || stream(&status(&n, "vera"), "every-second")["state"] == json!("disabled"));
     let st = status(&n, "vera");
     assert_eq!(st["running"], json!(true), "the script stream is still enabled: {st}");
 
     // the node's switch turns every stream off
-    let text = std::fs::read_to_string(&node).unwrap();
-    std::fs::write(&node, format!("{text}streams:\n  enabled: false\n")).unwrap();
+    n.add_yaml("streams:\n  enabled: false\n");
     assert_eq!(n.http("POST", "/api/v1/reload", "ada", None).0, 200);
-    wait_for("the switch", || status(&n, "vera")["running"] == json!(false));
+    until("the switch", 30, || status(&n, "vera")["running"] == json!(false));
     assert!(status(&n, "vera")["reason"].as_str().unwrap().contains("streams.enabled"));
 }
 
@@ -116,14 +101,11 @@ fn a_message_waits_in_the_outbox_until_the_broker_is_there() {
         "sink": {"type": "mqtt", "connection": "hist", "topic": "plant/{{device.name | slug}}/level", "qos": 1, "retain": true},
         "delivery": {"retry": {"initial_ms": 100, "max_ms": 500}}}]);
     let mut n = Node::prepare("streams-outbox", p, false);
-    let node = n.dir.join("cfg/node.yaml");
-    let text = std::fs::read_to_string(&node).unwrap();
-    std::fs::write(&node, format!("{text}connections:\n  hist: {{type: mqtt, host: 127.0.0.1, port: {port}}}\n"))
-        .unwrap();
+    hist(&n, port);
     n.start();
 
     // no broker: the messages are queued, and the connection says it is not connected
-    wait_for("queued messages", || stream(&status(&n, "vera"), "to-hist")["queued"].as_u64().unwrap_or(0) >= 3);
+    until("queued messages", 30, || stream(&status(&n, "vera"), "to-hist")["queued"].as_u64().unwrap_or(0) >= 3);
     let st = status(&n, "vera");
     assert_eq!(st["connections"][0]["agent"], json!("streams-hist"), "{st}");
     assert_eq!(st["connections"][0]["connected"], json!(false));
@@ -133,14 +115,14 @@ fn a_message_waits_in_the_outbox_until_the_broker_is_there() {
 
     // the broker comes up: everything queued arrives, in order, with the stream's topic, QoS and retain flag
     let broker = MiniBroker::start(port);
-    wait_for("delivery", || broker.published().len() >= 3);
+    until("delivery", 30, || broker.published().len() >= 3);
     let got = broker.published();
     assert!(got.iter().all(|m| m.topic == "plant/pump1/level" && m.qos == 1 && m.retain), "{got:?}");
     assert!(got.iter().all(|m| m.client_id.ends_with("-hist")), "{:?}", got[0]);
     assert!(got.iter().all(|m| serde_json::from_slice::<Value>(&m.payload).unwrap()["v"].is_number()));
     // and not the node's own status: this broker is somebody else's
     assert!(got.iter().all(|m| !m.topic.contains("status")), "{got:?}");
-    wait_for("the outbox to drain", || {
+    until("the outbox to drain", 30, || {
         n.http("GET", "/api/v1/north/streams-hist/outbox", "vera", None).1["messages"].as_u64() == Some(0)
     });
     assert_eq!(status(&n, "vera")["connections"][0]["connected"], json!(true));
@@ -149,12 +131,12 @@ fn a_message_waits_in_the_outbox_until_the_broker_is_there() {
     assert_eq!(n.http("POST", "/api/v1/north/streams-hist/outbox/pause", "ada", None).0, 200);
     std::thread::sleep(std::time::Duration::from_millis(600));
     let sent = broker.published().len();
-    wait_for("messages to wait", || {
+    until("messages to wait", 30, || {
         n.http("GET", "/api/v1/north/streams-hist/outbox", "vera", None).1["messages"].as_u64().unwrap_or(0) >= 2
     });
     assert_eq!(broker.published().len(), sent, "a paused outbox sends nothing");
     assert_eq!(n.http("POST", "/api/v1/north/streams-hist/outbox/resume", "ada", None).0, 200);
-    wait_for("the backlog to go out", || broker.published().len() >= sent + 2);
+    until("the backlog to go out", 30, || broker.published().len() >= sent + 2);
 }
 
 /// Test-publish sends one message of the saved stream through its own connection; pause stops a stream (a reload
@@ -168,15 +150,9 @@ fn test_publish_and_pause_act_on_a_running_stream() {
         "shape": {"kind": "template", "content_type": "json", "template": "{\"v\":{{value | json}}}"},
         "sink": {"type": "mqtt", "connection": "hist", "topic": "plant/{{device.name | slug}}/level", "qos": 1}}]);
     let mut n = Node::prepare("streams-ctl", p, false);
-    let node = n.dir.join("cfg/node.yaml");
-    let text = std::fs::read_to_string(&node).unwrap();
-    std::fs::write(
-        &node,
-        format!("{text}connections:\n  hist: {{type: mqtt, host: 127.0.0.1, port: {}}}\n", broker.port),
-    )
-    .unwrap();
+    hist(&n, broker.port);
     n.start();
-    wait_for("delivery", || broker.published().len() >= 2);
+    until("delivery", 30, || broker.published().len() >= 2);
 
     // a test message: the stream's topic, one more message at the broker; an operator may not
     let url = "/api/v1/streams/to-hist/test-publish";
@@ -190,34 +166,24 @@ fn test_publish_and_pause_act_on_a_running_stream() {
     // pause: nothing more reaches the broker, the stream says so, and a reload keeps it paused
     assert_eq!(n.http("POST", "/api/v1/streams/to-hist/pause", "olga", None).0, 403);
     assert_eq!(n.http("POST", "/api/v1/streams/to-hist/pause", "ada", None).0, 200);
-    wait_for("paused", || stream(&status(&n, "vera"), "to-hist")["state"] == json!("paused"));
+    until("paused", 30, || stream(&status(&n, "vera"), "to-hist")["state"] == json!("paused"));
     std::thread::sleep(std::time::Duration::from_millis(500));
     let sent = broker.published().len();
     std::thread::sleep(std::time::Duration::from_millis(700));
     assert_eq!(broker.published().len(), sent, "a paused stream sends nothing");
     assert!(stream(&status(&n, "vera"), "to-hist")["paused_dropped"].as_u64().unwrap() > 0);
     assert_eq!(n.http("POST", "/api/v1/reload", "ada", None).0, 200);
-    wait_for("the reload", || status(&n, "vera")["streams"][0]["frames"].as_u64().is_some());
+    until("the reload", 30, || status(&n, "vera")["streams"][0]["frames"].as_u64().is_some());
     assert_eq!(stream(&status(&n, "vera"), "to-hist")["state"], json!("paused"), "a reload keeps the pause");
 
     // resume
     assert_eq!(n.http("POST", "/api/v1/streams/to-hist/resume", "ada", None).0, 200);
-    wait_for("messages again", || broker.published().len() > sent + 1);
+    until("messages again", 30, || broker.published().len() > sent + 1);
     let actions: Vec<String> = n.audit_lines().iter().filter_map(|l| l["action"].as_str().map(String::from)).collect();
     for a in ["stream.pause", "stream.resume", "stream.test_publish"] {
         assert!(actions.iter().any(|x| x == a), "{a} is audited: {actions:?}");
     }
     assert!(n.audit_verify());
-}
-
-fn raw_get(n: &Node, path: &str) -> String {
-    use std::io::{Read, Write};
-    let mut s = std::net::TcpStream::connect(("127.0.0.1", n.port)).unwrap();
-    s.set_read_timeout(Some(std::time::Duration::from_secs(10))).unwrap();
-    write!(s, "GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: Bearer t-vera\r\n\r\n").unwrap();
-    let mut raw = String::new();
-    s.read_to_string(&mut raw).unwrap();
-    raw
 }
 
 /// A stream's numbers are system tags (`_System._Streams.<id>.*`, RFC 0006 §11.1) and `stream_*` series of
@@ -232,10 +198,7 @@ fn a_streams_numbers_are_system_tags_and_prometheus_series() {
         "sink": {"type": "mqtt", "connection": "hist", "topic": "plant/data", "qos": 1},
         "delivery": {"retry": {"initial_ms": 100, "max_ms": 500}}}]);
     let mut n = Node::prepare("streams-systags", p, false);
-    let node = n.dir.join("cfg/node.yaml");
-    let text = std::fs::read_to_string(&node).unwrap();
-    std::fs::write(&node, format!("{text}connections:\n  hist: {{type: mqtt, host: 127.0.0.1, port: {port}}}\n"))
-        .unwrap();
+    hist(&n, port);
     n.start();
 
     let tag = |name: &str| -> Option<Value> {
@@ -247,9 +210,9 @@ fn a_streams_numbers_are_system_tags_and_prometheus_series() {
             .find(|i| i["name"] == want || i["path"] == want || i.to_string().contains(&want))
             .cloned()
     };
-    wait_for("the stream folder", || tag("_State").is_some());
-    wait_for("queued messages", || stream(&status(&n, "vera"), "to-hist")["queued"].as_u64().unwrap_or(0) >= 3);
-    wait_for("connecting", || {
+    until("the stream folder", 30, || tag("_State").is_some());
+    until("queued messages", 30, || stream(&status(&n, "vera"), "to-hist")["queued"].as_u64().unwrap_or(0) >= 3);
+    until("connecting", 30, || {
         tag("_State").is_some_and(|t| t.to_string().contains("connecting") || t.to_string().contains("backlog"))
     });
     for name in [
@@ -272,7 +235,7 @@ fn a_streams_numbers_are_system_tags_and_prometheus_series() {
     ] {
         assert!(tag(name).is_some(), "{name} is a system tag");
     }
-    let metrics = raw_get(&n, "/metrics");
+    let metrics = n.metrics();
     for series in [
         "stream_published{stream=\"to-hist\"}",
         "stream_dropped{stream=\"to-hist\"}",
@@ -287,8 +250,8 @@ fn a_streams_numbers_are_system_tags_and_prometheus_series() {
 
     // the broker comes up and the backlog drains: the state is ok
     let broker = MiniBroker::start(port);
-    wait_for("delivery", || broker.published().len() >= 3);
-    wait_for("ok", || tag("_State").is_some_and(|t| t.to_string().contains("\"ok\"")));
+    until("delivery", 30, || broker.published().len() >= 3);
+    until("ok", 30, || tag("_State").is_some_and(|t| t.to_string().contains("\"ok\"")));
 }
 
 fn stream_of(n: &Node, id: &str) -> Value {
@@ -307,25 +270,17 @@ fn a_non_durable_stream_waits_in_memory_not_in_the_outbox() {
         "sink": {"type": "mqtt", "connection": "hist", "topic": "plant/volatile", "qos": 0},
         "delivery": {"durable": false, "max_bytes": 1048576, "retry": {"initial_ms": 100, "max_ms": 500}}}]);
     let mut n = Node::prepare("streams-volatile", p, false);
-    let node = n.dir.join("cfg/node.yaml");
-    let text = std::fs::read_to_string(&node).unwrap();
-    std::fs::write(&node, format!("{text}connections:\n  hist: {{type: mqtt, host: 127.0.0.1, port: {port}}}\n"))
-        .unwrap();
+    hist(&n, port);
     n.start();
 
-    wait_for("queued messages", || stream_of(&n, "volatile")["queued"].as_u64().unwrap_or(0) >= 3);
+    until("queued messages", 30, || stream_of(&n, "volatile")["queued"].as_u64().unwrap_or(0) >= 3);
     let ob = n.http("GET", "/api/v1/north/streams-hist/outbox", "vera", None).1;
     assert_eq!(ob["messages"], json!(0), "a non-durable stream does not use the outbox: {ob}");
 
     let broker = MiniBroker::start(port);
-    wait_for("delivery", || broker.published().len() >= 3);
+    until("delivery", 30, || broker.published().len() >= 3);
     assert!(broker.published().iter().all(|m| m.topic == "plant/volatile" && m.qos == 0));
     assert_eq!(n.http("GET", "/api/v1/north/streams-hist/outbox", "vera", None).1["messages"], json!(0));
-}
-
-fn events(n: &Node) -> Vec<Value> {
-    let (_, body) = n.http("GET", "/api/v1/events?limit=500", "vera", None);
-    body["items"].as_array().or(body.as_array()).cloned().unwrap_or_default()
 }
 
 /// The routes of one stream: PATCH is a merge patch with the rules of a replacement, `/metrics`, `/outbox` and
@@ -341,12 +296,9 @@ fn a_stream_has_a_patch_metrics_outbox_dead_letters_and_events() {
         "sink": {"type": "mqtt", "connection": "hist", "topic": "plant/data", "qos": 1},
         "delivery": {"retry": {"initial_ms": 100, "max_ms": 500}}}]);
     let mut n = Node::prepare("streams-routes", p, false);
-    let node = n.dir.join("cfg/node.yaml");
-    let text = std::fs::read_to_string(&node).unwrap();
-    std::fs::write(&node, format!("{text}connections:\n  hist: {{type: mqtt, host: 127.0.0.1, port: {port}}}\n"))
-        .unwrap();
+    hist(&n, port);
     n.start();
-    wait_for("queued", || stream_of(&n, "to-hist")["queued"].as_u64().unwrap_or(0) >= 2);
+    until("queued", 30, || stream_of(&n, "to-hist")["queued"].as_u64().unwrap_or(0) >= 2);
 
     // metrics, outbox and dead letters (none)
     assert_eq!(n.http("GET", "/api/v1/streams/nope/metrics", "vera", None).0, 404);
@@ -368,8 +320,7 @@ fn a_stream_has_a_patch_metrics_outbox_dead_letters_and_events() {
     assert!(n.audit_lines().iter().any(|l| l["action"] == "stream.clear_dead" && l["target"] == "to-hist"));
 
     // PATCH: a merge patch of the stored stream, validated like a replacement
-    let rev = n.http("GET", "/api/v1/project/status", "ada", None).1["revision"].as_str().unwrap().to_string();
-    let im = [("If-Match", format!("\"{rev}\""))];
+    let im = [("If-Match", format!("\"{}\"", n.revision()))];
     let patch = |body: Value, headers: &[(&str, String)]| {
         n.try_http("PATCH", "/api/v1/streams/to-hist", Some("ada"), headers, Some(&body)).unwrap()
     };
@@ -394,10 +345,10 @@ fn a_stream_has_a_patch_metrics_outbox_dead_letters_and_events() {
     assert!(n.audit_lines().iter().any(|l| l["action"] == "stream.update" && l["target"] == "to-hist"));
 
     // events: faulted while the broker is away, recovered once it is there and the outbox is drained
-    wait_for("the faulted event", || events(&n).iter().any(|e| e["event"] == "stream.faulted"));
+    until("the faulted event", 30, || n.events().iter().any(|e| e["event"] == "stream.faulted"));
     let broker = MiniBroker::start(port);
-    wait_for("delivery", || broker.published().len() >= 2);
-    wait_for("the recovered event", || events(&n).iter().any(|e| e["event"] == "stream.recovered"));
+    until("delivery", 30, || broker.published().len() >= 2);
+    until("the recovered event", 30, || n.events().iter().any(|e| e["event"] == "stream.recovered"));
 }
 
 /// A web server of the test: answers each request with the next status of `statuses` (the last one repeats) and keeps
@@ -482,20 +433,14 @@ fn http_and_file_streams_deliver_through_their_connections() {
     ]);
     let mut n = Node::prepare("streams-web", p, false);
     let exports = n.dir.join("exports");
-    let node = n.dir.join("cfg/node.yaml");
-    let text = std::fs::read_to_string(&node).unwrap();
-    std::fs::write(
-        &node,
-        format!(
-            "{text}connections:\n  erp: {{type: http, base_url: \"http://127.0.0.1:{}/api/\", timeout_ms: 2000}}\n  exports: {{type: file, directory: '{}'}}\n",
-            web.port,
+    n.add_yaml(&format!(
+        "connections:\n  erp: {{type: http, base_url: \"http://127.0.0.1:{}/api/\", timeout_ms: 2000}}\n  exports: {{type: file, directory: '{}'}}\n",
+        web.port,
             exports.display()
-        ),
-    )
-    .unwrap();
+    ));
     n.start();
 
-    wait_for("web requests", || web.seen().len() >= 4);
+    until("web requests", 30, || web.seen().len() >= 4);
     let seen = web.seen();
     let (req, head, body) = &seen[0];
     assert_eq!(req, "PUT /api/v1/pump1/level?src=opentag", "{seen:?}");
@@ -508,14 +453,14 @@ fn http_and_file_streams_deliver_through_their_connections() {
     assert_ne!(key(&seen[2].1), key(&seen[3].1), "the next message has its own key");
 
     // a stream shaped by a jq program sends what the program made
-    wait_for("the jq stream's request", || web.seen().iter().any(|(r, _, _)| r == "POST /api/jq/in"));
+    until("the jq stream's request", 30, || web.seen().iter().any(|(r, _, _)| r == "POST /api/jq/in"));
     let jq = web.seen().into_iter().find(|(r, _, _)| r == "POST /api/jq/in").unwrap();
     assert_eq!(serde_json::from_str::<Value>(&jq.2).unwrap()["tag"], json!("Level"), "{jq:?}");
     assert!(jq.1.contains("content-type: application/json"), "{}", jq.1);
 
     // the file stream wrote its header once and a line per message
     let csv = exports.join("pump1/level.csv");
-    wait_for("the csv file", || std::fs::read_to_string(&csv).is_ok_and(|t| t.lines().count() >= 3));
+    until("the csv file", 30, || std::fs::read_to_string(&csv).is_ok_and(|t| t.lines().count() >= 3));
     let text = std::fs::read_to_string(&csv).unwrap();
     let mut lines = text.lines();
     assert_eq!(lines.next(), Some("ts,value"));
@@ -523,7 +468,7 @@ fn http_and_file_streams_deliver_through_their_connections() {
     assert!(lines.all(|l| l.split(',').count() == 2 && l.contains('T')), "{text}");
 
     // the connections are listed with their types, and the numbers are the streams'
-    wait_for("both connections", || {
+    until("both connections", 30, || {
         let st = status(&n, "vera");
         st["connections"].as_array().is_some_and(|c| c.len() == 2 && c.iter().all(|c| c["connected"] == json!(true)))
     });
@@ -538,14 +483,14 @@ fn http_and_file_streams_deliver_through_their_connections() {
         types.contains(&("erp".into(), "http".into())) && types.contains(&("exports".into(), "file".into())),
         "{types:?}"
     );
-    wait_for("three queued messages", || stream(&status(&n, "vera"), "to-erp")["queued"].as_u64().unwrap_or(0) >= 3);
+    until("three queued messages", 30, || stream(&status(&n, "vera"), "to-erp")["queued"].as_u64().unwrap_or(0) >= 3);
     assert_eq!(stream(&st, "to-csv")["state"], json!("running"));
 
     // a test message goes through the stream's own sink (here: one more request with the stream's header)
     let before = web.seen().len();
     let (code, out) = n.http("POST", "/api/v1/streams/to-erp/test-publish", "ada", Some(&json!({"frame": null})));
     assert_eq!(code, 200, "{out}");
-    wait_for("the test request", || web.seen().len() > before);
+    until("the test request", 30, || web.seen().len() > before);
     // each connection has its outbox, like an MQTT one
     let ob = n.http("GET", "/api/v1/north/streams-erp/outbox", "vera", None).1;
     assert_eq!(ob["kind"], json!("streams"), "{ob}");
@@ -553,19 +498,7 @@ fn http_and_file_streams_deliver_through_their_connections() {
 
 // ------------------------------------------------------------------------- script state and script files (D-700..)
 
-/// SIGTERM, as a service manager stops the engine, and wait for it to be gone.
 #[cfg(unix)]
-fn terminate(n: &mut Node) {
-    let mut child = n.child.take().expect("running");
-    let status = std::process::Command::new("kill").args(["-TERM", &child.id().to_string()]).status().unwrap();
-    assert!(status.success());
-    let t = std::time::Instant::now();
-    while child.try_wait().unwrap().is_none() {
-        assert!(t.elapsed() < std::time::Duration::from_secs(30), "the engine did not stop on SIGTERM");
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-}
-
 fn counts(broker: &MiniBroker) -> Vec<(i64, i64)> {
     broker
         .published()
@@ -592,39 +525,33 @@ fn a_persisted_script_counter_survives_a_restart_a_reload_and_a_changed_file() {
     };
     std::fs::create_dir_all(n.dir.join("cfg/scripts")).unwrap();
     std::fs::write(n.dir.join("cfg/scripts/count.js"), script(1)).unwrap();
-    let node = n.dir.join("cfg/node.yaml");
-    let text = std::fs::read_to_string(&node).unwrap();
     // an hour between writes: the clean stop is what writes the state
-    std::fs::write(
-        &node,
-        format!("{text}derived:\n  persist_interval_s: 3600\nconnections:\n  hist: {{type: mqtt, host: 127.0.0.1, port: {}}}\n", broker.port),
-    )
-    .unwrap();
+    n.add_yaml("derived:\n  persist_interval_s: 3600\n");
+    hist(&n, broker.port);
     let state_file = n.dir.join("data/outbox/script-state/counter.json");
     n.start();
-    wait_for("the first messages", || counts(&broker).len() >= 3);
+    until("the first messages", 30, || counts(&broker).len() >= 3);
     assert_eq!(counts(&broker)[0], (1, 1), "{:?}", counts(&broker));
     assert!(!state_file.exists(), "nothing is written before the interval or a stop");
 
     // a clean stop writes the state; the start after it goes on from there
-    terminate(&mut n);
+    n.terminate();
     let saved: Value =
         serde_json::from_slice(&std::fs::read(&state_file).expect("a clean stop writes the state")).unwrap();
     let last = saved["state"]["n"].as_i64().unwrap();
     assert!(last >= 3 && saved["stream"] == json!("counter") && saved["format"] == json!(1), "{saved}");
     let seen = counts(&broker).len();
     n.start();
-    wait_for("messages after the restart", || counts(&broker).len() >= seen + 2);
+    until("messages after the restart", 30, || counts(&broker).len() >= seen + 2);
     let after = counts(&broker)[seen].0;
     assert!(after > last && after <= last + 3, "the counter goes on: saved {last}, first after the restart {after}");
 
     // the script file changes: it is a pending change of the project, and a reload runs the new text with the old state
-    let rev = n.http("GET", "/api/v1/project/status", "ada", None).1["revision"].as_str().unwrap().to_string();
+    let before = n.revision();
     std::fs::write(n.dir.join("cfg/scripts/count.js"), script(2)).unwrap();
-    let st = n.http("GET", "/api/v1/project/status", "ada", None).1;
-    assert_ne!(st["revision"].as_str().unwrap(), rev, "a script file is part of the revision: {st}");
+    assert_ne!(n.revision(), before, "a script file is part of the revision");
     assert_eq!(n.http("POST", "/api/v1/reload", "ada", None).0, 200);
-    wait_for("the new script", || counts(&broker).iter().any(|(_, v)| *v == 2));
+    until("the new script", 30, || counts(&broker).iter().any(|(_, v)| *v == 2));
     let all = counts(&broker);
     let before_change = all.iter().rev().find(|(_, v)| *v == 1).unwrap().0;
     let first_new = all.iter().find(|(_, v)| *v == 2).unwrap().0;
@@ -644,24 +571,14 @@ fn a_missing_script_file_is_a_check_error_and_a_stream_in_error() {
         "shape": {"kind": "script", "file": "scripts/lost.js"},
         "sink": {"type": "mqtt", "connection": "hist", "topic": "plant/lost"}}]);
     let mut n = Node::prepare("streams-script-missing", p, false);
-    let node = n.dir.join("cfg/node.yaml");
-    let text = std::fs::read_to_string(&node).unwrap();
-    std::fs::write(&node, format!("{text}connections:\n  hist: {{type: mqtt, host: 192.0.2.30}}\n")).unwrap();
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_opentag-engine"))
-        .args(["check", "--config"])
-        .arg(n.dir.join("cfg"))
-        .output()
-        .unwrap();
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        !out.status.success() && err.contains("script error: stream lost") && err.contains("scripts/lost.js"),
-        "{err}"
-    );
+    n.add_yaml("connections:\n  hist: {type: mqtt, host: 192.0.2.30}\n");
+    let (code, err) = n.cli(&["check"]);
+    assert!(code != 0 && err.contains("script error: stream lost") && err.contains("scripts/lost.js"), "{err}");
     n.start();
     let v = n.http("GET", "/api/v1/project/validate", "ada", None).1;
     assert_eq!(v["ok"], json!(false), "{v}");
     assert!(v["errors"][0].as_str().unwrap().contains("scripts/lost.js"), "{v}");
-    wait_for("the stream to report", || stream(&status(&n, "vera"), "lost")["state"] == json!("error"));
+    until("the stream to report", 30, || stream(&status(&n, "vera"), "lost")["state"] == json!("error"));
     let s = stream(&status(&n, "vera"), "lost");
     assert!(s["reason"].as_str().unwrap().contains("does not exist"), "{s}");
 }

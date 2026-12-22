@@ -38,6 +38,7 @@ tokio-postgres = { version = "0.7", default-features = false, features = ["runti
 tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["ring"] }
 
 [dev-dependencies]
+opentag-testkit = { path = "../../crates/opentag-testkit" }
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

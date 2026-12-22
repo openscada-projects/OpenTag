@@ -19,6 +19,7 @@ use opentag_core::value::{now_utc, Quality, TagValue, Value};
 use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
 use opentag_north::server::{Server, ServerReport};
 use opentag_north_modbus::{ModbusNorth, ModbusStatus};
+use opentag_testkit::wait::eventually;
 
 struct Rig {
     port: u16,
@@ -272,21 +273,12 @@ async fn an_idle_connection_is_closed_and_a_stop_closes_the_rest() {
 
 // ---- the status (`GET /api/v1/modbus-server/status`, D-610)
 
-/// Wait until `f` holds (the server updates its status after it has answered, so a read right after a reply may be early).
-async fn until(what: &str, f: impl Fn() -> bool) {
-    let t0 = std::time::Instant::now();
-    while !f() {
-        assert!(t0.elapsed() < Duration::from_secs(5), "timed out waiting for {what}");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
-
 #[tokio::test]
 async fn the_status_says_it_listens_which_points_it_serves_and_which_it_could_not_resolve() {
     let r = rig(|_| {}).await;
     let v = r.status.snapshot();
     assert_eq!((v["name"].clone(), v["enabled"].clone()), (serde_json::json!("modbus"), serde_json::json!(true)));
-    until("the server to listen", || r.status.core().running()).await;
+    eventually("the server to listen", 5, || r.status.core().running()).await;
     let v = r.status.snapshot();
     assert_eq!(v["running"], true);
     assert_eq!(v["listen"], format!("127.0.0.1:{}", r.port), "the address the socket is bound to");
@@ -316,7 +308,7 @@ async fn connections_requests_exceptions_and_refused_commands_are_counted() {
     assert_eq!(c.write_single_register(0, 99).await.unwrap().unwrap_err(), ExceptionCode::IllegalFunction);
     assert_eq!(c.write_multiple_coils(7, &[false]).await.unwrap().unwrap_err(), ExceptionCode::IllegalFunction);
     let core = r.status.core().clone();
-    until("five requests", || core.answered() + core.refused() == 5).await;
+    eventually("five requests", 5, || core.answered() + core.refused() == 5).await;
     let v = r.status.snapshot();
     assert_eq!(v["connections"]["current"], 1);
     assert_eq!(v["connections"]["total"], 1);
@@ -339,7 +331,7 @@ async fn connections_requests_exceptions_and_refused_commands_are_counted() {
     assert_eq!((conn["bytes_in"].clone(), conn["bytes_out"].clone()), (62.into(), 50.into()));
     assert_eq!(v["bytes"]["in"], conn["bytes_in"]);
     drop(c);
-    until("the connection to leave the list", || core.connections() == 0).await;
+    eventually("the connection to leave the list", 5, || core.connections() == 0).await;
     let v = r.status.snapshot();
     assert_eq!(v["connections"]["listed"].as_array().unwrap().len(), 0);
     assert_eq!(v["connections"]["total"], 1);
@@ -356,7 +348,7 @@ async fn a_unit_the_server_does_not_serve_and_a_frame_that_is_not_modbus_are_cou
     s.write_all(&[0, 1, 0, 1, 0, 6, 1, 3, 0, 0, 0, 1]).await.unwrap();
     assert!(closed(&mut s).await);
     let core = r.status.core().clone();
-    until("the bad frame to be recorded", || core.last_error().is_some()).await;
+    eventually("the bad frame to be recorded", 5, || core.last_error().is_some()).await;
     let v = r.status.snapshot();
     assert_eq!(
         v["exceptions"]["by_code"],

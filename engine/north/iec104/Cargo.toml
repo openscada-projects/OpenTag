@@ -26,6 +26,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 opentag-driver-iec104 = { path = "../../drivers/iec104" }
+opentag-testkit = { path = "../../crates/opentag-testkit" }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "io-util"] }
 
 [lints]

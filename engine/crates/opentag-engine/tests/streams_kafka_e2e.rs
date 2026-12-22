@@ -18,20 +18,8 @@ use rskafka::client::ClientBuilder;
 use serde_json::json;
 
 mod common;
-use common::brokers::Kafka;
-use common::Node;
-
-fn rt() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
-}
-
-fn until(what: &str, secs: u64, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(secs), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(250));
-    }
-}
+use common::brokers::{rt, runs, Kafka};
+use common::{until, Node};
 
 /// One record of a topic, as the test reads it back.
 #[derive(Debug, Clone, PartialEq)]
@@ -98,18 +86,6 @@ fn create_topic(rt: &tokio::runtime::Runtime, broker: &str, topic: &str, partiti
     });
 }
 
-/// Values per life of the engine (the counter starts again after a restart).
-fn runs(values: &[i64]) -> Vec<Vec<i64>> {
-    let mut runs: Vec<Vec<i64>> = vec![Vec::new()];
-    for v in values {
-        if runs.last().unwrap().last().is_some_and(|last| v <= last) {
-            runs.push(Vec::new());
-        }
-        runs.last_mut().unwrap().push(*v);
-    }
-    runs
-}
-
 fn project(topic: &str, extra_sink: serde_json::Value) -> serde_json::Value {
     // the value 5 makes a record of 1.5 MB, which the broker (message.max.bytes is 1 MiB by default) refuses for good
     let mut sink = json!({"type": "kafka", "connection": "bus", "topic": topic});
@@ -127,13 +103,10 @@ fn project(topic: &str, extra_sink: serde_json::Value) -> serde_json::Value {
 }
 
 fn with_connection(node: &Node, line: &str) {
-    let yaml = node.dir.join("cfg/node.yaml");
-    let mut text = std::fs::read_to_string(&yaml).unwrap();
     // the 1.5 MB message of the value 5 is more than the default limit of what one frame may make
-    text.push_str(&format!(
+    node.add_yaml(&format!(
         "streams:\n  script: {{output_max_bytes: 4194304, wall_ms: 1000}}\nconnections:\n  bus: {line}\n"
     ));
-    std::fs::write(&yaml, text).unwrap();
 }
 
 #[test]
@@ -370,10 +343,15 @@ fn sasl_over_tls_logs_in_from_the_environment_and_a_wrong_password_waits() {
         // the password is put right: the first life's messages come first, in order, then the second life's own
         node.set_env("E2E_KAFKA_PASSWORD", "alice-secret");
         node.start();
-        until("the messages", 90, || records(&rt, &kafka.broker, &topic).iter().filter_map(Rec::n).count() >= 10);
+        let values = || {
+            let mut values: Vec<i64> = records(&rt, &kafka.broker, &topic).iter().filter_map(Rec::n).collect();
+            values.dedup();
+            values
+        };
+        // the backlog of the first life can be any size: a number of messages does not say that the second has sent its own
+        until("messages of the second life", 90, || runs(&values()).len() == 2);
         node.stop();
-        let mut values: Vec<i64> = records(&rt, &kafka.broker, &topic).iter().filter_map(Rec::n).collect();
-        values.dedup();
+        let values = values();
         let r = runs(&values);
         assert_eq!(r.len(), 2, "{mechanism}: the first life's messages came first, nothing lost: {values:?}");
         assert!(r[0].len() >= 2, "{mechanism}: the first life made messages while the login was refused: {values:?}");

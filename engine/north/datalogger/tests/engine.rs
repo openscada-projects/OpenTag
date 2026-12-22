@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 
@@ -13,6 +13,7 @@ use opentag_core::store::{DeviceWriter, TagStore};
 use opentag_core::value::{now_utc, TagValue, Value};
 use opentag_datalogger::{Backoff, LoggerPlugin, LoggerStatus};
 use opentag_north::plugin::{self, DeviceStatusReader, NorthContext, NorthHandle};
+use opentag_testkit::wait::eventually;
 
 fn device() -> Device {
     let tags = vec![Tag::new("N", "a", DType::Int32), Tag::new("LEVEL", "b", DType::Float64)];
@@ -70,14 +71,6 @@ impl Rig {
     }
 }
 
-async fn until(what: &str, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(20), "timed out waiting for {what}");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-}
-
 fn column(db: &Path, sql: &str) -> Vec<i64> {
     let Ok(c) = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) else {
         return Vec::new();
@@ -97,7 +90,7 @@ async fn count(rig: &Rig, status: &LoggerStatus, values: std::ops::RangeInclusiv
     for i in values {
         let before = status.groups()[0]["firings"].as_u64().unwrap();
         rig.set("N", Value::Int(i));
-        until("the firing", || status.groups()[0]["firings"].as_u64().unwrap() > before).await;
+        eventually("the firing", 20, || status.groups()[0]["firings"].as_u64().unwrap() > before).await;
     }
 }
 
@@ -109,7 +102,7 @@ async fn nothing_is_lost_while_the_destination_is_unusable_or_the_logger_stopped
     let (task, status) = rig.start();
     count(&rig, &status, 1..=150).await;
     let db = status.destination("db").unwrap().clone();
-    until("the outage to be seen", || db.connected() == Some(false)).await;
+    eventually("the outage to be seen", 20, || db.connected() == Some(false)).await;
     assert_eq!(db.queued(), 150, "every firing waits");
     // the logger stops during the outage (a reload or a restart) and starts again
     task.stop(Duration::from_secs(5)).await;
@@ -118,10 +111,10 @@ async fn nothing_is_lost_while_the_destination_is_unusable_or_the_logger_stopped
     let db = status.destination("db").unwrap().clone();
     assert!(db.queued() >= 150, "the outbox carried over");
     // the new logger logs the current value once more as its first row
-    until("the first value again", || db.queued() == 151).await;
+    eventually("the first value again", 20, || db.queued() == 151).await;
     count(&rig, &status, 151..=160).await;
     std::fs::remove_file(rig.dir.join("out")).unwrap();
-    until("the backlog to drain", || db.queued() == 0).await;
+    eventually("the backlog to drain", 20, || db.queued() == 0).await;
     assert_eq!(db.connected(), Some(true));
     let mut want: Vec<i64> = (1..=150).collect();
     want.push(150);
@@ -151,12 +144,15 @@ async fn an_interval_group_logs_rows_and_a_refused_row_is_put_aside() {
     rig.set("N", Value::Int(7));
     rig.set("LEVEL", Value::Float(1.5));
     let db = status.destination("db").unwrap().clone();
-    until("two firings in the table", || column(&rig.database(), "SELECT COUNT(*) FROM rows")[0] >= 4).await;
+    eventually("two firings in the table", 20, || column(&rig.database(), "SELECT COUNT(*) FROM rows")[0] >= 4).await;
     rig.set("LEVEL", Value::Float(500.0));
-    until("a refused firing", || db.rejected_total() >= 1).await;
+    eventually("a refused firing", 20, || db.rejected_total() >= 1).await;
     rig.set("LEVEL", Value::Float(2.5));
     let good = column(&rig.database(), "SELECT COUNT(*) FROM rows")[0];
-    until("rows again after the refused ones", || column(&rig.database(), "SELECT COUNT(*) FROM rows")[0] > good).await;
+    eventually("rows again after the refused ones", 20, || {
+        column(&rig.database(), "SELECT COUNT(*) FROM rows")[0] > good
+    })
+    .await;
     let rejected = std::fs::read_to_string(rig.dir.join("outbox/db.rejected.jsonl")).unwrap();
     assert!(rejected.contains("500") && rejected.contains("CHECK"), "{rejected}");
     task.stop(Duration::from_secs(5)).await;
@@ -217,7 +213,7 @@ async fn condition_triggers_and_a_run_window_log_when_their_conditions_say_so() 
 
     // a row on each rising edge, none while it stays true or when it falls
     rig.set("N", Value::Int(10));
-    until("the first edge", || firings(&status, "edge") == 1).await;
+    eventually("the first edge", 20, || firings(&status, "edge") == 1).await;
     assert_eq!(group_status(&status, "edge")["condition"], true);
     rig.set("N", Value::Int(11));
     tokio::time::sleep(Duration::from_millis(150)).await;
@@ -225,27 +221,27 @@ async fn condition_triggers_and_a_run_window_log_when_their_conditions_say_so() 
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert_eq!(firings(&status, "edge"), 1);
     rig.set("N", Value::Int(12));
-    until("the second edge", || firings(&status, "edge") == 2).await;
+    eventually("the second edge", 20, || firings(&status, "edge") == 2).await;
     // the logger reads the store when it is told of a change: a step is awaited before the next one, as a poll is
     rig.set("N", Value::Int(0));
-    until("the condition to fall", || group_status(&status, "edge")["condition"] == false).await;
+    eventually("the condition to fall", 20, || group_status(&status, "edge")["condition"] == false).await;
 
     // a window: nothing while it is closed, a row a period while it is open, nothing again once it closes
     assert_eq!(firings(&status, "gated"), 0);
     rig.set("N", Value::Int(200));
-    until("the window to open", || group_status(&status, "gated")["active"] == true).await;
-    until("rows while it is open", || firings(&status, "gated") >= 3).await;
+    eventually("the window to open", 20, || group_status(&status, "gated")["active"] == true).await;
+    eventually("rows while it is open", 20, || firings(&status, "gated") >= 3).await;
     rig.set("N", Value::Int(0));
-    until("the window to close", || group_status(&status, "gated")["active"] == false).await;
-    until("the edge condition to fall", || group_status(&status, "edge")["condition"] == false).await;
+    eventually("the window to close", 20, || group_status(&status, "gated")["active"] == false).await;
+    eventually("the edge condition to fall", 20, || group_status(&status, "edge")["condition"] == false).await;
     let stopped = firings(&status, "gated");
     tokio::time::sleep(Duration::from_millis(350)).await;
     assert_eq!(firings(&status, "gated"), stopped, "a closed window logs nothing");
 
     // while_true: one row at once, then one a period, until the condition falls
     rig.set("N", Value::Int(55));
-    until("the row at the edge", || firings(&status, "during") >= 1).await;
-    until("rows each period", || firings(&status, "during") >= 3).await;
+    eventually("the row at the edge", 20, || firings(&status, "during") >= 1).await;
+    eventually("rows each period", 20, || firings(&status, "during") >= 3).await;
     rig.set("N", Value::Int(0));
     tokio::time::sleep(Duration::from_millis(50)).await;
     let stopped = firings(&status, "during");
@@ -253,7 +249,7 @@ async fn condition_triggers_and_a_run_window_log_when_their_conditions_say_so() 
     assert_eq!(firings(&status, "during"), stopped);
 
     let db = status.destination("db").unwrap().clone();
-    until("the backlog to drain", || db.queued() == 0).await;
+    eventually("the backlog to drain", 20, || db.queued() == 0).await;
     // 2 edges (10 and 12), then 200 and 55 each rose from 0 as well
     assert_eq!(column(&rig.database(), "SELECT COUNT(*) FROM edge")[0], 4);
     assert_eq!(firings(&status, "edge"), 4);

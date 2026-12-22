@@ -5,13 +5,14 @@ mod common;
 
 use common::*;
 use opentag_north_sparkplug::topic::MessageType;
+use opentag_testkit::wait::eventually;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn births_come_before_the_history_and_seq_runs_without_a_gap() {
     let mut rig = Rig::new("baseline-order").await;
     rig.prefill(0, 50);
     rig.start();
-    until("the history", 20, || rig.wire().iter().filter(|m| m.historical()).count() == 50).await;
+    eventually("the history", 20, || rig.wire().iter().filter(|m| m.historical()).count() == 50).await;
     let wire = rig.wire();
     assert_eq!(wire[0].kind, MessageType::NBirth);
     assert_eq!(wire[0].seq, Some(0));
@@ -22,7 +23,7 @@ async fn births_come_before_the_history_and_seq_runs_without_a_gap() {
     // seq: 0 (NBIRTH), 1 (DBIRTH), 2 ... in wire order
     let seqs: Vec<u64> = wire.iter().filter_map(|m| m.seq).collect();
     assert_eq!(seqs, (0..seqs.len() as u64).collect::<Vec<_>>());
-    until("the outbox to be empty", 10, || rig.outbox_count() == 0).await;
+    eventually("the outbox to be empty", 10, || rig.outbox_count() == 0).await;
     rig.stop().await;
 }
 
@@ -30,9 +31,10 @@ async fn births_come_before_the_history_and_seq_runs_without_a_gap() {
 async fn a_stop_says_ndeath_and_a_lost_connection_is_born_again_with_the_next_bdseq() {
     let mut rig = Rig::new("baseline-ndeath").await;
     rig.start();
-    until("the births", 10, || rig.wire().len() >= 2).await;
+    eventually("the births", 10, || rig.wire().len() >= 2).await;
     rig.broker.cut();
-    until("the second NBIRTH", 10, || rig.wire().iter().filter(|m| m.kind == MessageType::NBirth).count() == 2).await;
+    eventually("the second NBIRTH", 10, || rig.wire().iter().filter(|m| m.kind == MessageType::NBirth).count() == 2)
+        .await;
     rig.stop().await;
     assert!(rig.wire().iter().any(|m| m.kind == MessageType::NDeath));
     let bd = |m: &Msg| {

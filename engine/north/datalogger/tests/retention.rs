@@ -21,6 +21,7 @@ use opentag_datalogger::sink::sqlite::SqliteSink;
 use opentag_datalogger::sink::{Entry, PruneGuard, Retention, Sink, Verdict};
 use opentag_datalogger::{Backoff, Cell, ColType, Column, LoggerPlugin, Record};
 use opentag_north::plugin::{self, DeviceStatusReader, NorthContext};
+use opentag_testkit::wait::eventually;
 
 mod clock;
 use clock::{control, t0, ManualClock, HOUR};
@@ -384,21 +385,14 @@ async fn the_running_logger_prunes_and_shows_a_refused_pass_in_its_status() {
     let task = plugin::spawn(Box::new(plugin), ctx);
 
     let retention = || status.destinations()[0]["retention"].clone();
-    let until = |what: &'static str, ok: &dyn Fn() -> bool| {
-        let t = std::time::Instant::now();
-        while !ok() {
-            assert!(t.elapsed() < Duration::from_secs(20), "timed out waiting for {what}");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    };
-    until("the first pass", &|| retention()["passes"] == 1 && tags(&db, "n") == ["young"]);
+    eventually("the first pass", 20, || retention()["passes"] == 1 && tags(&db, "n") == ["young"]).await;
     assert_eq!(retention()["rules"], 1);
     assert_eq!(retention()["skipped"], 0);
 
     // a month ahead in a moment: refused, shown, and the young row stays
     clock.step_wall(chrono::Duration::days(30));
     clock.pass(HOUR);
-    until("the refused pass", &|| retention()["skipped"] == 1);
+    eventually("the refused pass", 20, || retention()["skipped"] == 1).await;
     assert_eq!(tags(&db, "n"), ["young"]);
     assert_eq!(retention()["holding"], true);
     assert_eq!(retention()["last_skip"]["drift_s"], 30.0 * 86400.0);

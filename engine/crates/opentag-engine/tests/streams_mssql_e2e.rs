@@ -11,7 +11,7 @@
 #![cfg(unix)]
 
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 use tiberius::{AuthMethod, Client, Config, EncryptionLevel};
@@ -19,7 +19,7 @@ use tokio::net::TcpStream;
 use tokio_util::compat::TokioAsyncWriteCompatExt;
 
 mod common;
-use common::{stream_tables, Node};
+use common::{stream_tables, until, Node};
 
 const TABLE: &str = "streams_e2e_counts";
 
@@ -83,14 +83,6 @@ fn number(sql: &str) -> i64 {
     query(sql)[0].parse().unwrap()
 }
 
-fn until(what: &str, secs: u64, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(secs), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(250));
-    }
-}
-
 /// The database is open (a server that is restarting answers on master before the database has recovered).
 fn answers() -> bool {
     query_in(&var("DB"), "SELECT 1").is_ok()
@@ -121,15 +113,12 @@ fn a_stream_writes_every_message_once_through_an_outage_a_kill_and_a_refused_row
     std::env::set_var("E2E_MS_USER", var("USER"));
     std::env::set_var("E2E_MS_PASSWORD", var("PASSWORD"));
     let mut node = Node::prepare("streams-mssql", project(), false);
-    let yaml = node.dir.join("cfg/node.yaml");
-    let mut text = std::fs::read_to_string(&yaml).unwrap();
-    text.push_str(&format!(
+    node.add_yaml(&format!(
         "connections:\n  hist: {{type: sqlserver, host: '{}', port: {}, database: '{}', user_env: E2E_MS_USER, password_env: E2E_MS_PASSWORD, tls: false}}\n",
         var("HOST"),
         var("PORT"),
         var("DB")
     ));
-    std::fs::write(&yaml, text).unwrap();
     node.start();
 
     until("rows in the database", 60, || number(&format!("SELECT count(*) FROM {TABLE}")) >= 10);
@@ -203,15 +192,12 @@ fn a_named_table_gets_typed_rows_once_each() {
     std::env::set_var("E2E_MS_PASSWORD", var("PASSWORD"));
     let project = stream_tables::project("dbo.");
     let mut node = Node::prepare("streams-mssql-tables", project.clone(), false);
-    let yaml = node.dir.join("cfg/node.yaml");
-    let mut text = std::fs::read_to_string(&yaml).unwrap();
-    text.push_str(&format!(
+    node.add_yaml(&format!(
         "connections:\n  hist: {{type: sqlserver, host: '{}', port: {}, database: '{}', user_env: E2E_MS_USER, password_env: E2E_MS_PASSWORD, tls: false}}\n",
         var("HOST"),
         var("PORT"),
         var("DB")
     ));
-    std::fs::write(&yaml, text).unwrap();
     node.start();
     let rows = || number(&format!("SELECT count(*) FROM dbo.{READINGS}"));
     until("rows in both tables", 90, || {
@@ -273,18 +259,13 @@ fn the_encrypted_connection_needs_a_certificate_it_can_verify_or_the_operators_w
     std::env::set_var("E2E_MS_USER", var("USER"));
     std::env::set_var("E2E_MS_PASSWORD", var("PASSWORD"));
     let mut node = Node::prepare("streams-mssql-tls", project(), false);
-    let yaml = node.dir.join("cfg/node.yaml");
-    let text = std::fs::read_to_string(&yaml).unwrap();
-    let conn = |extra: &str| {
-        format!(
-            "{text}connections:\n  hist: {{type: sqlserver, host: '{}', port: {}, database: '{}', user_env: E2E_MS_USER, password_env: E2E_MS_PASSWORD, tls: true{extra}}}\n",
-            var("HOST"),
-            var("PORT"),
-            var("DB")
-        )
-    };
     // verified, and the certificate is self-signed: refused, and the stream says why
-    std::fs::write(&yaml, conn("")).unwrap();
+    node.add_yaml(&format!(
+        "connections:\n  hist: {{type: sqlserver, host: '{}', port: {}, database: '{}', user_env: E2E_MS_USER, password_env: E2E_MS_PASSWORD, tls: true}}\n",
+        var("HOST"),
+        var("PORT"),
+        var("DB")
+    ));
     node.start();
     until("the refusal to show", 60, || {
         let o = node.http("GET", "/api/v1/north/streams-hist/outbox", "vera", None).1;
@@ -300,7 +281,7 @@ fn the_encrypted_connection_needs_a_certificate_it_can_verify_or_the_operators_w
     assert!(st.contains("sqlserver"), "the connection's last error names SQL Server: {st}");
     node.stop();
     // trusted by the operator: encrypted, and the backlog is written
-    std::fs::write(&yaml, conn(", trust_server_certificate: true")).unwrap();
+    node.change_yaml("tls: true}", "tls: true, trust_server_certificate: true}");
     node.start();
     until("rows over the encrypted connection", 60, || number(&format!("SELECT count(*) FROM {TABLE}")) >= 5);
     node.stop();

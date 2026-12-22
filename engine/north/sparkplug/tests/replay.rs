@@ -11,6 +11,7 @@ use opentag_north_sparkplug::message::encode_payload;
 use opentag_north_sparkplug::proto::payload::metric::Value as MV;
 use opentag_north_sparkplug::topic::{MessageType, Topic};
 use opentag_north_sparkplug::{DataType, Metric, Payload};
+use opentag_testkit::wait::eventually;
 
 fn history(rig: &Rig) -> Vec<i64> {
     rig.wire().iter().filter(|m| m.historical()).filter_map(Msg::id).collect()
@@ -52,7 +53,7 @@ async fn six_hundred_rows_follow_the_births_in_id_order_with_contiguous_seq_thro
     let mut rig = Rig::new("replay-600").await;
     rig.prefill(0, 600);
     rig.start();
-    until("the history", 30, || history(&rig).len() == 600).await;
+    eventually("the history", 30, || history(&rig).len() == 600).await;
     let wire = rig.wire();
     assert_eq!(wire[0].kind, MessageType::NBirth);
     assert_eq!(wire[1].kind, MessageType::DBirth);
@@ -61,7 +62,7 @@ async fn six_hundred_rows_follow_the_births_in_id_order_with_contiguous_seq_thro
     assert_seq_contiguous(&wire);
     // the seq of the last row went through 255 -> 0 twice
     assert!(wire.iter().filter_map(|m| m.seq).any(|s| s == 255) && wire.last().unwrap().seq.unwrap() < 255);
-    until("the outbox to be deleted", 10, || rig.outbox_count() == 0).await;
+    eventually("the outbox to be deleted", 10, || rig.outbox_count() == 0).await;
     rig.stop().await;
 }
 
@@ -72,8 +73,8 @@ async fn a_cut_connection_resumes_at_the_first_row_not_written_with_the_next_bds
     // the 100th message of the broker (two births and 97 rows) is the last one this session gets
     rig.broker.cut_after(100);
     rig.start();
-    until("the second session's NBIRTH", 20, || count_kind(&rig, MessageType::NBirth) == 2).await;
-    until("the end of the history", 60, || history(&rig).last() == Some(&2999)).await;
+    eventually("the second session's NBIRTH", 20, || count_kind(&rig, MessageType::NBirth) == 2).await;
+    eventually("the end of the history", 60, || history(&rig).last() == Some(&2999)).await;
     let ids = history(&rig);
     assert_strictly_increasing(&ids);
     let lost = 3000 - ids.len();
@@ -96,7 +97,7 @@ async fn a_cut_connection_resumes_at_the_first_row_not_written_with_the_next_bds
     assert_eq!(second[1].kind, MessageType::DBirth);
     assert!(second.iter().filter(|m| m.historical()).filter_map(|m| m.id()).all(|i| i > *first_conn.last().unwrap()));
     assert_seq_contiguous(&wire);
-    until("the outbox to be deleted", 20, || rig.outbox_count() == 0).await;
+    eventually("the outbox to be deleted", 20, || rig.outbox_count() == 0).await;
     rig.stop().await;
 }
 
@@ -105,17 +106,17 @@ async fn a_rebirth_in_the_middle_of_a_replay_loses_and_repeats_no_row() {
     let mut rig = Rig::with("replay-rebirth", |p| p.sparkplug.replay_rate = 500).await;
     rig.prefill(0, 600);
     rig.start();
-    until("some rows", 20, || history(&rig).len() >= 100).await;
+    eventually("some rows", 20, || history(&rig).len() >= 100).await;
     assert!(rig.ncmd_rebirth());
-    until("the second NBIRTH", 20, || count_kind(&rig, MessageType::NBirth) == 2).await;
-    until("the history", 30, || history(&rig).len() >= 600).await;
+    eventually("the second NBIRTH", 20, || count_kind(&rig, MessageType::NBirth) == 2).await;
+    eventually("the history", 30, || history(&rig).len() >= 600).await;
     assert_eq!(history(&rig), (0..600).collect::<Vec<_>>(), "every row exactly once, in order");
     let wire = rig.wire();
     assert_seq_contiguous(&wire);
     // rows come on after the new births
     let second_birth = wire.iter().filter(|m| m.kind == MessageType::NBirth).nth(1).unwrap().index;
     assert!(wire.iter().any(|m| m.historical() && m.index > second_birth));
-    until("the outbox to be deleted", 10, || rig.outbox_count() == 0).await;
+    eventually("the outbox to be deleted", 10, || rig.outbox_count() == 0).await;
     rig.stop().await;
 }
 
@@ -128,14 +129,14 @@ async fn the_primary_host_going_offline_mid_replay_keeps_the_rest_and_the_replay
     .await;
     rig.prefill(0, 600);
     rig.start();
-    until("the first connection", 10, || rig.broker.connects() == 1).await;
+    eventually("the first connection", 10, || rig.broker.connects() == 1).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(rig.state(true));
-    until("some rows", 20, || history(&rig).len() >= 100).await;
+    eventually("some rows", 20, || history(&rig).len() >= 100).await;
     tokio::time::sleep(Duration::from_millis(5)).await;
     assert!(rig.state(false));
-    until("the NDEATH", 10, || count_kind(&rig, MessageType::NDeath) >= 1).await;
-    until("a new connection", 10, || rig.broker.connects() == 2).await;
+    eventually("the NDEATH", 10, || count_kind(&rig, MessageType::NDeath) >= 1).await;
+    eventually("a new connection", 10, || rig.broker.connects() == 2).await;
     let before = history(&rig).len();
     assert!(before < 600, "the offline STATE came too late for this test");
     // nothing more while the host is offline, and what is left is still in the outbox
@@ -144,11 +145,11 @@ async fn the_primary_host_going_offline_mid_replay_keeps_the_rest_and_the_replay
     assert_eq!(rig.outbox_count(), 600 - before);
     tokio::time::sleep(Duration::from_millis(5)).await;
     assert!(rig.state(true));
-    until("the history", 30, || history(&rig).len() >= 600).await;
+    eventually("the history", 30, || history(&rig).len() >= 600).await;
     assert_eq!(history(&rig), (0..600).collect::<Vec<_>>());
     assert_seq_contiguous(&rig.wire());
     assert_eq!(count_kind(&rig, MessageType::NBirth), 2);
-    until("the outbox to be deleted", 10, || rig.outbox_count() == 0).await;
+    eventually("the outbox to be deleted", 10, || rig.outbox_count() == 0).await;
     rig.stop().await;
 }
 
@@ -175,7 +176,7 @@ async fn three_hundred_commands_during_a_replay_with_the_broker_not_reading_do_n
         }
     }
     rig.start();
-    until("the births", 10, || count_kind(&rig, MessageType::DBirth) == 1).await;
+    eventually("the births", 10, || count_kind(&rig, MessageType::DBirth) == 1).await;
     rig.broker.pause_reading(true);
     let dcmd = Topic::device(GROUP, MessageType::DCmd, EDGE, DEVICE).unwrap().to_string();
     for _ in 0..300 {
@@ -183,7 +184,7 @@ async fn three_hundred_commands_during_a_replay_with_the_broker_not_reading_do_n
     }
     tokio::time::sleep(Duration::from_millis(700)).await;
     rig.broker.pause_reading(false);
-    until("the history", 60, || history(&rig).len() == 4000).await;
+    eventually("the history", 60, || history(&rig).len() == 4000).await;
     assert_eq!(history(&rig), (0..4000).collect::<Vec<_>>());
     assert_seq_contiguous(&rig.wire());
     let took = rig.stop().await;
@@ -195,9 +196,9 @@ async fn the_replay_rate_is_respected() {
     let mut rig = Rig::with("replay-rate", |p| p.sparkplug.replay_rate = 100).await;
     rig.prefill(0, 300);
     rig.start();
-    until("the first row", 10, || !history(&rig).is_empty()).await;
+    eventually("the first row", 10, || !history(&rig).is_empty()).await;
     let t = Instant::now();
-    until("the history", 30, || history(&rig).len() == 300).await;
+    eventually("the history", 30, || history(&rig).len() == 300).await;
     let took = t.elapsed();
     // 300 rows at 100 a second, less the first burst (10 rows) and the rows before `t`: well over 2 s, not over 5 s
     assert!(took >= Duration::from_millis(2000), "300 rows at 100/s arrived in {took:?}");
@@ -211,7 +212,7 @@ async fn a_stop_during_a_replay_ends_in_time_and_leaves_exactly_the_unwritten_ro
     let mut rig = Rig::with("replay-stop", |p| p.sparkplug.replay_rate = 100).await;
     rig.prefill(0, 1000);
     rig.start();
-    until("some rows", 20, || history(&rig).len() >= 50).await;
+    eventually("some rows", 20, || history(&rig).len() >= 50).await;
     let took = rig.stop().await;
     assert!(took < Duration::from_secs(5), "stop took {took:?}");
     tokio::time::sleep(Duration::from_millis(200)).await;

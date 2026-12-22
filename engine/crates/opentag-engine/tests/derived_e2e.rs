@@ -3,12 +3,12 @@
 //! read from the store-and-forward outbox (the broker address is closed, so every publish waits there). Simulator
 //! devices only; nothing here can reach a PLC.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
 mod common;
-use common::Node;
+use common::{until, Node};
 
 const DERIVED: &str = "Derived/Calc";
 
@@ -44,18 +44,10 @@ fn values(n: &Node, device: &str) -> Value {
     n.http("GET", &path, "vera", None).1
 }
 
-fn until(what: &str, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(40), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(100));
-    }
-}
-
 #[test]
 fn derived_tags_follow_simulator_inputs_over_the_api_and_into_the_mqtt_payload() {
     let mut n = Node::with_project("derived", project(), false);
-    until("every derived tag to be good", || {
+    until("every derived tag to be good", 40, || {
         let v = values(&n, DERIVED);
         ["Sum", "Totals.Twice", "Avg", "Bit2", "Scaled", "Script", "Total"]
             .iter()
@@ -116,11 +108,9 @@ fn derived_tags_follow_simulator_inputs_over_the_api_and_into_the_mqtt_payload()
     assert_eq!((code, pv["ok"].clone()), (200, json!(false)));
     assert!(pv["errors"][0]["message"].as_str().unwrap().contains("line 2"), "{pv}");
     assert_eq!(n.http("POST", "/api/v1/derived/_preview", "vera", Some(&draft)).0, 403, "a viewer cannot preview");
-    let rev0 = n.http("GET", "/api/v1/derived", "vera", None).1["revision"].as_str().unwrap().to_string();
     let mut post = draft["derived"].clone();
     post["expression"] = json!("a + nosuch");
-    let (code, e) =
-        n.try_http("POST", "/api/v1/derived", Some("ada"), &[("If-Match", rev0.clone())], Some(&post)).unwrap();
+    let (code, e) = n.change("POST", "/api/v1/derived", Some(&post));
     assert_eq!(code, 422, "{e}");
     assert_eq!(e["detail"][0]["loc"], json!(["derived", "draft", "expression"]));
     assert!(e["detail"][0]["msg"].as_str().unwrap().contains("nosuch"), "{e}");
@@ -128,20 +118,18 @@ fn derived_tags_follow_simulator_inputs_over_the_api_and_into_the_mqtt_payload()
     // the API edits the definition and a reload applies it
     let (code, list) = n.http("GET", "/api/v1/derived", "vera", None);
     assert_eq!((code, list["total"].clone()), (200, json!(7)));
-    let rev = list["revision"].as_str().unwrap().to_string();
     let mut changed = list["derived"][0].clone();
     changed["expression"] = json!("a * b");
-    let (code, w) =
-        n.try_http("PUT", "/api/v1/derived/sum", Some("ada"), &[("If-Match", rev)], Some(&changed)).unwrap();
+    let (code, w) = n.change_from(list["revision"].as_str().unwrap(), "PUT", "/api/v1/derived/sum", Some(&changed));
     assert_eq!(code, 200, "{w}");
     assert_eq!(values(&n, DERIVED)["Sum"]["value"], json!(12.0), "not applied before the reload");
     let (code, _) = n.http("POST", "/api/v1/reload", "ada", None);
     assert_eq!(code, 200);
-    until("the new expression", || values(&n, DERIVED)["Sum"]["value"] == json!(35.0));
-    until("the chain", || values(&n, DERIVED)["Totals.Twice"]["value"] == json!(70.0));
+    until("the new expression", 40, || values(&n, DERIVED)["Sum"]["value"] == json!(35.0));
+    until("the chain", 40, || values(&n, DERIVED)["Totals.Twice"]["value"] == json!(70.0));
 
     // MQTT: the publisher sends the derived device like any device (the broker is closed, so it waits in the outbox)
-    until("a derived payload in the outbox", || {
+    until("a derived payload in the outbox", 40, || {
         outbox(&n).iter().any(|(t, p)| t.contains("derived") && p.contains("\"Sum\""))
     });
     let (topic, payload) =
@@ -250,13 +238,6 @@ fn restart_project() -> Value {
 }
 
 #[cfg(unix)]
-fn with_derived_node_settings(n: &Node, yaml: &str) {
-    let path = n.dir.join("cfg/node.yaml");
-    let text = std::fs::read_to_string(&path).unwrap();
-    std::fs::write(&path, format!("{text}{yaml}")).unwrap();
-}
-
-#[cfg(unix)]
 fn total_of(n: &Node, tag: &str) -> f64 {
     values(n, DERIVED)[tag]["value"].as_f64().unwrap_or(f64::NAN)
 }
@@ -273,27 +254,14 @@ fn saved_total(n: &Node, id: &str) -> Option<f64> {
     doc["totals"][id]["total"].as_f64()
 }
 
-/// SIGTERM, as a service manager stops the engine, and wait for it to be gone.
-#[cfg(unix)]
-fn terminate(n: &mut Node) {
-    let mut child = n.child.take().expect("running");
-    let status = std::process::Command::new("kill").args(["-TERM", &child.id().to_string()]).status().unwrap();
-    assert!(status.success());
-    let t = Instant::now();
-    while child.try_wait().unwrap().is_none() {
-        assert!(t.elapsed() < Duration::from_secs(30), "the engine did not stop on SIGTERM");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
-
 #[cfg(unix)]
 #[test]
 fn a_persisted_total_survives_a_clean_stop_and_a_window_starts_empty() {
     let mut n = Node::prepare("derived-clean", restart_project(), false);
     // an hour between writes: only the clean stop can have written the file
-    with_derived_node_settings(&n, "derived:\n  persist_interval_s: 3600\n");
+    n.add_yaml("derived:\n  persist_interval_s: 3600\n");
     n.start();
-    until("a total above 2 and a good average", || {
+    until("a total above 2 and a good average", 40, || {
         total_of(&n, "Total") >= 2.0 && total_of(&n, "Avg") == 7.0 && total_of(&n, "Count") >= 3.0
     });
     let (code, st) = n.http("GET", "/api/v1/derived/_state", "vera", None);
@@ -312,22 +280,22 @@ fn a_persisted_total_survives_a_clean_stop_and_a_window_starts_empty() {
         "the engine says which tags are windows: {st}"
     );
 
-    terminate(&mut n);
+    n.terminate();
     let saved = saved_total(&n, "total").expect("a clean stop writes the totals");
     assert!(saved >= 2.0, "{saved}");
     let text = std::fs::read_to_string(state_file(&n)).unwrap();
     assert!(!text.contains("volatile") && !text.contains("\"avg\""), "only persisted totals are in the file: {text}");
 
     n.start();
-    until("the tag after the restart", || total_of(&n, "Total").is_finite());
+    until("the tag after the restart", 40, || total_of(&n, "Total").is_finite());
     let after = total_of(&n, "Total");
     assert!(after >= saved - 1e-6 && after < saved + 6.0, "the total continues: saved {saved}, now {after}");
     let (_, st) = n.http("GET", "/api/v1/derived/_state", "vera", None);
     assert_eq!(st["persistence"]["restored"], json!(1), "{st}");
     // a totalizer that does not persist begins again, and so does a window
-    until("the volatile total", || total_of(&n, "Volatile").is_finite());
+    until("the volatile total", 40, || total_of(&n, "Volatile").is_finite());
     assert!(total_of(&n, "Volatile") < saved, "{} vs {saved}", total_of(&n, "Volatile"));
-    until("the window to take its first samples", || total_of(&n, "Count").is_finite());
+    until("the window to take its first samples", 40, || total_of(&n, "Count").is_finite());
     assert!(total_of(&n, "Count") < 8.0, "a window does not survive a restart: {}", total_of(&n, "Count"));
     n.stop();
 }
@@ -336,9 +304,9 @@ fn a_persisted_total_survives_a_clean_stop_and_a_window_starts_empty() {
 #[test]
 fn a_crash_loses_at_most_one_interval_of_the_total() {
     let mut n = Node::prepare("derived-crash", restart_project(), false);
-    with_derived_node_settings(&n, "derived:\n  persist_interval_s: 1\n");
+    n.add_yaml("derived:\n  persist_interval_s: 1\n");
     n.start();
-    until("a written total above 2", || saved_total(&n, "total").is_some_and(|t| t >= 2.0));
+    until("a written total above 2", 40, || saved_total(&n, "total").is_some_and(|t| t >= 2.0));
     let in_memory_before_kill = total_of(&n, "Total");
     n.stop(); // SIGKILL: no clean shutdown, no last write
     let saved = saved_total(&n, "total").expect("the interval wrote it");
@@ -347,7 +315,7 @@ fn a_crash_loses_at_most_one_interval_of_the_total() {
     // in the docs as one interval; allow the write interval plus the margin of a loaded machine
     assert!(in_memory_before_kill - saved <= 3.0, "lost {} s of counting", in_memory_before_kill - saved);
     n.start();
-    until("the tag after the crash", || total_of(&n, "Total").is_finite());
+    until("the tag after the crash", 40, || total_of(&n, "Total").is_finite());
     let after = total_of(&n, "Total");
     assert!(after >= saved - 1e-6 && after < saved + 6.0, "saved {saved}, now {after}");
     n.stop();
@@ -359,13 +327,13 @@ fn a_corrupt_state_file_does_not_stop_the_engine() {
     let mut n = Node::prepare("derived-corrupt", restart_project(), false);
     std::fs::write(state_file(&n), b"{\"format\": 1, \"totals\": {\"total\": {\"total\": 500, \"fp").unwrap();
     n.start();
-    until("the total", || total_of(&n, "Total").is_finite());
+    until("the total", 40, || total_of(&n, "Total").is_finite());
     assert!(total_of(&n, "Total") < 100.0, "the total starts at 0, not at 500: {}", total_of(&n, "Total"));
     let (_, st) = n.http("GET", "/api/v1/derived/_state", "vera", None);
     let problem = st["persistence"]["problem"].as_str().unwrap_or_default().to_string();
     assert!(problem.contains("cannot be used") && problem.contains(".corrupt"), "{st}");
     assert!(n.dir.join("derived-state.json.corrupt").exists(), "kept for a look");
-    terminate(&mut n);
+    n.terminate();
     assert!(saved_total(&n, "total").is_some(), "and the next write is a good file");
 }
 
@@ -376,9 +344,9 @@ fn a_corrupt_state_file_does_not_stop_the_engine() {
 fn a_reset_total_is_audited_written_at_once_and_continued_by_the_next_start() {
     let mut n = Node::prepare("derived-reset", restart_project(), false);
     // an hour between writes: the file can only have the reset because the reset wrote it
-    with_derived_node_settings(&n, "derived:\n  persist_interval_s: 3600\n");
+    n.add_yaml("derived:\n  persist_interval_s: 3600\n");
     n.start();
-    until("a total above 3", || total_of(&n, "Total") >= 3.0 && total_of(&n, "Volatile") >= 3.0);
+    until("a total above 3", 40, || total_of(&n, "Total") >= 3.0 && total_of(&n, "Volatile") >= 3.0);
     let reset = "/api/v1/derived/total/reset-total";
 
     // who may, and what is refused
@@ -404,11 +372,11 @@ fn a_reset_total_is_audited_written_at_once_and_continued_by_the_next_start() {
     // the state file has it before the answer came (the interval is an hour)
     assert_eq!(saved_total(&n, "total"), Some(1000.0), "written at once");
     // the tag shows it now and counts on from there at 1 a second
-    until("the tag at the reset total", || {
+    until("the tag at the reset total", 40, || {
         let t = total_of(&n, "Total");
         (1000.0..1006.0).contains(&t)
     });
-    until("counting on from the reset total", || {
+    until("counting on from the reset total", 40, || {
         let t = total_of(&n, "Total");
         t > 1001.0 && t < 1015.0
     });
@@ -422,18 +390,18 @@ fn a_reset_total_is_audited_written_at_once_and_continued_by_the_next_start() {
     let (code, r) = n.http("POST", "/api/v1/derived/volatile/reset-total", "ada", Some(&json!({"value": 77})));
     assert_eq!((code, r["saved"].clone(), r["persists"].clone()), (200, json!(false), json!(false)), "{r}");
     assert_eq!(saved_total(&n, "volatile"), None);
-    until("the volatile tag at 77", || (77.0..83.0).contains(&total_of(&n, "Volatile")));
+    until("the volatile tag at 77", 40, || (77.0..83.0).contains(&total_of(&n, "Volatile")));
 
     // a crash right after: the reset total is what the next start continues from, not the total before the reset
     n.stop(); // SIGKILL: no clean shutdown
     assert_eq!(saved_total(&n, "total"), Some(1000.0), "the file is the reset total");
     n.start();
-    until("the tag after the crash", || total_of(&n, "Total").is_finite());
+    until("the tag after the crash", 40, || total_of(&n, "Total").is_finite());
     let after = total_of(&n, "Total");
     assert!((1000.0..1015.0).contains(&after), "continues from the reset total, got {after}");
     let (_, st) = n.http("GET", "/api/v1/derived/_state", "vera", None);
     assert_eq!(st["persistence"]["restored"], json!(1), "{st}");
-    until("the volatile tag", || total_of(&n, "Volatile").is_finite());
+    until("the volatile tag", 40, || total_of(&n, "Volatile").is_finite());
     assert!(total_of(&n, "Volatile") < 50.0, "a total that does not persist starts again, not at 77");
 
     // no body: back to zero, written at once
@@ -441,6 +409,6 @@ fn a_reset_total_is_audited_written_at_once_and_continued_by_the_next_start() {
     assert_eq!((code, r["value"].clone()), (200, json!(0.0)), "{r}");
     assert!(r["previous"].as_f64().unwrap() >= 1000.0, "{r}");
     assert_eq!(saved_total(&n, "total"), Some(0.0));
-    until("the tag at zero", || total_of(&n, "Total") < 6.0);
+    until("the tag at zero", 40, || total_of(&n, "Total") < 6.0);
     n.stop();
 }

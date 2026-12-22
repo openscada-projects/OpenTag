@@ -25,6 +25,7 @@ use opentag_core::health::State;
 use opentag_core::push::PushQueue;
 use opentag_core::value::{mono, now_utc, Quality, Value};
 use opentag_driver_opcua_client::{keys, EnvFn, OpcUaClientDriver};
+use opentag_testkit::wait::eventually;
 
 use common::*;
 
@@ -217,7 +218,7 @@ async fn every_scalar_type_a_string_and_the_arrays_arrive_as_their_initial_value
     c.subscribed().await;
     let push = c.push();
     assert_eq!((push.subscribed_tags, push.refused.len()), (17, 0), "{push:?}");
-    wait_for("the initial values", 30.0, || c.int("Int32").is_some() && c.get("Strings").quality == Quality::Good)
+    eventually("the initial values", 30.0, || c.int("Int32").is_some() && c.get("Strings").quality == Quality::Good)
         .await;
     let v = |t: &str| c.get(t).value;
     assert_eq!(v("Bool"), Some(Value::Bool(true)));
@@ -255,7 +256,7 @@ async fn changes_arrive_in_order_with_the_servers_own_source_timestamps_and_arra
     ];
     let c = Client::start(device(peer.port, tags, 60_000, fast()));
     c.subscribed().await;
-    wait_for("the initial values", 30.0, || c.int("Int32").is_some() && c.get("Ints").quality == Quality::Good).await;
+    eventually("the initial values", 30.0, || c.int("Int32").is_some() && c.get("Ints").quality == Quality::Good).await;
     let mut rx = c.store.subscribe("peer");
     let mut sent = Vec::new();
     for i in 1..=5i64 {
@@ -264,7 +265,7 @@ async fn changes_arrive_in_order_with_the_servers_own_source_timestamps_and_arra
         let after = now_utc();
         sent.push((1000 + i, before, after));
         // each one is seen before the next is made: pacing the stimulus by its outcome
-        wait_for("the change", 30.0, || c.int("Int32") == Some(1000 + i)).await;
+        eventually("the change", 30.0, || c.int("Int32") == Some(1000 + i)).await;
     }
     let mut seen = Vec::new();
     changes_of(&mut rx, "Int32", &mut seen);
@@ -279,8 +280,8 @@ async fn changes_arrive_in_order_with_the_servers_own_source_timestamps_and_arra
     }
     peer.cmd("sets Text Pumpe 8: ok");
     peer.cmd("seta Ints 4,3,2,1");
-    wait_for("the string", 30.0, || c.get("Text").value == Some(Value::Str("Pumpe 8: ok".into()))).await;
-    wait_for("the array", 30.0, || c.get("Ints").value == Some(Value::List([4, 3, 2, 1].map(Value::Int).to_vec())))
+    eventually("the string", 30.0, || c.get("Text").value == Some(Value::Str("Pumpe 8: ok".into()))).await;
+    eventually("the array", 30.0, || c.get("Ints").value == Some(Value::List([4, 3, 2, 1].map(Value::Int).to_vec())))
         .await;
     assert_eq!(c.push().overflow, 0);
     c.worker.stop().await;
@@ -294,7 +295,7 @@ async fn a_variable_the_server_changes_on_a_timer_counts_up_without_repeats_or_r
     c.subscribed().await;
     let mut rx = c.store.subscribe("counter");
     let mut seen = Vec::new();
-    wait_for("twenty values", 60.0, || {
+    eventually("twenty values", 60.0, || {
         changes_of(&mut rx, "Counter", &mut seen);
         seen.len() >= 20
     })
@@ -343,7 +344,7 @@ async fn the_intervals_the_server_revises_are_the_ones_the_driver_goes_by() {
     // and the values: the counter ticks every 100 ms, the server samples every 300 ms, so each notification is
     // about three counts after the one before, and never one
     let mut got: Vec<i64> = Vec::new();
-    wait_for("six counter values", 60.0, || {
+    eventually("six counter values", 60.0, || {
         for u in queue.take() {
             if let (true, Some(Value::Int(v))) = (u.tag == "Counter", u.value.value) {
                 got.push(v);
@@ -364,7 +365,7 @@ async fn a_node_the_server_has_not_is_refused_with_the_reason_and_the_other_tags
     let tags = vec![tag("Int32", DType::Int32), tag("DoesNotExist", DType::Int32), tag("Double", DType::Float64)];
     let c = Client::start(device(peer.port, tags, 200, fast()));
     c.subscribed().await;
-    wait_for("the nodes that exist", 30.0, || {
+    eventually("the nodes that exist", 30.0, || {
         c.int("Int32") == Some(-123_456) && c.get("Double").value == Some(Value::Float(2.25))
     })
     .await;
@@ -372,9 +373,9 @@ async fn a_node_the_server_has_not_is_refused_with_the_reason_and_the_other_tags
     assert_eq!(push.subscribed_tags, 2, "{push:?}");
     assert_eq!(push.refused.len(), 1, "{push:?}");
     assert!(push.refused["DoesNotExist"].contains("BadNodeIdUnknown"), "{push:?}");
-    wait_for("the missing node's quality", 30.0, || c.get("DoesNotExist").quality == Quality::BadConfig).await;
+    eventually("the missing node's quality", 30.0, || c.get("DoesNotExist").quality == Quality::BadConfig).await;
     peer.cmd("set Int32 5");
-    wait_for("a change on the monitored node", 30.0, || c.int("Int32") == Some(5)).await;
+    eventually("a change on the monitored node", 30.0, || c.int("Int32") == Some(5)).await;
     c.worker.stop().await;
 }
 
@@ -390,7 +391,7 @@ async fn more_items_than_one_subscription_holds_are_polled_or_split_by_max_items
     // one subscription for the device: the server takes 100 and refuses the rest, which are polled and report why
     let one = Client::start(device(peer.port, tags(&names), 200, fast()));
     one.subscribed().await;
-    wait_for("every tag has its value", 60.0, || names.iter().enumerate().all(|(i, n)| one.int(n) == Some(i as i64)))
+    eventually("every tag has its value", 60.0, || names.iter().enumerate().all(|(i, n)| one.int(n) == Some(i as i64)))
         .await;
     let push = one.push();
     assert_eq!((push.subscribed_tags, push.refused.len()), (100, 50), "{push:?}");
@@ -401,8 +402,8 @@ async fn more_items_than_one_subscription_holds_are_polled_or_split_by_max_items
     );
     peer.cmd(&format!("set {polled} 7001"));
     peer.cmd(&format!("set {monitored} 7002"));
-    wait_for("the polled one", 30.0, || one.int(&polled) == Some(7001)).await;
-    wait_for("the monitored one", 30.0, || one.int(&monitored) == Some(7002)).await;
+    eventually("the polled one", 30.0, || one.int(&polled) == Some(7001)).await;
+    eventually("the monitored one", 30.0, || one.int(&monitored) == Some(7002)).await;
     one.worker.stop().await;
 
     // the device split over two subscriptions of 100: all 150 arrive by notification
@@ -413,11 +414,11 @@ async fn more_items_than_one_subscription_holds_are_polled_or_split_by_max_items
         json!({"publishing_interval_ms": 50, "sampling_interval_ms": 0, "max_items_per_subscription": 100}),
     ));
     two.subscribed().await;
-    wait_for("every tag, pushed", 60.0, || names.iter().all(|n| two.int(n).is_some())).await;
+    eventually("every tag, pushed", 60.0, || names.iter().all(|n| two.int(n).is_some())).await;
     let push = two.push();
     assert_eq!((push.subscribed_tags, push.refused.len()), (N as u64, 0), "{push:?}");
     peer.cmd("set Many0149 9");
-    wait_for("a change on the second subscription", 30.0, || two.int("Many0149") == Some(9)).await;
+    eventually("a change on the second subscription", 30.0, || two.int("Many0149") == Some(9)).await;
     two.worker.stop().await;
 }
 
@@ -427,12 +428,12 @@ async fn a_killed_and_restarted_server_gets_its_subscription_again_and_its_final
     let mut peer = Peer::start(&bin, &["--counter-ms", "0", "--many", "0"], None);
     let c = Client::start(device(peer.port, vec![tag("Int32", DType::Int32), tag("Text", DType::String)], 200, fast()));
     c.subscribed().await;
-    wait_for("the initial value", 30.0, || c.int("Int32") == Some(-123_456)).await;
+    eventually("the initial value", 30.0, || c.int("Int32") == Some(-123_456)).await;
     peer.cmd("set Int32 5");
-    wait_for("a change", 30.0, || c.int("Int32") == Some(5)).await;
+    eventually("a change", 30.0, || c.int("Int32") == Some(5)).await;
 
     let old = peer.kill();
-    wait_for("bad_comm without a server", 30.0, || c.get("Int32").quality == Quality::BadComm).await;
+    eventually("bad_comm without a server", 30.0, || c.get("Int32").quality == Quality::BadComm).await;
     assert_eq!(c.get("Int32").value, Some(Value::Int(5)), "the last value is kept");
     assert!(!c.push().live);
     let mut rx = c.store.subscribe("restart");
@@ -440,10 +441,10 @@ async fn a_killed_and_restarted_server_gets_its_subscription_again_and_its_final
     let mut peer = restart(old);
     // the new process starts from its own initial values; the client's subscription is made again by itself
     c.subscribed().await;
-    wait_for("the new server's value", 30.0, || c.int("Int32") == Some(-123_456)).await;
+    eventually("the new server's value", 30.0, || c.int("Int32") == Some(-123_456)).await;
     peer.cmd("set Int32 6");
-    wait_for("a change from the new subscription", 30.0, || c.int("Int32") == Some(6)).await;
-    wait_for("state ok", 30.0, || c.worker.device_status(&c.dev.id).unwrap().state == State::Ok).await;
+    eventually("a change from the new subscription", 30.0, || c.int("Int32") == Some(6)).await;
+    eventually("state ok", 30.0, || c.worker.device_status(&c.dev.id).unwrap().state == State::Ok).await;
     let mut seen = Vec::new();
     changes_of(&mut rx, "Int32", &mut seen);
     let good: Vec<i64> = seen
@@ -471,7 +472,7 @@ async fn an_unchanged_value_stays_good_across_keep_alives_and_the_session_is_not
     dev.timeout_ms = 1000;
     let c = Client::start(dev);
     c.subscribed().await;
-    wait_for("the initial value", 30.0, || c.int("Int32") == Some(-123_456)).await;
+    eventually("the initial value", 30.0, || c.int("Int32") == Some(-123_456)).await;
     let mut rx = c.store.subscribe("quiet");
     let mut seen = Vec::new();
     let until = mono() + 4.0; // nothing changes: only keep-alives arrive for 4 s
@@ -568,14 +569,14 @@ async fn a_secured_session_with_a_user_works_against_open62541_and_a_wrong_passw
     let (dev, env) = secured(PASSWORD);
     let c = Client::start_with_env(dev, env);
     c.subscribed().await;
-    wait_for("the initial value", 30.0, || c.int("Int32") == Some(-123_456)).await;
+    eventually("the initial value", 30.0, || c.int("Int32") == Some(-123_456)).await;
     peer.cmd("set Int32 11");
-    wait_for("a change over the secured session", 30.0, || c.int("Int32") == Some(11)).await;
+    eventually("a change over the secured session", 30.0, || c.int("Int32") == Some(11)).await;
     c.worker.stop().await;
 
     let (dev, env) = secured("wrong-password");
     let bad = Client::start_with_env(dev, env);
-    wait_for("the refusal", 30.0, || bad.last_error().is_some()).await;
+    eventually("the refusal", 30.0, || bad.last_error().is_some()).await;
     let why = bad.last_error().unwrap();
     assert!(
         why.contains("connect failed")

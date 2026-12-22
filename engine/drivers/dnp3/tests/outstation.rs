@@ -12,6 +12,7 @@ use opentag_core::driver::{BlockRef, BrowseRequest, Driver, DriverError, ReadRes
 use opentag_core::value::{now_utc, Quality, TagValue, Value};
 use opentag_driver_dnp3::DnpDriver;
 use opentag_testkit::dnp3::{Type, COMM_LOST, ONLINE, OVER_RANGE, REMOTE_FORCED, RESTART};
+use opentag_testkit::wait::eventually;
 use opentag_testkit::Dnp3Outstation;
 
 const T0_MS: u64 = 1_767_323_045_678; // 2026-01-02 03:04:05.678 UTC
@@ -84,16 +85,6 @@ async fn read_until(
         assert!(tokio::time::Instant::now() < deadline, "{what}: {v:?}");
         tokio::task::yield_now().await;
     }
-}
-
-async fn wait_for(what: &str, done: impl Fn() -> bool) {
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !done() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("{what}"));
 }
 
 const ALL: &[(&str, &str, DType)] = &[
@@ -188,7 +179,7 @@ async fn events_bring_the_device_time_are_confirmed_and_are_not_sent_twice() {
     assert_eq!(v["when_date"].value, Some(Value::Str("2026-01-02T03:04:05.680Z".into())), "a date tag (D-470)");
     assert_eq!(v["ai_i8"].quality, Quality::BadDecode, "14.5 is not a whole number");
     assert_eq!(v["bi_u8"].value, Some(Value::Int(0)));
-    wait_for("the events are confirmed", || o.pending_events() == 0).await;
+    eventually("the events are confirmed", 5, || o.pending_events() == 0).await;
     let seen = o.seen();
     assert_eq!(seen.reads[1], vec![(60, 2), (60, 3), (60, 4)], "an event poll");
     assert_eq!(seen.functions[&0x00], 1, "one CONFIRM");
@@ -265,7 +256,7 @@ async fn a_response_in_many_fragments_is_confirmed_one_by_one() {
     }
     let v = read(&mut d, &block).await;
     assert_eq!(v["first"].value, Some(Value::Int(-1)));
-    wait_for("all events confirmed", || o.pending_events() == 0).await;
+    eventually("all events confirmed", 5, || o.pending_events() == 0).await;
     assert_eq!(d.station().lock().unwrap().counters.events, 60);
 }
 
@@ -281,7 +272,7 @@ async fn replies_cut_into_single_bytes_and_confirmed_link_data_work() {
     assert_eq!(read(&mut d, &block).await["cnt"].value, Some(Value::Int(4_000_000_000)));
     assert!(o.seen().link_acks >= 2, "RESET_LINK_STATES and the user data are acknowledged: {:?}", o.seen());
     o.request_link_status();
-    wait_for("LINK_STATUS", || o.seen().link_status_replies == 1).await;
+    eventually("LINK_STATUS", 5, || o.seen().link_status_replies == 1).await;
 }
 
 #[tokio::test]
@@ -294,7 +285,7 @@ async fn unsolicited_reports_are_confirmed_and_read_at_the_next_scan() {
     o.change(Type::Binary, 0, 0.0, ONLINE, T0_MS);
     o.send_unsolicited();
     // confirmed between two scans, by the connection itself
-    wait_for("confirmed", || o.seen().unsolicited_confirms == 1).await;
+    eventually("confirmed", 5, || o.seen().unsolicited_confirms == 1).await;
     assert_eq!(o.pending_events(), 0);
     let v = read(&mut d, &block).await;
     assert_eq!((v["bi"].value.clone(), v["bi"].source_ts), (Some(Value::Bool(false)), Some(t(T0_MS))));
@@ -391,7 +382,7 @@ async fn a_restart_indication_calls_for_an_integrity_poll_and_is_not_cleared() {
     assert_eq!(o.seen().forbidden, Vec::<u8>::new(), "no WRITE to clear the bit");
     // a restart that drops the connection: reconnect, integrity poll
     o.restart();
-    wait_for("the connection ends", || !d.connected()).await;
+    eventually("the connection ends", 5, || !d.connected()).await;
     assert!(matches!(d.read(block.as_ref()).await, Err(DriverError::ConnectionLost(_))));
     d.connect().await.unwrap();
     assert_eq!(read(&mut d, &block).await["bi"].quality, Quality::Good);

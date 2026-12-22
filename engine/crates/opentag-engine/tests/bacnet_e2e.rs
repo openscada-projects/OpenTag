@@ -10,24 +10,9 @@ use opentag_testkit::{BacnetOptions, BacnetSim};
 use serde_json::{json, Value};
 
 mod common;
-use common::Node;
+use common::{until, Node};
 
 const DEV: &str = "BMS/AHU1";
-
-/// The node with these channels as its project (and the harness's `node.yaml` without its `writes:` section).
-fn project_node(name: &str, devices: Value) -> Node {
-    let node = Node::prepare(name, json!({"version": 2, "revision": 1, "name": "x", "channels": []}), false);
-    let cfg = node.dir.join("cfg");
-    let yaml = std::fs::read_to_string(cfg.join("node.yaml")).unwrap();
-    let yaml: String = yaml.lines().take_while(|l| !l.starts_with("writes:")).map(|l| format!("{l}\n")).collect();
-    std::fs::write(cfg.join("node.yaml"), yaml).unwrap();
-    std::fs::write(
-        cfg.join("project.json"),
-        json!({"version": 2, "revision": 1, "name": "x", "channels": devices}).to_string(),
-    )
-    .unwrap();
-    node
-}
 
 fn device(id: &str, host: &str, port: u16, tags: Value) -> Value {
     let (channel, name) = id.split_once('/').unwrap();
@@ -40,26 +25,6 @@ fn tag(name: &str, address: &str, dtype: &str) -> Value {
     json!({"name": name, "address": address, "dtype": dtype})
 }
 
-fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
-    let t0 = Instant::now();
-    while !ok() {
-        assert!(t0.elapsed() < Duration::from_secs(30), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
-
-fn run(node: &Node, args: &[&str]) -> (bool, String) {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_opentag-engine"))
-        .args(args)
-        .arg("--config")
-        .arg(node.dir.join("cfg"))
-        .current_dir(&node.dir)
-        .output()
-        .unwrap();
-    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    (out.status.success(), text)
-}
-
 /// `check` is pure: the device's address is a documentation network nothing answers on.
 #[test]
 fn check_plans_a_bacnet_device_without_a_socket() {
@@ -69,10 +34,12 @@ fn check_plans_a_bacnet_device_without_a_socket() {
         tag("on", "BinaryValue.2.PresentValue COV", "bool"),
         tag("bad", "AV:1 PRIORITY 8", "float32"),
     ]);
-    let node =
-        project_node("bacnet-check", json!([{"name": "BMS", "devices": [device(DEV, "192.0.2.77", 47808, tags)]}]));
+    let node = Node::prepare_channels(
+        "bacnet-check",
+        json!([{"name": "BMS", "devices": [device(DEV, "192.0.2.77", 47808, tags)]}]),
+    );
     let started = Instant::now();
-    let (_, text) = run(&node, &["check", "--verbose"]);
+    let (_, text) = node.cli(&["check", "--verbose"]);
     assert!(started.elapsed() < Duration::from_secs(10), "{text}");
     assert!(text.contains("RPM AI:1..2 (2 objects, 4 properties)"), "{text}");
     assert!(text.contains("COV BV:2"), "{text}");
@@ -87,15 +54,17 @@ async fn the_engine_reads_and_browses_a_bacnet_device_and_only_reads() {
     sim.binary(names::BINARY_VALUE, 2, "Enable", true);
     sim.multistate(names::MULTI_STATE_VALUE, 4, "Season", 3, &["Spring", "Summer", "Autumn"]);
     let tags = json!([tag("Temp", "AI:1", "float32"), tag("Enable", "BV:2 COV", "bool")]);
-    let mut node =
-        project_node("bacnet-e2e", json!([{"name": "BMS", "devices": [device(DEV, "127.0.0.1", sim.port(), tags)]}]));
+    let mut node = Node::prepare_channels(
+        "bacnet-e2e",
+        json!([{"name": "BMS", "devices": [device(DEV, "127.0.0.1", sim.port(), tags)]}]),
+    );
     node.start();
-    wait_for("the first read", || node.value(DEV, "Temp") == json!(21.5) && node.value(DEV, "Enable") == json!(true));
+    until("the first read", 30, || node.value(DEV, "Temp") == json!(21.5) && node.value(DEV, "Enable") == json!(true));
 
     // a polled change and a notified one
     sim.present_value(ObjectId::new(names::ANALOG_INPUT, 1), BacValue::Real(23.0));
     sim.present_value(ObjectId::new(names::BINARY_VALUE, 2), BacValue::Enumerated(0));
-    wait_for("the changes", || node.value(DEV, "Temp") == json!(23.0) && node.value(DEV, "Enable") == json!(false));
+    until("the changes", 30, || node.value(DEV, "Temp") == json!(23.0) && node.value(DEV, "Enable") == json!(false));
     assert_eq!(sim.counters().subscribe, 1, "one subscription, no re-subscribing every scan");
 
     // browse: folders, then a folder's objects with names, descriptions and units
@@ -131,19 +100,11 @@ async fn the_engine_reads_and_browses_a_bacnet_device_and_only_reads() {
     let path = format!("/api/v1/devices/{DEV}/tags:generate");
     let (st, dry) = node.http("POST", &path, "ada", Some(&json!({"tags": tags, "on_duplicate": "skip"})));
     assert_eq!((st, &dry["summary"]["invalid"]), (200, &json!(0)), "{dry}");
-    let rev = format!("\"{}\"", dry["revision"].as_str().unwrap());
-    let (st, done) = node
-        .try_http(
-            "POST",
-            &path,
-            Some("ada"),
-            &[("If-Match", rev)],
-            Some(&json!({"tags": tags, "on_duplicate": "skip", "dry_run": false})),
-        )
-        .unwrap();
+    let body = json!({"tags": tags, "on_duplicate": "skip", "dry_run": false});
+    let (st, done) = node.change_from(dry["revision"].as_str().unwrap(), "POST", &path, Some(&body));
     assert_eq!(st, 200, "{done}");
     assert_eq!(node.http("POST", "/api/v1/reload", "ada", None).0, 200);
-    wait_for("the generated tags", || {
+    until("the generated tags", 30, || {
         node.value(DEV, "Season") == json!(3) && node.value(DEV, "Setpoint") == json!(19.0)
     });
     let (_, list) = node.http("GET", &format!("/api/v1/devices/{DEV}/tags"), "vera", None);
@@ -152,10 +113,10 @@ async fn the_engine_reads_and_browses_a_bacnet_device_and_only_reads() {
     node.stop();
 
     // the command line
-    let (ok, read) = run(&node, &["read", DEV]);
-    assert!(ok && read.contains("23.0"), "{read}");
-    let (ok, identity) = run(&node, &["identity", DEV]);
-    assert!(ok && identity.contains("opentag testkit"), "{identity}");
+    let (code, read) = node.cli(&["read", DEV]);
+    assert!(code == 0 && read.contains("23.0"), "{read}");
+    let (code, identity) = node.cli(&["identity", DEV]);
+    assert!(code == 0 && identity.contains("opentag testkit"), "{identity}");
 
     let c = sim.counters();
     assert_eq!(c.other_services, 0, "only reads and subscriptions: {c:?}");
