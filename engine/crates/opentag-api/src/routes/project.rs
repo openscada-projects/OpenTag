@@ -16,8 +16,6 @@ use crate::params::Params;
 use crate::state::App;
 use crate::work::off_runtime;
 
-use super::not_yet;
-
 pub(crate) fn routes() -> Router<App> {
     Router::new()
         .route("/api/v1/project", get(export))
@@ -73,11 +71,7 @@ async fn pending(State(app): State<App>) -> Answer {
 
 /// `?site=&verbose=`: what `opentag-engine check` says, as JSON.
 async fn validate(State(app): State<App>, params: Params) -> Answer {
-    off_runtime(move || {
-        let report = app.view.validate(params.text("site"), params.flag("verbose"));
-        answer::json(report.ok_or_else(not_yet)?)
-    })
-    .await
+    off_runtime(move || answer::json(app.view.validate(params.text("site"), params.flag("verbose")))).await
 }
 
 /// The JSON Schemas of what a client edits: `channel`, `device`, `tag`, `publish`.

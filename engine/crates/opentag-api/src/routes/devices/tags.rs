@@ -12,8 +12,6 @@ use crate::answer::{self, Answer, Problem};
 use crate::extract::{Edit, JsonBody};
 use crate::params::Params;
 
-use super::not_yet;
-
 /// The most tags the preview of [`generate`] lists; its summary counts them all.
 const PREVIEW_ROWS: usize = 5000;
 
@@ -35,24 +33,17 @@ pub(super) async fn change_many(edit: Edit, method: &Method, id: String, body: &
         Value::Array(list) => Some(list),
         _ => None,
     };
-    let not_a_list = |of: &str| {
-        Problem::new(StatusCode::UNPROCESSABLE_ENTITY, format!("the body must be a list of {of}"))
-        //
-    };
-    match *method {
-        Method::DELETE => {
-            let names = list.and_then(|list| list.iter().map(|name| name.as_str().map(str::to_string)).collect());
-            let names: Vec<String> = names.ok_or_else(|| not_a_list("tag names"))?;
-            edit.make(move |writer, audit, actor, if_match| writer.delete_tags(audit, actor, &id, &names, if_match))
-                .await
-        }
-        Method::PATCH => {
-            let patches = list.ok_or_else(|| not_a_list("tag patches"))?;
-            edit.make(move |writer, audit, actor, if_match| writer.update_tags(audit, actor, &id, &patches, if_match))
-                .await
-        }
-        _ => Err(not_yet()),
+    let not_a_list =
+        |of: &str| Problem::new(StatusCode::UNPROCESSABLE_ENTITY, format!("the body must be a list of {of}"));
+    if *method == Method::DELETE {
+        let names = list.and_then(|list| list.iter().map(|name| name.as_str().map(str::to_string)).collect());
+        let names: Vec<String> = names.ok_or_else(|| not_a_list("tag names"))?;
+        return edit
+            .make(move |writer, audit, actor, if_match| writer.delete_tags(audit, actor, &id, &names, if_match))
+            .await;
     }
+    let patches = list.ok_or_else(|| not_a_list("tag patches"))?;
+    edit.make(move |writer, audit, actor, if_match| writer.update_tags(audit, actor, &id, &patches, if_match)).await
 }
 
 pub(super) async fn change_one(edit: Edit, method: &Method, id: String, tag: String, body: &[u8]) -> Answer {

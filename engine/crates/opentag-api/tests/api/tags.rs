@@ -74,3 +74,41 @@ async fn a_body_that_says_no_tags_is_refused() {
         json!({"template": {"name": "R{n}", "address": [{"range": {"from": 1, "to": 2}}], "dtype": "int16"}});
     a.post("/api/v1/devices/Site 001/NOPE/tags:generate").by(ADMIN).json(template).await.expect(404);
 }
+
+/// Nothing in a path is told from the names of a device's own parts by its end (D-725).
+#[tokio::test]
+async fn a_tag_may_have_the_name_of_anything_a_device_has() {
+    let (d, a) = setup();
+    for name in ["status", "values", "plan", "identity", "browse", "dynamic-tags", "tags", "groups", "read-once"] {
+        let new = json!({"name": name, "address": "7", "dtype": "int16"});
+        a.edit("POST", TAGS, new).await.expect(201);
+        let one = format!("{TAGS}/{name}");
+        assert_eq!(a.read(&one).await["tag"]["address"], "7", "{name}");
+        a.edit("PATCH", &one, json!({"address": "8"})).await.expect(200);
+        assert_eq!(a.read(&one).await["tag"]["address"], "8", "{name}");
+        a.edit("DELETE", &one, None).await.expect(200);
+        a.get(&one).by(ADMIN).await.expect(404);
+    }
+    assert_eq!(d.project()["channels"][0]["devices"][0]["tags"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_method_that_a_path_does_not_take_is_a_405_that_names_the_others() {
+    let (_d, a) = setup();
+    let device = "/api/v1/devices/Site 001/PLC";
+    for (method, below, takes) in [
+        ("POST", "", "GET, PUT, PATCH, DELETE"),
+        ("PUT", "/tags", "GET, POST, PATCH, DELETE"),
+        ("POST", "/tags/R1", "GET, PUT, PATCH, DELETE"),
+        ("GET", "/tags:generate", "POST"),
+        ("POST", "/groups/G", "GET, PATCH, DELETE"),
+        ("DELETE", "/groups", "GET, POST"),
+        ("PATCH", "/plan", "GET"),
+        ("GET", "/read-once", "POST"),
+    ] {
+        let answer = a.ask(method, &format!("{device}{below}")).by(ADMIN).json(json!({})).await;
+        assert_eq!(answer.header("allow"), takes, "{method} {below}");
+        assert_eq!(answer.expect(405)["detail"], format!("this path takes {takes}"));
+    }
+    a.post(&format!("{device}/nonsense")).by(ADMIN).json(json!({})).await.expect(404);
+}

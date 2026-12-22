@@ -1,15 +1,17 @@
 //! `/api/v1/devices`: a device in the project and as it runs.
 //!
-//! The id of a device is `<channel>/<device>`, so nothing below a device can have a route of its own. The handlers of
-//! `/api/v1/devices/{*path}` look at the end of the path and hand over:
+//! The id of a device is `<channel>/<device>`, so nothing below a device can have a route of its own: one route takes all
+//! of it, [`At`] says what a path is about, and the handlers hand over:
 //!
 //! - [`running`]: what the engine has of the device now (`/status`, `/values`, `/plan`, `/dynamic-tags`, `/read-once`);
 //! - [`probe`]: what is asked of the device itself (`/identity`, `/browse`, `/field-check`, and a test read);
 //! - [`tags`] and [`groups`]: its tags and their groups in the project.
 
 use axum::body::Bytes;
-use axum::extract::{Path, State};
-use axum::http::{Method, StatusCode};
+use axum::extract::{FromRequestParts, Path, State};
+use axum::http::request::Parts;
+use axum::http::{header, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
 
@@ -20,8 +22,6 @@ use crate::extract::{Caller, Edit, JsonBody};
 use crate::params::Params;
 use crate::state::App;
 use crate::work::off_runtime;
-
-use super::not_yet;
 
 mod groups;
 mod probe;
@@ -34,6 +34,91 @@ pub(crate) fn routes() -> Router<App> {
         .route("/api/v1/devices/test", post(probe::test))
         .route("/api/v1/devices/browse", post(probe::browse_unsaved))
         .route("/api/v1/devices/{*path}", get(read).post(act).put(change).patch(change).delete(change))
+}
+
+/// What a path below `/api/v1/devices/` is about.
+#[derive(Debug, PartialEq)]
+struct At {
+    /// The id of the device, `<channel>/<device>`.
+    id: String,
+    part: Part,
+}
+
+#[derive(Debug, PartialEq)]
+enum Part {
+    Device,
+    Tags,
+    Tag(String),
+    Generate,
+    Groups,
+    Group(String),
+    Status,
+    Values,
+    Plan,
+    DynamicTags,
+    ReadOnce,
+    Identity,
+    Browse,
+    FieldCheck,
+}
+
+impl At {
+    /// No name of a channel or a device has a `/`, so the third part of the path says what it is about. The end of the
+    /// path does not: a tag may be called `status`, and a device `tags`. `None`: nothing is there.
+    fn new(path: &str) -> Option<Self> {
+        let mut parts = path.splitn(3, '/');
+        let id = format!("{}/{}", parts.next()?, parts.next()?);
+        let part = match parts.next() {
+            None => Part::Device,
+            Some("tags") => Part::Tags,
+            Some("tags:generate") => Part::Generate,
+            Some("groups") => Part::Groups,
+            Some("status") => Part::Status,
+            Some("values") => Part::Values,
+            Some("plan") => Part::Plan,
+            Some("dynamic-tags") => Part::DynamicTags,
+            Some("read-once") => Part::ReadOnce,
+            Some("identity") => Part::Identity,
+            Some("browse") => Part::Browse,
+            Some("field-check") => Part::FieldCheck,
+            Some(below) => match below.split_once('/')? {
+                (_, "") => return None,
+                ("tags", name) => Part::Tag(name.into()),
+                ("groups", path) => Part::Group(path.into()),
+                _ => return None,
+            },
+        };
+        Some(Self { id, part })
+    }
+}
+
+impl FromRequestParts<App> for At {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Response> {
+        let Path(path) = Path::<String>::from_request_parts(parts, app).await.map_err(IntoResponse::into_response)?;
+        Self::new(&path).ok_or_else(|| unknown(&path).into_response())
+    }
+}
+
+impl Part {
+    /// 405 for a method that is not one of [`Part::methods`].
+    fn refuses(&self) -> Problem {
+        let methods = self.methods();
+        let refused = Problem::new(StatusCode::METHOD_NOT_ALLOWED, format!("this path takes {methods}"));
+        refused.with_header(header::ALLOW, methods)
+    }
+
+    fn methods(&self) -> &'static str {
+        match self {
+            Part::Device | Part::Tag(_) => "GET, PUT, PATCH, DELETE",
+            Part::Tags => "GET, POST, PATCH, DELETE",
+            Part::Group(_) => "GET, PATCH, DELETE",
+            Part::Groups | Part::Browse => "GET, POST",
+            Part::Status | Part::Values | Part::Plan | Part::DynamicTags | Part::Identity => "GET",
+            Part::Generate | Part::ReadOnce | Part::FieldCheck => "POST",
+        }
+    }
 }
 
 /// 404 for a device the project does not have.
@@ -57,97 +142,88 @@ async fn list(State(app): State<App>, params: Params) -> Answer {
     .await
 }
 
-async fn read(State(app): State<App>, Path(path): Path<String>, params: Params, caller: Caller) -> Answer {
-    // first of all: a group may have the name of anything below
-    if let Some((id, group)) = groups::at(&path) {
-        return groups::read(app, id, group, params).await;
+async fn read(State(app): State<App>, At { id, part }: At, params: Params, caller: Caller) -> Answer {
+    match part {
+        Part::Device => off_runtime(move || answer::revised(app.reader()?.get_device(&id)?)).await,
+        Part::Tags => off_runtime(move || tags::page(app.reader()?, &id, &params)).await,
+        Part::Tag(name) => off_runtime(move || answer::revised(app.reader()?.get_tag(&id, &name)?)).await,
+        Part::Groups => groups::page(app, id, params).await,
+        Part::Group(path) => groups::read(app, id, path).await,
+        Part::Status => running::status(&app, &id),
+        Part::Values => running::values(&app, &id, &params),
+        Part::Plan => running::plan(&app, &id),
+        Part::DynamicTags => running::dynamic_tags(&app, &id),
+        Part::Identity => probe::identity(&app, &caller, &id, params.flag("refresh")).await,
+        Part::Browse => probe::browse(app, &caller, &id, &params, &[]).await,
+        Part::Generate | Part::ReadOnce | Part::FieldCheck => Err(part.refuses()),
     }
-    if let Some(id) = path.strip_suffix("/status") {
-        return running::status(&app, id);
-    }
-    if let Some(id) = path.strip_suffix("/values") {
-        return running::values(&app, id, &params);
-    }
-    if let Some(id) = path.strip_suffix("/plan") {
-        return running::plan(&app, id);
-    }
-    if let Some(id) = path.strip_suffix("/dynamic-tags") {
-        return running::dynamic_tags(&app, id);
-    }
-    if let Some(id) = path.strip_suffix("/browse") {
-        return probe::browse(app, &caller, id, &params, &[]).await;
-    }
-    if let Some(id) = path.strip_suffix("/identity") {
-        return probe::identity(&app, &caller, id, params.flag("refresh")).await;
-    }
-    off_runtime(move || {
-        let reader = app.reader()?;
-        if let Some((id, tag)) = path.rsplit_once("/tags/") {
-            return answer::revised(reader.get_tag(id, tag)?);
-        }
-        if let Some(id) = path.strip_suffix("/tags") {
-            return tags::page(reader, id, &params);
-        }
-        answer::revised(reader.get_device(&path)?)
-    })
-    .await
 }
 
 async fn act(
     State(app): State<App>,
-    Path(path): Path<String>,
+    At { id, part }: At,
     params: Params,
     caller: Caller,
     edit: Edit,
     body: Bytes,
 ) -> Answer {
-    match groups::at(&path) {
-        Some((id, None)) => return groups::create(edit, id, &body).await,
-        Some((_, Some(_))) => {
-            return Err(Problem::new(StatusCode::METHOD_NOT_ALLOWED, "a tag group takes GET, PATCH, DELETE"))
-        }
-        None => {}
+    match part {
+        Part::Tags => tags::create(edit, id, &body).await,
+        Part::Generate => tags::generate(edit, id, &params, &body).await,
+        Part::Groups => groups::create(edit, id, &body).await,
+        Part::ReadOnce => running::read_once(&app, &id).await,
+        Part::Browse => probe::browse(app, &caller, &id, &params, &body).await,
+        Part::FieldCheck => probe::field_check(&app, &caller, &id, &body).await,
+        _ => Err(part.refuses()),
     }
-    if let Some(id) = path.strip_suffix("/tags") {
-        return tags::create(edit, id.into(), &body).await;
-    }
-    if let Some(id) = path.strip_suffix("/tags:generate") {
-        return tags::generate(edit, id.into(), &params, &body).await;
-    }
-    if let Some(id) = path.strip_suffix("/browse") {
-        return probe::browse(app, &caller, id, &params, &body).await;
-    }
-    if let Some(id) = path.strip_suffix("/field-check") {
-        return probe::field_check(&app, &caller, id, &body).await;
-    }
-    if let Some(id) = path.strip_suffix("/read-once") {
-        return running::read_once(&app, id).await;
-    }
-    Err(not_yet())
 }
 
 /// `PUT` replaces, `PATCH` changes some fields, `DELETE` removes.
-async fn change(Path(path): Path<String>, method: Method, params: Params, edit: Edit, body: Bytes) -> Answer {
-    if let Some((id, group)) = groups::at(&path) {
-        return groups::change(edit, &method, id, group, &params, &body).await;
+async fn change(At { id, part }: At, method: Method, params: Params, edit: Edit, body: Bytes) -> Answer {
+    match part {
+        Part::Device => change_device(edit, &method, id, &body).await,
+        Part::Tag(name) => tags::change_one(edit, &method, id, name, &body).await,
+        Part::Tags if method != Method::PUT => tags::change_many(edit, &method, id, &body).await,
+        Part::Group(path) if method != Method::PUT => groups::change(edit, &method, id, path, &params, &body).await,
+        _ => Err(part.refuses()),
     }
-    if let Some(id) = path.strip_suffix("/tags") {
-        return tags::change_many(edit, &method, id.into(), &body).await;
-    }
-    if path.ends_with("/plan") || path.ends_with("/identity") {
-        return Err(not_yet());
-    }
-    if let Some((id, tag)) = path.rsplit_once("/tags/") {
-        return tags::change_one(edit, &method, id.into(), tag.into(), &body).await;
-    }
-    if method == Method::DELETE {
+}
+
+async fn change_device(edit: Edit, method: &Method, id: String, body: &[u8]) -> Answer {
+    if *method == Method::DELETE {
         return edit
-            .make(move |writer, audit, actor, if_match| writer.delete_device(audit, actor, &path, if_match))
+            .make(move |writer, audit, actor, if_match| writer.delete_device(audit, actor, &id, if_match))
             .await;
     }
-    let (body, some_fields) = (JsonBody::parse(&body)?, method == Method::PATCH);
+    let (body, some_fields) = (JsonBody::parse(body)?, *method == Method::PATCH);
     edit.make(move |writer, audit, actor, if_match| {
-        writer.update_device(audit, actor, &path, &body, some_fields, if_match)
+        writer.update_device(audit, actor, &id, &body, some_fields, if_match)
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_third_part_of_a_path_says_what_it_is_about() {
+        let of = |id: &str, part| Some(At { id: id.into(), part });
+        for (path, at) in [
+            ("Line 1/PLC", of("Line 1/PLC", Part::Device)),
+            ("Line 1/PLC/status", of("Line 1/PLC", Part::Status)),
+            ("Line 1/PLC/tags", of("Line 1/PLC", Part::Tags)),
+            ("Line 1/PLC/tags/status", of("Line 1/PLC", Part::Tag("status".into()))),
+            ("Line 1/PLC/tags/a/tags/b", of("Line 1/PLC", Part::Tag("a/tags/b".into()))),
+            ("Line 1/PLC/groups/values", of("Line 1/PLC", Part::Group("values".into()))),
+            ("Line 1/tags", of("Line 1/tags", Part::Device)),
+            ("Line 1/status/status", of("Line 1/status", Part::Status)),
+            ("Line 1", None),
+            ("Line 1/PLC/stats", None),
+            ("Line 1/PLC/tags/", None),
+            ("Line 1/PLC/status/x", None),
+        ] {
+            assert_eq!(At::new(path), at, "{path}");
+        }
+    }
 }

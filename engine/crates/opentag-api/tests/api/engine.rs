@@ -72,8 +72,8 @@ impl EngineView for Engine {
         log.query(query)
     }
 
-    fn validate(&self, site: Option<&str>, verbose: bool) -> Option<Value> {
-        Some(json!({"ok": site.is_none(), "site": site, "verbose": verbose}))
+    fn validate(&self, site: Option<&str>, verbose: bool) -> Value {
+        json!({"ok": site.is_none(), "site": site, "verbose": verbose})
     }
 
     fn drivers(&self) -> Vec<Value> {

@@ -68,11 +68,3 @@ pub(crate) fn all(app: &AppState) -> Router<App> {
 async fn not_found() -> Problem {
     Problem::new(StatusCode::NOT_FOUND, "Not Found")
 }
-
-/// 501 for a method the contract has and the engine does not yet.
-fn not_yet() -> Problem {
-    Problem::new(
-        StatusCode::NOT_IMPLEMENTED,
-        "this route of the configuration API is not implemented in the Rust engine yet (#140)",
-    )
-}

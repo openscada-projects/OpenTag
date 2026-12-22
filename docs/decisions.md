@@ -7317,3 +7317,12 @@ such change is a list in a test of `opentag-api/src/paths.rs`: an operation of `
 
 **Why.** `POST /api/v1/devices/{id}/tags`, `/tags:generate` and `/groups` were let through. The standby stored the tags, answered 201, and lost them at the
 next copy of the project.
+
+### D-726 The third part of a device path says what it is about
+
+**Decision.** `routes::devices::At` takes a path below `/api/v1/devices/` apart once: `<channel>/<device>`, then a part of the device or nothing. A path that
+names nothing is 404. A method that a path does not take is 405, and `Allow` has the ones it takes. No route answers 501 any more.
+
+**Why.** The handlers looked at the end of the path. A tag called `status`, `values`, `plan`, `identity`, `browse` or `dynamic-tags` could not be read
+alone, one called `plan` or `identity` not be changed or deleted alone, and a device with such a name could not be read. The 501 said "not implemented in
+the Rust engine yet", of `PUT` on the list of tags and of a mistyped path as well.

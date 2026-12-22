@@ -1863,9 +1863,7 @@
         failText: function (e) {
           var d404 = e.data && typeof e.data.detail === "string" ? e.data.detail : "";
           // the engine's own words, verbatim, when it gives them; the generic line only when it says nothing
-          if (e.status === 501 && d404 && d404 !== "Not Implemented") return this.clean(d404);
-          if (e.status === 501 || (e.status === 404 && (!d404 || d404 === "Not Found"))) return tr("ws.write_unavailable");
-          if (e.status === 404) return d404;
+          if (e.status === 404) return !d404 || d404 === "Not Found" ? tr("ws.write_unavailable") : d404;
           if (e.status === 412 || e.status === 428) return tr("ws.write_stale");
           if (e.status === 403) return tr("ws.write_forbidden");
           var s = splitErrors(e, ["name"]);
@@ -2317,7 +2315,7 @@
             }
           }).catch(function (e) {
             var cur = self.devDlg;
-            cur.test = (e.status === 404 || e.status === 501) ? tr("ws.test_unavailable") : tr("ws.test_failed", { error: self.failText(e) });
+            cur.test = e.status === 404 ? tr("ws.test_unavailable") : tr("ws.test_failed", { error: self.failText(e) });
             cur.testClass = "error";
           });
         },
@@ -3073,7 +3071,7 @@
                        sev: lv === "error" || lv === "critical" || lv === "fatal" ? "error" : (lv === "warn" || lv === "warning" ? "warning" : "info") };
             });
             self.eventsState = "ok";
-          }).catch(function (e) { self.events = []; self.eventsState = (e.status === 404 || e.status === 501) ? "missing" : "error"; });
+          }).catch(function (e) { self.events = []; self.eventsState = e.status === 404 ? "missing" : "error"; });
         },
         // the rows the panes show: at or above the chosen severity
         shownEvents: function () {

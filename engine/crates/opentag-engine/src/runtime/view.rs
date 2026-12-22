@@ -81,8 +81,8 @@ impl EngineView for Poller {
         self.config_status_json()
     }
 
-    fn validate(&self, site: Option<&str>, verbose: bool) -> Option<Value> {
-        Some(check::check_report(&self.config_dir, site, verbose, &self.factory))
+    fn validate(&self, site: Option<&str>, verbose: bool) -> Value {
+        check::check_report(&self.config_dir, site, verbose, &self.factory)
     }
 
     async fn reload_by(&self, who: &str, via: &str) -> Result<Value, String> {

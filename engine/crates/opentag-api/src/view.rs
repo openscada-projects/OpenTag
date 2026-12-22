@@ -213,8 +213,8 @@ pub enum CertFailure {
     Failed(String),
 }
 
-/// What the API shows of the engine and what it can ask it to do. The methods that are not `async` answer from memory,
-/// except where they say that they block.
+/// What the API shows of the engine and what it can ask it to do. A method that is not `async` and reads files or goes
+/// through every device is called off the async threads (`work::off_runtime`).
 #[async_trait]
 pub trait EngineView: Send + Sync + 'static {
     /// `GET /health`.
@@ -418,9 +418,9 @@ pub trait EngineView: Send + Sync + 'static {
     fn live_version(&self, _device_id: &str) -> Option<u64> {
         None
     }
-    /// `GET /api/v1/project/validate`: the `check` report of the config on disk. `None` = not offered.
-    fn validate(&self, _site: Option<&str>, _verbose: bool) -> Option<Value> {
-        None
+    /// `GET /api/v1/project/validate`: the `check` report of the config on disk.
+    fn validate(&self, _site: Option<&str>, _verbose: bool) -> Value {
+        json!({})
     }
     /// `POST /api/v1/devices/test`: connect with a device config that is not in the project and read
     /// it once (never writes). `Err` carries the message of a refusal (400/422).

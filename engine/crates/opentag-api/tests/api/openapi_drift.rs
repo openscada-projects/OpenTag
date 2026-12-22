@@ -101,7 +101,7 @@ fn routes_to(handlers: &str, method: &str) -> bool {
     handlers.match_indices(&call).any(|(at, _)| handlers[..at].ends_with([' ', '.', '\n']))
 }
 
-/// The answer to an operation nobody serves is the 404 of the router, its 405, or "not yet".
+/// The answer to an operation nobody serves is the 404 of the router, or a 405.
 #[tokio::test]
 async fn the_api_serves_every_operation_of_the_contract() {
     let project = json!({"version": 2, "channels": [{"name": "x", "devices": [
@@ -121,7 +121,7 @@ async fn the_api_serves_every_operation_of_the_contract() {
         let of_a_device = path.replace("{device_id}", "x/x");
         let answer = a.ask(&method.to_uppercase(), &fill(&of_a_device, "x")).by(ADMIN).await;
         let nobody = answer.status == 404 && answer.body["detail"] == "Not Found";
-        if nobody || [405, 501].contains(&answer.status.as_u16()) {
+        if nobody || answer.status == 405 {
             missing.push(format!("{method} {path}: {}", answer.status));
         }
     }
