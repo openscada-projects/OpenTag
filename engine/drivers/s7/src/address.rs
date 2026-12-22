@@ -124,11 +124,11 @@ pub struct S7Address {
     pub dtype: DType,
     pub count: u128,
     pub bit: Option<u32>,
-    pub dims: Vec<u128>,
+    pub dims: Vec<u32>,
     pub str_len: Option<u128>,
 }
 
-pub type AddrKey = (Area, u128, u128, &'static str, u128, u128, &'static str, i64, Vec<u128>, u128);
+pub type AddrKey = (Area, u128, u128, &'static str, u128, u128, &'static str, i64, Vec<u32>, u128);
 
 impl S7Address {
     pub fn nbytes(&self) -> u128 {
@@ -510,6 +510,8 @@ fn parse_rest(
             ADDRESS_SPACE - 1
         )));
     }
+    // the address space bounds every one of them
+    let dims = dims.iter().map(|d| *d as u32).collect();
     Ok(S7Address { text: text.to_string(), area, db, start: offset, kind, size, dtype, count, bit, dims, str_len })
 }
 

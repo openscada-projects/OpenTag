@@ -23,8 +23,9 @@ use serde_json::{Map, Value as Json};
 use tracing::debug;
 
 use opentag_core::config::{Device, Tag};
+use opentag_core::decode::tag_values;
 use opentag_core::driver::{Block, Driver, DriverError, Plan, ReadResult};
-use opentag_core::value::{now_utc, Quality, TagValue};
+use opentag_core::value::now_utc;
 use opentag_driver_ab_pccc::values::{as_sequence, pccc_values};
 use opentag_driver_ab_pccc::{decode_block, plan_pccc, PcccBlock, PcccParams};
 use opentag_plctag_sys as ffi;
@@ -203,19 +204,9 @@ impl Driver for AbPcccEipDriver {
         let ts = now_utc();
         let raw = pccc_values(block, &data);
         let seq = as_sequence(&raw);
-        let decoded = decode_block(block, seq.as_deref());
-        let mut out = HashMap::new();
-        for item in &block.items {
-            match decoded.get(&item.tag) {
-                Some(Ok(v)) => {
-                    out.insert(item.tag.clone(), TagValue::new(Some(v.clone()), Quality::Good, Some(ts)));
-                }
-                _ => {
-                    out.insert(item.tag.clone(), TagValue::new(None, Quality::BadDecode, Some(ts)));
-                }
-            }
-        }
-        Ok(out)
+        Ok(tag_values(decode_block(block, seq.as_deref()), ts, |tag, e| {
+            debug!(device = %self.device.id, %tag, reason = %e, "ab_pccc decode error");
+        }))
     }
 
     async fn identity(&mut self) -> Map<String, Json> {

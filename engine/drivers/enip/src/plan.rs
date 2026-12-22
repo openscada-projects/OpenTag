@@ -7,15 +7,17 @@
 
 use std::collections::BTreeMap;
 
+use opentag_core::config::DType;
+
 use crate::address::{EnipAddress, ObjectKey, StringKind};
 use crate::params::EnipParams;
-use crate::value::{dtype_width, no_cip_form};
+use crate::value::no_cip_form;
 
 /// What a tag reads from a reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Slice {
     pub tag: String,
-    pub dtype: String,
+    pub dtype: DType,
     /// Where its bytes start in the reply data.
     pub at: usize,
     /// Bytes it needs at least (a string: the length bytes).
@@ -47,7 +49,7 @@ impl Work {
     pub fn describe(&self) -> String {
         let service = if self.object.all { "Get_Attributes_All" } else { "Get_Attribute_Single" };
         let n = self.slices.len();
-        let plus = if self.slices.iter().any(|s| s.dtype == "string") { "+" } else { "" };
+        let plus = if self.slices.iter().any(|s| s.dtype == DType::String) { "+" } else { "" };
         format!(
             "{service} {} ({n} tag{}, {}{plus} bytes)",
             self.object.text(),
@@ -63,33 +65,26 @@ impl Work {
 }
 
 /// The slice a tag reads, or why it cannot read at this address with this dtype.
-pub fn slice_for(tag: &str, address: &EnipAddress, dtype: &str, p: &EnipParams) -> Result<Slice, String> {
+pub fn slice_for(tag: &str, address: &EnipAddress, dtype: DType, p: &EnipParams) -> Result<Slice, String> {
     let text = address.text();
     if let Some(why) = no_cip_form(dtype) {
         return Err(format!("{text}: {why}"));
     }
-    let is_string = dtype == "string";
-    if address.text_kind.is_some() && !is_string {
+    if address.text_kind.is_some() && dtype != DType::String {
         return Err(format!("{text}: a text form (:short, :string, :ascii) is for dtype string, not {dtype}"));
     }
-    if address.bit.is_some() && dtype != "bool" {
+    if address.bit.is_some() && dtype != DType::Bool {
         return Err(format!("{text}: a bit (.n) is read as dtype bool, not {dtype}"));
     }
     let (at, bit) = match address.bit {
         Some(n) => (address.offset + usize::from(n / 8), Some(n % 8)),
         None => (address.offset, None),
     };
-    let len = if is_string {
-        match address.text_kind.unwrap_or(StringKind::Short) {
-            StringKind::Short => 1,
-            StringKind::String => 2,
-            StringKind::Ascii => 1,
-        }
-    } else {
-        match dtype_width(dtype) {
-            Some(w) => w,
-            None => return Err(format!("{text}: dtype {dtype} is not read by this driver")),
-        }
+    let len = match (dtype.bytes(), address.text_kind) {
+        (Some(width), _) => width,
+        // of a string only the length in front is sure, or the first byte of one without a length
+        (None, Some(StringKind::String)) => 2,
+        (None, _) => 1,
     };
     if at + len > p.max_reply_bytes {
         return Err(format!(
@@ -98,15 +93,15 @@ pub fn slice_for(tag: &str, address: &EnipAddress, dtype: &str, p: &EnipParams) 
             p.max_reply_bytes
         ));
     }
-    Ok(Slice { tag: tag.to_string(), dtype: dtype.to_string(), at, len, bit, kind: address.text_kind })
+    Ok(Slice { tag: tag.to_string(), dtype, at, len, bit, kind: address.text_kind })
 }
 
 /// Group parsed tags by object. The result is in object order, the tags of one request in offset order.
-pub fn plan_work(parsed: &[(String, EnipAddress, String)], p: &EnipParams) -> (Vec<Work>, BTreeMap<String, String>) {
+pub fn plan_work(parsed: &[(String, EnipAddress, DType)], p: &EnipParams) -> (Vec<Work>, BTreeMap<String, String>) {
     let mut invalid = BTreeMap::new();
     let mut by_object: BTreeMap<ObjectKey, Vec<Slice>> = BTreeMap::new();
     for (tag, address, dtype) in parsed {
-        match slice_for(tag, address, dtype, p) {
+        match slice_for(tag, address, *dtype, p) {
             Ok(s) => by_object.entry(address.target.object()).or_default().push(s),
             Err(why) => {
                 invalid.insert(tag.clone(), why);

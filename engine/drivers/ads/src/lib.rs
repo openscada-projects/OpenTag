@@ -39,11 +39,13 @@ use tracing::{debug, info};
 
 use opentag_core::config::arrays::{element_count, tag_dims};
 use opentag_core::config::{DType, Device, Tag};
+use opentag_core::decode::{tag_values, DecodeError};
+use opentag_core::device_time::DeviceZone;
 use opentag_core::driver::{
     Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, PushSink, ReadResult, SubscribeRequest,
     Subscribed,
 };
-use opentag_core::value::{now_utc, Quality, TagValue};
+use opentag_core::value::{now_utc, Quality, Value};
 
 pub use address::{parse_ads_address, AddressError, AdsAddress, Reason};
 pub use params::AdsParams;
@@ -135,7 +137,7 @@ pub fn plan_tags<'a>(p: &AdsParams, tags: impl IntoIterator<Item = &'a Tag>) -> 
                     }
                     shapes.insert(tag.name.clone(), dims);
                 }
-                parsed.push((tag.name.clone(), a, tag.dtype.as_str().to_string()));
+                parsed.push((tag.name.clone(), a, tag.dtype));
             }
             Err(e) => {
                 invalid.insert(tag.name.clone(), e.message);
@@ -193,15 +195,7 @@ fn array_want(table: &SymbolTable, s: &SymbolTag, place: &Place, max_read: usize
     if place.size as usize > max_read {
         return Err(format!("{}: {} bytes are more than params.max_read_bytes ({max_read})", s.text, place.size));
     }
-    let slice = plan::Slice {
-        tag: s.tag.clone(),
-        dtype: s.dtype.clone(),
-        at: 0,
-        len: place.size as usize,
-        bit: None,
-        dims: Some(dims.to_vec()),
-    };
-    Ok((plan::Want { group: place.group, offset: place.offset, len: place.size, slice }, base))
+    Ok((s.want(place), base))
 }
 
 /// How a failed Read of the PLC turns into a tag's quality: an address the device does not have is a configuration
@@ -215,19 +209,26 @@ pub fn quality_of_code(code: u32) -> Quality {
     }
 }
 
+fn refused(code: u32) -> DecodeError {
+    DecodeError::new(quality_of_code(code), codec::error_text(code))
+}
+
 /// Codes that say the symbol table the driver holds may be out of date.
 fn stale_table(code: u32) -> bool {
     matches!(code, 0x702 | 0x703 | 0x705 | 0x710 | 0x711 | 0x722)
 }
 
 /// What looking symbols up in the table gives: the places, the ADS base type of each tag, and the tags that cannot be
-/// read, each with the quality and the words a Read would report.
+/// read with the reason (all of them for the configuration to put right).
 #[derive(Default)]
 pub(crate) struct Resolved {
     pub wants: Vec<plan::Want>,
     pub bases: HashMap<String, u32>,
-    pub failed: Vec<(String, Quality, String)>,
+    pub failed: Vec<(String, String)>,
 }
+
+/// The tags of a read, each with its value or why it has none.
+type Values = Vec<(String, Result<Value, DecodeError>)>;
 
 /// A Read that failed in a way that is the device's answer, not the connection's.
 enum Asked {
@@ -238,37 +239,28 @@ enum Asked {
 /// What a tag reads from the bytes of its place: the one decoder of a polled Read and of a notification's sample
 /// (D-497), so a value has the same type, scaling input and quality whichever way it arrived.
 pub(crate) fn slice_value(
-    zone: &opentag_core::device_time::DeviceZone,
+    zone: &DeviceZone,
     s: &plan::Slice,
     bytes: &[u8],
     base: Option<u32>,
-) -> Result<opentag_core::value::Value, value::Rejected> {
-    let end = s.at + s.len;
-    let raw = match bytes.get(s.at..end) {
-        None => Err(value::Rejected { quality: Quality::BadDecode, reason: "the device sent fewer bytes".into() }),
-        Some(b) if s.dims.is_some() => {
-            // an array variable found in the symbol table: its elements are of the table's data type
-            let dims = s.dims.as_deref().unwrap_or(&[]);
-            return match base {
-                Some(base) => value::array_of(b, base, &s.dtype, dims),
-                None => Err(value::Rejected {
-                    quality: Quality::BadConfig,
-                    reason: "an array is read by symbol name".into(),
-                }),
-            };
-        }
-        Some(b) if s.dtype == "date" => {
-            // only DT, DATE, LDT and LDATE symbols get here (D-470)
-            return value::date_of(b, zone);
-        }
-        Some(b) => match base {
-            Some(base) => value::raw_of_base(base, b),
-            // a bit of the byte at an index group address: the byte is a number
-            None if s.dtype == "bool" && s.bit.is_some() => value::raw_of_base(symbols::adst::UINT8, b),
-            None => value::raw_of_dtype(&s.dtype, b),
-        },
-    };
-    raw.and_then(|r| value::decode(&r, &s.dtype, s.bit))
+) -> Result<Value, DecodeError> {
+    let bytes = bytes.get(s.at..s.at + s.len).ok_or("the device sent fewer bytes")?;
+    if let Some(dims) = &s.dims {
+        // an array variable found in the symbol table: its elements are of the table's data type
+        let base = base.ok_or_else(|| DecodeError::new(Quality::BadConfig, "an array is read by symbol name"))?;
+        return value::array_of(bytes, base, s.dtype, dims);
+    }
+    if s.dtype == DType::Date {
+        // only DT, DATE, LDT and LDATE symbols get here (D-470)
+        return value::date_of(bytes, zone);
+    }
+    let raw = match base {
+        Some(base) => value::raw_of_base(base, bytes),
+        // a bit of the byte at an index group address: the byte is a number
+        None if s.dtype == DType::Bool && s.bit.is_some() => value::raw_of_dtype(DType::Uint8, bytes),
+        None => value::raw_of_dtype(s.dtype, bytes),
+    }?;
+    value::decode(&raw, s.dtype, s.bit)
 }
 
 pub struct AdsDriver {
@@ -446,74 +438,41 @@ impl AdsDriver {
         }
     }
 
-    fn failed(
-        &self,
-        tag: &str,
-        q: Quality,
-        why: &str,
-        out: &mut HashMap<String, TagValue>,
-        ts: chrono::DateTime<chrono::Utc>,
-    ) {
-        debug!(tag = %tag, reason = %why, quality = q.as_str(), "ads read");
-        out.insert(tag.to_string(), TagValue::bad(q, Some(ts)));
-    }
-
-    fn put(
-        &self,
-        s: &plan::Slice,
-        bytes: &[u8],
-        base: Option<u32>,
-        out: &mut HashMap<String, TagValue>,
-        ts: chrono::DateTime<chrono::Utc>,
-    ) {
-        match slice_value(&self.params.zone, s, bytes, base) {
-            Ok(v) => {
-                out.insert(s.tag.clone(), TagValue::good(v, ts));
-            }
-            Err(r) => self.failed(&s.tag, r.quality, &r.reason, out, ts),
-        }
-    }
-
     /// Read the spans; when a merged Read is refused, ask for its parts one by one so one bad address does not take its
-    /// neighbours with it.
+    /// neighbours with it. True when an answer says that the symbol table may be out of date.
     async fn read_spans(
         &mut self,
         spans: &[Span],
         bases: &HashMap<String, u32>,
         what: &str,
-        out: &mut HashMap<String, TagValue>,
-        ts: chrono::DateTime<chrono::Utc>,
+        out: &mut Values,
     ) -> Result<bool, DriverError> {
+        let base = |s: &plan::Slice| bases.get(&s.tag).copied();
         let mut stale = false;
         for span in spans {
             match self.read_bytes(span.group, span.offset, span.length, what).await? {
                 Asked::Data(d) => {
-                    for s in &span.slices {
-                        self.put(s, &d, bases.get(&s.tag).copied(), out, ts);
-                    }
+                    let value = |s: &plan::Slice| slice_value(&self.params.zone, s, &d, base(s));
+                    out.extend(span.slices.iter().map(|s| (s.tag.clone(), value(s))));
                 }
                 Asked::Code(code) if span.slices.len() > 1 => {
                     debug!(code, "ads read refused; reading the parts one by one");
                     for s in &span.slices {
-                        let len = s.len as u32;
-                        match self.read_bytes(span.group, span.offset + s.at as u32, len, what).await? {
-                            Asked::Data(d) => {
-                                let mut one = s.clone();
-                                one.at = 0;
-                                self.put(&one, &d, bases.get(&s.tag).copied(), out, ts);
-                            }
-                            Asked::Code(c) => {
-                                stale |= stale_table(c);
-                                self.failed(&s.tag, quality_of_code(c), &codec::error_text(c), out, ts);
-                            }
-                        }
+                        let alone = plan::Slice { at: 0, ..s.clone() };
+                        let value =
+                            match self.read_bytes(span.group, span.offset + s.at as u32, s.len as u32, what).await? {
+                                Asked::Data(d) => slice_value(&self.params.zone, &alone, &d, base(s)),
+                                Asked::Code(c) => {
+                                    stale |= stale_table(c);
+                                    Err(refused(c))
+                                }
+                            };
+                        out.push((alone.tag, value));
                     }
                 }
                 Asked::Code(code) => {
                     stale |= stale_table(code);
-                    for s in &span.slices {
-                        self.failed(&s.tag, quality_of_code(code), &codec::error_text(code), out, ts);
-                    }
+                    out.extend(span.slices.iter().map(|s| (s.tag.clone(), Err(refused(code)))));
                 }
             }
         }
@@ -521,14 +480,14 @@ impl AdsDriver {
     }
 
     /// Look the symbols up in the table (loading it, and the data types when a tag needs them): the places to read, the
-    /// ADS base type of each, and the tags that cannot be read with the quality and the reason a Read would give them.
+    /// ADS base type of each, and the tags that cannot be read with the reason.
     /// Shared by the polled Read and by the notifications (D-497), so a symbol is resolved one way.
     async fn resolve_symbols(&mut self, syms: &[SymbolTag]) -> Result<Resolved, DriverError> {
         let mut res = Resolved::default();
         match self.load_table(false).await {
             Ok(()) => {}
             Err(DriverError::BlockConfig(m)) => {
-                res.failed.extend(syms.iter().map(|s| (s.tag.clone(), Quality::BadConfig, m.clone())));
+                res.failed.extend(syms.iter().map(|s| (s.tag.clone(), m.clone())));
                 return Ok(res);
             }
             Err(e) => return Err(e),
@@ -550,102 +509,61 @@ impl AdsDriver {
         let table = self.table.as_ref().expect("loaded above");
         let max_read = self.params.max_read_bytes;
         for s in syms {
-            let mut fail = |q: Quality, why: String| res.failed.push((s.tag.clone(), q, why));
+            let mut fail = |why: String| res.failed.push((s.tag.clone(), why));
             match table.resolve(&s.parts) {
-                Err(ResolveError::NotFound(n)) => fail(Quality::BadConfig, format!("symbol {n} not found")),
-                Err(ResolveError::Invalid(m)) => fail(Quality::BadConfig, m),
-                Err(ResolveError::NeedTypes) => {
-                    fail(Quality::BadConfig, "the device has no data type table".to_string())
-                }
+                Err(ResolveError::NotFound(n)) => fail(format!("symbol {n} not found")),
+                Err(ResolveError::Invalid(m)) => fail(m),
+                Err(ResolveError::NeedTypes) => fail("the device has no data type table".to_string()),
                 Ok(place) if s.dims.is_some() => match array_want(table, s, &place, max_read) {
                     Ok((want, base)) => {
                         res.bases.insert(s.tag.clone(), base);
                         res.wants.push(want);
                     }
-                    Err(why) => fail(Quality::BadConfig, why),
+                    Err(why) => fail(why),
                 },
-                Ok(place) if s.dtype == "date" => {
+                Ok(place) if s.dtype == DType::Date => {
                     // a DT is a 4-byte count whatever base type the device reports for it
                     if value::date_units(&place.type_name).is_some()
                         && place.dims.is_empty()
                         && matches!(place.size, 4 | 8)
                     {
-                        res.wants.push(plan::Want {
-                            group: place.group,
-                            offset: place.offset,
-                            len: place.size,
-                            slice: plan::Slice {
-                                tag: s.tag.clone(),
-                                dtype: s.dtype.clone(),
-                                at: 0,
-                                len: place.size as usize,
-                                bit: None,
-                                dims: None,
-                            },
-                        });
+                        res.wants.push(s.want(&place));
                     } else {
-                        fail(
-                            Quality::BadConfig,
-                            format!(
-                                "{} is a {}, not a DT, DATE, LDT or LDATE: dtype date reads only those",
-                                s.text, place.type_name
-                            ),
-                        );
+                        fail(format!(
+                            "{} is a {}, not a DT, DATE, LDT or LDATE: dtype date reads only those",
+                            s.text, place.type_name
+                        ));
                     }
                 }
                 Ok(place) => match table.kind(&place) {
                     Kind::Value(base) => {
                         res.bases.insert(s.tag.clone(), base);
-                        res.wants.push(plan::Want {
-                            group: place.group,
-                            offset: place.offset,
-                            len: place.size.max(1),
-                            slice: plan::Slice {
-                                tag: s.tag.clone(),
-                                dtype: s.dtype.clone(),
-                                at: 0,
-                                len: place.size as usize,
-                                bit: s.bit,
-                                dims: None,
-                            },
-                        });
+                        res.wants.push(s.want(&place));
                     }
-                    Kind::Structure => fail(
-                        Quality::BadConfig,
-                        format!("{} is a structure ({}): address one of its members", s.text, place.type_name),
-                    ),
-                    Kind::Array => fail(
-                        Quality::BadConfig,
-                        format!(
-                            "{} is an array ({}): address one element, or make the tag an array of {:?}",
-                            s.text,
-                            place.type_name,
-                            place.dims.iter().map(|d| d.count).collect::<Vec<_>>()
-                        ),
-                    ),
-                    Kind::Unreadable => fail(
-                        Quality::BadConfig,
-                        format!("{} ({}) is not a plain value this driver reads", s.text, place.type_name),
-                    ),
+                    Kind::Structure => {
+                        fail(format!("{} is a structure ({}): address one of its members", s.text, place.type_name))
+                    }
+                    Kind::Array => fail(format!(
+                        "{} is an array ({}): address one element, or make the tag an array of {:?}",
+                        s.text,
+                        place.type_name,
+                        place.dims.iter().map(|d| d.count).collect::<Vec<_>>()
+                    )),
+                    Kind::Unreadable => {
+                        fail(format!("{} ({}) is not a plain value this driver reads", s.text, place.type_name))
+                    }
                 },
             }
         }
         Ok(res)
     }
 
-    async fn read_symbols(
-        &mut self,
-        syms: &[SymbolTag],
-        out: &mut HashMap<String, TagValue>,
-        ts: chrono::DateTime<chrono::Utc>,
-    ) -> Result<(), DriverError> {
+    async fn read_symbols(&mut self, syms: &[SymbolTag], out: &mut Values) -> Result<(), DriverError> {
         self.check_version().await;
         let Resolved { wants, bases, failed } = self.resolve_symbols(syms).await?;
-        for (tag, q, why) in failed {
-            self.failed(&tag, q, &why, out, ts);
-        }
+        out.extend(failed.into_iter().map(|(tag, why)| (tag, Err(DecodeError::new(Quality::BadConfig, why)))));
         let spans = plan::merge(wants, self.params.max_gap, self.params.max_read_bytes);
-        let stale = self.read_spans(&spans, &bases, "read symbols", out, ts).await?;
+        let stale = self.read_spans(&spans, &bases, "read symbols", out).await?;
         if stale {
             info!(device = %self.device.id, "ads: a Read found the symbol table out of date; it is read again");
             self.table = None;
@@ -753,15 +671,17 @@ impl Driver for AdsDriver {
             return Err(DriverError::ConnectionLost(format!("{}: not connected", self.where_())));
         }
         let what = block.work.describe();
-        let mut out = HashMap::with_capacity(block.tags.len());
+        let mut out = Vec::with_capacity(block.tags.len());
         let ts = now_utc();
         match &block.work {
             Work::Spans(spans) => {
-                self.read_spans(spans, &HashMap::new(), &what, &mut out, ts).await?;
+                self.read_spans(spans, &HashMap::new(), &what, &mut out).await?;
             }
-            Work::Symbols(syms) => self.read_symbols(syms, &mut out, ts).await?,
+            Work::Symbols(syms) => self.read_symbols(syms, &mut out).await?,
         }
-        Ok(out)
+        Ok(tag_values(out, ts, |tag, e| {
+            debug!(device = %self.device.id, %tag, reason = %e, quality = e.quality.as_str(), "ads read");
+        }))
     }
 
     /// `update_mode: subscribe` (D-497): one notification for each notified place, the current values, then every change

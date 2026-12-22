@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use opentag_core::config::DType;
 use opentag_core::value::Value;
 use opentag_driver_enip::address::{parse_enip_address, StringKind, Target};
 use opentag_driver_enip::codec::{self, Request};
@@ -91,7 +92,8 @@ fn every_value_vector_matches() {
         });
         let bit = input.get("bit").and_then(Json::as_u64).map(|b| b as u8);
         let at = input["at"].as_u64().unwrap() as usize;
-        match decode(&bytes, input["dtype"].as_str().unwrap(), at, bit, kind) {
+        let dtype = DType::parse(input["dtype"].as_str().unwrap()).expect("a dtype");
+        match decode(&bytes, dtype, at, bit, kind) {
             Ok(v) => json!({"value": value_json(&v)}),
             Err(r) => json!({"quality": r.quality.as_str()}),
         }

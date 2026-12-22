@@ -7,7 +7,10 @@
 
 use opcua::types::{DataValue, StatusCode, Variant};
 
+use opentag_core::config::arrays::{dims_text, element_count};
 use opentag_core::config::DType;
+use opentag_core::decode::{integer, shape, whole};
+use opentag_core::dtypes::{date_value, parse_date};
 use opentag_core::value::{Quality, TagValue, Value};
 
 /// "This node, as configured, cannot be read": BadNodeIdUnknown, BadNodeIdInvalid,
@@ -43,7 +46,7 @@ fn number(v: &Variant) -> Option<f64> {
     })
 }
 
-fn integer(v: &Variant) -> Option<i128> {
+fn whole_number(v: &Variant) -> Option<i128> {
     Some(match v {
         Variant::Boolean(b) => i128::from(*b),
         Variant::SByte(x) => i128::from(*x),
@@ -88,7 +91,7 @@ pub const MAX_ARRAY_ELEMENTS: u64 = 1000;
 
 /// Why an array tag of `dims` is not read at all, found when the tags are planned.
 pub fn array_refusal(dims: &[u32]) -> Option<String> {
-    let n = dims.iter().fold(1u64, |a, d| a.saturating_mul(u64::from(*d)));
+    let n = element_count(dims);
     (n > MAX_ARRAY_ELEMENTS).then(|| {
         format!(
             "array {}: {n} elements, and this driver reads at most {MAX_ARRAY_ELEMENTS} in one value",
@@ -97,21 +100,17 @@ pub fn array_refusal(dims: &[u32]) -> Option<String> {
     })
 }
 
-fn dims_text(dims: &[u32]) -> String {
-    dims.iter().map(|d| format!("[{d}]")).collect()
-}
-
 /// An array Variant as an array tag of `dims`: a list of the elements, or a list of rows. A ByteString is the
 /// array of its bytes (servers send a Byte array that way). `Err` is the decode failure (bad_decode).
 pub fn decode_array(dtype: DType, dims: &[u32], v: &Variant) -> Result<Value, String> {
     let bytes: Vec<Variant>;
-    let (elements, shape): (&[Variant], Vec<u32>) = match v {
+    let (elements, own): (&[Variant], Vec<u32>) = match v {
         Variant::Array(a) => {
-            let shape = match a.dimensions.as_deref() {
+            let own = match a.dimensions.as_deref() {
                 Some(d) if d.len() > 1 => d.to_vec(),
                 _ => vec![a.values.len() as u32],
             };
-            (&a.values, shape)
+            (&a.values, own)
         }
         Variant::ByteString(b) => {
             bytes = b.value.as_deref().unwrap_or_default().iter().map(|x| Variant::Byte(*x)).collect();
@@ -120,22 +119,15 @@ pub fn decode_array(dtype: DType, dims: &[u32], v: &Variant) -> Result<Value, St
         Variant::Empty => return Err("cannot read an empty value as an array".into()),
         _ => return Err(format!("the node holds a single value and the tag says array {}", dims_text(dims))),
     };
-    if shape != dims {
-        return Err(format!(
-            "the node holds an array {} and the tag says array {}",
-            dims_text(&shape),
-            dims_text(dims)
-        ));
+    if own != dims {
+        return Err(format!("the node holds an array {} and the tag says array {}", dims_text(&own), dims_text(dims)));
     }
     let flat = elements
         .iter()
         .enumerate()
         .map(|(i, e)| decode_value(dtype, e).map_err(|why| format!("element {i}: {why}")))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(match dims {
-        [_, cols] => Value::List(flat.chunks((*cols).max(1) as usize).map(|row| Value::List(row.to_vec())).collect()),
-        _ => Value::List(flat),
-    })
+    Ok(shape(flat, dims))
 }
 
 /// A Variant as the tag's dtype. `Err` is the decode failure (bad_decode).
@@ -143,12 +135,12 @@ pub fn decode_value(dtype: DType, v: &Variant) -> Result<Value, String> {
     if dtype == DType::Date {
         // a DateTime, or a string that is one (ISO 8601); a number is not a date
         return match v {
-            Variant::DateTime(t) => Ok(opentag_core::dtypes::date_value(t.as_chrono())),
+            Variant::DateTime(t) => Ok(date_value(t.as_chrono())),
             Variant::String(s) => s
                 .value()
                 .as_deref()
-                .and_then(opentag_core::dtypes::parse_date)
-                .map(opentag_core::dtypes::date_value)
+                .and_then(parse_date)
+                .map(date_value)
                 .ok_or_else(|| "the string is not an ISO 8601 date and time".to_string()),
             other => Err(format!("cannot read {} as a date: the node is not a DateTime", variant_name(other))),
         };
@@ -167,14 +159,14 @@ pub fn decode_value(dtype: DType, v: &Variant) -> Result<Value, String> {
             other => match number(other) {
                 Some(_) => Ok(Value::Str(match other {
                     Variant::Boolean(b) => if *b { "True" } else { "False" }.to_string(),
-                    o => integer(o)
+                    o => whole_number(o)
                         .map_or_else(|| number(o).map_or_else(String::new, |f| f.to_string()), |i| i.to_string()),
                 })),
                 None => Err(format!("cannot read {} as a string", variant_name(other))),
             },
         };
     }
-    let Some(f) = number(v) else { return Err(format!("cannot read {} as {}", variant_name(v), dtype.as_str())) };
+    let Some(f) = number(v) else { return Err(format!("cannot read {} as {dtype}", variant_name(v))) };
     match dtype {
         DType::Bool => {
             if f.is_nan() {
@@ -185,25 +177,11 @@ pub fn decode_value(dtype: DType, v: &Variant) -> Result<Value, String> {
         }
         DType::Float32 | DType::Float64 => Ok(Value::Float(f)),
         _ => {
-            let n: i128 = match integer(v) {
-                Some(i) => i,
-                None if f.is_finite() => f.round() as i128,
-                None => return Err(format!("{f} as {}", dtype.as_str())),
+            let n = match whole_number(v) {
+                Some(n) => n,
+                None => whole(f.round()).ok_or_else(|| format!("{f} does not fit {dtype}"))?,
             };
-            let (lo, hi): (i128, i128) = match dtype {
-                DType::Int8 => (i128::from(i8::MIN), i128::from(i8::MAX)),
-                DType::Uint8 => (0, i128::from(u8::MAX)),
-                DType::Int16 => (i128::from(i16::MIN), i128::from(i16::MAX)),
-                DType::Uint16 => (0, i128::from(u16::MAX)),
-                DType::Int32 => (i128::from(i32::MIN), i128::from(i32::MAX)),
-                DType::Uint32 => (0, i128::from(u32::MAX)),
-                DType::Int64 => (i128::from(i64::MIN), i128::from(i64::MAX)),
-                _ => (0, i128::from(u64::MAX)),
-            };
-            if !(lo..=hi).contains(&n) {
-                return Err(format!("{n} out of range for {}", dtype.as_str()));
-            }
-            Ok(i64::try_from(n).map(Value::Int).unwrap_or(Value::UInt(n as u64)))
+            integer(n, dtype)
         }
     }
 }
@@ -253,8 +231,8 @@ mod tests {
         use chrono::TimeZone;
         assert_eq!(decode_value(DType::Int8, &Variant::from(-128i8)), Ok(Value::Int(-128)));
         assert_eq!(decode_value(DType::Uint8, &Variant::from(255u8)), Ok(Value::Int(255)));
-        assert_eq!(decode_value(DType::Int8, &Variant::from(200u8)), Err("200 out of range for int8".into()));
-        assert_eq!(decode_value(DType::Uint8, &Variant::from(256i32)), Err("256 out of range for uint8".into()));
+        assert_eq!(decode_value(DType::Int8, &Variant::from(200u8)), Err("200 does not fit int8".into()));
+        assert_eq!(decode_value(DType::Uint8, &Variant::from(256i32)), Err("256 does not fit uint8".into()));
         let t = chrono::Utc.with_ymd_and_hms(2026, 11, 16, 10, 15, 0).unwrap();
         let ua = opcua::types::DateTime::from(t);
         assert_eq!(decode_value(DType::Date, &Variant::from(ua)), Ok(Value::Str("2026-11-16T10:15:00.000Z".into())));
@@ -307,11 +285,11 @@ mod tests {
         assert!(decode_array(DType::Float64, &[3, 2], &grid).unwrap_err().contains("an array [2][3]"));
         // one element that does not fit the dtype fails the tag and says which
         let why = decode_array(DType::Uint16, &[6], &six).unwrap_err();
-        assert_eq!(why, "element 1: -2 out of range for uint16");
+        assert_eq!(why, "element 1: -2 does not fit uint16");
         // a ByteString is the array of its bytes
         let bytes = Variant::from(ByteString::from(vec![0u8, 127, 255]));
         assert_eq!(decode_array(DType::Uint8, &[3], &bytes), Ok(ints(&[0, 127, 255])));
-        assert!(decode_array(DType::Int8, &[3], &bytes).unwrap_err().contains("element 2: 255 out of range"));
+        assert!(decode_array(DType::Int8, &[3], &bytes).unwrap_err().contains("element 2: 255 does not fit int8"));
         // a single value is not an array, an array is not a single value
         assert!(decode_array(DType::Int16, &[1], &Variant::from(5i16)).unwrap_err().contains("a single value"));
         assert!(decode_array(DType::Int16, &[1], &Variant::Empty).is_err());
@@ -346,7 +324,7 @@ mod tests {
         assert_eq!(decode_value(DType::Float64, &Variant::from(3i32)), Ok(Value::Float(3.0)));
         assert_eq!(decode_value(DType::Int16, &Variant::from(2.6f64)), Ok(Value::Int(3)));
         assert_eq!(decode_value(DType::Bool, &Variant::from(2u8)), Ok(Value::Bool(true)));
-        assert_eq!(decode_value(DType::Uint16, &Variant::from(-1i32)), Err("-1 out of range for uint16".into()));
+        assert_eq!(decode_value(DType::Uint16, &Variant::from(-1i32)), Err("-1 does not fit uint16".into()));
         assert_eq!(decode_value(DType::String, &Variant::from("x")), Ok(Value::Str("x".into())));
         assert_eq!(decode_value(DType::String, &Variant::from(true)), Ok(Value::Str("True".into())));
         assert!(decode_value(DType::Int32, &Variant::from("x")).is_err());

@@ -30,13 +30,14 @@ use serde_json::{json, Map, Value as Json};
 use tracing::{debug, info, warn};
 
 use opentag_core::config::{Device, Tag};
+use opentag_core::decode::tag_values;
 use opentag_core::driver::{Block, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult};
 use opentag_core::sync::lock;
-use opentag_core::value::{now_utc, Quality, TagValue};
+use opentag_core::value::{now_utc, TagValue};
 
 pub use address::{parse_s7_address, S7Address};
 pub use params::S7Params;
-pub use plan::{decode_block, plan_blocks, plan_tags, DecodeError, S7Block, S7Item, SharedPdu};
+pub use plan::{decode_block, plan_blocks, plan_tags, S7Block, S7Item, SharedPdu};
 
 use conn::{Conn, NetError};
 use params::{connection_type_name, READ_OVERHEAD};
@@ -210,20 +211,9 @@ impl S7Driver {
     fn finish_block(&self, block: &S7Block, data: &[u8], started: Instant) -> HashMap<String, TagValue> {
         let ts = now_utc();
         debug!(device = %self.device.id, block = %block.describe(), requests = block.wire_requests(), ms = started.elapsed().as_millis() as u64, "s7 read");
-        let decoded = decode_block(block, data, &self.params);
-        let mut out = HashMap::with_capacity(block.tags.len());
-        for name in &block.tags {
-            match decoded.get(name) {
-                Some(Ok(v)) => {
-                    out.insert(name.clone(), TagValue::good(v.clone(), ts));
-                }
-                other => {
-                    debug!(device = %self.device.id, tag = %name, reason = ?other, "s7 decode error");
-                    out.insert(name.clone(), TagValue::bad(Quality::BadDecode, Some(ts)));
-                }
-            }
-        }
-        out
+        tag_values(decode_block(block, data, &self.params), ts, |tag, e| {
+            debug!(device = %self.device.id, %tag, reason = %e, "s7 decode error");
+        })
     }
 
     fn log_rejected(&mut self, block: &S7Block, reason: &str) {

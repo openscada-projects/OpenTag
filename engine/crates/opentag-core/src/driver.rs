@@ -28,7 +28,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{Map, Value as Json};
 
-use crate::config::{Device, Tag};
+use crate::config::{DType, Device, Tag};
 pub use crate::push::{PushSink, PushUpdate};
 use crate::value::TagValue;
 
@@ -105,6 +105,21 @@ impl DriverError {
     }
 }
 
+/// The text of a socket error in an error of a driver: its kind by a name that is the same on every system, then the
+/// system's own words.
+pub fn io_error_text(e: &std::io::Error) -> String {
+    use std::io::ErrorKind as K;
+    let class = match e.kind() {
+        K::ConnectionRefused => "ConnectionRefusedError",
+        K::ConnectionReset => "ConnectionResetError",
+        K::ConnectionAborted => "ConnectionAbortedError",
+        K::BrokenPipe => "BrokenPipeError",
+        K::TimedOut => "TimeoutError",
+        _ => "OSError",
+    };
+    format!("{class}: {e}")
+}
+
 /// What a node of a device's address space is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -128,7 +143,7 @@ pub struct BrowseNode {
     pub address: Option<String>,
     /// The opentag dtype the node reads as; `None` = a tag opentag cannot read (see `note`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub dtype: Option<String>,
+    pub dtype: Option<DType>,
     /// The node has children to list.
     pub has_children: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -158,7 +173,7 @@ impl BrowseNode {
         parent: Option<String>,
         name: impl Into<String>,
         address: impl Into<String>,
-        dtype: Option<&str>,
+        dtype: Option<DType>,
     ) -> Self {
         Self {
             id: id.into(),
@@ -166,7 +181,7 @@ impl BrowseNode {
             name: name.into(),
             kind: BrowseKind::Tag,
             address: Some(address.into()),
-            dtype: dtype.map(str::to_string),
+            dtype,
             has_children: false,
             description: None,
             note: None,

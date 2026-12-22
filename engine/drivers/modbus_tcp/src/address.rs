@@ -1,4 +1,4 @@
-//! Kepware Modbus address parser (Python `parse_address`), same rules and messages.
+//! Kepware Modbus address parser.
 //!
 //! ```text
 //! 0xxxxx  coil              FC01  bool
@@ -15,38 +15,32 @@
 //! LBCD, D-470). A register is 16 bits, so `int8` and `uint8` have no address, and Modbus has no date type: the three
 //! are refused here with the reason.
 
-use std::cmp::Ordering;
 use std::sync::LazyLock;
 
 use regex::Regex;
 
+use opentag_core::config::DType;
 use opentag_core::pyfmt::py_repr_str;
 
 use super::params::{ModbusParams, BITS_PER_REGISTER};
 
 pub const LAST_ADDRESS: u32 = 0xFFFF;
 pub const MAX_STRING_LEN: u32 = 250;
-pub const DTYPES: [&str; 12] =
-    ["int16", "uint16", "int32", "uint32", "float32", "int64", "uint64", "float64", "bool", "string", "bcd16", "bcd32"];
 
-/// Why a dtype that exists has no Modbus address, `None` for the ones in [`DTYPES`] and for a name that is no dtype.
-fn not_a_modbus_dtype(dtype: &str) -> Option<&'static str> {
+/// Why a dtype has no Modbus address (D-470).
+fn no_modbus_form(dtype: DType) -> Option<&'static str> {
     match dtype {
-        "int8" | "uint8" => Some(
+        DType::Int8 | DType::Uint8 => Some(
             "a Modbus register is 16 bits, so there is no 8-bit read: use int16 or uint16 (or bool with a .bit suffix)",
         ),
-        "date" => Some("Modbus has no date type: read the registers as numbers"),
+        DType::Date => Some("Modbus has no date type: read the registers as numbers"),
         _ => None,
     }
 }
 
-pub fn regs_per_dtype(dtype: &str) -> u32 {
-    match dtype {
-        "int16" | "uint16" | "bcd16" => 1,
-        "int32" | "uint32" | "float32" | "bcd32" => 2,
-        "int64" | "uint64" | "float64" => 4,
-        _ => 0,
-    }
+/// Registers one number takes; 0 for a dtype that is no number (a bool is a coil or a bit, a string has a length).
+pub fn regs_per_dtype(dtype: DType) -> u32 {
+    dtype.bits().map_or(0, |bits| bits / BITS_PER_REGISTER)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,7 +57,7 @@ pub struct ModbusAddress {
     pub address: u32,
     /// registers (FC03/04) or bits (FC01/02) on the wire
     pub count: u32,
-    pub dtype: &'static str,
+    pub dtype: DType,
     /// bit inside the register, 0 = LSB (after zero_based_bit / modicon)
     pub bit: Option<u32>,
     /// array dimensions, empty = scalar
@@ -74,8 +68,8 @@ pub struct ModbusAddress {
 }
 
 /// Identity of the data read (ignores the spelling): equal keys are read and decoded once.
-/// Ordered like Python's key tuple `(fc, address, count, dtype, bit or -1, dims, str_len or 0, str_order or "")`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+/// Its order is the order of the items in a block.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct AddrKey {
     pub fc: u8,
     pub address: u32,
@@ -85,27 +79,6 @@ pub struct AddrKey {
     pub dims: Vec<u32>,
     pub str_len: u32,
     pub str_order: &'static str,
-}
-
-impl Ord for AddrKey {
-    fn cmp(&self, o: &Self) -> Ordering {
-        (self.fc, self.address, self.count, self.dtype, self.bit, &self.dims, self.str_len, self.str_order).cmp(&(
-            o.fc,
-            o.address,
-            o.count,
-            o.dtype,
-            o.bit,
-            &o.dims,
-            o.str_len,
-            o.str_order,
-        ))
-    }
-}
-
-impl PartialOrd for AddrKey {
-    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
-        Some(self.cmp(o))
-    }
 }
 
 impl ModbusAddress {
@@ -123,7 +96,7 @@ impl ModbusAddress {
             fc: self.fc,
             address: self.address,
             count: self.count,
-            dtype: self.dtype,
+            dtype: self.dtype.as_str(),
             bit: self.bit.map(i64::from).unwrap_or(-1),
             dims: self.dims.clone(),
             str_len: self.str_len.unwrap_or(0),
@@ -140,12 +113,8 @@ static ADDR_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static DIM_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\s*([0-9]+)\s*\]").expect("valid regex"));
 
-fn canonical_dtype(dtype: &str) -> Option<&'static str> {
-    DTYPES.iter().copied().find(|d| *d == dtype)
-}
-
 /// Parse a Kepware Modbus address for a tag of `dtype`. Errors carry a clear reason.
-pub fn parse_address(address: &str, dtype: &str, p: &ModbusParams) -> Result<ModbusAddress, String> {
+pub fn parse_address(address: &str, dtype: DType, p: &ModbusParams) -> Result<ModbusAddress, String> {
     let bad = |reason: String| format!("modbus address {} ({dtype}): {reason}", py_repr_str(address));
     let text = address.trim();
     if text.is_empty() {
@@ -173,12 +142,9 @@ pub fn parse_address(address: &str, dtype: &str, p: &ModbusParams) -> Result<Mod
             )));
         }
     };
-    let Some(dtype_c) = canonical_dtype(dtype) else {
-        return Err(bad(match not_a_modbus_dtype(dtype) {
-            Some(why) => why.to_string(),
-            None => format!("unknown dtype {}", py_repr_str(dtype)),
-        }));
-    };
+    if let Some(why) = no_modbus_form(dtype) {
+        return Err(bad(why.into()));
+    }
 
     let reference: u32 = digits[1..].parse().expect("ascii digits");
     let max_ref = if digits.len() == 5 { 9999 } else { LAST_ADDRESS + 1 };
@@ -214,7 +180,7 @@ pub fn parse_address(address: &str, dtype: &str, p: &ModbusParams) -> Result<Mod
         if is_bits {
             return Err(bad("string addresses are only valid on registers (3xxxxx/4xxxxx)".into()));
         }
-        if dtype_c != "string" {
+        if dtype != DType::String {
             return Err(bad("a .lllH/.lllL string address needs dtype string".into()));
         }
         if !dims.is_empty() {
@@ -228,13 +194,13 @@ pub fn parse_address(address: &str, dtype: &str, p: &ModbusParams) -> Result<Mod
         str_order = Some(if order.eq_ignore_ascii_case("h") { "H" } else { "L" });
         count = len.div_ceil(2);
     } else if let Some(suffix) = suffix {
-        if dtype_c == "string" {
+        if dtype == DType::String {
             return Err(bad(format!("string address needs an H or L byte-order suffix, e.g. {digits}.{suffix}H")));
         }
         if is_bits {
             return Err(bad("a .bit suffix is only valid on registers (3xxxxx/4xxxxx)".into()));
         }
-        if dtype_c != "bool" {
+        if dtype != DType::Bool {
             return Err(bad("a .bit address must have dtype bool".into()));
         }
         if !dims.is_empty() {
@@ -250,17 +216,17 @@ pub fn parse_address(address: &str, dtype: &str, p: &ModbusParams) -> Result<Mod
         bit = Some(if p.modicon_bit_order { BITS_PER_REGISTER - 1 - b0 } else { b0 });
         count = 1;
     } else {
-        if dtype_c == "string" {
+        if dtype == DType::String {
             return Err(bad(format!("string needs a length and byte order, e.g. {digits}.020H")));
         }
-        if is_bits && dtype_c != "bool" {
+        if is_bits && dtype != DType::Bool {
             return Err(bad(format!("{area} addresses are bool only")));
         }
-        if !is_bits && dtype_c == "bool" {
+        if !is_bits && dtype == DType::Bool {
             return Err(bad(format!("bool on a register needs a .bit suffix, e.g. {digits}.0")));
         }
         let elements: u64 = dims.iter().map(|&d| d as u64).product();
-        count = elements * if is_bits { 1 } else { regs_per_dtype(dtype_c) as u64 };
+        count = elements * if is_bits { 1 } else { regs_per_dtype(dtype) as u64 };
     }
 
     let proto: u64 = if p.zero_based { reference as u64 - 1 } else { reference as u64 };
@@ -277,7 +243,7 @@ pub fn parse_address(address: &str, dtype: &str, p: &ModbusParams) -> Result<Mod
         reference,
         address: proto as u32,
         count: count as u32,
-        dtype: dtype_c,
+        dtype,
         bit,
         dims,
         str_len,

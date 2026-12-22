@@ -533,9 +533,9 @@ async fn browse_lists_the_points_the_outstation_reports() {
     );
     assert!(top.nodes.iter().all(|n| n.has_children));
     let analogs = d.browse(&BrowseRequest { parent: Some("AI".into()), ..Default::default() }).await.unwrap().nodes;
-    let got: Vec<(&str, &str, &str)> =
-        analogs.iter().map(|n| (n.name.as_str(), n.address.as_deref().unwrap(), n.dtype.as_deref().unwrap())).collect();
-    assert_eq!(got[..2], [("AI0", "AI:0", "int32"), ("AI1", "AI:1", "float32")]);
+    let got: Vec<(&str, &str, DType)> =
+        analogs.iter().map(|n| (n.name.as_str(), n.address.as_deref().unwrap(), n.dtype.unwrap())).collect();
+    assert_eq!(got[..2], [("AI0", "AI:0", DType::Int32), ("AI1", "AI:1", DType::Float32)]);
     assert!(analogs[0].selectable());
     let all = d.browse(&BrowseRequest { depth: 2, ..Default::default() }).await.unwrap();
     assert_eq!(all.nodes.len(), 7 + 12);
@@ -547,7 +547,7 @@ async fn browse_lists_the_points_the_outstation_reports() {
         .nodes
         .iter()
         .filter(|n| n.selectable())
-        .map(|n| (n.name.clone(), n.address.clone().unwrap(), DType::parse(n.dtype.as_deref().unwrap()).unwrap()))
+        .map(|n| (n.name.clone(), n.address.clone().unwrap(), n.dtype.unwrap()))
         .collect();
     let refs: Vec<(&str, &str, DType)> = tags.iter().map(|(n, a, d)| (n.as_str(), a.as_str(), *d)).collect();
     let block = plan(&d, &refs);

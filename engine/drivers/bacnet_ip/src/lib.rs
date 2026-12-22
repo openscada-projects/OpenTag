@@ -43,6 +43,7 @@ use opentag_bacnet::service::{self, segmentation, PropertyRef, PropertyValue, Re
 use opentag_bacnet::value::{BacValue, MAX_INSTANCE};
 use opentag_bacnet::ObjectId;
 use opentag_core::config::{Device, Tag};
+use opentag_core::decode::{tag_values, DecodeError};
 use opentag_core::driver::{
     Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, PushSink, PushUpdate, ReadResult,
     SubscribeRequest, Subscribed,
@@ -149,12 +150,12 @@ fn plan_tags<'a>(p: &BacnetParams, tags: impl IntoIterator<Item = &'a Tag>, shar
                 continue;
             }
         };
-        match parse_bacnet_address(&tag.address, Some(tag.dtype.as_str())) {
-            Ok(a) => match elements.map(|_| address::check_array_address(&a, tag.dtype.as_str())) {
+        match parse_bacnet_address(&tag.address, Some(tag.dtype)) {
+            Ok(a) => match elements.map(|_| address::check_array_address(&a, tag.dtype)) {
                 Some(Err(why)) => {
                     invalid.insert(tag.name.clone(), why);
                 }
-                _ => parsed.push((tag.name.clone(), a, tag.dtype.as_str().to_string(), elements)),
+                _ => parsed.push((tag.name.clone(), a, tag.dtype, elements)),
             },
             Err(e) => {
                 invalid.insert(tag.name.clone(), e.message);
@@ -234,7 +235,7 @@ impl CovPush {
     /// Hand the tag values of `results` to the engine.
     fn deliver(&self, read: &ObjectRead, results: &Results, at: DateTime<Utc>) {
         let mut out = HashMap::new();
-        tag_values(read, results, at, &self.device, &mut out);
+        values_of_object(read, results, at, &self.device, &mut out);
         self.sink.push_all(out.into_iter().map(|(tag, value)| PushUpdate { tag, value }));
     }
 
@@ -306,7 +307,7 @@ fn reliability_of(results: &Results, object: ObjectId) -> Option<u32> {
 }
 
 /// The tag values of an object from what was read of it.
-fn tag_values(
+fn values_of_object(
     object: &ObjectRead,
     results: &Results,
     at: DateTime<Utc>,
@@ -315,43 +316,31 @@ fn tag_values(
 ) {
     for item in &object.items {
         let id = item.property.property;
-        let outcome = results.get(&(object.object, item.property));
-        let judged = id == property::PRESENT_VALUE && names::is_point(object.object.object_type);
-        let quality = match outcome {
-            Some(Outcome::Values(_)) if judged => {
-                decode::quality(flags_of(results, object.object), reliability_of(results, object.object))
+        let read = match results.get(&(object.object, item.property)) {
+            Some(Outcome::Values(v)) => Ok(v),
+            Some(Outcome::Error { class, code }) => {
+                Err(DecodeError::new(decode::error_quality(*class, *code), names::error_text(*class, *code)))
             }
-            Some(Outcome::Values(_)) => Quality::Good,
-            Some(Outcome::Error { class, code }) => decode::error_quality(*class, *code),
-            Some(Outcome::TooBig(_)) | None => Quality::BadDecode,
+            Some(Outcome::TooBig(why)) => Err(why.as_str().into()),
+            None => Err("the device did not answer for this property".into()),
         };
-        for TagRead { name, dtype, elements } in &item.tags {
-            let value = match outcome {
-                Some(Outcome::Values(v)) if quality == Quality::Good => {
-                    match decode::convert(v, dtype, id, item.property.index, *elements) {
-                        Ok(v) => TagValue::good(v, at),
-                        Err(reason) => {
-                            debug!(device, tag = %name, object = %object.object.label(), reason, "bacnet_ip decode error");
-                            TagValue::bad(Quality::BadDecode, Some(at))
-                        }
-                    }
-                }
-                _ => {
-                    match outcome {
-                        Some(Outcome::Error { class, code }) => debug!(
-                            device, tag = %name, object = %object.object.label(),
-                            error = %names::error_text(*class, *code), "bacnet_ip property error"
-                        ),
-                        Some(Outcome::TooBig(why)) => {
-                            debug!(device, tag = %name, object = %object.object.label(), why, "bacnet_ip value too large")
-                        }
-                        _ => {}
-                    }
-                    TagValue::bad(quality, Some(at))
-                }
-            };
-            out.insert(name.clone(), value);
-        }
+        // a present value is as good as the object says it is
+        let read = read.and_then(|v| {
+            let judged = id == property::PRESENT_VALUE && names::is_point(object.object.object_type);
+            let quality = decode::quality(flags_of(results, object.object), reliability_of(results, object.object));
+            if judged && quality != Quality::Good {
+                return Err(DecodeError::new(quality, "the object's status flags or reliability say so"));
+            }
+            Ok(v)
+        });
+        let decoded = item.tags.iter().map(|TagRead { name, dtype, elements }| {
+            let value = read.clone().and_then(|v| Ok(decode::convert(v, *dtype, id, item.property.index, *elements)?));
+            (name.clone(), value)
+        });
+        out.extend(tag_values(decoded, at, |tag, e| {
+            let object = object.object.label();
+            debug!(device, %tag, %object, reason = %e, quality = e.quality.as_str(), "bacnet_ip read");
+        }));
     }
 }
 
@@ -942,7 +931,7 @@ impl Driver for BacnetDriver {
         };
         let mut out = HashMap::with_capacity(block.tags.len());
         for object in block.request.objects() {
-            tag_values(object, &results, at, &self.device.id, &mut out);
+            values_of_object(object, &results, at, &self.device.id, &mut out);
         }
         Ok(out)
     }

@@ -11,6 +11,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
+use opentag_core::driver::io_error_text;
+
 use crate::proto::{self, ItemReply, ParsedPdu, ReadItem, ReplyError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,19 +39,6 @@ impl std::fmt::Display for NetError {
     }
 }
 
-pub fn describe_io(e: &std::io::Error) -> String {
-    use std::io::ErrorKind as K;
-    let class = match e.kind() {
-        K::ConnectionRefused => "ConnectionRefusedError",
-        K::ConnectionReset => "ConnectionResetError",
-        K::ConnectionAborted => "ConnectionAbortedError",
-        K::BrokenPipe => "BrokenPipeError",
-        K::TimedOut => "TimeoutError",
-        _ => "OSError",
-    };
-    format!("{class}: {e}")
-}
-
 #[derive(Debug)]
 pub struct Conn {
     stream: TcpStream,
@@ -65,7 +54,7 @@ async fn recv_frame(stream: &mut TcpStream) -> Result<Vec<u8>, NetError> {
         if e.kind() == std::io::ErrorKind::UnexpectedEof {
             NetError::Lost("ConnectionResetError: connection closed by the PLC".into())
         } else {
-            NetError::Lost(describe_io(&e))
+            NetError::Lost(io_error_text(&e))
         }
     };
     let mut head = [0u8; 4];
@@ -95,13 +84,13 @@ impl Conn {
         let ms = timeout_d.as_millis();
         let mut stream = match timeout(timeout_d, TcpStream::connect((host, port))).await {
             Err(_) => return Err(format!("no answer within {ms} ms")),
-            Ok(Err(e)) => return Err(describe_io(&e)),
+            Ok(Err(e)) => return Err(io_error_text(&e)),
             Ok(Ok(s)) => s,
         };
         let _ = stream.set_nodelay(true);
         let cr = proto::connection_request(proto::LOCAL_TSAP, remote_tsap);
         let confirm = async {
-            stream.write_all(&cr).await.map_err(|e| NetError::Lost(describe_io(&e)))?;
+            stream.write_all(&cr).await.map_err(|e| NetError::Lost(io_error_text(&e)))?;
             recv_frame(&mut stream).await
         };
         let payload = match timeout(timeout_d, confirm).await {
@@ -140,7 +129,7 @@ impl Conn {
     }
 
     async fn request_inner(&mut self, pdu: &[u8], seq: u16) -> Result<ParsedPdu, NetError> {
-        self.stream.write_all(&proto::data_frame(pdu)).await.map_err(|e| NetError::Lost(describe_io(&e)))?;
+        self.stream.write_all(&proto::data_frame(pdu)).await.map_err(|e| NetError::Lost(io_error_text(&e)))?;
         for _ in 0..4 {
             let payload = recv_frame(&mut self.stream).await?;
             let s7 = proto::parse_data_payload(&payload).map_err(NetError::Frame)?;

@@ -16,7 +16,6 @@ pub mod link;
 pub mod params;
 pub mod request;
 
-use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
@@ -25,8 +24,9 @@ use serde_json::{json, Map, Value as Json};
 use tracing::{debug, warn};
 
 use opentag_core::config::{Device, Tag};
+use opentag_core::decode::tag_values;
 use opentag_core::driver::{Block, Driver, DriverError, Plan, ReadResult};
-use opentag_core::value::{now_utc, Quality, TagValue};
+use opentag_core::value::now_utc;
 use opentag_driver_ab_pccc::status::{is_config_status, pccc_status_text};
 use opentag_driver_ab_pccc::{decode_block, plan_pccc, PcccBlock, PcccParams};
 use opentag_serial::{endpoint_for, new_owner_id, open_stream, Endpoint, Lease, LinkPool};
@@ -226,20 +226,9 @@ impl Driver for AbDf1Driver {
         let data = data.as_slice();
         let raw = pccc_values(block, data);
         let seq = as_sequence(&raw);
-        let decoded = decode_block(block, seq.as_deref());
-        let mut out = HashMap::new();
-        for item in &block.items {
-            match decoded.get(&item.tag) {
-                Some(Ok(v)) => {
-                    out.insert(item.tag.clone(), TagValue::new(Some(v.clone()), Quality::Good, Some(ts)));
-                }
-                other => {
-                    debug!(device = %self.device.id, tag = %item.tag, reason = ?other, "df1 decode error");
-                    out.insert(item.tag.clone(), TagValue::new(None, Quality::BadDecode, Some(ts)));
-                }
-            }
-        }
-        Ok(out)
+        Ok(tag_values(decode_block(block, seq.as_deref()), ts, |tag, e| {
+            debug!(device = %self.device.id, %tag, reason = %e, "df1 decode error");
+        }))
     }
 
     /// Diagnostic status (CMD 0x06 FNC 0x03): processor catalog number, plus the link setup and

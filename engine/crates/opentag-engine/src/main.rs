@@ -437,7 +437,7 @@ async fn cmd_browse(
             let level = n.parent.as_ref().map_or(0, |_| 1);
             let what = match n.kind {
                 BrowseKind::Folder => "+".to_string(),
-                BrowseKind::Tag => n.dtype.clone().unwrap_or_else(|| "(not readable)".into()),
+                BrowseKind::Tag => n.dtype.map_or("(not readable)", |d| d.as_str()).to_string(),
             };
             println!("{}{:<40} {:<12} {}", " ".repeat(level * 2), n.name, what, n.address.as_deref().unwrap_or(&n.id));
         }

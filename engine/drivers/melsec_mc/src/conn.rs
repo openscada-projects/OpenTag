@@ -12,6 +12,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{lookup_host, TcpStream, UdpSocket};
 use tokio::time::timeout;
 
+use opentag_core::driver::io_error_text;
+
 use crate::frame::{check_read_only, check_reply_frame, REPLY_HEADER_LEN, SUBHEADER_REPLY};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,20 +49,6 @@ pub struct Conn {
     timeout: Duration,
 }
 
-/// Text of an I/O error close to Python's `ExceptionClass: message`.
-pub fn describe_io(e: &std::io::Error) -> String {
-    use std::io::ErrorKind as K;
-    let class = match e.kind() {
-        K::ConnectionRefused => "ConnectionRefusedError",
-        K::ConnectionReset => "ConnectionResetError",
-        K::ConnectionAborted => "ConnectionAbortedError",
-        K::BrokenPipe => "BrokenPipeError",
-        K::TimedOut => "TimeoutError",
-        _ => "OSError",
-    };
-    format!("{class}: {e}")
-}
-
 impl Conn {
     /// Open the socket: a TCP connect, or a connected UDP socket (no traffic). One attempt,
     /// bounded by `timeout`. The error is the reason text.
@@ -69,15 +57,15 @@ impl Conn {
             if udp {
                 let addr = lookup_host((host, port))
                     .await
-                    .map_err(|e| describe_io(&e))?
+                    .map_err(|e| io_error_text(&e))?
                     .next()
                     .ok_or_else(|| format!("no address for {host}"))?;
                 let bind = if addr.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
-                let sock = UdpSocket::bind(bind).await.map_err(|e| describe_io(&e))?;
-                sock.connect(addr).await.map_err(|e| describe_io(&e))?; // fixes the peer: ICMP errors come back
+                let sock = UdpSocket::bind(bind).await.map_err(|e| io_error_text(&e))?;
+                sock.connect(addr).await.map_err(|e| io_error_text(&e))?; // fixes the peer: ICMP errors come back
                 Ok(Transport::Udp(sock))
             } else {
-                let s = TcpStream::connect((host, port)).await.map_err(|e| describe_io(&e))?;
+                let s = TcpStream::connect((host, port)).await.map_err(|e| io_error_text(&e))?;
                 let _ = s.set_nodelay(true);
                 Ok(Transport::Tcp(s))
             }
@@ -118,7 +106,7 @@ impl Conn {
     }
 
     async fn exchange_inner(&mut self, frame: &[u8]) -> Result<Vec<u8>, NetError> {
-        let lost = |e: std::io::Error| NetError::Lost(describe_io(&e));
+        let lost = |e: std::io::Error| NetError::Lost(io_error_text(&e));
         match &mut self.transport {
             Transport::Udp(sock) => {
                 sock.send(frame).await.map_err(lost)?;
@@ -155,6 +143,6 @@ async fn read_exact(s: &mut TcpStream, buf: &mut [u8]) -> Result<(), NetError> {
         Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
             Err(NetError::Lost("ConnectionResetError: connection closed by the PLC".into()))
         }
-        Err(e) => Err(NetError::Lost(describe_io(&e))),
+        Err(e) => Err(NetError::Lost(io_error_text(&e))),
     }
 }

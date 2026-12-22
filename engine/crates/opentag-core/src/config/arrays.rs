@@ -44,7 +44,8 @@ pub fn address_dims(driver: &str, address: &str) -> Option<Vec<u32>> {
     (!dims.is_empty()).then_some(dims)
 }
 
-fn dims_text(dims: &[u32]) -> String {
+/// A shape as an address suffix writes it: `[4]`, `[2][3]`.
+pub fn dims_text(dims: &[u32]) -> String {
     dims.iter().map(|d| format!("[{d}]")).collect()
 }
 

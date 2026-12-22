@@ -1,21 +1,22 @@
 //! Browse: the information objects the station reported in its general interrogation, grouped by common address, so
 //! that tags can be generated from them. Pure over the [`Station`].
 
+use opentag_core::config::DType;
 use opentag_core::driver::{BrowseNode, BrowseRequest, BrowseResult, BrowseSink, BROWSE_MAX_DEPTH};
 use opentag_iec104::asdu::{self, Family};
 
 use crate::station::{quality_of, Point, PointValue, Station};
 
 /// The data type a new tag for this object starts with.
-pub fn dtype_of(family: Family) -> &'static str {
+pub fn dtype_of(family: Family) -> DType {
     match family {
-        Family::SinglePoint => "bool",
-        Family::DoublePoint => "uint16",
-        Family::StepPosition => "int16",
-        Family::Bitstring => "uint32",
-        Family::Normalized | Family::Float => "float32",
-        Family::Scaled => "int16",
-        Family::IntegratedTotals => "int32",
+        Family::SinglePoint => DType::Bool,
+        Family::DoublePoint => DType::Uint16,
+        Family::StepPosition => DType::Int16,
+        Family::Bitstring => DType::Uint32,
+        Family::Normalized | Family::Float => DType::Float32,
+        Family::Scaled => DType::Int16,
+        Family::IntegratedTotals => DType::Int32,
     }
 }
 

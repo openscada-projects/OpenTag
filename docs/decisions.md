@@ -7215,3 +7215,19 @@ message on a standby is refused (`503`); a pause can still be set and holds when
 **Why.** After a switch-over the former active node said that its streams ran, had them as `connecting`, and logged a fault for each, because
 their connections were closed for the change of role. A standby that had never been active said `running: true` with no stream. A false
 fault in the log of a plant that has just switched over sends people to the wrong place.
+
+### D-718 From a device's reply to tag values: one module for every driver
+
+**Decision.** `opentag_core::decode` has what every driver needs between its reply and `Driver::read`'s result: a number from its bits
+(`element`), a number the protocol gives as one (`integer`, `whole`, `float`), a time a device reports (`instant`), the shape of an array, the text
+forms, and one error, `DecodeError`: the quality a tag gets instead of a value, and the reason for the log. A driver cuts its reply into
+the pieces that belong to the tags and hands the rest over. Inside a driver a data type is a `DType`, never its name, and so is the
+data type a browse proposes for a node.
+
+**Why.** Six drivers spelled out the ranges of the integer types, each one that reads registers had its own rule for the order of the words, and
+six matched the name of a data type as text, where a wrong name compiles and nothing says which drivers do not know a new type. The
+reasons that the conformance vectors pin stay, S7's own wording for a counter among them. **What changed for a user:** a whole number that a
+device sends as a float reads as an integer dtype whenever it fits; SNMP stopped at 10^18, DNP3 and IEC 104 at 9.2 × 10^18. In the debug log
+a failed read names the device, `ab_pccc` says why a value did not decode, and `bacnet_ip` why a present value is not good. **Not
+done:** `ads` and `bacnet_ip` give a double that is read as `float32` with all its digits, the other drivers round it to a `float32`; making them
+alike would change values that are in use.

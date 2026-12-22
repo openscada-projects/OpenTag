@@ -6,6 +6,7 @@
 use opentag_bacnet::names::{self, property};
 use opentag_bacnet::value::{MAX_INSTANCE, MAX_OBJECT_TYPE};
 use opentag_bacnet::ObjectId;
+use opentag_core::config::DType;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
@@ -77,27 +78,22 @@ fn digits(s: &str) -> Option<u64> {
     (!s.is_empty() && s.len() <= 10 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok()).flatten()
 }
 
-const INTEGERS: [&str; 8] = ["int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64"];
-const FLOATS: [&str; 2] = ["float32", "float64"];
-
 /// Which dtypes can hold what the property is, as far as the address alone says.
-fn dtype_fits(a: &BacnetAddress, dtype: &str) -> Result<(), &'static str> {
+fn dtype_fits(a: &BacnetAddress, dtype: DType) -> Result<(), &'static str> {
     use property as p;
-    let integer = INTEGERS.contains(&dtype);
-    let numeric = integer || FLOATS.contains(&dtype);
     let t = a.object.object_type;
     let fits = |ok: bool, why: &'static str| ok.then_some(()).ok_or(why);
     // the dtypes no BACnet value reads as (D-470)
     match dtype {
-        "bcd16" | "bcd32" => return Err("BACnet numbers are binary, not BCD: use an integer or float dtype"),
-        "date" => {
+        DType::Bcd16 | DType::Bcd32 => return Err("BACnet numbers are binary, not BCD: use an integer or float dtype"),
+        DType::Date => {
             return Err("a BACnet Date and a Time are separate values without a time zone: read them with dtype string")
         }
         _ => {}
     }
     match a.property {
         p::PRESENT_VALUE | p::RELINQUISH_DEFAULT | p::PRIORITY_ARRAY if names::is_point(t) => fits(
-            dtype != "bool" || names::is_binary(t),
+            dtype != DType::Bool || names::is_binary(t),
             "an analog or multistate value is a number: use a numeric dtype",
         ),
         p::OBJECT_NAME
@@ -108,19 +104,20 @@ fn dtype_fits(a: &BacnetAddress, dtype: &str) -> Result<(), &'static str> {
         | p::APPLICATION_SOFTWARE_VERSION
         | p::ACTIVE_TEXT
         | p::INACTIVE_TEXT
-        | p::STATE_TEXT => fits(dtype == "string", "this property is text: use dtype string"),
-        p::STATUS_FLAGS => {
-            fits(dtype == "string" || integer, "StatusFlags is a bit string: use an integer dtype or string")
-        }
+        | p::STATE_TEXT => fits(dtype == DType::String, "this property is text: use dtype string"),
+        p::STATUS_FLAGS => fits(
+            dtype == DType::String || dtype.int_range().is_some(),
+            "StatusFlags is a bit string: use an integer dtype or string",
+        ),
         p::UNITS | p::NUMBER_OF_STATES | p::RELIABILITY | p::EVENT_STATE | p::SYSTEM_STATUS => {
-            fits(dtype == "string" || numeric, "this property is a number or a name: use a numeric dtype or string")
+            fits(dtype != DType::Bool, "this property is a number or a name: use a numeric dtype or string")
         }
         _ => Ok(()),
     }
 }
 
 /// What an array tag (D-506) may name: a property that is a BACnet array or list, read whole. `Err` says why not.
-pub fn check_array_address(a: &BacnetAddress, dtype: &str) -> Result<(), String> {
+pub fn check_array_address(a: &BacnetAddress, dtype: DType) -> Result<(), String> {
     use property as p;
     if a.index.is_some() {
         return Err(
@@ -132,7 +129,7 @@ pub fn check_array_address(a: &BacnetAddress, dtype: &str) -> Result<(), String>
     }
     match a.property {
         p::PRIORITY_ARRAY | p::STATE_TEXT => Ok(()),
-        p::OBJECT_LIST if dtype == "string" => Ok(()),
+        p::OBJECT_LIST if dtype == DType::String => Ok(()),
         p::OBJECT_LIST => Err("the ObjectList holds object identifiers: use dtype string".into()),
         other => Err(format!(
             "{} is not a BACnet array or list opentag reads as an array tag (PriorityArray, StateText and ObjectList \
@@ -142,7 +139,7 @@ pub fn check_array_address(a: &BacnetAddress, dtype: &str) -> Result<(), String>
     }
 }
 
-pub fn parse_bacnet_address(address: &str, dtype: Option<&str>) -> Result<BacnetAddress, AddressError> {
+pub fn parse_bacnet_address(address: &str, dtype: Option<DType>) -> Result<BacnetAddress, AddressError> {
     let fail = |reason: Reason, why: &str| {
         Err(AddressError { reason, message: format!("bad BACnet address {:?}: {why}", address.trim()) })
     };

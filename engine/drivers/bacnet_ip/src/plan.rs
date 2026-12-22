@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use opentag_bacnet::names::{self, property};
 use opentag_bacnet::service::{PropertyRef, ReadSpec};
 use opentag_bacnet::ObjectId;
+use opentag_core::config::DType;
 
 use crate::address::BacnetAddress;
 use crate::params::BacnetParams;
@@ -17,7 +18,7 @@ use crate::params::BacnetParams;
 #[derive(Debug, Clone, PartialEq)]
 pub struct TagRead {
     pub name: String,
-    pub dtype: String,
+    pub dtype: DType,
     pub elements: Option<u32>,
 }
 
@@ -186,9 +187,8 @@ fn object_read(object: ObjectId, items: Items, p: &BacnetParams) -> ObjectRead {
     ObjectRead { object, items, extra }
 }
 
-/// The requests for parsed tags `(name, address, dtype)`.
-/// `(name, address, dtype, declared elements)` of each tag.
-pub fn plan_requests(tags: &[(String, BacnetAddress, String, Option<u32>)], p: &BacnetParams) -> Vec<Request> {
+/// The requests for the parsed tags, each `(name, address, dtype, declared elements)`.
+pub fn plan_requests(tags: &[(String, BacnetAddress, DType, Option<u32>)], p: &BacnetParams) -> Vec<Request> {
     let mut polled: BTreeMap<ObjectId, Items> = BTreeMap::new();
     let mut cov: BTreeMap<ObjectId, Items> = BTreeMap::new();
     for (name, a, dtype, elements) in tags {
@@ -196,7 +196,7 @@ pub fn plan_requests(tags: &[(String, BacnetAddress, String, Option<u32>)], p: &
         let property = PropertyRef { property: a.property, index: a.index };
         map.entry(a.object).or_default().entry(property).or_default().push(TagRead {
             name: name.clone(),
-            dtype: dtype.clone(),
+            dtype: *dtype,
             elements: *elements,
         });
     }

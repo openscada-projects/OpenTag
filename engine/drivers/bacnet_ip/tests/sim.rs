@@ -544,23 +544,18 @@ async fn browse_lists_the_object_list_with_names_and_units() {
         assert!(root.notes[0].contains("1 Schedule"), "{:?}", root.notes);
         let inputs =
             d.browse(&BrowseRequest { parent: Some("AnalogInput".into()), ..BrowseRequest::default() }).await.unwrap();
-        let rows: Vec<(&str, &str, &str, &str)> = inputs
+        let rows: Vec<(&str, &str, DType, &str)> = inputs
             .nodes
             .iter()
             .map(|n| {
-                (
-                    n.name.as_str(),
-                    n.address.as_deref().unwrap(),
-                    n.dtype.as_deref().unwrap(),
-                    n.description.as_deref().unwrap(),
-                )
+                (n.name.as_str(), n.address.as_deref().unwrap(), n.dtype.unwrap(), n.description.as_deref().unwrap())
             })
             .collect();
         assert_eq!(
             rows,
             [
-                ("ZoneTemp", "AI:1", "float32", "ZoneTemp description [°C]"),
-                ("OutsideTemp", "AI:2", "float32", "OutsideTemp description [°C]")
+                ("ZoneTemp", "AI:1", DType::Float32, "ZoneTemp description [°C]"),
+                ("OutsideTemp", "AI:2", DType::Float32, "OutsideTemp description [°C]")
             ]
         );
         let all = d.browse(&BrowseRequest { depth: 8, ..BrowseRequest::default() }).await.unwrap();
@@ -568,7 +563,7 @@ async fn browse_lists_the_object_list_with_names_and_units() {
             .nodes
             .iter()
             .filter(|n| n.selectable())
-            .map(|n| Tag::new(&n.name, n.address.as_deref().unwrap(), serde_json::from_value(json!(n.dtype)).unwrap()))
+            .map(|n| Tag::new(&n.name, n.address.as_deref().unwrap(), n.dtype.unwrap()))
             .collect();
         assert_eq!(found.len(), 10);
         assert!(!all.truncated);

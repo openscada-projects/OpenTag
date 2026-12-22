@@ -31,12 +31,13 @@ use serde_json::{json, Map, Value as Json};
 use tracing::{debug, info, warn};
 
 use opentag_core::config::{Device, Tag};
+use opentag_core::decode::tag_values;
 use opentag_core::driver::{Block, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult};
 use opentag_core::pyfmt::py_repr_str;
 use opentag_core::value::{now_utc, Quality, TagValue, Value};
 
 pub use address::{epath_size, parse_logix_address, LogixAddress};
-pub use decode::{coerce_value, decode_block, DecodeError};
+pub use decode::{coerce_value, decode_block};
 pub use params::{AbParams, Batching};
 pub use plan::{plan_tags, LogixBlock, LogixItem, LogixRead};
 pub use tags::{probe_names, refuse_whole_structure, resolve_read_name, Resolved, TagList};
@@ -536,24 +537,18 @@ impl AbLogixDriver {
                 }
             }
         }
-        let decoded = decode_block(block, Some(&values));
+        let mut decoded = decode_block(block, Some(&values));
         let mut out = HashMap::with_capacity(block.items.len());
+        // the tags of a name that came without a value have the quality of its status
         for item in &block.items {
-            let name = block.reads[item.index].name.as_str();
-            if let Some(q) = failed.get(name) {
+            if let Some(q) = failed.get(block.reads[item.index].name.as_str()) {
+                decoded.swap_remove(&item.tag);
                 out.insert(item.tag.clone(), TagValue::bad(*q, Some(ts)));
-                continue;
-            }
-            match decoded.get(&item.tag) {
-                Some(Ok(v)) => {
-                    out.insert(item.tag.clone(), TagValue::good(v.clone(), ts));
-                }
-                other => {
-                    debug!(device = %self.device.id, tag = %item.tag, reason = ?other, "ab_logix decode error");
-                    out.insert(item.tag.clone(), TagValue::bad(Quality::BadDecode, Some(ts)));
-                }
             }
         }
+        out.extend(tag_values(decoded, ts, |tag, e| {
+            debug!(device = %self.device.id, %tag, reason = %e, "ab_logix decode error");
+        }));
         out
     }
 }

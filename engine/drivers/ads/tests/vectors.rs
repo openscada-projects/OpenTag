@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use opentag_core::config::DType;
 use opentag_core::value::Value;
 use opentag_driver_ads::address::{parse_ads_address, Target};
 use opentag_driver_ads::codec::{self, AmsAddr, Answer, Request};
@@ -79,13 +80,13 @@ fn every_address_vector_matches() {
 fn every_value_vector_matches() {
     check("values", "decode.json", 40, |input| {
         let bytes = hex(input["hex"].as_str().expect("hex"));
-        let dtype = input["dtype"].as_str().expect("dtype");
+        let dtype = DType::parse(input["dtype"].as_str().expect("dtype")).expect("a dtype");
         let bit = input.get("bit").and_then(Json::as_u64).map(|b| b as u8);
         let source = input["source"].as_str().expect("source");
         let raw = match source.strip_prefix("type:") {
             Some(t) => raw_of_base(t.parse().expect("an ADS data type"), &bytes),
             // a bit of a byte at an index group address: the byte is a number
-            None if dtype == "bool" && bit.is_some() => raw_of_base(opentag_driver_ads::symbols::adst::UINT8, &bytes),
+            None if dtype == DType::Bool && bit.is_some() => raw_of_dtype(DType::Uint8, &bytes),
             None => raw_of_dtype(dtype, &bytes),
         };
         match raw.and_then(|r| decode(&r, dtype, bit)) {

@@ -148,7 +148,7 @@ fn the_dtypes_of_d470_are_read_or_refused_with_a_reason() {
     let (reqs, _) = plan(&drv, &[("X", "D0", DType::Bcd16)]);
     let Request::Read(r) = &reqs[0] else { panic!() };
     let e = decode_range(r, &[0x12, 0x3A], &drv.params).remove(0).1.unwrap_err();
-    assert!(e.0.contains("not BCD"), "{}", e.0);
+    assert!(e.reason.contains("not BCD"), "{e}");
 
     for (address, dtype, why) in [
         ("D0", DType::Int8, "no 8-bit read"),

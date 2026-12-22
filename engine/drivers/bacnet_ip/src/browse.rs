@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use opentag_bacnet::names::{self, property};
 use opentag_bacnet::service::{PropertyRef, ReadSpec};
 use opentag_bacnet::{units, BacValue, ObjectId};
+use opentag_core::config::DType;
 use opentag_core::driver::{BrowseNode, BrowseRequest, BrowseResult, BrowseSink, DriverError};
 
 use crate::conn::TxError;
@@ -20,13 +21,13 @@ const INDEX_CHUNK: u32 = 500;
 const NAME_CHUNK: usize = 100;
 
 /// The dtype a present value reads as.
-pub fn dtype_of(object_type: u16) -> &'static str {
+pub fn dtype_of(object_type: u16) -> DType {
     if names::is_binary(object_type) {
-        "bool"
+        DType::Bool
     } else if names::is_multistate(object_type) {
-        "uint32"
+        DType::Uint32
     } else {
-        "float32"
+        DType::Float32
     }
 }
 

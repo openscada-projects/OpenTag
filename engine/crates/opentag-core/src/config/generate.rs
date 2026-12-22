@@ -94,18 +94,6 @@ impl Default for Step {
     }
 }
 
-/// Bits one value of `dtype` takes; `None` for a string or a date (no one size: it depends on the device's format).
-fn dtype_bits(dtype: DType) -> Option<u32> {
-    Some(match dtype {
-        DType::Bool => 1,
-        DType::Int8 | DType::Uint8 => 8,
-        DType::Int16 | DType::Uint16 | DType::Bcd16 => 16,
-        DType::Int32 | DType::Uint32 | DType::Float32 | DType::Bcd32 => 32,
-        DType::Int64 | DType::Uint64 | DType::Float64 => 64,
-        DType::String | DType::Date => return None,
-    })
-}
-
 fn digits(value: i64, base: u32, width: usize) -> String {
     let body = match base {
         8 => format!("{value:o}"),
@@ -123,8 +111,7 @@ fn range_values(r: &Range, t: &Template) -> Result<Vec<String>, String> {
     let step = match &r.step {
         Step::Fixed(s) => *s,
         Step::Auto(_) => {
-            let bits =
-                dtype_bits(t.dtype).ok_or("step \"auto\" needs a dtype with a fixed size, not a string or a date")?;
+            let bits = t.dtype.bits().ok_or("step \"auto\" needs a dtype with a fixed size, not a string or a date")?;
             let unit = i64::from(t.unit_bits.unwrap_or(16).max(1));
             ((i64::from(bits) + unit - 1) / unit).max(1)
         }

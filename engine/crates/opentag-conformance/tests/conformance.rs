@@ -7,7 +7,7 @@
 use chrono::{DateTime, Utc};
 use serde_json::{json, Map, Value as Json};
 
-use opentag_conformance::{decode_value, encode_decode_error, encode_value, run_area};
+use opentag_conformance::{decode_value, encode_decoded, encode_value, run_area};
 use opentag_core::config::{Device, PayloadCfg, Scale, Tag};
 use opentag_core::driver::Plan;
 use opentag_core::store::Snapshot;
@@ -77,18 +77,7 @@ fn modbus_decode() {
                 .collect::<Vec<_>>();
             Reply::Registers(&registers)
         };
-        let decoded = decode_block(block, data, &params);
-        let values: Map<String, Json> = decoded
-            .iter()
-            .map(|(name, r)| {
-                let enc = match r {
-                    Ok(v) => encode_value(Some(v)),
-                    Err(e) => encode_decode_error(&e.0),
-                };
-                (name.clone(), enc)
-            })
-            .collect();
-        Ok(json!({"values": values}))
+        Ok(json!({"values": encode_decoded(&decode_block(block, data, &params))}))
     });
 }
 
@@ -244,18 +233,7 @@ mod ab_logix {
                 ),
                 _ => return Err("values must be a list or none".into()),
             };
-            let decoded = decode_block(block_of(&plan, 0), values.as_deref());
-            let out: Map<String, Json> = decoded
-                .iter()
-                .map(|(n, r)| {
-                    let enc = match r {
-                        Ok(v) => encode_value(Some(v)),
-                        Err(e) => encode_decode_error(&e.0),
-                    };
-                    (n.clone(), enc)
-                })
-                .collect();
-            Ok(json!({"values": out}))
+            Ok(json!({"values": encode_decoded(&decode_block(block_of(&plan, 0), values.as_deref()))}))
         });
     }
 }
@@ -328,18 +306,7 @@ mod melsec_mc {
                 .iter()
                 .map(|w| w.as_u64().map(|w| w as u16).ok_or("bad word"))
                 .collect::<Result<_, _>>()?;
-            let decoded = decode_block(block_of(&plan, 0), &words, &d.params);
-            let out: Map<String, Json> = decoded
-                .iter()
-                .map(|(n, r)| {
-                    let enc = match r {
-                        Ok(v) => encode_value(Some(v)),
-                        Err(e) => encode_decode_error(&e.0),
-                    };
-                    (n.clone(), enc)
-                })
-                .collect();
-            Ok(json!({"values": out}))
+            Ok(json!({"values": encode_decoded(&decode_block(block_of(&plan, 0), &words, &d.params))}))
         });
     }
 
@@ -455,18 +422,7 @@ mod s7 {
                 return Err(format!("decode vector must plan to one block, got {}", plan.blocks.len()));
             }
             let bytes = unhex(input["reply"]["bytes"].as_str().ok_or("no bytes")?)?;
-            let decoded = decode_block(block_of(&plan, 0), &bytes, &d.params);
-            let out: Map<String, Json> = decoded
-                .iter()
-                .map(|(n, r)| {
-                    let enc = match r {
-                        Ok(v) => encode_value(Some(v)),
-                        Err(e) => encode_decode_error(&e.0),
-                    };
-                    (n.clone(), enc)
-                })
-                .collect();
-            Ok(json!({"values": out}))
+            Ok(json!({"values": encode_decoded(&decode_block(block_of(&plan, 0), &bytes, &d.params))}))
         });
     }
 

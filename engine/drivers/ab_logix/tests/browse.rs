@@ -41,9 +41,9 @@ async fn the_uploaded_tag_list_is_browsed_without_another_request_and_without_a_
     assert!(proxy.non_read_frames().is_empty(), "{:?}", proxy.non_read_frames());
     let names: Vec<&str> = r.nodes.iter().map(|n| n.name.as_str()).collect();
     assert_eq!(names, ["Flow", "Mode", "Run", "SP"]);
-    let dtypes: Vec<(&str, &str)> =
-        r.nodes.iter().map(|n| (n.address.as_deref().unwrap(), n.dtype.as_deref().unwrap())).collect();
-    assert_eq!(dtypes, [("Flow", "float32"), ("Mode", "int16"), ("Run", "bool"), ("SP", "int32")]);
+    let dtypes: Vec<(&str, DType)> =
+        r.nodes.iter().map(|n| (n.address.as_deref().unwrap(), n.dtype.unwrap())).collect();
+    assert_eq!(dtypes, [("Flow", DType::Float32), ("Mode", DType::Int16), ("Run", DType::Bool), ("SP", DType::Int32)]);
     assert!(r.nodes.iter().all(|n| n.kind == BrowseKind::Tag && n.selectable()));
     // a parent the controller does not have is an error, not an empty answer
     let e = driver.browse(&BrowseRequest { parent: Some("Nope".into()), depth: 1, limit: 10 }).await.unwrap_err();
@@ -57,11 +57,8 @@ async fn every_proposed_tag_plans_and_reads_back() {
     sim.set_real("Flow", 1.5);
     driver.connect().await.unwrap();
     let r = driver.browse(&BrowseRequest::default()).await.unwrap();
-    let tags: Vec<Tag> = r
-        .nodes
-        .iter()
-        .map(|n| Tag::new(&n.name, n.address.as_deref().unwrap(), DType::parse(n.dtype.as_deref().unwrap()).unwrap()))
-        .collect();
+    let tags: Vec<Tag> =
+        r.nodes.iter().map(|n| Tag::new(&n.name, n.address.as_deref().unwrap(), n.dtype.unwrap())).collect();
     let refs: Vec<&Tag> = tags.iter().collect();
     let plan = driver.plan(&refs);
     assert!(plan.invalid.is_empty(), "{:?}", plan.invalid);
@@ -104,7 +101,7 @@ async fn programs_and_arrays_are_browsed_and_their_elements_read_back() {
         levels.nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
         ["Levels[0]", "Levels[1]", "Levels[2]", "Levels[3]"]
     );
-    assert!(levels.nodes.iter().all(|n| n.dtype.as_deref() == Some("int16")));
+    assert!(levels.nodes.iter().all(|n| n.dtype == Some(DType::Int16)));
 
     // a program tag and an array element are readable at the address the browse gave
     let tags = [Tag::new("Count", "Program:Main.Count", DType::Int32), Tag::new("L2", "Levels[2]", DType::Int16)];

@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, TimeZone, Utc};
 
 use opentag_core::config::DType;
-use opentag_core::value::{iso_utc, Quality, TagValue, Value};
+use opentag_core::decode::{float, instant, integer, whole};
+use opentag_core::value::{Quality, TagValue, Value};
 use opentag_dnp3::response::{flags, Iin, Measurement, PointKind, PointValue, Response};
 
 use crate::address::{Attribute, PointAddress};
@@ -216,36 +217,21 @@ impl Station {
 /// The value of a tag that reads `address` as `dtype` when its point is as `point` says.
 pub fn tag_value(point: &Point, address: &PointAddress, dtype: DType) -> TagValue {
     let ts = point.source_ts;
-    {
-        match address.attribute {
-            Attribute::Value => match quality_of(address.kind, point.flags) {
-                Quality::Good => match convert(point.value, dtype) {
-                    Some(v) => TagValue::good(v, ts),
-                    None => TagValue::bad(Quality::BadDecode, Some(ts)),
-                },
-                bad => TagValue::bad(bad, Some(ts)),
-            },
-            Attribute::Flags => match integer(i128::from(octet(point)), dtype) {
-                Some(v) => TagValue::good(v, ts),
-                None => TagValue::bad(Quality::BadDecode, Some(ts)),
-            },
-            Attribute::Flag(mask) => TagValue::good(Value::Bool(point.flags.unwrap_or(flags::ONLINE) & mask != 0), ts),
-            Attribute::Time => match point.event_time {
-                None => TagValue::bad(Quality::Stale, None),
-                Some(t) => {
-                    let v = match dtype {
-                        DType::String => Some(Value::Str(iso_utc(t))),
-                        DType::Date => Some(opentag_core::dtypes::date_value(t)),
-                        DType::Float64 => Some(Value::Float(t.timestamp_millis() as f64)),
-                        _ => integer(i128::from(t.timestamp_millis()), dtype),
-                    };
-                    match v {
-                        Some(v) => TagValue::good(v, ts),
-                        None => TagValue::bad(Quality::BadDecode, Some(ts)),
-                    }
-                }
-            },
-        }
+    let tag_value = |value: Option<Value>| match value {
+        Some(v) => TagValue::good(v, ts),
+        None => TagValue::bad(Quality::BadDecode, Some(ts)),
+    };
+    match address.attribute {
+        Attribute::Value => match quality_of(address.kind, point.flags) {
+            Quality::Good => tag_value(convert(point.value, dtype)),
+            bad => TagValue::bad(bad, Some(ts)),
+        },
+        Attribute::Flags => tag_value(integer(octet(point).into(), dtype).ok()),
+        Attribute::Flag(mask) => tag_value(Some(Value::Bool(point.flags.unwrap_or(flags::ONLINE) & mask != 0))),
+        Attribute::Time => match point.event_time {
+            None => TagValue::bad(Quality::Stale, None),
+            Some(t) => tag_value(instant(t, dtype).ok()),
+        },
     }
 }
 
@@ -277,48 +263,20 @@ pub fn quality_of(kind: PointKind, point_flags: Option<u8>) -> Quality {
     }
 }
 
-fn integer(n: i128, dtype: DType) -> Option<Value> {
-    let (lo, hi): (i128, i128) = match dtype {
-        DType::Int8 => (i128::from(i8::MIN), i128::from(i8::MAX)),
-        DType::Uint8 => (0, i128::from(u8::MAX)),
-        DType::Int16 => (i128::from(i16::MIN), i128::from(i16::MAX)),
-        DType::Uint16 => (0, i128::from(u16::MAX)),
-        DType::Int32 => (i128::from(i32::MIN), i128::from(i32::MAX)),
-        DType::Uint32 => (0, i128::from(u32::MAX)),
-        DType::Int64 => (i128::from(i64::MIN), i128::from(i64::MAX)),
-        DType::Uint64 => (0, i128::from(u64::MAX)),
-        _ => return None,
-    };
-    if n < lo || n > hi {
-        return None;
-    }
-    i64::try_from(n).ok().map(Value::Int).or_else(|| u64::try_from(n).ok().map(Value::from_u64))
-}
-
 /// A point's value as the tag's data type; `None` when it does not fit (out of range, a fraction for an integer
 /// tag, an intermediate or indeterminate double-bit state for a bool).
 pub fn convert(value: PointValue, dtype: DType) -> Option<Value> {
     match (value, dtype) {
         (PointValue::Binary(b), DType::Bool) => Some(Value::Bool(b)),
-        (PointValue::Binary(b), _) => integer(i128::from(b), dtype),
-        (PointValue::DoubleBit(s), DType::Bool) => match s {
-            1 => Some(Value::Bool(false)),
-            2 => Some(Value::Bool(true)),
-            _ => None,
-        },
-        (PointValue::DoubleBit(s), _) => integer(i128::from(s), dtype),
+        (PointValue::Binary(b), _) => integer(b.into(), dtype).ok(),
+        (PointValue::DoubleBit(1), DType::Bool) => Some(Value::Bool(false)),
+        (PointValue::DoubleBit(2), DType::Bool) => Some(Value::Bool(true)),
+        (PointValue::DoubleBit(state), _) => integer(state.into(), dtype).ok(),
         (PointValue::Count(n), DType::Float32 | DType::Float64) => Some(Value::Float(f64::from(n))),
-        (PointValue::Count(n), _) => integer(i128::from(n), dtype),
+        (PointValue::Count(n), _) => integer(n.into(), dtype).ok(),
         (PointValue::Int(n), DType::Float32 | DType::Float64) => Some(Value::Float(f64::from(n))),
-        (PointValue::Int(n), _) => integer(i128::from(n), dtype),
-        (PointValue::Float(x), DType::Float32) => {
-            let narrow = x as f32;
-            (narrow.is_finite() || !x.is_finite()).then(|| Value::Float(f64::from(narrow)))
-        }
-        (PointValue::Float(x), DType::Float64) => Some(Value::Float(x)),
-        (PointValue::Float(x), _) => {
-            // 2^63 and above do not survive the cast; no DNP3 integer tag needs them
-            (x.is_finite() && x.fract() == 0.0 && x.abs() < 9.2e18).then_some(x as i128).and_then(|n| integer(n, dtype))
-        }
+        (PointValue::Int(n), _) => integer(n.into(), dtype).ok(),
+        (PointValue::Float(x), DType::Float32 | DType::Float64) => float(x, dtype).ok(),
+        (PointValue::Float(x), _) => integer(whole(x)?, dtype).ok(),
     }
 }

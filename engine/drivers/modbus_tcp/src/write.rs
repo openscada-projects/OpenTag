@@ -95,7 +95,7 @@ impl WritePlan {
 
 /// Why this tag's address cannot be written, or `None`. Pure; the pipeline asks it before anything else.
 pub fn address_refusal(address: &str, dtype: DType, p: &ModbusParams, o: &WriteOptions) -> Option<String> {
-    let a = match parse_address(address, dtype.as_str(), p) {
+    let a = match parse_address(address, dtype, p) {
         Ok(a) => a,
         Err(e) => return Some(e),
     };
@@ -109,7 +109,7 @@ fn check(a: &ModbusAddress, o: &WriteOptions) -> Result<(), String> {
     if a.str_len.is_some() {
         return Err("a string is not writable over Modbus in phase 1".into());
     }
-    if matches!(a.dtype, "bcd16" | "bcd32") {
+    if matches!(a.dtype, DType::Bcd16 | DType::Bcd32) {
         return Err(format!("a {} tag is read-only: there is no BCD write encoding", a.dtype));
     }
     match a.fc {
@@ -149,7 +149,7 @@ pub fn plan_write(
     p: &ModbusParams,
     o: &WriteOptions,
 ) -> Result<WritePlan, String> {
-    let a = parse_address(address, dtype.as_str(), p)?;
+    let a = parse_address(address, dtype, p)?;
     check(&a, o)?;
     let at = u16::try_from(a.address).map_err(|_| format!("address {} does not fit 16 bits", a.address))?;
     let swap = |w: u16| if p.byte_order_big { w } else { w.swap_bytes() };
@@ -175,7 +175,7 @@ pub fn plan_write(
             let words: Vec<u16> = match (regs_per_dtype(a.dtype), a.dtype) {
                 (1, d) => {
                     let n = raw.as_f64().ok_or("a register takes a number")?;
-                    let w = if d == "int16" {
+                    let w = if d == DType::Int16 {
                         i16::try_from(n as i64).map_err(|_| format!("{n} does not fit int16"))? as u16
                     } else {
                         u16::try_from(n as i64).map_err(|_| format!("{n} does not fit uint16"))?
@@ -187,7 +187,7 @@ pub fn plan_write(
                 }
                 (2, d) => {
                     let u: u32 = match d {
-                        "float32" => {
+                        DType::Float32 => {
                             let n = raw.as_f64().ok_or("a float32 takes a number")?;
                             let f = n as f32;
                             if !f.is_finite() {
@@ -195,7 +195,7 @@ pub fn plan_write(
                             }
                             f.to_bits()
                         }
-                        "int32" => {
+                        DType::Int32 => {
                             let n = raw.as_f64().ok_or("an int32 takes a number")?;
                             if n.fract() != 0.0 {
                                 return Err(format!("{n} is not a whole number"));

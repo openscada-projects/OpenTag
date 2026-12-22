@@ -7,6 +7,8 @@
 //!   config error. A known driver this build was compiled without loads fine and is reported as "not compiled in".
 //! - Typing is serde's: no pydantic "lax mode" coercion such as `"5"` -> `5`.
 
+use std::fmt;
+
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
@@ -189,6 +191,23 @@ impl DType {
         !matches!(self, DType::Bool | DType::String | DType::Date)
     }
 
+    /// The bits one value takes in a device; `None` for a string and a date, whose size depends on the device's format.
+    pub fn bits(&self) -> Option<u32> {
+        Some(match self {
+            DType::Bool => 1,
+            DType::Int8 | DType::Uint8 => 8,
+            DType::Int16 | DType::Uint16 | DType::Bcd16 => 16,
+            DType::Int32 | DType::Uint32 | DType::Float32 | DType::Bcd32 => 32,
+            DType::Int64 | DType::Uint64 | DType::Float64 => 64,
+            DType::String | DType::Date => return None,
+        })
+    }
+
+    /// The bytes one value takes where a device counts in whole bytes: a bool takes one.
+    pub fn bytes(&self) -> Option<usize> {
+        self.bits().map(|bits| bits.div_ceil(8) as usize)
+    }
+
     /// The whole-number range of an integer dtype (the BCD types are the integers they decode to).
     pub fn int_range(&self) -> Option<(i128, i128)> {
         Some(match self {
@@ -224,6 +243,13 @@ impl DType {
             DType::Bcd32 => "bcd32",
             DType::Date => "date",
         }
+    }
+}
+
+/// Its name in a project, `float32`.
+impl fmt::Display for DType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(self.as_str())
     }
 }
 

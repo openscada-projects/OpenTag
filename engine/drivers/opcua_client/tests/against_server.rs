@@ -367,11 +367,11 @@ async fn browses_the_servers_nodes_and_every_proposed_node_reads_back() {
     };
     let pv = tag("SITE.PLC.Pv")
         .unwrap_or_else(|| panic!("no Pv in {:?}", all.nodes.iter().map(|n| (&n.id, &n.name)).collect::<Vec<_>>()));
-    assert_eq!(pv.dtype.as_deref(), Some("float64"));
+    assert_eq!(pv.dtype, Some(DType::Float64));
     assert_eq!(pv.address.as_deref(), Some("ns=2;s=SITE.PLC.Pv"));
-    assert_eq!(tag("SITE.PLC.Flag").unwrap().dtype.as_deref(), Some("bool"));
-    assert_eq!(tag("SITE.PLC.Name").unwrap().dtype.as_deref(), Some("string"));
-    assert_eq!(tag("SITE.PLC.G1.Count").unwrap().dtype.as_deref(), Some("uint16"));
+    assert_eq!(tag("SITE.PLC.Flag").unwrap().dtype, Some(DType::Bool));
+    assert_eq!(tag("SITE.PLC.Name").unwrap().dtype, Some(DType::String));
+    assert_eq!(tag("SITE.PLC.G1.Count").unwrap().dtype, Some(DType::Uint16));
     // children are listed under their parent when it is named
     let parent = pv.parent.clone().expect("a variable below a folder");
     let below = d.browse(&BrowseRequest { parent: Some(parent.clone()), depth: 1, limit: 100 }).await.unwrap();
@@ -396,7 +396,7 @@ async fn browses_the_servers_nodes_and_every_proposed_node_reads_back() {
         .nodes
         .iter()
         .filter(|n| n.selectable() && n.address.as_deref().is_some_and(|a| a.starts_with("ns=2;s=SITE.PLC.")))
-        .map(|n| Tag::new(&n.name, n.address.as_deref().unwrap(), DType::parse(n.dtype.as_deref().unwrap()).unwrap()))
+        .map(|n| Tag::new(&n.name, n.address.as_deref().unwrap(), n.dtype.unwrap()))
         .collect();
     assert!(tags.len() >= 4, "{tags:?}");
     let got = read_all(&mut d, &tags).await.unwrap();

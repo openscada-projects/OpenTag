@@ -32,12 +32,13 @@ use serde_json::{json, Map, Value as Json};
 use tracing::{debug, warn};
 
 use opentag_core::config::{Device, Tag};
+use opentag_core::decode::tag_values;
 use opentag_core::driver::{Block, Driver, DriverError, Plan, ReadResult};
-use opentag_core::value::{now_utc, Quality, TagValue};
+use opentag_core::value::now_utc;
 
 pub use address::{parse_address, McAddress};
 pub use params::McParams;
-pub use plan::{decode_block, plan_blocks, plan_tags, DecodeError, McBlock, McItem};
+pub use plan::{decode_block, plan_blocks, plan_tags, McBlock, McItem};
 
 use conn::{Conn, NetError};
 use frame::{
@@ -232,23 +233,9 @@ impl Driver for MelsecMcDriver {
         };
         let ts = now_utc();
         debug!(device = %self.device.id, block = %what, ms = started.elapsed().as_millis() as u64, "melsec read");
-        let decoded = decode_block(block, &words, &self.params);
-        let mut out = std::collections::HashMap::with_capacity(block.tags.len());
-        for name in &block.tags {
-            match decoded.get(name) {
-                Some(Ok(v)) => {
-                    out.insert(name.clone(), TagValue::good(v.clone(), ts));
-                }
-                Some(Err(e)) => {
-                    debug!(device = %self.device.id, tag = %name, reason = %e.0, "melsec decode error");
-                    out.insert(name.clone(), TagValue::bad(Quality::BadDecode, Some(ts)));
-                }
-                None => {
-                    out.insert(name.clone(), TagValue::bad(Quality::BadDecode, Some(ts)));
-                }
-            }
-        }
-        Ok(out)
+        Ok(tag_values(decode_block(block, &words, &self.params), ts, |tag, e| {
+            debug!(device = %self.device.id, %tag, reason = %e, "melsec decode error");
+        }))
     }
 
     /// `{plc_type, protocol, frame, commtype, cpu_type, cpu_code}` from "read CPU model" (0101);

@@ -30,12 +30,13 @@ use serde_json::{Map, Value as Json};
 use tracing::{debug, info, warn};
 
 use opentag_core::config::{Device, Tag};
+use opentag_core::decode::tag_values;
 use opentag_core::driver::{Block, BlockRef, Driver, DriverError, Plan, ReadResult};
 use opentag_core::sync::lock;
 use opentag_core::value::{now_utc, Quality, TagValue};
 
 pub use address::{parse_fins_address, AddressError, Area, FinsAddress, Kind, Reason};
-pub use decode::{decode_range, DecodeError};
+pub use decode::decode_range;
 pub use params::{FinsParams, Transport};
 pub use plan::{plan_requests, FinsItem, FinsRange, Request};
 
@@ -89,9 +90,8 @@ pub fn plan_tags<'a>(p: &FinsParams, tags: impl IntoIterator<Item = &'a Tag>, no
         if !tag.enabled {
             continue;
         }
-        let dtype = tag.dtype.as_str();
-        match parse_fins_address(&tag.address, Some(dtype), p.model) {
-            Ok(a) => parsed.push((tag.name.clone(), a, dtype.to_string())),
+        match parse_fins_address(&tag.address, Some(tag.dtype), p.model) {
+            Ok(a) => parsed.push((tag.name.clone(), a, tag.dtype)),
             Err(e) => {
                 invalid.insert(tag.name.clone(), e.message);
             }
@@ -359,18 +359,9 @@ impl Driver for FinsDriver {
                 continue;
             }
             let bytes = data[i].take().expect("read");
-            for (name, v) in decode_range(r, &bytes, &self.params) {
-                out.insert(
-                    name.clone(),
-                    match v {
-                        Ok(v) => TagValue::good(v, ts),
-                        Err(e) => {
-                            debug!(device = %self.device.id, tag = %name, reason = %e.0, "omron_fins decode error");
-                            TagValue::bad(Quality::BadDecode, Some(ts))
-                        }
-                    },
-                );
-            }
+            out.extend(tag_values(decode_range(r, &bytes, &self.params), ts, |tag, e| {
+                debug!(device = %self.device.id, %tag, reason = %e, "omron_fins decode error");
+            }));
         }
         Ok(out)
     }

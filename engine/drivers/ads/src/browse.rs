@@ -6,6 +6,7 @@
 //! The id of a node is the address that reads it (`MAIN.stPump.rSpeed`, `GVL.arr[2]`), so a later request for the
 //! children of a node names it and the browse dialog marks a tag the device already has.
 
+use opentag_core::config::DType;
 use opentag_core::driver::{BrowseNode, BrowseRequest, BrowseResult, BrowseSink, DriverError, BROWSE_MAX_DEPTH};
 
 use crate::address::{parse_ads_address, Target};
@@ -15,18 +16,18 @@ use crate::AdsDriver;
 const DESCRIPTION_COMMENT: usize = 80;
 
 /// The dtype a PLC data type reads as.
-pub fn dtype_of_base(base: u32) -> Option<&'static str> {
+pub fn dtype_of_base(base: u32) -> Option<DType> {
     Some(match base {
-        adst::BIT => "bool",
-        adst::INT8 | adst::INT16 => "int16",
-        adst::UINT8 | adst::UINT16 => "uint16",
-        adst::INT32 => "int32",
-        adst::UINT32 => "uint32",
-        adst::INT64 => "int64",
-        adst::UINT64 => "uint64",
-        adst::REAL32 => "float32",
-        adst::REAL64 => "float64",
-        adst::STRING | adst::WSTRING => "string",
+        adst::BIT => DType::Bool,
+        adst::INT8 | adst::INT16 => DType::Int16,
+        adst::UINT8 | adst::UINT16 => DType::Uint16,
+        adst::INT32 => DType::Int32,
+        adst::UINT32 => DType::Uint32,
+        adst::INT64 => DType::Int64,
+        adst::UINT64 => DType::Uint64,
+        adst::REAL32 => DType::Float32,
+        adst::REAL64 => DType::Float64,
+        adst::STRING | adst::WSTRING => DType::String,
         _ => return None,
     })
 }
@@ -41,7 +42,7 @@ pub struct Child {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Shape {
     Folder { has_children: bool, note: Option<String> },
-    Tag { dtype: Option<&'static str>, description: String, note: Option<String> },
+    Tag { dtype: Option<DType>, description: String, note: Option<String> },
 }
 
 fn describe(place: &Place) -> String {
@@ -259,7 +260,7 @@ mod tests {
             .collect();
         assert_eq!(shape, [("MAIN.arr", "folder"), ("MAIN.nCount", "tag"), ("MAIN.stPump", "folder")]);
         let Shape::Tag { dtype, description, .. } = &main[1].node else { panic!() };
-        assert_eq!((*dtype, description.as_str()), (Some("uint32"), "UDINT: a counter"));
+        assert_eq!((*dtype, description.as_str()), (Some(DType::Uint32), "UDINT: a counter"));
     }
 
     #[test]
@@ -274,7 +275,7 @@ mod tests {
             temps.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
             ["MAIN.stPump.aTemp[1]", "MAIN.stPump.aTemp[2]", "MAIN.stPump.aTemp[3]"]
         );
-        assert!(matches!(&temps[0].node, Shape::Tag { dtype: Some("int16"), .. }));
+        assert!(matches!(&temps[0].node, Shape::Tag { dtype: Some(DType::Int16), .. }));
         let arr = list_children(&t, Some("MAIN.arr"), 2).unwrap();
         assert_eq!(arr.len(), 2, "at most max_array elements");
         // a name the PLC does not have

@@ -10,9 +10,11 @@
 
 use std::collections::BTreeMap;
 
+use opentag_core::config::DType;
+
 use crate::address::{AdsAddress, Part, Target};
 use crate::params::AdsParams;
-use crate::value::dtype_width;
+use crate::symbols::Place;
 
 /// Symbols resolved and read together.
 pub const SYMBOLS_PER_BLOCK: usize = 50;
@@ -23,7 +25,7 @@ pub const DEFAULT_STRING_BYTES: u32 = 80;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Slice {
     pub tag: String,
-    pub dtype: String,
+    pub dtype: DType,
     /// Where its bytes start in the Read.
     pub at: usize,
     pub len: usize,
@@ -44,13 +46,32 @@ pub struct Span {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SymbolTag {
     pub tag: String,
-    pub dtype: String,
+    pub dtype: DType,
     pub parts: Vec<Part>,
     pub bit: Option<u8>,
     /// The address as written, for messages.
     pub text: String,
     /// The shape of an array tag: the whole array variable is read (D-472).
     pub dims: Option<Vec<u32>>,
+}
+
+impl SymbolTag {
+    /// The Read of the variable, all of its bytes, once the symbol table says where it is.
+    pub fn want(&self, place: &Place) -> Want {
+        Want {
+            group: place.group,
+            offset: place.offset,
+            len: place.size.max(1),
+            slice: Slice {
+                tag: self.tag.clone(),
+                dtype: self.dtype,
+                at: 0,
+                len: place.size as usize,
+                bit: self.bit,
+                dims: self.dims.clone(),
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,12 +162,12 @@ pub fn merge(mut wants: Vec<Want>, max_gap: usize, max_read: usize) -> Vec<Span>
 }
 
 /// The place a location address names for a tag of `dtype`, or why it cannot be read.
-pub fn want_of_location(tag: &str, dtype: &str, address: &AdsAddress, max_read: usize) -> Result<Want, String> {
+pub fn want_of_location(tag: &str, dtype: DType, address: &AdsAddress, max_read: usize) -> Result<Want, String> {
     let Target::Location { group, offset, width, length } = &address.target else {
         return Err("not an index group address".into());
     };
     let (mut offset, mut bit) = (*offset, address.bit);
-    let len = if dtype == "string" {
+    let len = if dtype == DType::String {
         if width.is_some() {
             return Err(
                 "an absolute address (%M...) reads a number: a string needs an index group address with #length".into(),
@@ -160,16 +181,16 @@ pub fn want_of_location(tag: &str, dtype: &str, address: &AdsAddress, max_read: 
         if length.is_some() {
             return Err("#length is for strings".into());
         }
-        let want = dtype_width(dtype).ok_or_else(|| format!("unknown dtype {dtype}"))? as u32;
+        let want = dtype.bytes().ok_or_else(|| format!("dtype {dtype} is read by symbol name only"))? as u32;
         match (width, dtype) {
             // %MX1.3 and the like: one bit
-            (Some(1), "bool") => {}
+            (Some(1), DType::Bool) => {}
             (Some(w), _) if *w != want => {
                 return Err(format!("the address reads {w} byte(s) and dtype {dtype} is {want}"));
             }
             _ => {}
         }
-        if dtype == "bool" {
+        if dtype == DType::Bool {
             // a bit of a bool: the byte that holds it
             if let Some(b) = bit {
                 offset = offset.checked_add(u32::from(b / 8)).ok_or("the offset is out of range")?;
@@ -195,21 +216,22 @@ pub fn want_of_location(tag: &str, dtype: &str, address: &AdsAddress, max_read: 
         group: *group,
         offset,
         len,
-        slice: Slice { tag: tag.to_string(), dtype: dtype.to_string(), at: 0, len: len as usize, bit, dims: None },
+        slice: Slice { tag: tag.to_string(), dtype, at: 0, len: len as usize, bit, dims: None },
     })
 }
 
 /// `(tag name, address, dtype)` of the tags that parsed. Returns the work and the tags that cannot be read.
-pub fn plan_work(parsed: &[(String, AdsAddress, String)], p: &AdsParams) -> (Vec<Work>, BTreeMap<String, String>) {
+pub fn plan_work(parsed: &[(String, AdsAddress, DType)], p: &AdsParams) -> (Vec<Work>, BTreeMap<String, String>) {
     let mut wants = Vec::new();
     let mut symbols = Vec::new();
     let mut invalid = BTreeMap::new();
     for (name, address, dtype) in parsed {
+        let dtype = *dtype;
         if let Some(why) = crate::value::no_ads_form(dtype) {
             invalid.insert(name.clone(), format!("{}: {why}", address.text()));
             continue;
         }
-        if dtype == "date" && (address.bit.is_some() || !matches!(address.target, Target::Symbol { .. })) {
+        if dtype == DType::Date && (address.bit.is_some() || !matches!(address.target, Target::Symbol { .. })) {
             invalid.insert(
                 name.clone(),
                 format!(
@@ -222,7 +244,7 @@ pub fn plan_work(parsed: &[(String, AdsAddress, String)], p: &AdsParams) -> (Vec
         match &address.target {
             Target::Symbol { parts } => symbols.push(SymbolTag {
                 tag: name.clone(),
-                dtype: dtype.clone(),
+                dtype,
                 parts: parts.clone(),
                 bit: address.bit,
                 text: address.text(),
@@ -263,19 +285,19 @@ mod tests {
         AdsParams::from_device(&d).unwrap()
     }
 
-    fn parsed(list: &[(&str, &str, &str)]) -> Vec<(String, AdsAddress, String)> {
-        list.iter().map(|(n, a, d)| (n.to_string(), parse_ads_address(a).unwrap(), d.to_string())).collect()
+    fn parsed(list: &[(&str, &str, DType)]) -> Vec<(String, AdsAddress, DType)> {
+        list.iter().map(|(n, a, d)| (n.to_string(), parse_ads_address(a).unwrap(), *d)).collect()
     }
 
     #[test]
     fn neighbours_share_a_read() {
         let (work, invalid) = plan_work(
             &parsed(&[
-                ("a", "0x4020:0", "uint16"),
-                ("b", "0x4020:4", "uint32"),
-                ("c", "0x4020:100", "uint16"),
-                ("d", "%IW0", "uint16"),
-                ("e", "0x4020:2", "bool"),
+                ("a", "0x4020:0", DType::Uint16),
+                ("b", "0x4020:4", DType::Uint32),
+                ("c", "0x4020:100", DType::Uint16),
+                ("d", "%IW0", DType::Uint16),
+                ("e", "0x4020:2", DType::Bool),
             ]),
             &params(json!({"max_gap": 8})),
         );
@@ -290,7 +312,11 @@ mod tests {
 
     #[test]
     fn a_gap_or_the_size_limit_splits() {
-        let tags = parsed(&[("a", "0x4020:0", "uint32"), ("b", "0x4020:20", "uint32"), ("c", "0x4020:24", "uint32")]);
+        let tags = parsed(&[
+            ("a", "0x4020:0", DType::Uint32),
+            ("b", "0x4020:20", DType::Uint32),
+            ("c", "0x4020:24", DType::Uint32),
+        ]);
         let (work, _) = plan_work(&tags, &params(json!({"max_gap": 4})));
         let [Work::Spans(spans)] = work.as_slice() else { panic!() };
         assert_eq!(spans.len(), 2, "a gap of 16 bytes is more than 4");
@@ -304,13 +330,13 @@ mod tests {
     fn bits_strings_and_widths() {
         let (work, invalid) = plan_work(
             &parsed(&[
-                ("bit", "0x4020:10.3", "bool"),
-                ("far", "0x4020:10.9", "bool"),
-                ("w", "0x4020:20.5", "uint16"),
-                ("s", "0x4020:30#12", "string"),
-                ("s80", "0x4020:50", "string"),
-                ("mx", "%MX64.2", "bool"),
-                ("mw", "%MW8", "uint16"),
+                ("bit", "0x4020:10.3", DType::Bool),
+                ("far", "0x4020:10.9", DType::Bool),
+                ("w", "0x4020:20.5", DType::Uint16),
+                ("s", "0x4020:30#12", DType::String),
+                ("s80", "0x4020:50", DType::String),
+                ("mx", "%MX64.2", DType::Bool),
+                ("mw", "%MW8", DType::Uint16),
             ]),
             &params(json!({"max_gap": 0})),
         );
@@ -338,13 +364,13 @@ mod tests {
     fn what_cannot_be_read_is_said() {
         let (work, invalid) = plan_work(
             &parsed(&[
-                ("w32", "%MW8", "uint32"),
-                ("sx", "%MW8", "string"),
-                ("len", "0x4020:1#4", "uint16"),
-                ("bitstr", "0x4020:1.2", "string"),
-                ("bigbit", "0x4020:1.20", "uint16"),
-                ("huge", "0x4020:0#5000", "string"),
-                ("ok", "0x4020:0", "uint16"),
+                ("w32", "%MW8", DType::Uint32),
+                ("sx", "%MW8", DType::String),
+                ("len", "0x4020:1#4", DType::Uint16),
+                ("bitstr", "0x4020:1.2", DType::String),
+                ("bigbit", "0x4020:1.20", DType::Uint16),
+                ("huge", "0x4020:0#5000", DType::String),
+                ("ok", "0x4020:0", DType::Uint16),
             ]),
             &params(json!({})),
         );
@@ -363,17 +389,17 @@ mod tests {
 
     #[test]
     fn symbols_go_in_blocks_by_name() {
-        let list: Vec<(String, String, String)> =
-            (0..120).map(|i| (format!("t{i:03}"), format!("MAIN.v{i:03}"), "int16".to_string())).collect();
-        let refs: Vec<(&str, &str, &str)> = list.iter().map(|(a, b, c)| (a.as_str(), b.as_str(), c.as_str())).collect();
+        let list: Vec<(String, String, DType)> =
+            (0..120).map(|i| (format!("t{i:03}"), format!("MAIN.v{i:03}"), DType::Int16)).collect();
+        let refs: Vec<(&str, &str, DType)> = list.iter().map(|(a, b, c)| (a.as_str(), b.as_str(), *c)).collect();
         let (work, _) = plan_work(&parsed(&refs), &params(json!({})));
         assert_eq!(work.len(), 3);
         assert_eq!(work[0].describe(), "Read symbols MAIN.v000 .. MAIN.v049 (50 symbols)");
         assert_eq!(work[2].tag_names().len(), 20);
         assert_eq!(work[0].wire_requests(), 50);
-        let one = plan_work(&parsed(&[("x", "MAIN.x", "bool")]), &params(json!({}))).0;
+        let one = plan_work(&parsed(&[("x", "MAIN.x", DType::Bool)]), &params(json!({}))).0;
         assert_eq!(one[0].describe(), "Read symbol MAIN.x");
-        let span = plan_work(&parsed(&[("x", "0x4020:8", "uint32")]), &params(json!({}))).0;
+        let span = plan_work(&parsed(&[("x", "0x4020:8", DType::Uint32)]), &params(json!({}))).0;
         assert_eq!(span[0].describe(), "Read 0x4020:8..12 (4 bytes)");
     }
 }

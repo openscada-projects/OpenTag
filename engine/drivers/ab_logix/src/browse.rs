@@ -5,6 +5,7 @@
 //! A node's id is its address (`Tag`, `Tag.Member`, `Tag[3]`, `Program:Main.Count`), so the tree can be asked
 //! for the children of any node a previous answer named.
 
+use opentag_core::config::DType;
 use opentag_core::driver::{BrowseNode, BrowseRequest, BrowseResult, BrowseSink, BROWSE_MAX_DEPTH};
 
 use crate::tags::{Kind, Node, TagList, Template};
@@ -13,20 +14,20 @@ use crate::tags::{Kind, Node, TagList, Template};
 const MAX_ELEMENTS: u64 = 1000;
 
 /// The opentag dtype a Logix atomic type reads as. `None` = opentag cannot read it.
-pub fn atomic_dtype(code: u8) -> Option<&'static str> {
+pub fn atomic_dtype(code: u8) -> Option<DType> {
     Some(match code {
-        0xC1 => "bool",
-        0xC2 => "int8",    // SINT
-        0xC3 => "int16",   // INT
-        0xC4 => "int32",   // DINT
-        0xC5 => "int64",   // LINT
-        0xC6 => "uint8",   // USINT
-        0xC7 => "uint16",  // UINT
-        0xC8 => "uint32",  // UDINT
-        0xC9 => "uint64",  // ULINT
-        0xCA => "float32", // REAL
-        0xCB => "float64", // LREAL
-        0xDA => "string",  // Micro800 STRING
+        0xC1 => DType::Bool,
+        0xC2 => DType::Int8,    // SINT
+        0xC3 => DType::Int16,   // INT
+        0xC4 => DType::Int32,   // DINT
+        0xC5 => DType::Int64,   // LINT
+        0xC6 => DType::Uint8,   // USINT
+        0xC7 => DType::Uint16,  // UINT
+        0xC8 => DType::Uint32,  // UDINT
+        0xC9 => DType::Uint64,  // ULINT
+        0xCA => DType::Float32, // REAL
+        0xCB => DType::Float64, // LREAL
+        0xDA => DType::String,  // Micro800 STRING
         _ => return None,
     })
 }
@@ -69,7 +70,7 @@ fn node_of(list: &TagList, id: &str, parent: &str, name: &str, shape: &Shape) ->
             n
         }
         Kind::Struct(t) => match list.templates.get(&t) {
-            Some(tpl) if tpl.is_string() => BrowseNode::tag(id, parent, name, id, Some("string")),
+            Some(tpl) if tpl.is_string() => BrowseNode::tag(id, parent, name, id, Some(DType::String)),
             Some(tpl) => {
                 let mut n = BrowseNode::folder(id, parent, name, !tpl.members.is_empty());
                 n.note = Some(format!("structure {}", tpl.name));
@@ -324,12 +325,12 @@ mod tests {
 
     #[test]
     fn dtypes_follow_the_cip_types() {
-        assert_eq!(atomic_dtype(0xC1), Some("bool"));
-        assert_eq!(atomic_dtype(0xC4), Some("int32"));
-        assert_eq!((atomic_dtype(0xC2), atomic_dtype(0xC6)), (Some("int8"), Some("uint8")), "SINT and USINT");
-        assert_eq!(atomic_dtype(0xC7), Some("uint16"));
-        assert_eq!(atomic_dtype(0xCA), Some("float32"));
-        assert_eq!(atomic_dtype(0xCB), Some("float64"));
+        assert_eq!(atomic_dtype(0xC1), Some(DType::Bool));
+        assert_eq!(atomic_dtype(0xC4), Some(DType::Int32));
+        assert_eq!((atomic_dtype(0xC2), atomic_dtype(0xC6)), (Some(DType::Int8), Some(DType::Uint8)), "SINT and USINT");
+        assert_eq!(atomic_dtype(0xC7), Some(DType::Uint16));
+        assert_eq!(atomic_dtype(0xCA), Some(DType::Float32));
+        assert_eq!(atomic_dtype(0xCB), Some(DType::Float64));
         assert_eq!(atomic_dtype(0xD3), None);
     }
 
@@ -342,11 +343,11 @@ mod tests {
         );
         assert!(r.notes.iter().any(|n| n.contains("External Access None")), "{:?}", r.notes);
         let count = r.nodes.iter().find(|n| n.id == "Count").unwrap();
-        assert_eq!((count.address.as_deref(), count.dtype.as_deref()), (Some("Count"), Some("int32")));
+        assert_eq!((count.address.as_deref(), count.dtype), (Some("Count"), Some(DType::Int32)));
         let weird = r.nodes.iter().find(|n| n.id == "Weird").unwrap();
         assert!(weird.dtype.is_none() && !weird.selectable() && weird.note.is_some());
         let name = r.nodes.iter().find(|n| n.id == "Name").unwrap();
-        assert_eq!(name.dtype.as_deref(), Some("string"), "a Logix STRING reads as one string tag");
+        assert_eq!(name.dtype, Some(DType::String), "a Logix STRING reads as one string tag");
     }
 
     #[test]
@@ -365,7 +366,7 @@ mod tests {
         assert!(r.nodes[0].has_children && r.nodes[0].dtype.is_none());
         let r = browse(Some("Pump.History"), 1);
         assert_eq!(ids(&r), ["Pump.History[0]", "Pump.History[1]"]);
-        assert_eq!(r.nodes[1].dtype.as_deref(), Some("float32"));
+        assert_eq!(r.nodes[1].dtype, Some(DType::Float32));
     }
 
     #[test]

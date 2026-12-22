@@ -1,4 +1,4 @@
-//! Block planner and word decoder (Python `plan_blocks`, `decode_block`, D-055).
+//! Block planner and word decoder (D-055).
 //!
 //! Every block is one "batch read in word units" (command 0401, subcommand 0000, or 0002 for
 //! iQ-R): bit devices are read 16 points per word with the head on a 16-point boundary. A block
@@ -8,12 +8,12 @@ use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use opentag_core::config::{DType, Tag};
+use opentag_core::config::Tag;
+use opentag_core::decode::{combine_words, element, shape, words_text, DecodeError};
 use opentag_core::driver::{Block, BlockRef, Plan};
-use opentag_core::dtypes::bcd_decode;
 use opentag_core::value::Value;
 
-use crate::address::{device_spec, format_number, parse_address, words_per_dtype, AddrKey, Kind, McAddress};
+use crate::address::{device_spec, format_number, parse_address, words_per_dtype, AddrKey, Kind, McAddress, WORD};
 use crate::params::{McParams, MAX_WORDS};
 
 /// One distinct piece of data inside a block, served to every tag name that reads it.
@@ -175,17 +175,13 @@ pub fn plan_tags<'a>(p: &McParams, tags: impl IntoIterator<Item = &'a Tag>) -> P
 
 // --- decoder ---------------------------------------------------------------------------------
 
-/// Per-tag decode failure (Python `DecodeError`); the driver maps it to `bad_decode`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DecodeError(pub String);
-
-/// Decode one block reply into `{tag name: value or DecodeError}`. `data` are the reply's words
+/// Decode one block reply into the value of each tag, or why it has none. `data` are the reply's words
 /// (unsigned, lowest device number first). No scaling is applied here.
 pub fn decode_block(block: &McBlock, data: &[u16], p: &McParams) -> BTreeMap<String, Result<Value, DecodeError>> {
     let mut out = BTreeMap::new();
     for item in &block.items {
-        let value = decode_item(item, data, p)
-            .map_err(|reason| DecodeError(format!("{} ({}): {reason}", item.addr.text, item.addr.dtype.as_str())));
+        let value =
+            decode_item(item, data, p).map_err(|e| e.at(format_args!("{} ({})", item.addr.text, item.addr.dtype)));
         for name in &item.names {
             out.insert(name.clone(), value.clone());
         }
@@ -193,89 +189,29 @@ pub fn decode_block(block: &McBlock, data: &[u16], p: &McParams) -> BTreeMap<Str
     out
 }
 
-/// Words (uint16, lowest device number first) to one unsigned integer.
-pub fn combine_words(words: &[u16], first_word_low: bool) -> u64 {
-    let mut u = 0u64;
-    if first_word_low {
-        for (i, w) in words.iter().enumerate() {
-            u |= u64::from(*w) << (16 * i);
-        }
-    } else {
-        for (i, w) in words.iter().rev().enumerate() {
-            u |= u64::from(*w) << (16 * i);
-        }
-    }
-    u
-}
-
-fn decode_item(item: &McItem, data: &[u16], p: &McParams) -> Result<Value, String> {
+fn decode_item(item: &McItem, data: &[u16], p: &McParams) -> Result<Value, DecodeError> {
     let a = &item.addr;
     let lo = item.offset;
     let hi = item.offset + a.words as usize;
     if data.len() < hi {
-        return Err(format!("short reply: need words up to offset {}, got {}", hi - 1, data.len()));
+        return Err(format!("short reply: need words up to offset {}, got {}", hi - 1, data.len()).into());
     }
     let words = &data[lo..hi];
     if let Some(len) = a.str_len {
-        return Ok(Value::Str(decode_string(words, len as usize, a.str_order.unwrap_or('H'))));
+        return Ok(Value::Str(words_text(words, len as usize, a.str_order != Some('L'))));
     }
     if let Some(bit) = a.bit {
         return Ok(Value::Bool((combine_words(words, p.first_word_low) >> bit) & 1 == 1));
     }
-    let n = words_per_dtype(a.dtype).ok_or_else(|| format!("dtype {} has no word size", a.dtype.as_str()))? as usize;
-    let values: Vec<Value> = words.chunks(n).map(|c| decode_scalar(c, a.dtype, p)).collect::<Result<_, _>>()?;
-    Ok(shape(values, &a.dims))
-}
-
-fn shape(mut values: Vec<Value>, dims: &[u128]) -> Value {
-    match dims.len() {
-        0 => values.swap_remove(0),
-        1 => Value::List(values),
-        _ => {
-            let cols = dims[1] as usize;
-            Value::List(values.chunks(cols).map(|r| Value::List(r.to_vec())).collect())
-        }
-    }
-}
-
-/// One element from its words. Only BCD can fail (a nibble above 9); a dtype the parser never lets through is an
-/// error too, not a guess.
-fn decode_scalar(words: &[u16], dtype: DType, p: &McParams) -> Result<Value, String> {
-    let u = combine_words(words, p.first_word_low);
-    Ok(match dtype {
-        DType::Uint16 | DType::Uint32 => Value::Int(u as i64),
-        DType::Uint64 => Value::from_u64(u),
-        DType::Int16 => Value::Int(i64::from(u as u16 as i16)),
-        DType::Int32 => Value::Int(i64::from(u as u32 as i32)),
-        DType::Int64 => Value::Int(u as i64),
-        DType::Float32 => Value::Float(p.nonnormal_float.float32(u as u32)),
-        DType::Float64 => Value::Float(p.nonnormal_float.float64(u)),
-        DType::Bcd16 => Value::from_u64(bcd_decode(u, 4)?),
-        DType::Bcd32 => Value::from_u64(bcd_decode(u, 8)?),
-        other => return Err(format!("dtype {} is not read from words", other.as_str())),
-    })
-}
-
-fn decode_string(words: &[u16], length: usize, order: char) -> String {
-    let mut raw: Vec<u8> = Vec::with_capacity(words.len() * 2);
-    for w in words {
-        let (hi, lo) = ((w >> 8) as u8, (w & 0xFF) as u8);
-        if order == 'H' {
-            raw.extend([hi, lo]);
-        } else {
-            raw.extend([lo, hi]);
-        }
-    }
-    raw.truncate(length);
-    if let Some(nul) = raw.iter().position(|b| *b == 0) {
-        raw.truncate(nul);
-    }
-    raw.into_iter().map(char::from).collect() // latin-1
+    let n = words_per_dtype(a.dtype).ok_or_else(|| format!("dtype {} has no word size", a.dtype))?;
+    let number = |w: &[u16]| element(combine_words(w, p.first_word_low), n * WORD, a.dtype, p.nonnormal_float);
+    Ok(shape(words.chunks(n as usize).map(number).collect::<Result<_, _>>()?, &a.dims))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use opentag_core::config::DType;
     use opentag_core::dtypes::NonNormal;
 
     fn tag(name: &str, address: &str, dtype: DType) -> Tag {
@@ -342,8 +278,8 @@ mod tests {
             Ok(Value::List(vec![Value::Int(10), Value::Int(200)]))
         );
         let e = one("D0", DType::Bcd16, &[0x12C4], &p).unwrap_err();
-        assert_eq!(e.0, "D0 (bcd16): 0x12C4 is not BCD (digit C at position 3)");
-        assert!(one("D0", DType::Bcd32, &[0x5678, 0xA234], &p).unwrap_err().0.contains("is not BCD"));
+        assert_eq!(e.reason, "D0 (bcd16): 0x12C4 is not BCD (digit C at position 3)");
+        assert!(one("D0", DType::Bcd32, &[0x5678, 0xA234], &p).unwrap_err().reason.contains("is not BCD"));
         assert!(one("D0[2]", DType::Bcd16, &[0x0010, 0x0F00], &p).is_err());
     }
 
@@ -377,6 +313,6 @@ mod tests {
     #[test]
     fn a_short_reply_is_a_decode_error_not_zeros() {
         let e = one("D0", DType::Uint32, &[1], &McParams::default()).unwrap_err();
-        assert_eq!(e.0, "D0 (uint32): short reply: need words up to offset 1, got 1");
+        assert_eq!(e.reason, "D0 (uint32): short reply: need words up to offset 1, got 1");
     }
 }

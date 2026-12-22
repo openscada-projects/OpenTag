@@ -4,6 +4,8 @@
 
 use std::collections::BTreeMap;
 
+use opentag_core::config::DType;
+
 use crate::address::SnmpAddress;
 use crate::names;
 
@@ -12,7 +14,7 @@ use crate::names;
 pub struct OidRead {
     pub oid: Vec<u32>,
     /// `(tag name, dtype)`, sorted by name.
-    pub tags: Vec<(String, String)>,
+    pub tags: Vec<(String, DType)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -52,15 +54,15 @@ impl Request {
 }
 
 /// `(tag name, address, dtype)` of the tags that parsed.
-pub fn plan_requests(parsed: &[(String, SnmpAddress, String)], max_per_request: usize) -> Vec<Request> {
-    let mut get: BTreeMap<Vec<u32>, Vec<(String, String)>> = BTreeMap::new();
-    let mut next: BTreeMap<Vec<u32>, Vec<(String, String)>> = BTreeMap::new();
+pub fn plan_requests(parsed: &[(String, SnmpAddress, DType)], max_per_request: usize) -> Vec<Request> {
+    let mut get: BTreeMap<Vec<u32>, Vec<(String, DType)>> = BTreeMap::new();
+    let mut next: BTreeMap<Vec<u32>, Vec<(String, DType)>> = BTreeMap::new();
     for (name, address, dtype) in parsed {
         let group = if address.next { &mut next } else { &mut get };
-        group.entry(address.oid.clone()).or_default().push((name.clone(), dtype.clone()));
+        group.entry(address.oid.clone()).or_default().push((name.clone(), *dtype));
     }
-    let sorted = |(oid, mut tags): (Vec<u32>, Vec<(String, String)>)| {
-        tags.sort();
+    let sorted = |(oid, mut tags): (Vec<u32>, Vec<(String, DType)>)| {
+        tags.sort_by(|a, b| a.0.cmp(&b.0));
         OidRead { oid, tags }
     };
     let reads: Vec<OidRead> = get.into_iter().map(sorted).collect();
@@ -74,8 +76,8 @@ mod tests {
     use super::*;
     use crate::address::parse_snmp_address;
 
-    fn tags(list: &[(&str, &str)]) -> Vec<(String, SnmpAddress, String)> {
-        list.iter().map(|(n, a)| (n.to_string(), parse_snmp_address(a).unwrap(), "int32".to_string())).collect()
+    fn tags(list: &[(&str, &str)]) -> Vec<(String, SnmpAddress, DType)> {
+        list.iter().map(|(n, a)| (n.to_string(), parse_snmp_address(a).unwrap(), DType::Int32)).collect()
     }
 
     #[test]

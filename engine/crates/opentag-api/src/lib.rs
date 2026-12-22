@@ -1954,6 +1954,7 @@ mod tests {
             target: BrowseTarget,
             request: opentag_core::driver::BrowseRequest,
         ) -> Result<opentag_core::driver::BrowseResult, BrowseFailure> {
+            use opentag_core::config::DType;
             use opentag_core::driver::{BrowseNode, BrowseResult};
             let id = match target {
                 BrowseTarget::Device(id) => id,
@@ -1969,8 +1970,8 @@ mod tests {
                 _ => Ok(BrowseResult {
                     nodes: vec![
                         BrowseNode::folder("Program:Main", request.parent.clone(), "Program:Main", true),
-                        BrowseNode::tag("Count", None, "Count", "Count", Some("int32")),
-                        BrowseNode::tag("Depth", None, "Depth", "Depth", Some("float32")),
+                        BrowseNode::tag("Count", None, "Count", "Count", Some(DType::Int32)),
+                        BrowseNode::tag("Depth", None, "Depth", "Depth", Some(DType::Float32)),
                     ],
                     truncated: request.depth > 1,
                     notes: vec![format!("limit {}", request.limit)],

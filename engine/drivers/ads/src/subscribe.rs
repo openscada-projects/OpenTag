@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use tracing::{debug, info, warn};
 
+use opentag_core::config::DType;
 use opentag_core::driver::{Driver, DriverError, SubscribeRequest, Subscribed};
 use opentag_core::push::PushSink;
 
@@ -107,9 +108,7 @@ impl AdsDriver {
                     let r = self.resolve_symbols(syms).await?;
                     wants.extend(r.wants);
                     bases.extend(r.bases);
-                    for (tag, _quality, why) in r.failed {
-                        refused.insert(tag, why);
-                    }
+                    refused.extend(r.failed);
                 }
             }
         }
@@ -152,7 +151,7 @@ impl AdsDriver {
                 len: *len,
                 slice: plan::Slice {
                     tag: i.to_string(),
-                    dtype: String::new(),
+                    dtype: DType::Uint8, // the bytes are compared, nothing is decoded
                     at: 0,
                     len: *len as usize,
                     bit: None,

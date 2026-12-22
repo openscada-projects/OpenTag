@@ -1,4 +1,4 @@
-//! Block planner and decoder (Python `plan_blocks`, `decode_block`, D-051).
+//! Block planner and decoder (D-051).
 //!
 //! One block is one S7 "read var" request of contiguous bytes (or timers/counters) in one
 //! area/DB, planned for `params.max_pdu`. If the CPU negotiates a smaller PDU, `read()` splits a
@@ -12,9 +12,10 @@ use std::sync::Arc;
 
 use chrono::{NaiveDate, NaiveDateTime};
 
-use opentag_core::config::{DType, Tag};
+use opentag_core::config::Tag;
+use opentag_core::decode::{combine_bytes, element, latin1, shape, until_nul, DecodeError};
 use opentag_core::driver::{Block, BlockRef, Plan};
-use opentag_core::dtypes::{bcd_decode, bcd_digits, date_value};
+use opentag_core::dtypes::{bcd_decode, date_value};
 use opentag_core::pyfmt::py_repr_str;
 use opentag_core::value::Value;
 
@@ -227,39 +228,28 @@ pub fn plan_tags<'a>(p: &S7Params, negotiated: &SharedPdu, tags: impl IntoIterat
 
 // --- decoder ---------------------------------------------------------------------------------
 
-/// Per-tag decode failure (Python `DecodeError`); the driver maps it to `bad_decode`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DecodeError(pub String);
-
-/// Packed BCD (4 digits) to int.
-pub fn bcd_to_int(word: u16) -> Result<u32, String> {
-    let mut value = 0u32;
-    let mut mult = 1u32;
-    for shift in [0, 4, 8, 12] {
-        let digit = u32::from((word >> shift) & 0xF);
-        if digit > 9 {
-            return Err(format!("0x{word:04X} is not BCD (digit {digit:X})"));
-        }
-        value += digit * mult;
-        mult *= 10;
-    }
-    Ok(value)
+/// A counter: four BCD digits. The reason names the lowest digit that is none, as the `s7/decode` vectors have it.
+fn counter(word: u16) -> Result<Value, String> {
+    bcd_decode(word.into(), 4).map(Value::from_u64).map_err(|_| {
+        let digit = (0..4).map(|n| (word >> (4 * n)) & 0xF).find(|d| *d > 9).unwrap_or_default();
+        format!("0x{word:04X} is not BCD (digit {digit:X})")
+    })
 }
 
 const S5TIME_BASE_MS: [u32; 4] = [10, 100, 1000, 10_000];
 
 /// S5TIME (bits 12-13 time base, bits 0-11 three BCD digits) to milliseconds.
 pub fn s5time_to_ms(word: u16) -> Result<u32, String> {
-    let v = bcd_to_int(word & 0x0FFF).map_err(|_| format!("S5TIME 0x{word:04X}: digits are not BCD"))?;
-    Ok(v * S5TIME_BASE_MS[usize::from((word >> 12) & 0x3)])
+    let v = bcd_decode(u64::from(word & 0x0FFF), 3).map_err(|_| format!("S5TIME 0x{word:04X}: digits are not BCD"))?;
+    Ok(v as u32 * S5TIME_BASE_MS[usize::from((word >> 12) & 0x3)])
 }
 
-/// Decode one block's bytes into `{tag name: value or DecodeError}`. No scaling.
+/// Decode one block's bytes into the value of each tag, or why it has none. No scaling.
 pub fn decode_block(block: &S7Block, buf: &[u8], p: &S7Params) -> BTreeMap<String, Result<Value, DecodeError>> {
     let mut out = BTreeMap::new();
     for item in &block.items {
-        let value = decode_item(item, buf, p)
-            .map_err(|reason| DecodeError(format!("{} ({}): {reason}", item.addr.text, item.addr.dtype.as_str())));
+        let value =
+            decode_item(item, buf, p).map_err(|e| e.at(format_args!("{} ({})", item.addr.text, item.addr.dtype)));
         for name in &item.names {
             out.insert(name.clone(), value.clone());
         }
@@ -267,56 +257,36 @@ pub fn decode_block(block: &S7Block, buf: &[u8], p: &S7Params) -> BTreeMap<Strin
     out
 }
 
-fn decode_item(item: &S7Item, buf: &[u8], p: &S7Params) -> Result<Value, String> {
+fn decode_item(item: &S7Item, buf: &[u8], p: &S7Params) -> Result<Value, DecodeError> {
     let a = &item.addr;
     let (lo, hi) = (item.offset, item.offset + a.nbytes() as usize);
     if buf.len() < hi {
-        return Err(format!("short reply: need bytes up to {} of the block, got {}", hi - 1, buf.len()));
+        return Err(format!("short reply: need bytes up to {} of the block, got {}", hi - 1, buf.len()).into());
     }
     let chunk = &buf[lo..hi];
+    let word = || u16::from_be_bytes([chunk[0], chunk[1]]);
     match a.kind {
         Kind::Bit => return Ok(Value::Bool((chunk[0] >> a.bit.unwrap_or(0)) & 1 == 1)),
-        Kind::RawString => {
-            let end = chunk.iter().position(|b| *b == 0).unwrap_or(chunk.len());
-            return Ok(Value::Str(latin1(&chunk[..end])));
-        }
+        Kind::RawString => return Ok(Value::Str(latin1(until_nul(chunk)))),
         Kind::String => {
             let length = usize::from(chunk[1]).min(a.str_len.unwrap_or(0) as usize);
-            let text = &chunk[2..(2 + length).min(chunk.len())];
-            let end = text.iter().position(|b| *b == 0).unwrap_or(text.len());
-            return Ok(Value::Str(latin1(&text[..end])));
+            return Ok(Value::Str(latin1(until_nul(&chunk[2..(2 + length).min(chunk.len())]))));
         }
-        Kind::Timer | Kind::Counter => {
-            let word = u16::from_be_bytes([chunk[0], chunk[1]]); // S5TIME / BCD: the PLC's format
-            return if a.kind == Kind::Timer {
-                s5time_to_ms(word).map(|v| Value::Int(i64::from(v)))
-            } else {
-                bcd_to_int(word).map(|v| Value::Int(i64::from(v)))
-            };
-        }
-        // dates are in the PLC's own format too: `byte_order_big` does not apply
-        Kind::Dt => return date_and_time(chunk).map(|t| date_value(p.zone.local_to_utc(t).0)),
-        Kind::Date => return s7_date(u16::from_be_bytes([chunk[0], chunk[1]])).map(|t| date_value(t.and_utc())),
-        Kind::Dtl => return dtl(chunk).map(|t| date_value(p.zone.local_to_utc(t).0)),
+        // S5TIME, BCD and the dates are in the PLC's own format: `byte_order_big` does not apply
+        Kind::Timer => return Ok(Value::Int(s5time_to_ms(word())?.into())),
+        Kind::Counter => return Ok(counter(word())?),
+        Kind::Dt => return Ok(date_value(p.zone.local_to_utc(date_and_time(chunk)?).0)),
+        Kind::Date => return Ok(date_value(s7_date(word())?.and_utc())),
+        Kind::Dtl => return Ok(date_value(p.zone.local_to_utc(dtl(chunk)?).0)),
         _ => {}
     }
-    let size = a.size as usize;
-    let mut values = Vec::with_capacity(a.count as usize);
-    for i in 0..a.count as usize {
-        let mut elem = chunk[i * size..(i + 1) * size].to_vec();
-        if !p.byte_order_big {
-            elem.reverse();
-        }
-        let u = elem.iter().fold(0u64, |acc, b| (acc << 8) | u64::from(*b));
-        if let Some(bit) = a.bit {
-            return Ok(Value::Bool((u >> bit) & 1 == 1));
-        }
-        values.push(match bcd_digits(a.dtype) {
-            Some(digits) => Value::from_u64(bcd_decode(u, digits)?),
-            None => number(u, size, a.dtype, p),
-        });
+    let bits_of = |bytes: &[u8]| combine_bytes(bytes, !p.byte_order_big);
+    if let Some(bit) = a.bit {
+        return Ok(Value::Bool((bits_of(chunk) >> bit) & 1 == 1));
     }
-    Ok(shape(values, &a.dims))
+    // a byte read as a wider integer is still a byte: the width is the address's, not the dtype's
+    let number = |bytes: &[u8]| element(bits_of(bytes), 8 * a.size as u32, a.dtype, p.nonnormal_float);
+    Ok(shape(chunk.chunks(a.size as usize).map(number).collect::<Result<_, _>>()?, &a.dims))
 }
 
 fn bcd_byte(b: u8, what: &str) -> Result<u32, String> {
@@ -362,42 +332,10 @@ pub fn dtl(b: &[u8]) -> Result<NaiveDateTime, String> {
         })
 }
 
-fn latin1(b: &[u8]) -> String {
-    b.iter().map(|c| char::from(*c)).collect()
-}
-
-fn number(u: u64, size: usize, dtype: DType, p: &S7Params) -> Value {
-    match dtype {
-        DType::Float32 => Value::Float(p.nonnormal_float.float32(u as u32)),
-        DType::Float64 => Value::Float(p.nonnormal_float.float64(u)),
-        DType::Int8 | DType::Int16 | DType::Int32 | DType::Int64 => {
-            let bits = size * 8;
-            if bits == 64 {
-                Value::Int(u as i64)
-            } else if u & (1 << (bits - 1)) != 0 {
-                Value::Int(u as i64 - (1i64 << bits))
-            } else {
-                Value::Int(u as i64)
-            }
-        }
-        _ => Value::from_u64(u),
-    }
-}
-
-fn shape(mut values: Vec<Value>, dims: &[u128]) -> Value {
-    match dims.len() {
-        0 => values.swap_remove(0),
-        1 => Value::List(values),
-        _ => {
-            let cols = dims[1] as usize;
-            Value::List(values.chunks(cols).map(|r| Value::List(r.to_vec())).collect())
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use opentag_core::config::DType;
 
     fn plan(p: &S7Params, tags: &[Tag]) -> Plan {
         plan_tags(p, &SharedPdu::default(), tags)
@@ -468,13 +406,17 @@ mod tests {
         assert_eq!(out["b"], Ok(Value::Bool(true)));
         assert_eq!(out["s"], Ok(Value::Str("abc".into())));
         let short = decode_block(b, &buf[..3], &p);
-        assert!(short["r"].as_ref().unwrap_err().0.contains("short reply: need bytes up to 3 of the block, got 3"));
+        assert!(short["r"]
+            .as_ref()
+            .unwrap_err()
+            .reason
+            .contains("short reply: need bytes up to 3 of the block, got 3"));
     }
 
     fn one(address: &str, dtype: DType, bytes: &[u8], p: &S7Params) -> Result<Value, String> {
         let plan = plan(p, &[Tag::new("x", address, dtype)]);
         assert!(plan.invalid.is_empty(), "{:?}", plan.invalid);
-        decode_block(block(&plan, 0), bytes, p)["x"].clone().map_err(|e| e.0)
+        decode_block(block(&plan, 0), bytes, p)["x"].clone().map_err(|e| e.reason)
     }
 
     #[test]
@@ -549,7 +491,5 @@ mod tests {
     #[test]
     fn timers_and_counters() {
         assert_eq!(s5time_to_ms(0x1123), Ok(12300)); // base 100 ms, 123
-        assert_eq!(bcd_to_int(0x0999), Ok(999));
-        assert!(bcd_to_int(0x00A0).is_err());
     }
 }

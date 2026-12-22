@@ -1,11 +1,10 @@
-//! Values read from the controller turned into the configured dtype (Python `decode_block`,
-//! `ab_pccc.coerce_value`): integers wrap to the dtype's width, `.n` bits are taken from the
-//! integer, a missing or unusable value is a per-tag `DecodeError` and nothing else.
+//! Values read from the controller turned into the configured dtype: `.n` bits are taken from the integer, and a missing
+//! or unusable value is a [`DecodeError`] of that one tag.
 //!
-//! The dtypes of D-470 do not wrap, they are checked ([`coerce_new`]): `int8` / `uint8` take a value that fits 8
-//! bits (a SINT reads as `uint8` and a USINT as `int8` by their bits), `bcd16` / `bcd32` read the 16 or 32 bits of an
-//! integer as packed BCD, and `date` reads a LINT as microseconds since 1970-01-01 UTC (the controller's wall clock
-//! and LDT format). Anything else is a decode error.
+//! The 16, 32 and 64-bit integer dtypes wrap to their width. The dtypes of D-470 do not, they are checked: `int8` /
+//! `uint8` take a value that fits 8 bits (a SINT reads as `uint8` and a USINT as `int8` by their bits), `bcd16` /
+//! `bcd32` read the 16 or 32 bits of an integer as packed BCD, and `date` reads a LINT as microseconds since 1970-01-01
+//! UTC (the controller's wall clock and LDT format).
 //!
 //! An array tag (D-472) is decoded element by element with the same rules and shaped into a list, or a list of rows
 //! for two dimensions; one element that cannot be decoded fails the tag.
@@ -14,114 +13,52 @@ use indexmap::IndexMap;
 
 use opentag_core::config::arrays::element_count;
 use opentag_core::config::DType;
-use opentag_core::dtypes::{bcd_decode, date_value, from_unix_millis};
+use opentag_core::decode::{element, shape, DecodeError};
+use opentag_core::dtypes::{date_value, from_unix_millis, NonNormal};
 use opentag_core::pyfmt::py_float_repr;
 use opentag_core::value::Value;
 
-use crate::plan::LogixBlock;
+use crate::plan::{LogixBlock, LogixItem};
 
-/// Per-tag decode failure (Python `DecodeError`); the driver maps it to `bad_decode`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DecodeError(pub String);
-
-fn type_name(v: &Value) -> &'static str {
-    match v {
-        Value::Bool(_) => "bool",
-        Value::Int(_) | Value::UInt(_) => "int",
-        Value::Float(_) => "float",
-        Value::Str(_) => "str",
-        Value::List(_) => "list",
-    }
-}
-
-/// An integer (or bool, as in Python) as a 128-bit number.
+/// An integer or a bool as a 128-bit number, which holds every value of the controller's integer types.
 fn as_int(v: &Value) -> Option<i128> {
     match v {
-        Value::Bool(b) => Some(*b as i128),
-        Value::Int(i) => Some(*i as i128),
-        Value::UInt(u) => Some(*u as i128),
+        Value::Bool(b) => Some(i128::from(*b)),
+        Value::Int(i) => Some(i128::from(*i)),
+        Value::UInt(u) => Some(i128::from(*u)),
         _ => None,
     }
 }
 
-fn int_bits(dtype: DType) -> Option<(u32, bool)> {
-    Some(match dtype {
-        DType::Int16 => (16, true),
-        DType::Uint16 => (16, false),
-        DType::Int32 => (32, true),
-        DType::Uint32 => (32, false),
-        DType::Int64 => (64, true),
-        DType::Uint64 => (64, false),
-        _ => return None,
-    })
-}
-
-/// The dtypes of D-470 from a raw integer: never wrapped, a value that is not one is an error.
-fn coerce_new(raw: &Value, dtype: DType) -> Result<Value, String> {
-    let n = match raw {
-        Value::Float(f) => {
-            return Err(format!("float value {} for dtype {}", py_float_repr(*f), dtype.as_str()));
-        }
-        other => as_int(other).ok_or_else(|| format!("expected an integer, got {}", type_name(other)))?,
-    };
-    // the bits of an integer of `bits` width, whichever way the controller signs it
-    let pattern = |bits: u32| -> Result<u64, String> {
-        if n < -(1i128 << (bits - 1)) || n >= (1i128 << bits) {
-            return Err(format!("{n} does not fit {bits} bits (dtype {})", dtype.as_str()));
-        }
-        Ok((n & ((1i128 << bits) - 1)) as u64)
+/// Convert a raw value to the configured dtype.
+pub fn coerce_value(raw: &Value, dtype: DType) -> Result<Value, String> {
+    let expected = |what: &str| Err(format!("expected {what}, got {}", raw.type_name()));
+    let Some(n) = as_int(raw) else {
+        return match (raw, dtype) {
+            (Value::Str(_), DType::String) | (Value::Float(_), DType::Float32 | DType::Float64) => Ok(raw.clone()),
+            (_, DType::String) => expected("a string"),
+            (Value::Float(f), DType::Bool) => Ok(Value::Bool(*f != 0.0)), // a NaN is on
+            (Value::Float(f), _) => Err(format!("float value {} for integer dtype {dtype}", py_float_repr(*f))),
+            _ => expected("a number"),
+        };
     };
     match dtype {
-        DType::Int8 => Ok(Value::Int(i64::from(pattern(8)? as u8 as i8))),
-        DType::Uint8 => Ok(Value::Int(pattern(8)? as i64)),
-        DType::Bcd16 => bcd_decode(pattern(16)?, 4).map(Value::from_u64),
-        DType::Bcd32 => bcd_decode(pattern(32)?, 8).map(Value::from_u64),
+        DType::String => expected("a string"),
+        DType::Bool => Ok(Value::Bool(n != 0)),
+        DType::Float32 | DType::Float64 => Ok(Value::Float(n as f64)),
         DType::Date => i64::try_from(n)
             .ok()
             .and_then(|us| from_unix_millis(us.div_euclid(1000)))
             .map(date_value)
             .ok_or_else(|| format!("{n} is not a time in microseconds since 1970-01-01 UTC")),
-        other => Err(format!("dtype {} is not one of the checked dtypes", other.as_str())),
-    }
-}
-
-/// Convert a raw value to the configured dtype (Python `coerce_value`).
-pub fn coerce_value(raw: &Value, dtype: DType) -> Result<Value, String> {
-    if matches!(dtype, DType::Int8 | DType::Uint8 | DType::Bcd16 | DType::Bcd32 | DType::Date) {
-        if matches!(raw, Value::Str(_) | Value::List(_)) {
-            return Err(format!("expected a number, got {}", type_name(raw)));
-        }
-        return coerce_new(raw, dtype);
-    }
-    if dtype == DType::String {
-        return match raw {
-            Value::Str(_) => Ok(raw.clone()),
-            other => Err(format!("expected a string, got {}", type_name(other))),
-        };
-    }
-    if matches!(raw, Value::Str(_) | Value::List(_)) {
-        return Err(format!("expected a number, got {}", type_name(raw)));
-    }
-    match dtype {
-        DType::Bool => Ok(Value::Bool(match raw {
-            Value::Float(f) => *f != 0.0, // NaN is true, as in Python
-            other => as_int(other).unwrap_or(0) != 0,
-        })),
-        DType::Float32 | DType::Float64 => Ok(Value::Float(match raw {
-            Value::Float(f) => *f,
-            Value::UInt(u) => *u as f64,
-            other => as_int(other).unwrap_or(0) as f64,
-        })),
         _ => {
-            if let Value::Float(f) = raw {
-                return Err(format!("float value {} for integer dtype {}", py_float_repr(*f), dtype.as_str()));
+            let bits = dtype.bits().expect("an integer dtype");
+            // whichever way the controller signs it
+            let fits = (-(1i128 << (bits - 1))..1i128 << bits).contains(&n);
+            if !fits && matches!(dtype, DType::Int8 | DType::Uint8 | DType::Bcd16 | DType::Bcd32) {
+                return Err(format!("{n} does not fit {bits} bits (dtype {dtype})"));
             }
-            let (bits, signed) = int_bits(dtype).expect("an integer dtype");
-            let mut v = as_int(raw).unwrap_or(0) & ((1i128 << bits) - 1);
-            if signed && v >= 1i128 << (bits - 1) {
-                v -= 1i128 << bits;
-            }
-            Ok(i64::try_from(v).map(Value::Int).unwrap_or_else(|_| Value::UInt(v as u64)))
+            element((n & ((1i128 << bits) - 1)) as u64, bits, dtype, NonNormal::Unmodified)
         }
     }
 }
@@ -129,65 +66,56 @@ pub fn coerce_value(raw: &Value, dtype: DType) -> Result<Value, String> {
 /// The value of an array tag from what its name read: the first `rows * cols` elements, each to the dtype.
 fn array_value(raw: &Value, dims: &[u32], dtype: DType) -> Result<Value, String> {
     let n = usize::try_from(element_count(dims)).unwrap_or(usize::MAX);
-    let one = [raw.clone()];
-    let read: &[Value] = match raw {
-        Value::List(l) => l,
-        _ => &one,
+    let read = match raw {
+        Value::List(l) => l.as_slice(),
+        one => std::slice::from_ref(one),
     };
     if read.len() < n {
         return Err(format!("{} element(s) in reply for an array of {n}", read.len()));
     }
-    let flat = read[..n]
-        .iter()
-        .enumerate()
-        .map(|(i, e)| coerce_value(e, dtype).map_err(|why| format!("element {i}: {why}")))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(match dims {
-        [_, cols] => Value::List(flat.chunks((*cols).max(1) as usize).map(|row| Value::List(row.to_vec())).collect()),
-        _ => Value::List(flat),
-    })
+    let element = |(i, e)| coerce_value(e, dtype).map_err(|why| format!("element {i}: {why}"));
+    Ok(shape(read[..n].iter().enumerate().map(element).collect::<Result<_, _>>()?, dims))
 }
 
-/// Decode what `plc.read(*names)` returned, aligned with `block.reads`: `values[i]` is the
-/// value of name `i`, `None` when the controller gave none (or `values` is `None`). Output is
-/// keyed by tag name in name order.
+/// The value of one tag from what its name read. `elements` is how many the name was asked for.
+fn decode_item(item: &LogixItem, elements: usize, raw: &Value) -> Result<Value, String> {
+    if let Some(dims) = &item.dims {
+        return array_value(raw, dims, item.dtype);
+    }
+    // a name an array tag reads too is asked for several elements and comes back as a list: a single value is the
+    // first of them. A list for a name asked for one element is not a number (conformance: int-from-list)
+    let raw = match raw {
+        Value::List(l) if elements > 1 => l.first().ok_or("an empty array in reply")?,
+        other => other,
+    };
+    match item.bit {
+        // a bit above the value's width is its sign bit
+        Some(bit) => match as_int(raw) {
+            Some(i) => coerce_value(&Value::Bool((i >> bit.min(126)) & 1 == 1), item.dtype),
+            None => Err(format!("expected an integer for a bit, got {}", raw.type_name())),
+        },
+        None => coerce_value(raw, item.dtype),
+    }
+}
+
+/// Decode what the names of the block read: `values[i]` is the value of name `i`, `None` when the controller gave none
+/// (or `values` is `None`). Output is keyed by tag name in name order.
 pub fn decode_block(
     block: &LogixBlock,
     values: Option<&[Option<Value>]>,
 ) -> IndexMap<String, Result<Value, DecodeError>> {
-    let seq = values.unwrap_or(&[]);
-    let mut out = IndexMap::new();
-    for item in &block.items {
-        let name = &block.reads[item.index].name;
-        let Some(raw) = seq.get(item.index).and_then(|v| v.as_ref()) else {
-            out.insert(item.tag.clone(), Err(DecodeError(format!("{name}: no value in reply"))));
-            continue;
-        };
-        let result = (|| {
-            if let Some(dims) = &item.dims {
-                return array_value(raw, dims, item.dtype);
+    let values = values.unwrap_or(&[]);
+    let decode = |item: &LogixItem| {
+        let read = &block.reads[item.index];
+        let value = match values.get(item.index) {
+            Some(Some(raw)) => {
+                decode_item(item, read.elements, raw).map_err(|why| DecodeError::from(why).at(&item.tag))
             }
-            // a name an array tag reads too is asked for several elements and comes back as a list: a single value is
-            // the first of them. A list for a name asked for one element is not a number (conformance: int-from-list)
-            let raw = match raw {
-                Value::List(l) if block.reads[item.index].elements > 1 => {
-                    l.first().ok_or_else(|| "an empty array in reply".to_string())?
-                }
-                other => other,
-            };
-            let raw = match item.bit {
-                Some(bit) => match as_int(raw) {
-                    // Python ints are unbounded: a bit above the value's width is its sign bit
-                    Some(i) => Value::Bool((i >> bit.min(126)) & 1 == 1),
-                    None => return Err(format!("expected an integer for a bit, got {}", type_name(raw))),
-                },
-                None => raw.clone(),
-            };
-            coerce_value(&raw, item.dtype)
-        })();
-        out.insert(item.tag.clone(), result.map_err(|e| DecodeError(format!("{name}: {}: {e}", item.tag))));
-    }
-    out
+            _ => Err("no value in reply".into()),
+        };
+        (item.tag.clone(), value.map_err(|e| e.at(&read.name)))
+    };
+    block.items.iter().map(decode).collect()
 }
 
 #[cfg(test)]
@@ -237,13 +165,13 @@ mod tests {
         assert_eq!(out["BCD"], Ok(ints(&[11, 22])));
         assert_eq!(out["ONE"], Ok(Value::Int(0x11)));
         assert_eq!(out["BIT"], Ok(Value::Bool(false)), "bit 1 of the first element, 0x11");
-        assert!(out["TOO_MANY"].as_ref().unwrap_err().0.contains("6 element(s) in reply for an array of 7"));
-        assert!(out["NOT_BCD"].as_ref().unwrap_err().0.contains("element 2: "), "{:?}", out["NOT_BCD"]);
+        assert!(out["TOO_MANY"].as_ref().unwrap_err().reason.contains("6 element(s) in reply for an array of 7"));
+        assert!(out["NOT_BCD"].as_ref().unwrap_err().reason.contains("element 2: "), "{:?}", out["NOT_BCD"]);
         // a list for a name that was asked for one element is no number: only a shared read is taken apart
         let mut alone = block(&[("ONE", DType::Int16, None, None)]);
         alone.reads[0].elements = 1;
         let why = decode_block(&alone, Some(&read))["ONE"].clone().unwrap_err();
-        assert!(why.0.contains("expected a number, got list"), "{why:?}");
+        assert!(why.reason.contains("expected a number, got list"), "{why:?}");
         // an array of one element is a list of one, whatever the controller sent
         let single = block(&[("ONE_LONG", DType::Int16, None, Some(&[1]))]);
         assert_eq!(decode_block(&single, Some(&[Some(Value::Int(7))]))["ONE_LONG"], Ok(ints(&[7])));

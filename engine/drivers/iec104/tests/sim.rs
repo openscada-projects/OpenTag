@@ -567,10 +567,10 @@ async fn browse_lists_the_objects_by_common_address() {
     let ca1 = d.browse(&BrowseRequest { parent: Some("1".into()), ..BrowseRequest::default() }).await.unwrap();
     assert_eq!(ca1.nodes.len(), 9);
     let nc = ca1.nodes.iter().find(|n| n.id == "1.106").unwrap();
-    assert_eq!((nc.address.as_deref(), nc.dtype.as_deref()), (Some("1.106"), Some("float32")));
+    assert_eq!((nc.address.as_deref(), nc.dtype), (Some("1.106"), Some(DType::Float32)));
     assert!(nc.description.as_deref().unwrap().starts_with("M_ME_NC_1, now 231.5"), "{:?}", nc.description);
     let it = ca1.nodes.iter().find(|n| n.id == "1.107").unwrap();
-    assert_eq!(it.dtype.as_deref(), Some("int32"));
+    assert_eq!(it.dtype, Some(DType::Int32));
     let ca2 = d.browse(&BrowseRequest { parent: Some("2".into()), ..BrowseRequest::default() }).await.unwrap();
     assert!(ca2.nodes[0].description.as_deref().unwrap().contains("stale"));
     assert!(d.browse(&BrowseRequest { parent: Some("9".into()), ..BrowseRequest::default() }).await.is_err());

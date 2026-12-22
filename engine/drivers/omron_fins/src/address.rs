@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use opentag_core::config::DType;
 use opentag_core::pyfmt::py_repr_str;
 
 /// Why an address is refused (the vectors' `error`).
@@ -136,13 +137,12 @@ pub struct FinsAddress {
     pub bcd: bool,
 }
 
+/// Bits in a word.
+pub const WORD: u32 = 16;
+
 /// Words a value of `dtype` covers (bcd16/bcd32 are the KEPServerEX BCD/LBCD types).
-pub fn words_of(dtype: &str) -> u32 {
-    match dtype {
-        "int32" | "uint32" | "float32" | "bcd32" => 2,
-        "int64" | "uint64" | "float64" => 4,
-        _ => 1,
-    }
+pub fn words_of(dtype: DType) -> u32 {
+    dtype.bits().map_or(1, |bits| bits.div_ceil(WORD))
 }
 
 impl FinsAddress {
@@ -155,13 +155,13 @@ impl FinsAddress {
     }
 
     /// KEPServerEX's default data type at this address.
-    pub fn default_dtype(&self) -> &'static str {
+    pub fn default_dtype(&self) -> DType {
         match (self.kind, self.area) {
-            (Kind::Bit | Kind::Flag, _) => "bool",
-            (Kind::String, _) => "string",
-            (_, Area::T | Area::C) => "bcd16",
-            (_, Area::Ir) => "uint32",
-            _ => "uint16",
+            (Kind::Bit | Kind::Flag, _) => DType::Bool,
+            (Kind::String, _) => DType::String,
+            (_, Area::T | Area::C) => DType::Bcd16,
+            (_, Area::Ir) => DType::Uint32,
+            _ => DType::Uint16,
         }
     }
 
@@ -184,7 +184,7 @@ impl FinsAddress {
     }
 
     /// Items a read of this tag covers: words, or bits/flags (1), or IR elements.
-    pub fn words(&self, dtype: Option<&str>) -> u32 {
+    pub fn words(&self, dtype: Option<DType>) -> u32 {
         match self.kind {
             Kind::Bit | Kind::Flag => 1,
             Kind::String => {
@@ -233,7 +233,7 @@ fn limits(area: Area, model: &str) -> &'static [(u64, u64)] {
 
 /// Parse a KEPServerEX Omron FINS address for a tag of `dtype` (None = the address's default)
 /// on `model` (CS1, CJ1, CJ2).
-pub fn parse_fins_address(address: &str, dtype: Option<&str>, model: &str) -> Result<FinsAddress, AddressError> {
+pub fn parse_fins_address(address: &str, dtype: Option<DType>, model: &str) -> Result<FinsAddress, AddressError> {
     let err = |reason: Reason, why: String| AddressError {
         reason,
         message: format!(
@@ -257,26 +257,26 @@ pub fn parse_fins_address(address: &str, dtype: Option<&str>, model: &str) -> Re
     let bcd = m.name("bcd").is_some();
     // the dtypes of D-470: BCD is a way to read words, the others have no FINS form
     match dtype {
-        Some("int8" | "uint8") => {
+        Some(DType::Int8 | DType::Uint8) => {
             return Err(err(
                 Reason::Unsupported,
                 "a FINS word is 16 bits, so there is no 8-bit read: use int16 or uint16 (or bool with a .bit suffix)"
                     .into(),
             ));
         }
-        Some("date") => {
+        Some(DType::Date) => {
             return Err(err(
                 Reason::Unsupported,
                 "the FINS memory areas hold no date type: read the words as numbers".into(),
             ));
         }
-        Some("bcd16" | "bcd32") if sfx.is_some() || matches!(raw, "TS" | "CS" | "TK") => {
+        Some(DType::Bcd16 | DType::Bcd32) if sfx.is_some() || matches!(raw, "TS" | "CS" | "TK") => {
             return Err(err(
                 Reason::Unsupported,
                 "BCD is read from a word address, not from a bit, flag or string".into(),
             ));
         }
-        Some("bcd32") if raw == "IR" => {
+        Some(DType::Bcd32) if raw == "IR" => {
             return Err(err(Reason::Unsupported, "index registers are binary 32-bit values, not BCD".into()));
         }
         _ => {}
@@ -370,13 +370,13 @@ pub fn parse_fins_address(address: &str, dtype: Option<&str>, model: &str) -> Re
         check(&a, 1)?;
         return Ok(a);
     }
-    if matches!(dtype, Some("bool" | "string")) {
-        return Err(err(Reason::Unsupported, format!("{} needs a bit or string address", dtype.expect("matched"))));
+    if let Some(d @ (DType::Bool | DType::String)) = dtype {
+        return Err(err(Reason::Unsupported, format!("{d} needs a bit or string address")));
     }
-    if bcd && (matches!(raw, "T" | "C") || matches!(dtype, Some("bcd16" | "bcd32" | "float32"))) {
+    if bcd && (matches!(raw, "T" | "C") || matches!(dtype, Some(DType::Bcd16 | DType::Bcd32 | DType::Float32))) {
         return Err(err(Reason::Unsupported, "the 'D' (BCD) suffix is not allowed here".into()));
     }
-    if raw == "IR" && matches!(dtype, Some("uint16" | "int16" | "bcd16")) {
+    if raw == "IR" && matches!(dtype, Some(DType::Uint16 | DType::Int16 | DType::Bcd16)) {
         return Err(err(Reason::Unsupported, "index registers are 32-bit".into()));
     }
     let a = mk(Kind::Word, None, None, None, bcd);

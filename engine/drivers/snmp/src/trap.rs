@@ -42,7 +42,7 @@ use tokio::net::UdpSocket;
 use tokio::sync::Notify;
 use tracing::{debug, info, warn};
 
-use opentag_core::config::Tag;
+use opentag_core::config::{DType, Tag};
 use opentag_core::metrics::METRICS;
 use opentag_core::push::{PushSink, PushUpdate};
 use opentag_core::sync::lock;
@@ -365,9 +365,9 @@ pub fn response_to_inform(datagram: &[u8], n: &Notification) -> Vec<u8> {
 #[derive(Debug, Default, Clone)]
 pub struct Routes {
     /// OID -> `(tag name, dtype)`.
-    pub by_oid: HashMap<Vec<u32>, Vec<(String, String)>>,
-    pub last_oid: Vec<(String, String)>,
-    pub count: Vec<(String, String)>,
+    pub by_oid: HashMap<Vec<u32>, Vec<(String, DType)>>,
+    pub last_oid: Vec<(String, DType)>,
+    pub count: Vec<(String, DType)>,
 }
 
 impl Routes {
@@ -376,20 +376,19 @@ impl Routes {
     pub fn from_tags(tags: &[Tag]) -> Self {
         let mut r = Routes::default();
         for t in tags.iter().filter(|t| t.enabled) {
-            let dtype = t.dtype.as_str().to_string();
             if let Some(s) = special_address(&t.address) {
                 match s {
-                    Special::LastOid => r.last_oid.push((t.name.clone(), dtype)),
-                    Special::Count => r.count.push((t.name.clone(), dtype)),
+                    Special::LastOid => r.last_oid.push((t.name.clone(), t.dtype)),
+                    Special::Count => r.count.push((t.name.clone(), t.dtype)),
                 }
                 continue;
             }
-            if no_snmp_form(&dtype).is_some() {
+            if no_snmp_form(t.dtype).is_some() {
                 continue;
             }
             if let Ok(a) = parse_snmp_address(&t.address) {
                 if !a.next {
-                    r.by_oid.entry(a.oid).or_default().push((t.name.clone(), dtype));
+                    r.by_oid.entry(a.oid).or_default().push((t.name.clone(), t.dtype));
                 }
             }
         }
@@ -643,7 +642,7 @@ impl Listener {
             match reg.routes.by_oid.get(oid) {
                 Some(tags) => {
                     for (name, dtype) in tags {
-                        updates.push(PushUpdate { tag: name.clone(), value: to_tag_value(raw, dtype, now) });
+                        updates.push(PushUpdate { tag: name.clone(), value: to_tag_value(raw, *dtype, now) });
                     }
                 }
                 None => unmatched += 1,
@@ -654,11 +653,11 @@ impl Listener {
             *lock(&reg.state.last_oid) = Some(oid.to_vec());
             for (name, dtype) in &reg.routes.last_oid {
                 updates
-                    .push(PushUpdate { tag: name.clone(), value: to_tag_value(&Raw::Oid(oid.to_vec()), dtype, now) });
+                    .push(PushUpdate { tag: name.clone(), value: to_tag_value(&Raw::Oid(oid.to_vec()), *dtype, now) });
             }
         }
         for (name, dtype) in &reg.routes.count {
-            updates.push(PushUpdate { tag: name.clone(), value: to_tag_value(&Raw::Counter64(count), dtype, now) });
+            updates.push(PushUpdate { tag: name.clone(), value: to_tag_value(&Raw::Counter64(count), *dtype, now) });
         }
         // noted before it is delivered: a poll that finds a value here after its request started gives way to it
         reg.state.note(at, &updates);

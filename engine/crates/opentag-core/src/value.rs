@@ -32,6 +32,17 @@ impl Value {
         matches!(self, Value::Int(_) | Value::UInt(_) | Value::Float(_))
     }
 
+    /// What kind of value it is, for the text of an error.
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Value::Bool(_) => "bool",
+            Value::Int(_) | Value::UInt(_) => "int",
+            Value::Float(_) => "float",
+            Value::Str(_) => "str",
+            Value::List(_) => "list",
+        }
+    }
+
     pub fn as_f64(&self) -> Option<f64> {
         match self {
             Value::Int(i) => Some(*i as f64),

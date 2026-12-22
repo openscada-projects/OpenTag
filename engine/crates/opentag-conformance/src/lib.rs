@@ -9,8 +9,9 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use serde_json::{json, Value as Json};
+use serde_json::{json, Map, Value as Json};
 
+use opentag_core::decode::DecodeError;
 use opentag_core::pyfmt::py_float_repr;
 use opentag_core::value::Value;
 
@@ -153,9 +154,13 @@ pub fn encode_value(v: Option<&Value>) -> Json {
     }
 }
 
-/// A per-tag decode failure as the vectors encode it.
-pub fn encode_decode_error(reason: &str) -> Json {
-    json!({"t": "decode_error", "v": reason})
+/// What a decoder gave for each tag, the way the vectors write it: a value, or `decode_error` with its reason.
+pub fn encode_decoded<'a>(decoded: impl IntoIterator<Item = (&'a String, &'a Result<Value, DecodeError>)>) -> Json {
+    let encode = |result: &Result<Value, DecodeError>| match result {
+        Ok(v) => encode_value(Some(v)),
+        Err(e) => json!({"t": "decode_error", "v": e.reason}),
+    };
+    decoded.into_iter().map(|(tag, result)| (tag.clone(), encode(result))).collect::<Map<_, _>>().into()
 }
 
 // --- comparing ------------------------------------------------------------------------------

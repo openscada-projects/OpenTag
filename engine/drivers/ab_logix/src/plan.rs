@@ -24,15 +24,13 @@ pub const FRAGMENT_REPLY_OVERHEAD: usize = 8;
 /// A bit is read through its host integer: assume a DINT.
 const BIT_HOST_SIZE: usize = 4;
 
-/// Reply data bytes per value, from the configured dtype (CIP atomic sizes; STRING is the
-/// 88-byte Logix STRING structure).
+/// Reply data bytes per value, from the configured dtype: CIP atomic sizes, where a BOOL is a byte and a date a LINT, and
+/// the 88-byte Logix STRING structure.
 fn dtype_size(dtype: DType) -> usize {
     match dtype {
-        DType::Bool | DType::Int8 | DType::Uint8 => 1,
-        DType::Int16 | DType::Uint16 | DType::Bcd16 => 2,
-        DType::Int32 | DType::Uint32 | DType::Float32 | DType::Bcd32 => 4,
-        DType::Int64 | DType::Uint64 | DType::Float64 | DType::Date => 8,
         DType::String => 88,
+        DType::Date => 8,
+        _ => dtype.bytes().unwrap_or(1),
     }
 }
 

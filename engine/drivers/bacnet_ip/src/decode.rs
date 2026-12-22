@@ -3,6 +3,8 @@
 
 use opentag_bacnet::names::{self, error_class, error_code, property, reliability};
 use opentag_bacnet::{units, BacValue};
+use opentag_core::config::DType;
+use opentag_core::decode::{integer, whole};
 use opentag_core::value::{Quality, Value};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -86,48 +88,30 @@ fn as_text(v: &BacValue, id: u32) -> Result<String, String> {
 }
 
 /// A whole number, when the value is one.
-fn integer(v: &BacValue) -> Result<i128, String> {
-    let whole = |f: f64| -> Result<i128, String> {
-        (f.is_finite() && f.fract() == 0.0 && f.abs() < 1e30)
-            .then_some(f as i128)
-            .ok_or_else(|| format!("{f} is not a whole number: use a float dtype"))
-    };
+fn whole_number(v: &BacValue) -> Result<i128, String> {
+    let of = |f: f64| whole(f).ok_or_else(|| format!("{f} is not a whole number: use a float dtype"));
     Ok(match v {
         BacValue::Boolean(b) => i128::from(*b),
         BacValue::Unsigned(u) => i128::from(*u),
         BacValue::Signed(i) => i128::from(*i),
         BacValue::Enumerated(e) => i128::from(*e),
-        BacValue::Real(f) => whole(f64::from(*f))?,
-        BacValue::Double(f) => whole(*f)?,
+        BacValue::Real(f) => of(f64::from(*f))?,
+        BacValue::Double(f) => of(*f)?,
         BacValue::Bits(b) => i128::from(b.mask().ok_or("a bit string of more than 64 bits")?),
         BacValue::Null => return Err("the value is Null".into()),
         other => return Err(format!("{} is not a number", other.kind())),
     })
 }
 
-fn scalar(v: &BacValue, dtype: &str, id: u32) -> Result<Value, String> {
-    let range = |lo: i128, hi: i128| -> Result<i128, String> {
-        let n = integer(v)?;
-        (lo..=hi).contains(&n).then_some(n).ok_or_else(|| format!("{n} does not fit {dtype}"))
-    };
-    let signed = |lo: i64, hi: i64| range(i128::from(lo), i128::from(hi)).map(|n| Value::Int(n as i64));
-    let unsigned = |hi: u64| range(0, i128::from(hi)).map(|n| Value::from_u64(n as u64));
+fn scalar(v: &BacValue, dtype: DType, id: u32) -> Result<Value, String> {
     match dtype {
-        "string" => Ok(Value::Str(as_text(v, id)?)),
-        "bool" => match integer(v)? {
+        DType::String => Ok(Value::Str(as_text(v, id)?)),
+        DType::Bool => match whole_number(v)? {
             0 => Ok(Value::Bool(false)),
             1 => Ok(Value::Bool(true)),
             n => Err(format!("{n} is not a bool")),
         },
-        "int8" => signed(i8::MIN.into(), i8::MAX.into()),
-        "uint8" => unsigned(u8::MAX.into()),
-        "int16" => signed(i16::MIN.into(), i16::MAX.into()),
-        "int32" => signed(i32::MIN.into(), i32::MAX.into()),
-        "int64" => signed(i64::MIN, i64::MAX),
-        "uint16" => unsigned(u16::MAX.into()),
-        "uint32" => unsigned(u32::MAX.into()),
-        "uint64" => unsigned(u64::MAX),
-        "float32" | "float64" => {
+        DType::Float32 | DType::Float64 => {
             let f = match v {
                 BacValue::Real(f) => f64::from(*f),
                 BacValue::Double(f) => *f,
@@ -137,12 +121,12 @@ fn scalar(v: &BacValue, dtype: &str, id: u32) -> Result<Value, String> {
                 BacValue::Null => return Err("the value is Null".into()),
                 other => return Err(format!("{} is not a number", other.kind())),
             };
-            if dtype == "float32" && f.is_finite() && f.abs() > f64::from(f32::MAX) {
+            if dtype == DType::Float32 && f.is_finite() && f.abs() > f64::from(f32::MAX) {
                 return Err(format!("{f} does not fit float32"));
             }
             Ok(Value::Float(f))
         }
-        other => Err(format!("dtype {other} is not supported")),
+        _ => integer(whole_number(v)?, dtype),
     }
 }
 
@@ -150,13 +134,13 @@ fn scalar(v: &BacValue, dtype: &str, id: u32) -> Result<Value, String> {
 /// dtype. A device answers a PriorityArray with a Null for every priority nobody has written; no number stands for
 /// that, so a numeric array with a Null in it fails (the whole tag, as any array does) and says which element and
 /// what to do. As text a Null is `null`, which is what it is.
-fn elements(values: &[BacValue], dtype: &str, id: u32, declared: u32) -> Result<Value, String> {
+fn elements(values: &[BacValue], dtype: DType, id: u32, declared: u32) -> Result<Value, String> {
     if values.len() != declared as usize {
         return Err(format!("the device holds {} elements and the tag declares [{declared}]", values.len()));
     }
     let mut out = Vec::with_capacity(values.len());
     for (i, v) in values.iter().enumerate() {
-        if matches!(v, BacValue::Null) && dtype != "string" {
+        if matches!(v, BacValue::Null) && dtype != DType::String {
             let what = if id == property::PRIORITY_ARRAY { "priority " } else { "element " };
             return Err(format!(
                 "{what}{} is Null (not written): a {dtype} array cannot hold it; read the array as dtype string, where Null is \
@@ -173,7 +157,7 @@ fn elements(values: &[BacValue], dtype: &str, id: u32, declared: u32) -> Result<
 /// `declared` (an array tag) it must have exactly that many elements.
 pub fn convert(
     values: &[BacValue],
-    dtype: &str,
+    dtype: DType,
     id: u32,
     index: Option<u32>,
     declared: Option<u32>,
@@ -198,64 +182,65 @@ mod tests {
 
     #[test]
     fn values_follow_the_dtype() {
-        let one = |v: BacValue, dtype: &str, id: u32| convert(&[v], dtype, id, None, None);
-        assert_eq!(one(BacValue::Real(21.5), "float32", 85), Ok(Value::Float(21.5)));
-        assert_eq!(one(BacValue::Real(21.0), "int16", 85), Ok(Value::Int(21)));
-        assert!(one(BacValue::Real(21.5), "int16", 85).is_err());
-        assert!(one(BacValue::Real(40000.0), "int16", 85).is_err());
-        assert_eq!(one(BacValue::Signed(-128), "int8", 85), Ok(Value::Int(-128)));
-        assert_eq!(one(BacValue::Unsigned(255), "uint8", 85), Ok(Value::Int(255)));
+        let one = |v: BacValue, dtype: DType, id: u32| convert(&[v], dtype, id, None, None);
+        assert_eq!(one(BacValue::Real(21.5), DType::Float32, 85), Ok(Value::Float(21.5)));
+        assert_eq!(one(BacValue::Real(21.0), DType::Int16, 85), Ok(Value::Int(21)));
+        assert!(one(BacValue::Real(21.5), DType::Int16, 85).is_err());
+        assert!(one(BacValue::Real(40000.0), DType::Int16, 85).is_err());
+        assert_eq!(one(BacValue::Signed(-128), DType::Int8, 85), Ok(Value::Int(-128)));
+        assert_eq!(one(BacValue::Unsigned(255), DType::Uint8, 85), Ok(Value::Int(255)));
         assert!(
-            one(BacValue::Unsigned(128), "int8", 85).is_err() && one(BacValue::Unsigned(256), "uint8", 85).is_err()
+            one(BacValue::Unsigned(128), DType::Int8, 85).is_err()
+                && one(BacValue::Unsigned(256), DType::Uint8, 85).is_err()
         );
-        assert!(one(BacValue::Double(1e300), "float32", 85).is_err());
-        assert_eq!(one(BacValue::Enumerated(1), "bool", 85), Ok(Value::Bool(true)));
-        assert!(one(BacValue::Enumerated(2), "bool", 85).is_err());
-        assert_eq!(one(BacValue::Unsigned(3), "uint32", 85), Ok(Value::Int(3)));
-        assert!(one(BacValue::Signed(-1), "uint16", 85).is_err());
-        assert_eq!(one(BacValue::Unsigned(u64::MAX), "uint64", 85), Ok(Value::UInt(u64::MAX)));
-        assert!(one(BacValue::Null, "float32", 87).is_err());
+        assert!(one(BacValue::Double(1e300), DType::Float32, 85).is_err());
+        assert_eq!(one(BacValue::Enumerated(1), DType::Bool, 85), Ok(Value::Bool(true)));
+        assert!(one(BacValue::Enumerated(2), DType::Bool, 85).is_err());
+        assert_eq!(one(BacValue::Unsigned(3), DType::Uint32, 85), Ok(Value::Int(3)));
+        assert!(one(BacValue::Signed(-1), DType::Uint16, 85).is_err());
+        assert_eq!(one(BacValue::Unsigned(u64::MAX), DType::Uint64, 85), Ok(Value::UInt(u64::MAX)));
+        assert!(one(BacValue::Null, DType::Float32, 87).is_err());
         let flags = BacValue::Bits(BitString::from_bools(&[true, false, false, true]));
-        assert_eq!(one(flags.clone(), "uint16", 111), Ok(Value::Int(0b1001)));
-        assert_eq!(one(flags, "string", 111), Ok(Value::Str("1001".into())));
-        assert_eq!(one(BacValue::Enumerated(62), "string", 117), Ok(Value::Str("degrees-celsius".into())));
-        assert_eq!(one(BacValue::Enumerated(62), "uint16", 117), Ok(Value::Int(62)));
-        assert_eq!(one(BacValue::Enumerated(1), "string", 103), Ok(Value::Str("no-sensor".into())));
-        assert_eq!(one(BacValue::ObjectId(ObjectId::new(0, 7)), "string", 75), Ok(Value::Str("AI:7".into())));
-        assert_eq!(one(BacValue::Date([126, 12, 3, 4]), "string", 56), Ok(Value::Str("2026-12-03".into())));
+        assert_eq!(one(flags.clone(), DType::Uint16, 111), Ok(Value::Int(0b1001)));
+        assert_eq!(one(flags, DType::String, 111), Ok(Value::Str("1001".into())));
+        assert_eq!(one(BacValue::Enumerated(62), DType::String, 117), Ok(Value::Str("degrees-celsius".into())));
+        assert_eq!(one(BacValue::Enumerated(62), DType::Uint16, 117), Ok(Value::Int(62)));
+        assert_eq!(one(BacValue::Enumerated(1), DType::String, 103), Ok(Value::Str("no-sensor".into())));
+        assert_eq!(one(BacValue::ObjectId(ObjectId::new(0, 7)), DType::String, 75), Ok(Value::Str("AI:7".into())));
+        assert_eq!(one(BacValue::Date([126, 12, 3, 4]), DType::String, 56), Ok(Value::Str("2026-12-03".into())));
         let states = [BacValue::Text("Off".into()), BacValue::Text("On".into())];
         assert_eq!(
-            convert(&states, "string", 110, None, None),
+            convert(&states, DType::String, 110, None, None),
             Ok(Value::List(vec![Value::Str("Off".into()), Value::Str("On".into())]))
         );
-        assert_eq!(convert(&states[..1], "string", 110, Some(1), None), Ok(Value::Str("Off".into())));
-        assert!(convert(&[], "float32", 85, None, None).is_err());
+        assert_eq!(convert(&states[..1], DType::String, 110, Some(1), None), Ok(Value::Str("Off".into())));
+        assert!(convert(&[], DType::Float32, 85, None, None).is_err());
     }
 
     #[test]
     fn an_array_tag_has_exactly_the_declared_elements_each_decoded_as_one_value() {
         let states = [BacValue::Text("Off".into()), BacValue::Text("On".into())];
         let text = |s: &str| Value::Str(s.into());
-        assert_eq!(convert(&states, "string", 110, None, Some(2)), Ok(Value::List(vec![text("Off"), text("On")])));
-        let e = convert(&states, "string", 110, None, Some(3)).unwrap_err();
+        assert_eq!(convert(&states, DType::String, 110, None, Some(2)), Ok(Value::List(vec![text("Off"), text("On")])));
+        let e = convert(&states, DType::String, 110, None, Some(3)).unwrap_err();
         assert!(e.contains("holds 2 elements") && e.contains("[3]"), "{e}");
         // a priority array: sixteen slots, the written ones numbers, the others Null
         let mut slots = vec![BacValue::Null; 16];
         slots[7] = BacValue::Real(40.0);
-        let as_text = convert(&slots, "string", 87, None, Some(16)).unwrap();
+        let as_text = convert(&slots, DType::String, 87, None, Some(16)).unwrap();
         let Value::List(l) = &as_text else { panic!("a list") };
         assert_eq!((l.len(), &l[0], &l[7]), (16, &text("null"), &text("40")));
-        let e = convert(&slots, "float32", 87, None, Some(16)).unwrap_err();
+        let e = convert(&slots, DType::Float32, 87, None, Some(16)).unwrap_err();
         assert!(e.contains("priority 1 is Null") && e.contains("dtype string"), "{e}");
         // with every slot written the numbers are numbers
         let full = vec![BacValue::Real(1.5); 4];
-        assert_eq!(convert(&full, "float32", 87, None, Some(4)), Ok(Value::List(vec![Value::Float(1.5); 4])));
+        assert_eq!(convert(&full, DType::Float32, 87, None, Some(4)), Ok(Value::List(vec![Value::Float(1.5); 4])));
         // an element that does not fit fails the tag and names the element
-        let e = convert(&[BacValue::Real(1.0), BacValue::Real(70000.0)], "int16", 87, None, Some(2)).unwrap_err();
+        let e = convert(&[BacValue::Real(1.0), BacValue::Real(70000.0)], DType::Int16, 87, None, Some(2)).unwrap_err();
         assert!(e.contains("element 2") && e.contains("does not fit"), "{e}");
         // a single value is not an array of one
         assert_eq!(
-            convert(&[BacValue::Real(1.0)], "float32", 85, None, Some(1)),
+            convert(&[BacValue::Real(1.0)], DType::Float32, 85, None, Some(1)),
             Ok(Value::List(vec![Value::Float(1.0)]))
         );
     }

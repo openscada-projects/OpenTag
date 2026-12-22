@@ -7,6 +7,8 @@
 
 use std::collections::BTreeMap;
 
+use opentag_core::config::DType;
+
 use crate::address::FinsAddress;
 use crate::params::{FinsParams, MAX_MULTI_ITEMS};
 
@@ -17,7 +19,7 @@ pub struct FinsItem {
     /// byte offset in the range's data
     pub offset: u32,
     pub addr: FinsAddress,
-    pub dtype: String,
+    pub dtype: DType,
 }
 
 /// A contiguous read of `count` elements from `address` on, with memory area code `code`.
@@ -91,16 +93,16 @@ impl Request {
 
 /// Merge parsed tags into requests. Returns (requests in plan order, invalid tag -> reason).
 pub fn plan_requests(
-    parsed: &[(String, FinsAddress, String)],
+    parsed: &[(String, FinsAddress, DType)],
     p: &FinsParams,
 ) -> (Vec<Request>, BTreeMap<String, String>) {
     let max_bytes = p.max_bytes();
     let mut invalid = BTreeMap::new();
     // (code, address, width, elements) -> names, in first-seen order
-    let mut keyed: BTreeMap<ItemKey, (FinsAddress, Vec<String>)> = BTreeMap::new();
+    let mut keyed: BTreeMap<ItemKey, FinsItemSeed> = BTreeMap::new();
     for (name, a, dtype) in parsed {
         let (code, address, width) = a.read_codes();
-        let elements = a.words(Some(dtype.as_str()).filter(|d| !matches!(*d, "bool" | "string")));
+        let elements = a.words(Some(*dtype));
         if elements * width > max_bytes {
             invalid.insert(
                 name.clone(),
@@ -113,38 +115,38 @@ pub fn plan_requests(
             );
             continue;
         }
-        let key = (code, address, width, elements, dtype.clone(), FinsAddressKey::of(a));
-        keyed.entry(key).or_insert_with(|| (a.clone(), Vec::new())).1.push(name.clone());
+        let key = (code, address, width, elements, dtype.as_str(), FinsAddressKey::of(a));
+        let seed = || FinsItemSeed { addr: a.clone(), names: Vec::new(), dtype: *dtype };
+        keyed.entry(key).or_insert_with(seed).names.push(name.clone());
     }
 
     let mut ranges: Vec<FinsRange> = Vec::new();
-    let mut run: Vec<(u16, u32, FinsItemSeed)> = Vec::new();
+    let mut run: Vec<(u16, FinsItemSeed)> = Vec::new();
     let mut current: Option<(u8, u32)> = None; // (code, width)
     let mut end: u32 = 0;
-    let flush =
-        |run: &mut Vec<(u16, u32, FinsItemSeed)>, code: u8, width: u32, end: u32, ranges: &mut Vec<FinsRange>| {
-            if run.is_empty() {
-                return;
-            }
-            let start = run[0].0;
-            let items: Vec<FinsItem> = run
-                .drain(..)
-                .map(|(address, _, seed)| {
-                    let mut names = seed.names;
-                    names.sort();
-                    FinsItem {
-                        names,
-                        offset: (u32::from(address) - u32::from(start)) * width,
-                        addr: seed.addr,
-                        dtype: seed.dtype,
-                    }
-                })
-                .collect();
-            let mut tags: Vec<String> = items.iter().flat_map(|i| i.names.iter().cloned()).collect();
-            tags.sort();
-            ranges.push(FinsRange { code, address: start, count: end - u32::from(start), width, items, tags });
-        };
-    for ((code, address, width, elements, dtype, _), (addr, names)) in keyed {
+    let flush = |run: &mut Vec<(u16, FinsItemSeed)>, code: u8, width: u32, end: u32, ranges: &mut Vec<FinsRange>| {
+        if run.is_empty() {
+            return;
+        }
+        let start = run[0].0;
+        let items: Vec<FinsItem> = run
+            .drain(..)
+            .map(|(address, seed)| {
+                let mut names = seed.names;
+                names.sort();
+                FinsItem {
+                    names,
+                    offset: (u32::from(address) - u32::from(start)) * width,
+                    addr: seed.addr,
+                    dtype: seed.dtype,
+                }
+            })
+            .collect();
+        let mut tags: Vec<String> = items.iter().flat_map(|i| i.names.iter().cloned()).collect();
+        tags.sort();
+        ranges.push(FinsRange { code, address: start, count: end - u32::from(start), width, items, tags });
+    };
+    for ((code, address, width, elements, ..), seed) in keyed {
         let (a_start, a_end) = (u32::from(address), u32::from(address) + elements);
         let same_area = current == Some((code, width));
         if same_area && !run.is_empty() {
@@ -153,7 +155,7 @@ pub fn plan_requests(
             let crosses = (start < 0x8000) != (a_start < 0x8000);
             if !crosses && a_start <= end + p.max_gap && end.max(a_end) - start <= max_bytes / width {
                 end = end.max(a_end);
-                run.push((address, elements, FinsItemSeed { addr, names, dtype }));
+                run.push((address, seed));
                 continue;
             }
         }
@@ -162,7 +164,7 @@ pub fn plan_requests(
         }
         current = Some((code, width));
         end = a_end;
-        run.push((address, elements, FinsItemSeed { addr, names, dtype }));
+        run.push((address, seed));
     }
     if let Some((c, w)) = current {
         flush(&mut run, c, w, end, &mut ranges);
@@ -198,12 +200,12 @@ pub fn plan_requests(
 
 /// (area code, address, element width, elements, dtype, the rest of the address): sorts by code,
 /// then address, and identifies one wire item.
-type ItemKey = (u8, u16, u32, u32, String, FinsAddressKey);
+type ItemKey = (u8, u16, u32, u32, &'static str, FinsAddressKey);
 
 struct FinsItemSeed {
     addr: FinsAddress,
     names: Vec<String>,
-    dtype: String,
+    dtype: DType,
 }
 
 /// What makes two tags the same item beyond code/address/size/dtype: bit, kind, string form.
