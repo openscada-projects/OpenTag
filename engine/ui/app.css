@@ -1,36 +1,5 @@
 /* opentag web UI. No inline styles anywhere (Content-Security-Policy: style-src 'self'). */
 [x-cloak] { display: none !important; }
-:root {
-  --bg: #f0f0f0; --panel: #ffffff; --text: #1b1b1b; --muted: #5b5b5b; --line: #cfcfcf; --line-strong: #8c8c8c;
-  --accent: #0a64ad; --accent-text: #ffffff; --ok: #187a3e; --ok-bg: #e3f4e9; --bad: #b42318; --bad-bg: #fdeceb;
-  --warn: #9a5b00; --warn-bg: #fff4dc; --info-bg: #cce4f7; --code-bg: #f3f3f3; --purple: #6b3fa0; --purple-bg: #f1eafb;
-  --btn-top: #fcfcfc; --btn-bot: #e6e6e6; --btn-hover: #e5f1fb; --title-top: #fdfdfd; --title-bot: #e4e4e4;
-  --radius: 2px; --gutter: 10px;
-  color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #12151b; --panel: #1b2029; --text: #e5e9f0; --muted: #9aa4b5; --line: #2d3442;
-    --accent: #6ea2ff; --accent-text: #0b1220; --ok: #5fd08a; --ok-bg: #12301f; --bad: #ff8a80; --bad-bg: #3a1716;
-    --warn: #f3b453; --warn-bg: #352710; --info-bg: #1d3556; --code-bg: #252b37; --purple: #c6a5f5; --purple-bg: #2c2140;
-    --line-strong: #5b6578; --btn-top: #2a313d; --btn-bot: #20262f; --btn-hover: #263a57; --title-top: #232a35; --title-bot: #181d25;
-    color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #12151b; --panel: #1b2029; --text: #e5e9f0; --muted: #9aa4b5; --line: #2d3442;
-  --accent: #6ea2ff; --accent-text: #0b1220; --ok: #5fd08a; --ok-bg: #12301f; --bad: #ff8a80; --bad-bg: #3a1716;
-  --warn: #f3b453; --warn-bg: #352710; --info-bg: #1d3556; --code-bg: #252b37; --purple: #c6a5f5; --purple-bg: #2c2140;
-  --line-strong: #5b6578; --btn-top: #2a313d; --btn-bot: #20262f; --btn-hover: #263a57; --title-top: #232a35; --title-bot: #181d25;
-  color-scheme: dark;
-}
-:root[data-theme="light"] {
-  --bg: #f0f0f0; --panel: #ffffff; --text: #1b1b1b; --muted: #5b5b5b; --line: #cfcfcf; --line-strong: #8c8c8c;
-  --accent: #0a64ad; --accent-text: #ffffff; --ok: #187a3e; --ok-bg: #e3f4e9; --bad: #b42318; --bad-bg: #fdeceb;
-  --warn: #9a5b00; --warn-bg: #fff4dc; --info-bg: #cce4f7; --code-bg: #f3f3f3; --purple: #6b3fa0; --purple-bg: #f1eafb;
-  --btn-top: #fcfcfc; --btn-bot: #e6e6e6; --btn-hover: #e5f1fb; --title-top: #fdfdfd; --title-bot: #e4e4e4;
-  color-scheme: light;
-}
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {

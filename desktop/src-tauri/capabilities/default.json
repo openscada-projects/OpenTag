@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "launcher",
-  "description": "The launcher window only: core defaults (window, events) plus the app's own commands. No shell, no filesystem, no HTTP plugin. Engine windows load remote pages and get no IPC at all.",
-  "windows": ["main"],
-  "permissions": ["core:default"]
+  "description": "The launcher only: to hear the event with the state, beside the three commands of the app. Windows with the web UI of an engine are not named here and get no IPC at all.",
+  "windows": ["launcher"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }

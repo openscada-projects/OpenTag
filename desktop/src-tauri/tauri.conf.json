@@ -4,21 +4,16 @@
   "version": "1.0.1",
   "identifier": "org.opentag.desktop",
   "build": {
-    "frontendDist": "../launcher"
+    "frontendDist": [
+      "../launcher/index.html",
+      "../launcher/launcher.css",
+      "../launcher/launcher.js",
+      "../../engine/ui/tokens.css"
+    ]
   },
   "app": {
     "withGlobalTauri": true,
-    "windows": [
-      {
-        "label": "main",
-        "title": "opentag",
-        "width": 960,
-        "height": 680,
-        "minWidth": 360,
-        "minHeight": 480,
-        "url": "index.html"
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
     }
