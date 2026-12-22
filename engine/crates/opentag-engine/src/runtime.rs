@@ -2503,6 +2503,28 @@ impl EngineView for Poller {
         }
     }
 
+    fn logger_history(&self, req: &opentag_api::HistoryRequest) -> Result<Value, opentag_api::HistoryFailure> {
+        use opentag_api::HistoryFailure as F;
+        use opentag_datalogger::history::{self, Agg, Error};
+        let q = history::Query {
+            path: req.path.clone().into(),
+            table: req.table.clone(),
+            columns: req.columns.clone(),
+            tag: req.tag.clone(),
+            from: req.from,
+            to: req.to,
+            interval_s: req.interval_s,
+            aggs: req.aggs.iter().filter_map(|a| Agg::parse(a)).collect(),
+            limit: req.limit,
+            cursor: req.cursor.clone(),
+        };
+        history::read(&q).map_err(|e| match e {
+            Error::BadCursor => F::BadCursor,
+            Error::Unavailable(m) => F::Unavailable(m),
+            Error::Timeout => F::Timeout,
+        })
+    }
+
     fn derived_state(&self) -> Value {
         use std::sync::atomic::Ordering::Relaxed;
         let running = self.derived.task.try_lock().map_or(true, |g| g.is_some());

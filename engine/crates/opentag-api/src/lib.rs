@@ -35,6 +35,7 @@ use serde_json::{json, Value};
 pub mod alarms_api;
 pub mod config_api;
 pub mod events;
+pub mod history_api;
 pub mod live;
 pub mod logger_api;
 pub mod north_api;
@@ -50,6 +51,37 @@ pub use events::{Refusal, RefusalLog};
 pub enum ReadOnceError {
     UnknownDevice,
     Failed(String),
+}
+
+/// What `GET /api/v1/history` asks of the engine once the route has checked the query and found the SQLite file and table
+/// (docs/spec/history-api.md).
+#[derive(Debug, Clone)]
+pub struct HistoryRequest {
+    /// The file of the SQLite destination.
+    pub path: String,
+    pub table: String,
+    /// The group's columns: time, tag, value, text, quality.
+    pub columns: [String; 5],
+    pub tag: String,
+    /// `from <= time < to`.
+    pub from: chrono::DateTime<chrono::Utc>,
+    pub to: chrono::DateTime<chrono::Utc>,
+    /// Some: buckets of this many whole seconds.
+    pub interval_s: Option<i64>,
+    /// `min`, `max`, `avg`, `first`, `last`, `count`.
+    pub aggs: Vec<String>,
+    pub limit: usize,
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug)]
+pub enum HistoryFailure {
+    /// A cursor this route did not make for the request.
+    BadCursor,
+    /// The destination cannot be read now (or this engine offers no history).
+    Unavailable(String),
+    /// The read ran longer than the limit and was stopped.
+    Timeout,
 }
 
 /// What `POST /api/v1/devices/{id}/field-check` asks for.
@@ -298,6 +330,11 @@ pub trait EngineView: Send + Sync + 'static {
 
     fn logger_backlog(&self, _destination: &str, _limit: usize) -> Option<Value> {
         None
+    }
+    /// `GET /api/v1/history`: one page of what a SQLite destination holds for a tag, `{"rows"|"buckets": [...],
+    /// "next_cursor"}` (docs/spec/history-api.md). Blocking: the route runs it off the async workers.
+    fn logger_history(&self, _req: &HistoryRequest) -> Result<Value, HistoryFailure> {
+        Err(HistoryFailure::Unavailable("the data logger is not offered by this engine".into()))
     }
     /// `GET /api/v1/outboxes`: the outbox of every durable agent (`SafStatus::to_json` each, plus `kind`) under `items`.
     fn outboxes(&self) -> Value {
@@ -1725,6 +1762,7 @@ fn build(view: Arc<dyn EngineView>, auth: Auth, refusals: RefusalLog, opts: ApiO
         .merge(config_api::routes(config.clone()))
         .merge(alarms_api::routes(config.clone()))
         .merge(logger_api::routes(config.clone()))
+        .merge(history_api::routes(config.clone()))
         .merge(north_api::routes())
         .merge(outbox_api::routes())
         .merge(opcua_api::routes(config.clone()));

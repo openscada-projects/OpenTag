@@ -1,6 +1,6 @@
 //! The register map: which tag sits at which address of which table, and how a tag value becomes 16-bit words.
 
-use opentag_core::config::modbus_server::{ModbusMapEntry, ModbusTable, ModbusType, WordOrder};
+use opentag_core::config::modbus_server::{ModbusMapEntry, ModbusQualityBlock, ModbusTable, ModbusType, WordOrder};
 use opentag_core::config::Device;
 use opentag_core::value::{Quality, TagValue, Value};
 
@@ -52,6 +52,24 @@ pub struct Tables {
     input: Vec<Resolved>,
     coils: Vec<Resolved>,
     discrete: Vec<Resolved>,
+    /// Every map entry in the order of the configuration (`None`: its tag is not in the project): the quality block's bit
+    /// `n` is entry `n`.
+    points: Vec<Option<Resolved>>,
+    quality: Option<QualityBlock>,
+}
+
+/// The quality block of the map (D-680): where it is, and how many registers it takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QualityBlock {
+    pub table: ModbusTable,
+    pub address: u32,
+    pub registers: u32,
+}
+
+impl QualityBlock {
+    pub fn last(&self) -> u32 {
+        self.address + self.registers - 1
+    }
 }
 
 impl Tables {
@@ -62,6 +80,7 @@ impl Tables {
         for (i, e) in entries.iter().enumerate() {
             let Some((dev, tag)) = resolve_tag(devices, &e.tag) else {
                 skipped.push((i, e.tag.clone()));
+                t.points.push(None);
                 continue;
             };
             let r = Resolved {
@@ -72,12 +91,50 @@ impl Tables {
                 device: dev.id.clone(),
                 tag,
             };
+            t.points.push(Some(r.clone()));
             t.table_mut(e.table).push(r);
         }
         for table in [&mut t.holding, &mut t.input, &mut t.coils, &mut t.discrete] {
             table.sort_by_key(|r| r.address);
         }
         (t, skipped)
+    }
+
+    /// Serve the quality block (a block that is not enabled, or a map with no entries, adds nothing).
+    pub fn with_quality(mut self, q: &ModbusQualityBlock) -> Tables {
+        let registers = ModbusQualityBlock::registers(self.points.len());
+        if q.enabled && registers > 0 {
+            self.quality = Some(QualityBlock { table: q.table, address: q.address as u32, registers });
+        }
+        self
+    }
+
+    pub fn quality(&self) -> Option<&QualityBlock> {
+        self.quality.as_ref()
+    }
+
+    /// The registers of the quality block that fall in `first..=last` of its table, as `(address, word)`. A bit is set
+    /// when `usable(entry)` is false or the entry has no tag.
+    pub fn quality_words(&self, first: u32, last: u32, usable: &dyn Fn(&Resolved) -> bool) -> Vec<(u32, u16)> {
+        let Some(q) = &self.quality else { return Vec::new() };
+        let (from, to) = (first.max(q.address), last.min(q.last()));
+        let mut out = Vec::new();
+        for a in from..=to {
+            let base = ((a - q.address) * 16) as usize;
+            let mut word = 0u16;
+            for bit in 0..16usize {
+                let bad = match self.points.get(base + bit) {
+                    Some(Some(r)) => !usable(r),
+                    Some(None) => true,
+                    None => false, // past the last entry: padding
+                };
+                if bad {
+                    word |= 1 << bit;
+                }
+            }
+            out.push((a, word));
+        }
+        out
     }
 
     fn table_mut(&mut self, t: ModbusTable) -> &mut Vec<Resolved> {
@@ -103,6 +160,7 @@ impl Tables {
         }
     }
 
+    /// Mapped entries (the tags the project has).
     pub fn len(&self) -> usize {
         self.holding.len() + self.input.len() + self.coils.len() + self.discrete.len()
     }

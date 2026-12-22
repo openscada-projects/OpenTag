@@ -6975,3 +6975,111 @@ sandbox is unchanged: the file is read by the engine, never by the script.
 **Why.** A script that is a file can be edited, diffed and reviewed with the tools of the project; the revision has to know about it or an edit would never show
 as pending. Canonicalising before the prefix test is what closes the symlink escape; the lexical check alone would pass `scripts/link.js`. **Not done:** a watcher that reloads
 on a file change by itself (a reload stays an operator's act, as for `project.json`); `import` between script files (a script is one file).
+### D-690 History API: `GET /api/v1/history` reads back what a SQLite log destination holds
+Status: built from issue #443; owner to confirm at merge.
+
+- **What:** `GET /api/v1/history?tag=&from=&to=[&logger=][&interval=&agg=][&limit=&cursor=]` (docs/spec/history-api.md). Raw rows
+  (`time`, `value`, `text`, `quality`) or, with `interval`, buckets with `min`, `max`, `avg`, `first`, `last`, `count` and `not_good`,
+  computed by SQLite. Any token reads, as every `GET` of `/api/v1/logger`.
+- **Why SQLite only:** the file is on the node, so the engine reads it with no credential, driver or network. PostgreSQL and ODBC are
+  databases with their own query tools and, for ODBC, six SQL dialects; the logger holds their credentials to write, and a read path
+  would put the historian's load on the engine. CSV has no index or types. InfluxDB is not a destination (data-logger.md section 9).
+  **Cost:** a node that logs to PostgreSQL gets no history from this route. **Not done:** wide groups (the column of a tag depends on
+  `columns` and the tag's type).
+
+### D-691 A history read is bounded before it starts, and a refusal says which bound
+Status: built from issue #443.
+
+- **Decision:** a request over a limit is a 400 with the limit and the remedy in its message: range at most 366 days; at most 100 000
+  buckets in the range (`range / interval`); `limit` at most 10 000 rows or 5 000 buckets a page; `interval` 1 s to 366 d in whole
+  seconds; `agg` only with `interval`. The API's other query errors are 422 (D-285); this route uses 400 because its parameters are
+  not a schema's fields but limits the caller can change.
+- **Why:** an unbounded read of a table of a billion rows would hold a worker thread (D-656) and the disk for minutes. **Cost:** a
+  client that wants a year at 1 s resolution must ask in pieces.
+
+### D-692 History pages by cursor: a keyset for rows, a stretch of time for buckets
+Status: built from issue #443.
+
+- **Rows:** the cursor is `(time, rowid)` of the last row, and the next page is `time > t OR (time = t AND rowid > id)`. A row the
+  logger writes meanwhile does not move the pages, none repeats and none is missed. `OFFSET` was refused: it rescans and shifts.
+- **Buckets:** a page covers `limit` buckets of time (so one statement reads a bounded part of the table) and the cursor is where the
+  next stretch begins. **Cost:** a page of sparse data may hold fewer than `limit` buckets, or none, and still have a cursor; the
+  client follows it to `null`.
+- **Cursors are not signed.** One that is not of the form this route makes is a 400; one forged inside the form can only pick another
+  place in a range the caller may read anyway.
+
+### D-693 Downsampling is done by SQLite, aligned to the Unix epoch, over the rows that have a number
+Status: built from issue #443.
+
+- **Decision:** one statement with window functions (`ROW_NUMBER() OVER (PARTITION BY bucket ORDER BY time)`) gives `first` and `last`
+  by time, and `GROUP BY` gives the rest. A bucket starts at a multiple of `interval` since the epoch (`strftime('%s', time) / i * i`),
+  not at `from`, so two requests with different `from` give the same buckets and a client can cache them. `min`, `max`, `avg`,
+  `first`, `last` and `count` use rows with a numeric `value` (a value that was not good is NULL, data-logger.md section 3); `not_good`
+  counts the rows of any other quality. Buckets with no rows are left out.
+- **Why not time-weighted averages or gap filling:** the logger logs on a trigger (on change, on a condition), so the rows are not an
+  even sample and a weighted average would need the previous value of every bucket; a client that wants either has the rows.
+
+### D-694 A history read never blocks the logger's writes
+Status: built from issue #443.
+
+- **Decision:** every call opens a **read-only** connection (`SQLITE_OPEN_READ_ONLY`, `PRAGMA query_only`) to the destination's file and
+  closes it; the logger's writer is unchanged (WAL, `synchronous=FULL`). In WAL a reader sees a snapshot and takes no write lock. A
+  watchdog interrupts a statement after 5 s, so a snapshot is not held long enough to keep the WAL from being checkpointed. The read
+  runs through `off_runtime` (D-656).
+- **Tested:** `engine/north/datalogger/tests/history.rs` writes through `SqliteSink` for two seconds with three readers looping and
+  checks that every write succeeded, the slowest took under 2 s, and the rows read never decreased.
+- **Index:** the SQLite sink now runs `CREATE INDEX IF NOT EXISTS ix_<table>_<time column>` after a `CREATE TABLE IF NOT EXISTS`, so a
+  time range (and the retention `DELETE`, 5a) does not scan the table; tables made earlier get it with their next firing. **Cost:**
+  one more index to write per row (a few percent); the tag is still filtered after the range, so a table of thousands of tags is
+  best read in short ranges.
+
+### D-695 Which group answers: the named one, or the only SQLite group that logs the tag
+Status: built from issue #443.
+
+- **Decision:** `logger` is a log group id. Without it the route takes the enabled, narrow, SQLite groups whose `select` matches the tag
+  (`include` and `exclude`, as the streams): none is a 404, more than one a 400 listing them, because choosing silently would give a
+  client the rows of one table today and another's tomorrow. A named group may be disabled (its rows are still there); a named group of
+  another destination type or a wide one is a 400 that says why. A file or table that does not exist yet is an empty page, not an
+  error.
+- **Retention:** the answer carries the group's `retain_days`; rows older are gone and the range is simply empty. History does not read
+  the outbox, so a firing not yet written is not in the answer.
+### D-680 The Modbus server can serve a quality block: one bit per map entry
+
+**Decision.** `modbus_server.quality_block` (`enabled`, `table` `input` or `holding`, `address`; off by default) serves
+`ceil(entries / 16)` registers in which entry `n` of `map` is bit `n % 16` of the register at `address + n / 16`; a set bit is a point
+with no usable value (never read, bad or stale quality, not a number, out of range for its type, or its tag is not in the project).
+The test is the one that decides between a value and exception 04, so the two always agree. Reading the block never raises an
+exception; it is read-only (every write is still exception 01); it may not overlap a map entry of its table, and it counts as
+mapped for `fill_gaps`. All unit ids see the same block, as they see the same map.
+
+**Why.** Modbus has no quality: a bad point is exception 04 for the whole read, which does not say which point, or a zero a master
+cannot tell from a real zero. A bit per point is the smallest thing a master can poll, costs one register in 16, and needs no
+change to how values are read. One register per point with a code (good, bad, stale) was the alternative: it says more, takes
+sixteen times the room and the master has to read many registers to see one change. **Not done:** a quality code that separates stale
+from bad, a block per unit id (the map is one for all), a count or a "any bad" summary register (a master reads one register and
+tests it for zero).
+
+### D-681 `opentag-engine modbus-map generate` writes the register map from the project's tags
+
+**Decision.** The command prints the `modbus_server:` block (or `--format csv`: one line per point with its quality register and bit),
+to stdout or `--out FILE`; a file that exists is never replaced without `--force`. It reads the project and writes nothing into it or
+into `node.yaml`. Rules: enabled channels, devices and tags only (`--channel`, `--device` narrow them); order by channel, device and
+tag name; each table counts up from `--start` without gaps; bools go to discrete (or coils, `--bools`), numbers to input (or holding,
+`--numbers`) at their width (`int8` as `int16`, `uint8` and the BCD types as unsigned, a scaled tag as `float32` because the store
+holds its engineering value); text, date, array and disabled tags, an ambiguous path and a tag that no longer fits are left out
+and printed with the reason. The result is checked with the server's own validation before it is printed.
+
+**Why.** A map of hundreds of tags written by hand is where addresses overlap and types are wrong. Sorted names make the map the same
+every time; addresses are not kept stable when a tag is added, so a person keeps the map they generated. The generator lives in the
+`opentag-north-modbus` crate (pure, tested without a network) and the command only reads the configuration. **Not done:** merging into
+an existing map (the note on stderr says there is one), a per-entry `scale` or byte order inside a register (D-682), aligning
+32-bit and 64-bit values to a register boundary a master expects.
+
+### D-682 No per-entry scale or byte swap in the Modbus map yet
+
+**Decision.** The map entry keeps `tag`, `table`, `address`, `type` and `word_order`. The values are the tags' engineering values (the
+scale of the tag is already applied by the poller), the word order is per entry, bytes inside a register stay big-endian.
+
+**Why.** A scale on the map entry would apply a second scale to a value that is already scaled, and a master can scale a register
+itself; the tag's own scale or a derived tag does it in one place. Byte swap inside a register (`BADC`, `DCBA`) is wanted by few
+masters; it is not built until one needs it. **Not done:** `scale` and `byte_order` on the entry.

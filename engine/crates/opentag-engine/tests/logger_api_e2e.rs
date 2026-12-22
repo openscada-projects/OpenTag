@@ -132,6 +132,32 @@ fn groups_are_made_through_the_api_and_the_status_and_backlog_show_them_run() {
     until("the CSV destination to write", || destination(&node, "files")["written_rows"].as_u64().unwrap_or(0) >= 1);
     until("the broken destination to queue", || destination(&node, "broken")["queued"].as_u64().unwrap_or(0) >= 6);
 
+    // history: the rows the running logger wrote come back through the API, raw and in buckets, while it goes on writing
+    let now = chrono::Utc::now();
+    let stamp = |t: chrono::DateTime<chrono::Utc>| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let (from, to) = (stamp(now - chrono::Duration::days(1)), stamp(now + chrono::Duration::days(1)));
+    let raw = get(&node, &format!("/api/v1/history?tag=Sim%2FS1%2FN&from={from}&to={to}&logger=counts&limit=100"));
+    let rows = raw["rows"].as_array().unwrap();
+    assert!(rows.len() >= 3, "{raw}");
+    assert!(rows.iter().all(|r| r["quality"] == "good" && r["value"].is_number()), "{raw}");
+    let times: Vec<&str> = rows.iter().map(|r| r["time"].as_str().unwrap()).collect();
+    assert!(times.windows(2).all(|w| w[0] <= w[1]), "oldest first: {times:?}");
+    // two SQLite groups select the tag (`counts` and `lost`): without `logger` the route asks which; a day bucket holds the rows
+    assert_eq!(node.http("GET", &format!("/api/v1/history?tag=Sim%2FS1%2FN&from={from}&to={to}"), "vera", None).0, 400);
+    let day = get(&node, &format!("/api/v1/history?tag=Sim%2FS1%2FN&from={from}&to={to}&interval=1d&agg=min,max,count&limit=100&logger=counts"));
+    assert_eq!(day["logger"], "counts", "{day}");
+    assert!(day["buckets"].is_array(), "{day}");
+    // a CSV group cannot be read back
+    assert_eq!(
+        node.http("GET", &format!("/api/v1/history?tag=Sim%2FS1%2FN&from={from}&to={to}&logger=levels"), "vera", None)
+            .0,
+        400
+    );
+    // a group whose database cannot be opened has nothing to read yet: an empty answer, not an error
+    let (code, body) =
+        node.http("GET", &format!("/api/v1/history?tag=Sim%2FS1%2FN&from={from}&to={to}&logger=lost"), "vera", None);
+    assert_eq!((code, &body["rows"]), (200, &json!([])), "{body}");
+
     // a group: where it writes, how many tags, how much it has made
     let counts = group(&node, "counts");
     assert_eq!((&counts["destination"], &counts["enabled"], &counts["tags"]), (&json!("db"), &json!(true), &json!(1)));

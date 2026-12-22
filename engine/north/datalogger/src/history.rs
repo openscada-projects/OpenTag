@@ -1,0 +1,260 @@
+//! Reading logged values back from a SQLite destination (`docs/spec/history-api.md`, D-690 to D-699).
+//!
+//! The reader opens its **own read-only connection** for every call. The writer keeps the file in WAL mode, so a reader
+//! never blocks it and the writer never blocks a reader: a read sees the file as it was when its statement began. Nothing
+//! here writes, creates or alters anything. A statement that runs longer than [`READ_TIMEOUT`] is interrupted, so a
+//! read never holds a snapshot (which would keep the WAL from being checkpointed) for long.
+//!
+//! Only the narrow layout is read: one row per tag and firing with `time`, `tag`, `value`, `text` and `quality`.
+
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use chrono::{DateTime, SecondsFormat, TimeZone, Utc};
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, ErrorCode, OpenFlags};
+use serde_json::{json, Value};
+
+use crate::sink::{quoted, quoted_table};
+
+/// The longest one statement may run.
+pub const READ_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Agg {
+    Min,
+    Max,
+    Avg,
+    First,
+    Last,
+    Count,
+}
+
+impl Agg {
+    pub fn parse(name: &str) -> Option<Agg> {
+        Some(match name {
+            "min" => Agg::Min,
+            "max" => Agg::Max,
+            "avg" => Agg::Avg,
+            "first" => Agg::First,
+            "last" => Agg::Last,
+            "count" => Agg::Count,
+            _ => return None,
+        })
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Agg::Min => "min",
+            Agg::Max => "max",
+            Agg::Avg => "avg",
+            Agg::First => "first",
+            Agg::Last => "last",
+            Agg::Count => "count",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Query {
+    pub path: PathBuf,
+    /// The group's table (SQLite has no schemas).
+    pub table: String,
+    /// The group's column names: time, tag, value, text, quality.
+    pub columns: [String; 5],
+    pub tag: String,
+    /// The range `from <= time < to`, both as the logger writes times (UTC, microseconds, `Z`).
+    pub from: DateTime<Utc>,
+    pub to: DateTime<Utc>,
+    /// Some: downsample into buckets of this many whole seconds, aligned to the Unix epoch.
+    pub interval_s: Option<i64>,
+    pub aggs: Vec<Agg>,
+    pub limit: usize,
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug)]
+pub enum Error {
+    /// The cursor is not one this route made for this request.
+    BadCursor,
+    /// The file or table cannot be read now.
+    Unavailable(String),
+    /// The statement ran longer than [`READ_TIMEOUT`].
+    Timeout,
+}
+
+fn text(t: DateTime<Utc>) -> String {
+    t.to_rfc3339_opts(SecondsFormat::Micros, true)
+}
+
+fn failed(e: rusqlite::Error) -> Error {
+    match &e {
+        rusqlite::Error::SqliteFailure(f, _) if f.code == ErrorCode::OperationInterrupted => Error::Timeout,
+        _ => Error::Unavailable(format!("sqlite: {e}")),
+    }
+}
+
+/// A table or file that is not there yet means nothing has been logged yet.
+fn nothing_yet(e: &rusqlite::Error) -> bool {
+    match e {
+        rusqlite::Error::SqliteFailure(f, msg) => {
+            f.code == ErrorCode::CannotOpen || msg.as_deref().is_some_and(|m| m.contains("no such table"))
+        }
+        _ => false,
+    }
+}
+
+fn open(path: &PathBuf) -> Result<Connection, rusqlite::Error> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    db.busy_timeout(Duration::from_secs(1))?;
+    db.execute_batch("PRAGMA query_only = 1")?;
+    Ok(db)
+}
+
+fn num(v: ValueRef<'_>) -> Option<f64> {
+    match v {
+        ValueRef::Real(f) => Some(f),
+        ValueRef::Integer(i) => Some(i as f64),
+        _ => None,
+    }
+}
+
+fn txt(v: ValueRef<'_>) -> Option<String> {
+    match v {
+        ValueRef::Text(t) => Some(String::from_utf8_lossy(t).into_owned()),
+        _ => None,
+    }
+}
+
+/// Read one page. The answer: `{"rows": [...]}` or `{"buckets": [...]}`, and `"next_cursor"` (null on the last page).
+pub fn read(q: &Query) -> Result<Value, Error> {
+    let empty = |key: &str| Ok(json!({ key: [], "next_cursor": Value::Null }));
+    let key = if q.interval_s.is_some() { "buckets" } else { "rows" };
+    if !q.path.exists() {
+        return empty(key);
+    }
+    let db = match open(&q.path) {
+        Ok(db) => db,
+        Err(e) if nothing_yet(&e) => return empty(key),
+        Err(e) => return Err(failed(e)),
+    };
+    // the watchdog: dropping `done` ends it
+    let (done, wait) = mpsc::channel::<()>();
+    let handle = db.get_interrupt_handle();
+    let dog = std::thread::spawn(move || {
+        if wait.recv_timeout(READ_TIMEOUT) == Err(mpsc::RecvTimeoutError::Timeout) {
+            handle.interrupt();
+        }
+    });
+    let result = match q.interval_s {
+        None => raw(&db, q),
+        Some(i) => buckets(&db, q, i),
+    };
+    drop(done);
+    let _ = dog.join();
+    match result {
+        Err(Error::Unavailable(m)) if m.contains("no such table") => empty(key),
+        other => other,
+    }
+}
+
+fn raw(db: &Connection, q: &Query) -> Result<Value, Error> {
+    let [t, tag, value, txt_col, quality] = q.columns.each_ref().map(|c| quoted(c));
+    let table = quoted_table(&q.table);
+    let after = match &q.cursor {
+        None => None,
+        Some(c) => Some(decode_row_cursor(c).ok_or(Error::BadCursor)?),
+    };
+    let mut sql = format!(
+        "SELECT rowid, {t}, {value}, {txt_col}, {quality} FROM {table} WHERE {tag} = ?1 AND {t} >= ?2 AND {t} < ?3"
+    );
+    let mut args: Vec<rusqlite::types::Value> = vec![q.tag.clone().into(), text(q.from).into(), text(q.to).into()];
+    if let Some((time, id)) = &after {
+        sql.push_str(&format!(" AND ({t} > ?4 OR ({t} = ?4 AND rowid > ?5))"));
+        args.push(time.clone().into());
+        args.push((*id).into());
+    }
+    sql.push_str(&format!(" ORDER BY {t}, rowid LIMIT {}", q.limit + 1));
+    let mut stmt = db.prepare(&sql).map_err(failed)?;
+    let mut rows = stmt.query(rusqlite::params_from_iter(args)).map_err(failed)?;
+    let mut out = Vec::new();
+    let mut last: Option<(String, i64)> = None;
+    let mut more = false;
+    while let Some(r) = rows.next().map_err(failed)? {
+        if out.len() == q.limit {
+            more = true;
+            break;
+        }
+        let id: i64 = r.get(0).map_err(failed)?;
+        let time = txt(r.get_ref(1).map_err(failed)?).unwrap_or_default();
+        out.push(json!({
+            "time": time,
+            "value": num(r.get_ref(2).map_err(failed)?),
+            "text": txt(r.get_ref(3).map_err(failed)?),
+            "quality": txt(r.get_ref(4).map_err(failed)?),
+        }));
+        last = Some((time, id));
+    }
+    let next = if more { last.map(|(t, id)| encode_row_cursor(&t, id)) } else { None };
+    Ok(json!({"rows": out, "next_cursor": next}))
+}
+
+fn encode_row_cursor(time: &str, id: i64) -> String {
+    format!("r1~{time}~{id}")
+}
+
+fn decode_row_cursor(c: &str) -> Option<(String, i64)> {
+    let rest = c.strip_prefix("r1~")?;
+    let (time, id) = rest.rsplit_once('~')?;
+    DateTime::parse_from_rfc3339(time).ok()?;
+    Some((time.to_string(), id.parse().ok()?))
+}
+
+fn buckets(db: &Connection, q: &Query, interval_s: i64) -> Result<Value, Error> {
+    let [t, tag, value, _, quality] = q.columns.each_ref().map(|c| quoted(c));
+    let table = quoted_table(&q.table);
+    // a page covers at most `limit` buckets of time, so one statement reads a bounded part of the table
+    let mut from = q.from;
+    if let Some(c) = &q.cursor {
+        let epoch: i64 = c.strip_prefix("b1~").and_then(|s| s.parse().ok()).ok_or(Error::BadCursor)?;
+        let at = Utc.timestamp_opt(epoch, 0).single().ok_or(Error::BadCursor)?;
+        from = from.max(at);
+    }
+    let first = from.timestamp().div_euclid(interval_s) * interval_s;
+    let end = first.saturating_add(interval_s.saturating_mul(q.limit as i64));
+    let more = end < q.to.timestamp() || (end == q.to.timestamp() && q.to.timestamp_subsec_micros() > 0);
+    let to = if more { Utc.timestamp_opt(end, 0).single().unwrap_or(q.to) } else { q.to };
+    let sql = format!(
+        "WITH r AS (SELECT CAST(strftime('%s', {t}) AS INTEGER) / ?4 * ?4 AS b, {value} AS v, {quality} AS q, {t} AS t, rowid AS id \
+                    FROM {table} WHERE {tag} = ?1 AND {t} >= ?2 AND {t} < ?3), \
+              w AS (SELECT b, v, q, \
+                           ROW_NUMBER() OVER (PARTITION BY b ORDER BY (v IS NULL), t, id) AS a, \
+                           ROW_NUMBER() OVER (PARTITION BY b ORDER BY (v IS NULL), t DESC, id DESC) AS d FROM r) \
+         SELECT b, min(v), max(v), avg(v), count(v), max(CASE WHEN a = 1 THEN v END), max(CASE WHEN d = 1 THEN v END), \
+                sum(q IS NOT 'good') FROM w GROUP BY b ORDER BY b"
+    );
+    let mut stmt = db.prepare(&sql).map_err(failed)?;
+    let mut rows = stmt.query(rusqlite::params![q.tag, text(from), text(to), interval_s]).map_err(failed)?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next().map_err(failed)? {
+        let start: i64 = r.get(0).map_err(failed)?;
+        let mut b = serde_json::Map::new();
+        b.insert("start".into(), json!(text(Utc.timestamp_opt(start, 0).single().unwrap_or_default())));
+        for agg in &q.aggs {
+            let v = match agg {
+                Agg::Min => num(r.get_ref(1).map_err(failed)?).map(Value::from),
+                Agg::Max => num(r.get_ref(2).map_err(failed)?).map(Value::from),
+                Agg::Avg => num(r.get_ref(3).map_err(failed)?).map(Value::from),
+                Agg::Count => Some(Value::from(r.get::<_, i64>(4).map_err(failed)?)),
+                Agg::First => num(r.get_ref(5).map_err(failed)?).map(Value::from),
+                Agg::Last => num(r.get_ref(6).map_err(failed)?).map(Value::from),
+            };
+            b.insert(agg.name().into(), v.unwrap_or(Value::Null));
+        }
+        b.insert("not_good".into(), json!(r.get::<_, i64>(7).map_err(failed)?));
+        out.push(Value::Object(b));
+    }
+    let next = more.then(|| format!("b1~{end}"));
+    Ok(json!({"buckets": out, "next_cursor": next}))
+}

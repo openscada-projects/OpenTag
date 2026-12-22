@@ -426,3 +426,91 @@ async fn a_status_made_for_a_server_that_is_off_has_the_settings_and_zeros() {
     status.inherit_error(&old);
     assert_eq!(status.snapshot()["last_error"], "cannot listen on 0.0.0.0:1502: Address already in use");
 }
+
+fn with_quality(address: i64, table: &str) -> impl FnOnce(&mut ModbusServerCfg) {
+    let table = table.to_string();
+    move |c| {
+        c.quality_block =
+            serde_json::from_value(serde_json::json!({"enabled": true, "table": table, "address": address})).unwrap()
+    }
+}
+
+#[tokio::test]
+async fn the_quality_block_is_off_unless_switched_on() {
+    let r = rig(|_| {}).await;
+    let mut c = client(r.port, 1).await;
+    assert_eq!(c.read_input_registers(200, 1).await.unwrap().unwrap_err(), ExceptionCode::IllegalDataAddress);
+    r.stop().await;
+}
+
+#[tokio::test]
+async fn the_quality_block_has_one_bit_per_map_entry_set_when_the_point_is_not_usable() {
+    let r = rig(with_quality(200, "input")).await;
+    let mut c = client(r.port, 1).await;
+    // six entries: Level, Count, Temp, Run, Alarm, Gone (not in the project, so bit 5 is set at once)
+    assert_eq!(c.read_input_registers(200, 1).await.unwrap().unwrap(), vec![0b10_0000]);
+    // a bad quality sets that point's bit, bit 0 (Level); the block itself never raises an exception
+    r.set_quality("Level", Quality::BadComm);
+    assert_eq!(c.read_input_registers(200, 1).await.unwrap().unwrap(), vec![0b10_0001]);
+    // the value is still an exception 04, the quality block says which one
+    assert_eq!(c.read_holding_registers(0, 2).await.unwrap().unwrap_err(), ExceptionCode::ServerDeviceFailure);
+    // stale is not usable either; a bit (Run, bit 3) too; a value that does not fit its type (Temp is int16)
+    r.set_quality("Count", Quality::Stale);
+    r.set("Temp", Value::Int(70_000));
+    r.set_quality("Run", Quality::BadDecode);
+    assert_eq!(c.read_input_registers(200, 1).await.unwrap().unwrap(), vec![0b10_1111]);
+    // the point is good again
+    r.set("Level", Value::Float(1.0));
+    r.set("Count", Value::Int(1));
+    r.set("Temp", Value::Int(1));
+    r.set("Run", Value::Bool(true));
+    assert_eq!(c.read_input_registers(200, 1).await.unwrap().unwrap(), vec![0b10_0000]);
+    // the block's other table does not answer; the block is not a coil
+    assert_eq!(c.read_holding_registers(200, 1).await.unwrap().unwrap_err(), ExceptionCode::IllegalDataAddress);
+    // it is read-only like the rest
+    assert_eq!(c.write_single_register(200, 0).await.unwrap().unwrap_err(), ExceptionCode::IllegalFunction);
+    r.stop().await;
+}
+
+#[tokio::test]
+async fn the_quality_block_packs_sixteen_points_to_a_register_and_sits_in_the_holding_table_on_request() {
+    let r = rig(|c| {
+        c.map = (0..18)
+            .map(|i| {
+                serde_json::from_value(
+                    serde_json::json!({"tag": "SITE.PLC.Level", "table": "input", "address": i, "type": "uint16"}),
+                )
+                .unwrap()
+            })
+            .collect();
+        with_quality(10, "holding")(c);
+    })
+    .await;
+    let mut c = client(r.port, 1).await;
+    // every entry names Level, which is a float 12.5: usable as a uint16 (rounded) until it is bad
+    assert_eq!(c.read_holding_registers(10, 2).await.unwrap().unwrap(), vec![0, 0]);
+    r.set_quality("Level", Quality::BadComm);
+    assert_eq!(
+        c.read_holding_registers(10, 2).await.unwrap().unwrap(),
+        vec![0xFFFF, 0b11],
+        "16 + 2 points, no padding bits"
+    );
+    // a read of the second register alone, and of a range that runs past the block
+    assert_eq!(c.read_holding_registers(11, 1).await.unwrap().unwrap(), vec![0b11]);
+    assert_eq!(c.read_holding_registers(11, 2).await.unwrap().unwrap_err(), ExceptionCode::IllegalDataAddress);
+    r.stop().await;
+}
+
+#[tokio::test]
+async fn the_quality_block_takes_part_in_gap_filling() {
+    let r = rig(|c| {
+        with_quality(150, "input")(c);
+        c.fill_gaps = true;
+    })
+    .await;
+    let mut c = client(r.port, 1).await;
+    // 100 is Temp, 101..=149 nothing, 150 the block
+    let words = c.read_input_registers(100, 51).await.unwrap().unwrap();
+    assert_eq!((words[0], words[50]), ((-40i16) as u16, 0b10_0000));
+    r.stop().await;
+}
