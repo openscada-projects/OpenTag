@@ -1,7 +1,7 @@
 //! The IEC 104 server read by opentag's own IEC 104 client driver (`opentag-driver-iec104`), which has its own decoder, its
 //! own APCI state machine and its own station model: STARTDT, general and counter interrogation, a station the server
 //! does not have, spontaneous changes with quality and time, a counter. The driver is a dev-dependency only: this crate
-//! depends on no driver (`tests/no_write_path.rs`).
+//! depends on no driver (`no_write_path.rs` of `opentag-north`).
 //!
 //! The driver reads the server's tag-store values through a socket; nothing here is shared between the two but the wire.
 

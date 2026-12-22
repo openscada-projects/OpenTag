@@ -34,6 +34,7 @@ writes = []
 
 [dev-dependencies]
 criterion = { version = "0.7", default-features = false }
+opentag-testkit = { path = "../opentag-testkit" }
 tokio = { workspace = true, features = ["test-util"] }
 
 # Tag store and event bus (#41): `cargo bench -p opentag-core`; numbers in

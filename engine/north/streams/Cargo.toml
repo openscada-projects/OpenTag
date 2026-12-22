@@ -10,7 +10,7 @@ authors.workspace = true
 publish.workspace = true
 
 # RFC 0006 section 9.5: this crate must never depend, directly or not, on a driver crate, `opentag-plctag-sys` or the
-# `writes` feature. `tests/no_write_path.rs` walks `cargo metadata` and fails otherwise.
+# `writes` feature. `no_write_path.rs` of `opentag-north` fails otherwise.
 [dependencies]
 opentag-core.workspace = true
 opentag-north.workspace = true

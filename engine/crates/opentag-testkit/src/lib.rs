@@ -8,6 +8,7 @@ pub mod ads;
 pub mod bacnet;
 pub mod dnp3;
 pub mod enip;
+pub mod guard;
 pub mod iec104;
 pub mod logix;
 pub mod mc;

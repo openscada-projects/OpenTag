@@ -162,7 +162,8 @@ the core and stays out of the driver.
 A new driver is accepted when it has:
 - a simulator or test server that an independent client talks to unmodified, in the crate's `tests/`;
 - conformance vectors for `plan()` and decoding in `tests/conformance/<driver>/`, read by a Rust test;
-- read-only guards, with a test that write services are refused or can never be built;
+- read-only guards: a test that write services are refused or can never be built, and `tests/read_only.rs`, which reads the
+  sources with `opentag_testkit::guard` and fails when they name one or write to the socket in a second place;
 - a page in the user docs (`docs/drivers/<name>/index.md`) with its parameters, address syntax and limits.
 
 ### 1. The `Driver` trait (`engine/crates/opentag-core/src/driver.rs`)

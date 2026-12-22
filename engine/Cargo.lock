@@ -2419,6 +2419,7 @@ dependencies = [
  "criterion",
  "futures-util",
  "indexmap",
+ "opentag-testkit",
  "prometheus",
  "rand 0.9.5",
  "regex",
@@ -2655,6 +2656,7 @@ dependencies = [
  "opentag-core",
  "opentag-north",
  "opentag-north-opcua",
+ "opentag-testkit",
  "serde_json",
  "tokio",
  "tokio-util",
@@ -2668,6 +2670,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "opentag-core",
+ "opentag-testkit",
  "regex",
  "serde_json",
  "tokio",
@@ -2779,6 +2782,7 @@ dependencies = [
 name = "opentag-iec104"
 version = "1.1.0"
 dependencies = [
+ "opentag-testkit",
  "proptest",
 ]
 
@@ -2897,6 +2901,7 @@ name = "opentag-plctag-sys"
 version = "1.1.0"
 dependencies = [
  "cc",
+ "opentag-testkit",
 ]
 
 [[package]]
@@ -2934,6 +2939,7 @@ name = "opentag-testkit"
 version = "1.1.0"
 dependencies = [
  "opentag-bacnet",
+ "serde_json",
  "tokio",
 ]
 

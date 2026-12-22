@@ -1,5 +1,5 @@
 //! Read-only guard (ADR-0004 section 5, ADR-0008, CONTRIBUTING rule 1): the read path cannot build or send an MC write
-//! or remote-control command. Mirrors the Python `check_read_only` tests. The write path (RFC 0002 phase 3, D-592) is one
+//! or remote-control command. The write path (RFC 0002 phase 3, D-592) is one
 //! module behind the `writes` feature with its own door on the connection; the checks below keep every write command out
 //! of everything else, and the last two pin what that module may send.
 
@@ -7,6 +7,7 @@ use opentag_driver_melsec_mc::frame::{
     batch_read_words, check_read_only, read_cpu_model, request_command, READ_COMMANDS, WRITE_COMMANDS,
 };
 use opentag_driver_melsec_mc::McParams;
+use opentag_testkit::guard::{self, file};
 
 #[test]
 fn every_buildable_request_is_a_read() {
@@ -41,59 +42,56 @@ fn a_write_or_control_frame_is_refused_for_every_subcommand() {
 }
 
 #[test]
-fn driver_sources_never_name_a_write_command() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = 0;
-    for entry in std::fs::read_dir(&dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_some_and(|e| e == "rs") {
-            files += 1;
-            // frame.rs names the codes once, in the refusal list; write.rs is the RFC 0002 write path, compiled only with
-            // the `writes` feature (checked below)
-            if path.file_name().is_some_and(|n| n == "frame.rs" || n == "write.rs") {
-                continue;
-            }
-            let text = std::fs::read_to_string(&path).unwrap();
-            for needle in
-                ["0x1401", "0x1402", "0x1001", "0x1002", "0x1003", "0x1005", "0x1006", "write_words", "batchwrite"]
-            {
-                assert!(!text.contains(needle), "{} mentions {needle:?}", path.display());
-            }
-        }
-    }
-    assert!(files >= 5);
+fn the_read_path_never_names_a_write_command() {
+    let mut files = guard::read_path(env!("CARGO_MANIFEST_DIR"));
+    // its door has the guard, and the door of the write path is not there
+    assert!(file(&files, "conn.rs").item("pub async fn exchange(").contains("check_read_only(frame)"));
+    // frame.rs names the codes once, in the list of what is refused
+    files.retain(|f| f.name != "frame.rs");
+    guard::assert_never_named(
+        &files,
+        &[
+            "0x1401",
+            "0x1402",
+            "0x1001",
+            "0x1002",
+            "0x1003",
+            "0x1005",
+            "0x1006",
+            "write_words",
+            "batchwrite",
+            "exchange_write",
+        ],
+        "without the feature `writes` the MELSEC driver is read-only (ADR-0008)",
+    );
 }
 
 /// The write path: one module, behind the feature, that sends only the batch write (1401, four subcommands), through its
 /// own door; the door of the read path (`exchange`) refuses it.
 #[test]
 fn the_write_module_is_feature_gated_and_sends_only_the_batch_write() {
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let lib = std::fs::read_to_string(src.join("lib.rs")).unwrap().replace("\r\n", "\n");
-    let at = lib.find("pub mod write;").expect("lib.rs declares the write module");
-    assert!(
-        lib[..at].trim_end().ends_with("#[cfg(feature = \"writes\")]"),
-        "the write module must sit behind the writes feature"
+    let files = guard::write_path(env!("CARGO_MANIFEST_DIR"));
+    // every other write and control command, and the door of the read path
+    guard::assert_never_named(
+        &files,
+        &[
+            "0x1402",
+            "0x1403",
+            "0x1406",
+            "0x1001",
+            "0x1002",
+            "0x1003",
+            "0x1005",
+            "0x1006",
+            "0x1630",
+            "0x1631",
+            "0x1617",
+            ".exchange(",
+        ],
+        "the write module sends the batch write, through its own door",
     );
-    let conn = std::fs::read_to_string(src.join("conn.rs")).unwrap().replace("\r\n", "\n");
-    let door = conn.find("pub async fn exchange_write").expect("the write door");
-    assert!(
-        conn[..door].trim_end().ends_with("#[cfg(feature = \"writes\")]"),
-        "the write door must sit behind the writes feature"
-    );
-    // the read door still has the read-only guard and no other way in
-    let read_door = &conn[conn.find("pub async fn exchange(").unwrap()..door];
-    assert!(read_door.contains("check_read_only(frame)"), "the read door lost its guard");
-    let text = std::fs::read_to_string(src.join("write.rs")).unwrap().replace("\r\n", "\n");
-    let code: String = text.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
-    // the codes of every other write and control command are not named here
-    for other in
-        ["0x1402", "0x1403", "0x1406", "0x1001", "0x1002", "0x1003", "0x1005", "0x1006", "0x1630", "0x1631", "0x1617"]
-    {
-        assert!(!code.contains(other), "write.rs names {other}");
-    }
-    assert!(code.contains("0x1401"));
-    assert!(code.contains("plan_write(frame.address()"), "a frame is built only from the approved frame's address");
-    assert!(code.contains("exchange_write("), "writes go through the write door");
-    assert!(!code.contains(".exchange("), "writes never use the read door");
+    let write = &file(&files, "write.rs").code;
+    assert!(write.contains("0x1401"));
+    assert!(write.contains("plan_write(frame.address()"), "a frame is built only from the approved frame's address");
+    assert!(write.contains("exchange_write("), "writes go through the write door");
 }

@@ -10,7 +10,7 @@ authors.workspace = true
 publish.workspace = true
 
 # Read-only toward PLCs (ADR-0008): this crate reads the tag store and depends on no driver crate, on `opentag-plctag-sys`
-# or on the `writes` feature. `tests/no_write_path.rs` walks `cargo metadata` and fails otherwise. The client driver is a
+# or on the `writes` feature. `no_write_path.rs` of `opentag-north` fails otherwise. The client driver is a
 # dev-dependency only: `tests/client.rs` reads this server with it.
 [dependencies]
 opentag-core.workspace = true

@@ -9,7 +9,7 @@
 //! - [`fields`]: named, typed fields instead of a program (D-683); [`table`]: the INSERT and the parameters of a SQL sink.
 //!
 //! No stream, script or derived tag can write to a PLC: this crate depends on `opentag-core` only, never on a driver
-//! crate, `opentag-plctag-sys` or the `writes` feature (`tests/no_write_path.rs`).
+//! crate, `opentag-plctag-sys` or the `writes` feature (`no_write_path.rs` of `opentag-north`).
 
 pub mod catalog;
 pub mod derived;

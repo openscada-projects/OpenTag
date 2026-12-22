@@ -7258,3 +7258,18 @@ ranges and a choice between the signed and the unsigned form of its own.
 
 **Why.** That choice was wrong for one number: a raw value of exactly 9223372036854775808 passed the checks and 9223372036854775807 was sent. Every
 other value was sent as it was checked.
+
+### D-722 The guards read every line that is compiled, and one of them holds for every crate in `north/`
+
+**Decision.** The tests that look for a write path in the source code (ADR-0008) share one scanner, `opentag_testkit::guard`. It reads what a release is
+made of: every file in every folder, to its last line, without comments, the text of strings and what is `#[cfg(test)]`, and it fails on a file
+whose brackets it cannot follow. For a driver with a write path it tells apart what a build without the feature `writes` has and what the feature
+adds. `opentag-north/tests/no_write_path.rs` takes the place of the guards of six north crates and holds for every crate in `north/`, so for the
+OPC UA server, for Sparkplug and for a new crate too. An MQTT subscription in a third file of the engine fails `no_mqtt_subscription.rs`.
+
+**Why.** Every guard had a scanner of its own, and most of them stopped at the first `#[cfg(test)]` of a file. About 2,770 compiled lines came after one
+and were never looked at by `no_grants_from_code.rs` and `no_source_file_builds_an_unapproved_frame`: 1,875 of them are the KEPServerEX import, which
+the first of the two is about. Folders below `src` were not read, and after a `'"'` a scanner took code for a string. The complete scan found nothing
+that is forbidden. Unit tests inside `src` are not looked at now in any crate; a few guards did.
+
+**Check.** Each rule was broken once in a copy of the tree, 48 changes in all: the new guards see every one, the old ones did not see 13.

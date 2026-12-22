@@ -2,7 +2,7 @@
 //! events and the passing of time into messages, with the pure parts of this crate (select, trigger, frame, shape).
 //!
 //! The task owns every stream's trigger state and reads the store only (`NorthContext`): it cannot touch a device and
-//! has no write path (`tests/no_write_path.rs`). Messages go to a [`MessageSink`]; the outbox and the MQTT sink are the
+//! has no write path (`no_write_path.rs` of `opentag-north`). Messages go to a [`MessageSink`]; the outbox and the MQTT sink are the
 //! next steps, until then the runtime gives it a counting sink, so a stream shows its numbers but sends nothing.
 //!
 //! Time comes from a [`Clock`] so the tests drive it with tokio's paused time. A bus lag (`Change::Lagged`) rebuilds

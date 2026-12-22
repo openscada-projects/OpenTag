@@ -16,7 +16,7 @@
 //! Sandbox: `eval`, `Function` and the constructors that reach it are removed or replaced by a thrower, `Date` and
 //! `Math.random` are deterministic (the evaluation time, a PRNG seeded from the tag id), there is no `fetch`, `require`,
 //! timer or `process`, and the host exposes exactly the globals of [`ALLOWED_GLOBALS`] (a test compares them). This
-//! crate does not depend on a driver crate or on the `writes` feature (`tests/no_write_path.rs`): a script cannot write.
+//! crate does not depend on a driver crate or on the `writes` feature (`no_write_path.rs` of `opentag-north`): a script cannot write.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};

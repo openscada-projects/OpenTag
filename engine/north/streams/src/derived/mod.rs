@@ -7,7 +7,7 @@
 //! - [`DerivedTask`]: the task that watches the tag store, evaluates what changed after each cycle and on a timer, and
 //!   is the **one writer** of the virtual devices that hold the derived tags.
 //!
-//! A derived tag never reaches a PLC: this crate has no driver crate in its tree (`tests/no_write_path.rs`).
+//! A derived tag never reaches a PLC: this crate has no driver crate in its tree (`no_write_path.rs` of `opentag-north`).
 
 pub mod expr;
 pub mod js;

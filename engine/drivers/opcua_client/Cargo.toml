@@ -22,6 +22,7 @@ tracing.workspace = true
 opentag-north.workspace = true
 opentag-core.workspace = true
 opentag-north-opcua = { path = "../../north/opcua" }
+opentag-testkit = { path = "../../crates/opentag-testkit" }
 chrono.workspace = true
 indexmap.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time"] }

@@ -2,58 +2,11 @@
 //! interrogation, counter interrogation (FRZ = 0) and the read command. Three layers: what every constructor
 //! produces, what the source may name, and that the one place that builds an ASDU for sending is `request.rs`.
 
-use std::path::Path;
-
 use opentag_iec104::request::{CounterGroup, Request, SENDABLE_TYPE_IDS};
+use opentag_testkit::guard::{self, file, named_in, Source};
 
-fn sources() -> Vec<(String, String)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut out = Vec::new();
-    for entry in std::fs::read_dir(dir).expect("src") {
-        let path = entry.expect("entry").path();
-        if path.extension().is_some_and(|e| e == "rs") {
-            out.push((
-                path.file_name().unwrap().to_string_lossy().into_owned(),
-                std::fs::read_to_string(&path).unwrap(),
-            ));
-        }
-    }
-    assert!(out.len() >= 5);
-    out
-}
-
-/// Code only: comments and string contents blanked, test modules dropped.
-fn code(src: &str) -> String {
-    let src = src.split("#[cfg(test)]").next().unwrap_or(src);
-    let mut out = String::new();
-    let mut chars = src.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '/' if chars.peek() == Some(&'/') => {
-                for n in chars.by_ref() {
-                    if n == '\n' {
-                        out.push('\n');
-                        break;
-                    }
-                }
-            }
-            '"' => {
-                out.push('"');
-                while let Some(n) = chars.next() {
-                    match n {
-                        '\\' => {
-                            chars.next();
-                        }
-                        '"' => break,
-                        _ => {}
-                    }
-                }
-                out.push('"');
-            }
-            c => out.push(c),
-        }
-    }
-    out
+fn sources() -> Vec<Source> {
+    guard::sources(env!("CARGO_MANIFEST_DIR"))
 }
 
 const GROUPS: [CounterGroup; 5] =
@@ -134,17 +87,16 @@ const FORBIDDEN_NAMES: [&str; 36] = [
 
 #[test]
 fn no_source_names_a_command() {
-    for (name, src) in sources() {
-        let c = code(&src);
-        for forbidden in FORBIDDEN_NAMES {
-            assert!(!c.contains(forbidden), "{name} names `{forbidden}`: the IEC 104 client is read-only");
-        }
-        // type ids 45..=51, 58..=64, 103..=113 and 120..=127 as a constant or in a `type_id::` path
-        let compact: String = c.chars().filter(|ch| !ch.is_whitespace()).collect();
+    let files = sources();
+    guard::assert_never_named(&files, &FORBIDDEN_NAMES, "the IEC 104 client is read-only (ADR-0008)");
+    // type ids 45..=51, 58..=64, 103..=113 and 120..=127 as a constant or in a `type_id::` path
+    for file in &files {
+        let compact: String = file.code.chars().filter(|ch| !ch.is_whitespace()).collect();
         for id in (45..=51).chain(58..=64).chain(103..=113).chain(120..=127) {
             assert!(
                 !compact.contains(&format!("type_id::{id}")) && !compact.contains(&format!("pubconst_:u8={id};")),
-                "{name} defines type id {id}"
+                "{} defines type id {id}",
+                file.name
             );
         }
     }
@@ -152,24 +104,16 @@ fn no_source_names_a_command() {
 
 #[test]
 fn only_request_rs_builds_a_sendable_asdu() {
-    // the modules that could: a constant of a command type id would be a `pub const X: u8 = n;` in asdu.rs::type_id
-    let (_, asdu) = sources().into_iter().find(|(n, _)| n == "asdu.rs").unwrap();
-    let text = code(&asdu);
-    let text = text.split("pub mod type_id").nth(1).expect("type_id module").to_string();
-    let ids: Vec<u32> = text
-        .lines()
-        .filter(|l| l.trim_start().starts_with("pub const ") && l.contains(": u8 = "))
-        .filter_map(|l| l.split("= ").nth(1)?.trim_end_matches(';').trim().parse().ok())
-        .collect();
-    let allowed_commands = [100u32, 101, 102];
+    let files = sources();
+    // the module that could: a command type id would be a `pub const X: u8 = n;` in asdu.rs::type_id
+    let constants = file(&files, "asdu.rs").item("pub mod type_id").lines().filter(|l| l.contains(": u8 = "));
+    let ids: Vec<u32> =
+        constants.filter_map(|l| l.split("= ").nth(1)?.trim_end_matches(';').trim().parse().ok()).collect();
+    assert!(ids.len() > 10, "{ids:?}");
     for id in ids {
         let command = (45..=64).contains(&id) || (100..=127).contains(&id);
-        assert!(!command || allowed_commands.contains(&id) || id == 70, "asdu.rs defines type id {id}");
+        assert!(!command || [100, 101, 102].contains(&id), "asdu.rs defines type id {id}");
     }
     // request.rs is the only file that writes ASDU headers for sending
-    for (name, src) in sources() {
-        if name != "request.rs" {
-            assert!(!code(&src).contains("ACTIVATION,"), "{name} builds an activation");
-        }
-    }
+    assert_eq!(named_in(&files, "ACTIVATION,"), ["request.rs"], "another file builds an activation");
 }

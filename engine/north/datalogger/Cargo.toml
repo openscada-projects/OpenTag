@@ -16,7 +16,7 @@ publish.workspace = true
 odbc = ["dep:odbc-api"]
 
 # Read-only toward PLCs (ADR-0008): no driver crate, no `opentag-plctag-sys`, no `writes` feature, directly or not.
-# `tests/no_write_path.rs` walks `cargo metadata` and fails otherwise.
+# `no_write_path.rs` of `opentag-north` fails otherwise.
 [dependencies]
 opentag-core.workspace = true
 opentag-north.workspace = true
