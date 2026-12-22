@@ -679,7 +679,7 @@ fn script_engine(
     id: &str,
 ) -> Result<Engine, String> {
     let h = host.get_or_insert_with(|| Arc::new(ScriptHost::new(JsLimits::from(limits))));
-    h.compile(ScriptSpec { inputs: names.to_vec(), source, seed: tag_seed(id) }).map(Engine::Script)
+    h.compile(ScriptSpec { inputs: names.to_vec(), source, seed: tag_seed(id), persist: None }).map(Engine::Script)
 }
 
 fn plain_arg(r: &Reading) -> Dv {

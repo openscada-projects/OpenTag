@@ -1,6 +1,7 @@
 //! Data logger (`docs/spec/data-logger.md`), the KEPServerEX DataLogger equivalent.
 //!
 //! - [`group`]: one log group: its tags, its trigger and its rows. Pure.
+//! - [`history`]: read what a SQLite destination holds back (`GET /api/v1/history`).
 //! - [`record`]: one firing as it waits in the outbox.
 //! - [`destination`]: the store-and-forward outbox of a destination and the loop that drains it in order.
 //! - [`sink`]: CSV files, SQLite and PostgreSQL.
@@ -11,6 +12,7 @@
 pub mod destination;
 pub mod engine;
 pub mod group;
+pub mod history;
 pub mod record;
 pub mod sink;
 

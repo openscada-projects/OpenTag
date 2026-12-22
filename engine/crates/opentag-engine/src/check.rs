@@ -67,6 +67,25 @@ fn outbox_check(
     r
 }
 
+/// The streams whose shape is a script `file` that cannot be used: missing, unreadable, outside the project, or not
+/// compiling. Each entry is `stream <id>: <why>`.
+fn script_file_problems(config_dir: &Path, loaded: &opentag_core::config::LoadedConfig) -> Vec<String> {
+    use opentag_core::config::streams::ShapeSpec;
+    let env =
+        opentag_streams::script_state::ScriptEnv { project_dir: Some(config_dir.to_path_buf()), ..Default::default() };
+    let limits = opentag_streams::shape::ShapeLimits::from_node(&loaded.poller.streams.script);
+    loaded
+        .streams
+        .iter()
+        .filter(|s| matches!(&s.shape, ShapeSpec::Script { file: Some(_), .. }))
+        .filter_map(|s| {
+            opentag_streams::shape::Shaper::build_in(&s.shape, &s.sink, limits, &env, &s.id)
+                .err()
+                .map(|e| format!("stream {}: {e}", s.id))
+        })
+        .collect()
+}
+
 fn fmt_rates(dp: &DevicePlan) -> String {
     let parts: Vec<String> = dp
         .groups
@@ -276,6 +295,10 @@ pub fn run_check(
     for e in &outboxes.errors {
         err(format!("outbox error: {e}"));
     }
+    let scripts = script_file_problems(config_dir, &loaded);
+    for e in &scripts {
+        err(format!("script error: {e}"));
+    }
     if !loaded.warnings.is_empty() {
         out(format!("\n{} config warning(s):", loaded.warnings.len()));
         for w in loaded.warnings.iter().take(MAX_WARNINGS_SHOWN) {
@@ -285,7 +308,7 @@ pub fn run_check(
             out(format!("  … {} more", loaded.warnings.len() - MAX_WARNINGS_SHOWN));
         }
     }
-    i32::from(!outboxes.errors.is_empty())
+    i32::from(!outboxes.errors.is_empty() || !scripts.is_empty())
 }
 
 /// `GET /api/v1/project/validate`: the `check` numbers as JSON (Python `plan_report`/`check_report`).
@@ -352,6 +375,7 @@ pub fn check_report(config_dir: &Path, site: Option<&str>, verbose: bool, factor
     }
     let outboxes = outbox_check(&loaded, &channels);
     errors.extend(outboxes.errors.iter().map(|e| format!("outbox: {e}")));
+    errors.extend(script_file_problems(config_dir, &loaded).into_iter().map(|e| format!("script: {e}")));
     let mut warnings = loaded.warnings.clone();
     warnings.extend(outboxes.warnings.iter().cloned());
     let plans: Vec<&DevicePlan> = registry.plans.values().map(|p| p.as_ref()).collect();

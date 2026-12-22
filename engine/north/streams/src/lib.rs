@@ -20,6 +20,7 @@ pub mod jq;
 pub mod pattern;
 pub mod preview;
 pub mod script;
+pub mod script_state;
 pub mod shape;
 pub mod table;
 pub mod template;

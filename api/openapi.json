@@ -7373,6 +7373,153 @@
           "rejected_recent"
         ]
       },
+      "History": {
+        "type": "object",
+        "title": "History",
+        "description": "One page of history: `rows` for a raw read or `buckets` for a downsampled one, with what was asked.",
+        "properties": {
+          "tag": {
+            "type": "string"
+          },
+          "logger": {
+            "type": "string",
+            "description": "the log group read"
+          },
+          "table": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "interval_s": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "agg": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "retain_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the group's retention: rows older than this are deleted, so an older range comes back empty"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "text": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "quality": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "buckets": {
+            "type": "array",
+            "description": "empty buckets are left out; `count` counts the rows that have a numeric value, `not_good` those whose quality is not `good`",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "string"
+                },
+                "min": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "max": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "avg": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "first": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "last": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "not_good": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "start",
+                "not_good"
+              ]
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "null on the last page; a page may hold fewer than `limit` entries and still have a cursor"
+          }
+        },
+        "required": [
+          "tag",
+          "logger",
+          "table",
+          "from",
+          "to",
+          "limit",
+          "next_cursor"
+        ]
+      },
       "Outbox": {
         "type": "object",
         "title": "Outbox",
@@ -19347,6 +19494,154 @@
           },
           "422": {
             "description": "a bad `limit`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/history": {
+      "get": {
+        "operationId": "history_api_v1_history_get",
+        "summary": "History",
+        "description": "What a log group wrote to a SQLite destination, read back for one tag and a time range (docs/spec/history-api.md): raw rows (`rows`: time, value, text, quality) or, with `interval`, buckets computed in SQL (`buckets`: start, the aggregates asked for, `not_good`). Every answer is bounded: at most 366 days, 100 000 buckets, 10 000 rows or 5 000 buckets a page, and `next_cursor` for the next page. Any token.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tag",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 500,
+              "title": "Tag"
+            },
+            "description": "the tag path `Channel/Device/Tag`"
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "title": "From"
+            },
+            "description": "start of the range, inclusive (RFC 3339)"
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "title": "To"
+            },
+            "description": "end of the range, exclusive (RFC 3339); at most 366 days after `from`"
+          },
+          {
+            "in": "query",
+            "name": "logger",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Logger"
+            },
+            "description": "the id of the log group to read; needed when more than one enabled narrow SQLite group logs the tag"
+          },
+          {
+            "in": "query",
+            "name": "interval",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+[smhd]$",
+              "title": "Interval"
+            },
+            "description": "bucket width as `30s`, `5m`, `1h` or `1d` (1 s to 366 d, aligned to the Unix epoch); absent: raw rows"
+          },
+          {
+            "in": "query",
+            "name": "agg",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "min,max,avg,count",
+              "title": "Agg"
+            },
+            "description": "comma list of `min`, `max`, `avg`, `first`, `last`, `count`; with `interval` only"
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "title": "Limit"
+            },
+            "description": "rows a page (default 1000, at most 10 000) or, with `interval`, buckets a page (default 1000, at most 5 000)"
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Cursor"
+            },
+            "description": "the `next_cursor` of the previous page, with the same other parameters"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/History"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "a missing or malformed parameter, a range, bucket count or page size over the limits (the message names the limit), a cursor that is not ours, or a group that cannot be read back (wide layout, not SQLite, several candidates)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong token (`WWW-Authenticate: Bearer`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no log group of that id, or none selects the tag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "the SQLite file cannot be read now, the read took too long and was stopped, or the engine offers no history",
             "content": {
               "application/json": {
                 "schema": {

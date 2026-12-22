@@ -152,6 +152,16 @@ pub struct ScriptSpec {
     pub source: Source,
     /// Seeds `Math.random`.
     pub seed: u32,
+    /// A stream script that keeps `ctx.state` across restarts (RFC 0006 section 9.4): the host checks that the state
+    /// is plain JSON after every call and hands it back in [`ShapeOut::state`].
+    pub persist: Option<PersistSpec>,
+}
+
+/// The persistence of a stream script's `ctx.state`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PersistSpec {
+    /// The state to start from (a JSON object); the host keeps the last good one and starts a rebuilt script from it.
+    pub initial: Option<String>,
 }
 
 /// An argument or a result of a script.
@@ -215,6 +225,8 @@ pub struct ShapeMsg {
 pub struct ShapeOut {
     pub messages: Vec<ShapeMsg>,
     pub logs: Vec<(String, String)>,
+    /// `ctx.state` as JSON after the call (only for a script that persists).
+    pub state: Option<String>,
 }
 
 pub type ScriptId = u64;
@@ -359,7 +371,12 @@ impl Script {
     }
 
     fn shape(&mut self, limits: &JsLimits, now_ms: i64, frame: &str) -> Result<ShapeOut, JsError> {
-        self.guarded(limits, |live| live.shape(limits, now_ms, frame))
+        let out = self.guarded(limits, |live| live.shape(limits, now_ms, frame))?;
+        // a script built again after a limit error starts from the last state that was good
+        if let (Some(p), Some(state)) = (&mut self.spec.persist, &out.state) {
+            p.initial = Some(state.clone());
+        }
+        Ok(out)
     }
 
     /// The suspension, the rebuild after a limit and the failure count that every call goes through.
@@ -633,6 +650,40 @@ const SHAPE_PRELUDE: &str = r#"
     }
     return new RegExp("^" + re + "$");
   };
+  let persist = false, lastGood = "{}";
+  const restore = () => {
+    for (const k of Object.keys(state)) delete state[k];
+    const o = JSON.parse(lastGood);
+    for (const k of Object.keys(o)) state[k] = o[k];
+  };
+  // what is wrong with `v` as saved state (plain JSON data), or null
+  const unsavable = (v, path, seen, depth) => {
+    const t = typeof v;
+    if (v === null || v === undefined || t === "string" || t === "boolean") return null;
+    if (t === "number") return Number.isFinite(v) ? null : path + " is " + v + ", which JSON cannot hold";
+    if (t !== "object") return path + " is a " + t + ", which JSON cannot hold";
+    if (depth > 64) return path + " is nested deeper than 64 levels";
+    if (seen.indexOf(v) >= 0) return path + " refers back to one of the objects around it (a cycle)";
+    seen.push(v);
+    let why = null;
+    if (Array.isArray(v)) {
+      for (let i = 0; i < v.length && why === null; i++) why = unsavable(v[i], path + "[" + i + "]", seen, depth + 1);
+    } else {
+      const proto = Object.getPrototypeOf(v);
+      if (proto !== Object.prototype && proto !== null) {
+        why = path + " is a " + ((v.constructor && v.constructor.name) || "special object") + ", not plain data (use numbers, strings, booleans, arrays and plain objects)";
+      } else {
+        for (const k of Object.keys(v)) { why = unsavable(v[k], path + "." + k, seen, depth + 1); if (why !== null) break; }
+      }
+    }
+    seen.pop();
+    return why;
+  };
+  g.__persist_on = (initJson) => {
+    persist = true;
+    if (initJson) { const o = JSON.parse(initJson); for (const k of Object.keys(o)) state[k] = o[k]; }
+    lastGood = JSON.stringify(state);
+  };
   g.__run_shape = (nowMs, frameJson) => {
     g.__setNow(nowMs);
     const frame = JSON.parse(frameJson);
@@ -654,7 +705,14 @@ const SHAPE_PRELUDE: &str = r#"
     });
     const r = g.__derive(frame, ctx);
     if (r !== null && r !== undefined && typeof r.then === "function") throw new TypeError("a shape must not be async");
-    if (JSON.stringify(state).length > 65536) throw new RangeError("ctx.state is larger than 64 KiB");
+    let stateJson = null;
+    if (persist) {
+      const why = unsavable(state, "ctx.state", [], 0);
+      if (why !== null) { restore(); throw new TypeError("ctx.state cannot be saved (persist: true): " + why + "; the state went back to the last one saved"); }
+      stateJson = JSON.stringify(state);
+      if (stateJson.length > 65536) { restore(); throw new RangeError("ctx.state is larger than 64 KiB"); }
+      lastGood = stateJson;
+    } else if (JSON.stringify(state).length > 65536) throw new RangeError("ctx.state is larger than 64 KiB");
     const list = [];
     const add = (x) => { if (x === null || x === undefined) return; if (Array.isArray(x)) x.forEach(add); else list.push(x); };
     add(emitted); add(r);
@@ -673,7 +731,7 @@ const SHAPE_PRELUDE: &str = r#"
       if (m.headers) for (const h of Object.keys(m.headers)) headers.push([h, String(m.headers[h])]);
       return { k, v, topic: str(m.topic, "topic"), key: str(m.key, "key"), headers, ct: str(m.contentType, "contentType"), file: str(m.file, "file"), table: str(m.table, "table") };
     };
-    return JSON.stringify({ messages: list.map(norm), logs });
+    return JSON.stringify({ messages: list.map(norm), logs, state: stateJson });
   };
 })(globalThis);
 "#;
@@ -704,6 +762,11 @@ impl Live {
             c.globals().set("__units_convert", units).map_err(|e| e.to_string())?;
             c.eval::<(), _>(prelude(spec.seed)).map_err(|e| format!("script prelude: {}", describe(&c, e, 0)))?;
             c.eval::<(), _>(SHAPE_PRELUDE).map_err(|e| format!("script prelude: {}", describe(&c, e, 0)))?;
+            if let (Source::Shape(_), Some(p)) = (&spec.source, &spec.persist) {
+                let on: Function = c.globals().get("__persist_on").map_err(|e| e.to_string())?;
+                on.call::<_, ()>((p.initial.clone().unwrap_or_default(),))
+                    .map_err(|e| format!("the saved state: {}", describe(&c, e, 0)))?;
+            }
             c.eval::<(), _>(text).map_err(|e| describe(&c, e, offset))?;
             c.eval::<(), _>(lockdown()).map_err(|e| format!("script lockdown: {}", describe(&c, e, 0)))?;
             Ok::<(), String>(())
@@ -722,10 +785,18 @@ impl Live {
         });
         *self.deadline.lock().unwrap_or_else(|e| e.into_inner()) = None;
         match r {
-            Ok(text) if text.len() > limits.output_max => {
-                Err(JsError::Limit(format!("the result is larger than the limit of {} bytes", limits.output_max)))
+            Ok(text) => {
+                let out = parse_shape(&text).map_err(JsError::Failed)?;
+                // the state travels in the same text: it has its own 64 KiB limit, not the output's
+                let own = text.len().saturating_sub(out.state.as_ref().map_or(0, |s| s.len() + 16));
+                if own > limits.output_max {
+                    return Err(JsError::Limit(format!(
+                        "the result is larger than the limit of {} bytes",
+                        limits.output_max
+                    )));
+                }
+                Ok(out)
             }
-            Ok(text) => parse_shape(&text).map_err(JsError::Failed),
             Err(m) => Err(self.classify(started, &m, limits)),
         }
     }
@@ -869,6 +940,7 @@ fn parse_shape(text: &str) -> Result<ShapeOut, String> {
             table: opt(m, "table"),
         });
     }
+    out.state = v["state"].as_str().map(str::to_string);
     for l in v["logs"].as_array().into_iter().flatten() {
         out.logs.push((l[0].as_str().unwrap_or("info").to_string(), l[1].as_str().unwrap_or_default().to_string()));
     }
@@ -909,7 +981,7 @@ mod tests {
     }
 
     fn spec(inputs: &[&str], source: Source) -> ScriptSpec {
-        ScriptSpec { inputs: inputs.iter().map(|s| s.to_string()).collect(), source, seed: 7 }
+        ScriptSpec { inputs: inputs.iter().map(|s| s.to_string()).collect(), source, seed: 7, persist: None }
     }
 
     fn run(h: &ScriptHost, id: ScriptId, args: Vec<JsVal>) -> Result<JsOut, JsError> {
@@ -1052,6 +1124,7 @@ mod tests {
                     inputs: vec![],
                     source: Source::Expression("[Math.random(), Math.random()].join()".into()),
                     seed,
+                    persist: None,
                 })
                 .unwrap();
             let JsVal::Str(s) = run(&h, id, vec![]).unwrap().value else { panic!() };

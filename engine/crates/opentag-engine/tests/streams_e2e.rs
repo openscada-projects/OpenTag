@@ -545,3 +545,118 @@ fn http_and_file_streams_deliver_through_their_connections() {
     let ob = n.http("GET", "/api/v1/north/streams-erp/outbox", "vera", None).1;
     assert_eq!(ob["kind"], json!("streams"), "{ob}");
 }
+
+// ------------------------------------------------------------------------- script state and script files (D-700..)
+
+/// SIGTERM, as a service manager stops the engine, and wait for it to be gone.
+#[cfg(unix)]
+fn terminate(n: &mut Node) {
+    let mut child = n.child.take().expect("running");
+    let status = std::process::Command::new("kill").args(["-TERM", &child.id().to_string()]).status().unwrap();
+    assert!(status.success());
+    let t = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        assert!(t.elapsed() < std::time::Duration::from_secs(30), "the engine did not stop on SIGTERM");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+fn counts(broker: &MiniBroker) -> Vec<(i64, i64)> {
+    broker
+        .published()
+        .iter()
+        .filter_map(|m| serde_json::from_slice::<Value>(&m.payload).ok())
+        .filter_map(|v| Some((v["n"].as_i64()?, v["v"].as_i64()?)))
+        .collect()
+}
+
+/// A stream whose script lives in `scripts/count.js` and keeps a counter in `ctx.state` (`persist: true`): the counter
+/// goes on after a clean stop and start, after a reload, and when the script file changes (a reload reads it again).
+#[cfg(unix)]
+#[test]
+fn a_persisted_script_counter_survives_a_restart_a_reload_and_a_changed_file() {
+    let broker = MiniBroker::start(0);
+    let mut p = project();
+    p["streams"] = json!([{"id": "counter", "select": {"include": ["Plant/**"]},
+        "trigger": {"kind": "interval", "every_ms": 100},
+        "shape": {"kind": "script", "file": "scripts/count.js", "persist": true},
+        "sink": {"type": "mqtt", "connection": "hist", "topic": "plant/count"}}]);
+    let mut n = Node::prepare("streams-script-state", p, false);
+    let script = |v: i32| {
+        format!("export default (frame, ctx) => {{ ctx.state.n = (ctx.state.n || 0) + 1; return {{n: ctx.state.n, v: {v}}}; }}")
+    };
+    std::fs::create_dir_all(n.dir.join("cfg/scripts")).unwrap();
+    std::fs::write(n.dir.join("cfg/scripts/count.js"), script(1)).unwrap();
+    let node = n.dir.join("cfg/node.yaml");
+    let text = std::fs::read_to_string(&node).unwrap();
+    // an hour between writes: the clean stop is what writes the state
+    std::fs::write(
+        &node,
+        format!("{text}derived:\n  persist_interval_s: 3600\nconnections:\n  hist: {{type: mqtt, host: 127.0.0.1, port: {}}}\n", broker.port),
+    )
+    .unwrap();
+    let state_file = n.dir.join("data/outbox/script-state/counter.json");
+    n.start();
+    wait_for("the first messages", || counts(&broker).len() >= 3);
+    assert_eq!(counts(&broker)[0], (1, 1), "{:?}", counts(&broker));
+    assert!(!state_file.exists(), "nothing is written before the interval or a stop");
+
+    // a clean stop writes the state; the start after it goes on from there
+    terminate(&mut n);
+    let saved: Value =
+        serde_json::from_slice(&std::fs::read(&state_file).expect("a clean stop writes the state")).unwrap();
+    let last = saved["state"]["n"].as_i64().unwrap();
+    assert!(last >= 3 && saved["stream"] == json!("counter") && saved["format"] == json!(1), "{saved}");
+    let seen = counts(&broker).len();
+    n.start();
+    wait_for("messages after the restart", || counts(&broker).len() >= seen + 2);
+    let after = counts(&broker)[seen].0;
+    assert!(after > last && after <= last + 3, "the counter goes on: saved {last}, first after the restart {after}");
+
+    // the script file changes: it is a pending change of the project, and a reload runs the new text with the old state
+    let rev = n.http("GET", "/api/v1/project/status", "ada", None).1["revision"].as_str().unwrap().to_string();
+    std::fs::write(n.dir.join("cfg/scripts/count.js"), script(2)).unwrap();
+    let st = n.http("GET", "/api/v1/project/status", "ada", None).1;
+    assert_ne!(st["revision"].as_str().unwrap(), rev, "a script file is part of the revision: {st}");
+    assert_eq!(n.http("POST", "/api/v1/reload", "ada", None).0, 200);
+    wait_for("the new script", || counts(&broker).iter().any(|(_, v)| *v == 2));
+    let all = counts(&broker);
+    let before_change = all.iter().rev().find(|(_, v)| *v == 1).unwrap().0;
+    let first_new = all.iter().find(|(_, v)| *v == 2).unwrap().0;
+    assert!(
+        first_new > before_change && first_new <= before_change + 6,
+        "the state went through the reload: {before_change} -> {first_new}"
+    );
+    n.stop();
+}
+
+/// `check` and the validate API report a script file that is missing; the stream says so at run time and the rest runs.
+#[test]
+fn a_missing_script_file_is_a_check_error_and_a_stream_in_error() {
+    let mut p = project();
+    p["streams"] = json!([{"id": "lost", "select": {"include": ["Plant/**"]},
+        "trigger": {"kind": "interval", "every_ms": 200},
+        "shape": {"kind": "script", "file": "scripts/lost.js"},
+        "sink": {"type": "mqtt", "connection": "hist", "topic": "plant/lost"}}]);
+    let mut n = Node::prepare("streams-script-missing", p, false);
+    let node = n.dir.join("cfg/node.yaml");
+    let text = std::fs::read_to_string(&node).unwrap();
+    std::fs::write(&node, format!("{text}connections:\n  hist: {{type: mqtt, host: 192.0.2.30}}\n")).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_opentag-engine"))
+        .args(["check", "--config"])
+        .arg(n.dir.join("cfg"))
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && err.contains("script error: stream lost") && err.contains("scripts/lost.js"),
+        "{err}"
+    );
+    n.start();
+    let v = n.http("GET", "/api/v1/project/validate", "ada", None).1;
+    assert_eq!(v["ok"], json!(false), "{v}");
+    assert!(v["errors"][0].as_str().unwrap().contains("scripts/lost.js"), "{v}");
+    wait_for("the stream to report", || stream(&status(&n, "vera"), "lost")["state"] == json!("error"));
+    let s = stream(&status(&n, "vera"), "lost");
+    assert!(s["reason"].as_str().unwrap().contains("does not exist"), "{s}");
+}

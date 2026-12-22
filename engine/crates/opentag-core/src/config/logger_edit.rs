@@ -44,6 +44,41 @@ pub fn read_group(dir: &Path, id: &str) -> Result<Option<(String, Json)>, WriteF
     Ok(groups.iter().find(|g| g.id == id).map(|g| (revision, serde_json::to_value(g).unwrap_or(Json::Null))))
 }
 
+/// A log group with what the history route needs of its destination.
+#[derive(Debug, Clone)]
+pub struct HistorySource {
+    pub group: LogGroup,
+    /// `postgres`, `sqlite`, `csv` or `odbc`.
+    pub kind: &'static str,
+    /// The file of a SQLite destination.
+    pub path: Option<String>,
+}
+
+/// Every log group of the project with the type (and, for SQLite, the file) of its destination, in project order.
+/// Empty for a v1 configuration.
+pub fn history_sources(dir: &Path) -> Result<Vec<HistorySource>, WriteFailure> {
+    if !is_v2(dir) {
+        return Ok(Vec::new());
+    }
+    let node_path = [NODE_FILE, POLLER_FILE].iter().map(|n| dir.join(n)).find(|p| p.exists());
+    let node = match node_path {
+        Some(p) => load_node(&p).map_err(|e| WriteFailure::new(409, e.to_string()))?,
+        None => Default::default(),
+    };
+    let groups = stored(&*super::cache::project_sections(dir)?)?;
+    Ok(groups
+        .into_iter()
+        .filter_map(|g| {
+            let d = node.logger.destinations.get(&g.destination)?;
+            let path = match d {
+                super::logger::DestinationCfg::Sqlite { path } => Some(path.clone()),
+                _ => None,
+            };
+            Some(HistorySource { kind: d.kind(), path, group: g })
+        })
+        .collect())
+}
+
 /// The node's destinations: name, type, where (no environment value, no secret) and the groups that use each.
 pub fn read_destinations(dir: &Path) -> Result<Json, WriteFailure> {
     let revision = config_revision(dir);

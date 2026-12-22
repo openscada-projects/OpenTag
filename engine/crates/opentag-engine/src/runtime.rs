@@ -1236,13 +1236,21 @@ impl Poller {
         run.connection_of = specs.iter().map(|s| (s.id.clone(), s.sink.connection().to_string())).collect();
         let sink: Arc<dyn opentag_streams::engine::MessageSink> = routing;
         let clock: opentag_streams::engine::Clock = Arc::new(chrono::Utc::now);
-        let plugin = opentag_streams::engine::StreamsPlugin::build(
+        // script files come from the project directory; the state of a script that persists is kept next to the outbox and
+        // written as often as the totalizers' file (D-571)
+        let script_env = opentag_streams::script_state::ScriptEnv {
+            project_dir: Some(self.config_dir.clone()),
+            state_dir: Some(std::path::Path::new(&node.outbox_dir).join("script-state")),
+            flush_every: Some(Duration::from_secs(rlock(&self.loaded).poller.derived.persist_interval_s.max(1))),
+        };
+        let plugin = opentag_streams::engine::StreamsPlugin::build_in(
             &specs,
             catalog,
             sink,
             clock,
             Some(events),
             opentag_streams::shape::ShapeLimits::from_node(&node.script),
+            script_env,
         );
         run.stats = plugin.stats();
         run.selected = plugin.selected();
@@ -2493,6 +2501,28 @@ impl EngineView for Poller {
             Ok(s) => s.backlog(destination, limit),
             Err(_) => None,
         }
+    }
+
+    fn logger_history(&self, req: &opentag_api::HistoryRequest) -> Result<Value, opentag_api::HistoryFailure> {
+        use opentag_api::HistoryFailure as F;
+        use opentag_datalogger::history::{self, Agg, Error};
+        let q = history::Query {
+            path: req.path.clone().into(),
+            table: req.table.clone(),
+            columns: req.columns.clone(),
+            tag: req.tag.clone(),
+            from: req.from,
+            to: req.to,
+            interval_s: req.interval_s,
+            aggs: req.aggs.iter().filter_map(|a| Agg::parse(a)).collect(),
+            limit: req.limit,
+            cursor: req.cursor.clone(),
+        };
+        history::read(&q).map_err(|e| match e {
+            Error::BadCursor => F::BadCursor,
+            Error::Unavailable(m) => F::Unavailable(m),
+            Error::Timeout => F::Timeout,
+        })
     }
 
     fn derived_state(&self) -> Value {

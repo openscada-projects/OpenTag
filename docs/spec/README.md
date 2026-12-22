@@ -14,3 +14,4 @@ Each spec arrives through a board issue.
 | [`derived-tags.md`](derived-tags.md) | draft v1 (D-260, D-570, D-571); the KEPServerEX Advanced Tags equivalent: expressions, time-window aggregates, persisted totalizer, quality, DAG |
 | [`alarms.md`](alarms.md) | draft v1 (D-280); Rust `engine/north/alarms` |
 | [`data-logger.md`](data-logger.md) | draft v1 (D-284); Rust `engine/north/datalogger` |
+| [`history-api.md`](history-api.md) | draft v1 (D-690 to D-695, #443); `GET /api/v1/history` over a SQLite log destination |

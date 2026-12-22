@@ -1031,6 +1031,7 @@ async fn run_preview(
             live: &live,
             now: chrono::Utc::now(),
             limits: opentag_streams::shape::ShapeLimits::from_node(&loaded.poller.streams.script),
+            project_dir: Some(&dir),
         }))
     })
     .await;
