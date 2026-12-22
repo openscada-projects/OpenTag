@@ -3,6 +3,8 @@
 //! database is stopped and the engine is killed. Every value is there once and in order, and a value the database refuses
 //! (a CHECK) becomes a dead letter without stopping the stream.
 //!
+//! Another test is about a **named table** (D-684): the INSERT that OpenTag writes, with every type of field.
+//!
 //! Ignored in the ordinary test run because it needs a server. Environment: `OPENTAG_TEST_MSSQL_HOST`, `_PORT`, `_USER`,
 //! `_PASSWORD`, `_DB` (created when missing), and the shell commands `_STOP` and `_START` that stop and start it.
 
@@ -17,11 +19,11 @@ use tokio::net::TcpStream;
 use tokio_util::compat::TokioAsyncWriteCompatExt;
 
 mod common;
-use common::Node;
+use common::{stream_tables, Node};
 
 const TABLE: &str = "streams_e2e_counts";
 
-/// Both tests use the one table and the first stops the server: one at a time.
+/// The tests share the server and the first stops it: one at a time.
 static SERVER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn var(n: &str) -> String {
@@ -176,6 +178,83 @@ fn a_stream_writes_every_message_once_through_an_outage_a_kill_and_a_refused_row
     }
     assert!(!values.contains(&5), "the refused value was written: {values:?}");
     assert_eq!(number(&format!("SELECT count(*) - count(DISTINCT k) FROM {TABLE}")), 0);
+}
+
+/// A stream that names a table instead of a statement: every type of field arrives as its column's type, a table in a schema and
+/// a column with a reserved name work, and a row sent twice is there once, without an error.
+#[test]
+#[ignore = "needs a Microsoft SQL Server (OPENTAG_TEST_MSSQL_*)"]
+fn a_named_table_gets_typed_rows_once_each() {
+    use stream_tables::{delete_outboxes, previewed, state, NAME, READINGS, SNAPSHOT};
+    let _one = SERVER.lock().unwrap_or_else(|e| e.into_inner());
+    query_in("master", &format!("IF DB_ID('{0}') IS NULL CREATE DATABASE [{0}]", var("DB"))).unwrap();
+    until("the server to answer", 180, answers);
+    for t in [READINGS, SNAPSHOT] {
+        query(&format!("IF OBJECT_ID('dbo.{t}') IS NOT NULL DROP TABLE dbo.{t}"));
+    }
+    query(&format!(
+        "CREATE TABLE dbo.{READINGS} (seq BIGINT IDENTITY(1,1) PRIMARY KEY, uid NVARCHAR(190) NOT NULL UNIQUE, ts DATETIME2(3) NOT NULL, \
+         [Order] NVARCHAR(100) NOT NULL, value FLOAT, n INT, raw NVARCHAR(20), made_ms BIGINT, quality NVARCHAR(20), site NVARCHAR(20))"
+    ));
+    query(&format!(
+        "CREATE TABLE dbo.{SNAPSHOT} (ts DATETIME2(3), n BIGINT, temp_f DECIMAL(8,2), running BIT, name NVARCHAR(100), never DATETIME2(3))"
+    ));
+    std::env::set_var("E2E_MS_USER", var("USER"));
+    std::env::set_var("E2E_MS_PASSWORD", var("PASSWORD"));
+    let project = stream_tables::project("dbo.");
+    let mut node = Node::prepare("streams-mssql-tables", project.clone(), false);
+    let yaml = node.dir.join("cfg/node.yaml");
+    let mut text = std::fs::read_to_string(&yaml).unwrap();
+    text.push_str(&format!(
+        "connections:\n  hist: {{type: sqlserver, host: '{}', port: {}, database: '{}', user_env: E2E_MS_USER, password_env: E2E_MS_PASSWORD, tls: false}}\n",
+        var("HOST"),
+        var("PORT"),
+        var("DB")
+    ));
+    std::fs::write(&yaml, text).unwrap();
+    node.start();
+    let rows = || number(&format!("SELECT count(*) FROM dbo.{READINGS}"));
+    until("rows in both tables", 90, || {
+        rows() >= 5 && number(&format!("SELECT count(*) FROM dbo.{SNAPSHOT} WHERE n > 1")) >= 2
+    });
+
+    // the times are UTC
+    let first = query(&format!(
+        "SELECT CONCAT([Order], '|', value, '|', n, '|', raw, '|', quality, '|', site, '|', \
+         IIF(ABS(DATEDIFF(second, ts, SYSUTCDATETIME())) < 120, 1, 0), '|', \
+         IIF(ABS(made_ms - DATEDIFF_BIG(millisecond, '1970-01-01', ts)) < 60000, 1, 0)) FROM dbo.{READINGS} WHERE n = 3"
+    ));
+    assert_eq!(first, ["Sim/S1/N|3000|3|3|good|Plant A|1|1"]);
+    let snap = query(&format!(
+        "SELECT TOP 1 CONCAT(temp_f, '|', running, '|', IIF(never IS NULL, 1, 0), '|', name) FROM dbo.{SNAPSHOT} WHERE n > 1"
+    ));
+    assert_eq!(snap, [format!("212.00|1|1|{NAME}")]);
+    let st = state(&node, "snapshot");
+    assert!(st.to_string().contains("never"), "{st}");
+
+    // the same row twice (what happens when a connection is lost after the row was written): one row, no error
+    let (statement, values) = previewed(&node, &project, 0);
+    let text = |v: &str| format!("N'{}'", v.replace('\'', "''"));
+    let names: Vec<String> = (1..=values.len()).map(|i| format!("@P{i}")).collect();
+    let declared = names.iter().map(|n| format!("{n} nvarchar(4000)")).collect::<Vec<_>>().join(", ");
+    let given: Vec<String> = values.iter().map(|v| v.as_ref().map_or("NULL".into(), |v| text(v))).collect();
+    let run = format!("EXEC sp_executesql {}, {}, {}; ", text(&statement), text(&declared), given.join(", "));
+    query(&format!("{run}{run}"));
+    let key = text(values[0].as_ref().unwrap());
+    assert_eq!(number(&format!("SELECT count(*) FROM dbo.{READINGS} WHERE uid = {key}")), 1);
+
+    // the outbox is deleted and the messages count from 1 again: the new rows are not taken for the old ones
+    node.stop();
+    delete_outboxes(&node);
+    let before = rows();
+    node.start();
+    until("rows of the new outbox", 90, || rows() >= before + 5);
+    node.stop();
+    assert_eq!(
+        number(&format!("SELECT count(*) FROM dbo.{READINGS} WHERE n = 3")),
+        2,
+        "one of each life of the engine"
+    );
 }
 
 /// The encrypted connection: SQL Server's own certificate is self-signed, so `tls: true` alone refuses it (the stream waits

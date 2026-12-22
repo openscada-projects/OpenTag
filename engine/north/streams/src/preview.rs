@@ -3,16 +3,20 @@
 //! located. Nothing is sent, nothing is stored, no sink is touched: this is the same select, frame and shape code the
 //! running stream uses, so a preview that shows a payload is a payload the stream produces.
 //!
-//! Stages: `spec` (the load rules), `sink` (the node's connections), `select`, `frame`, `shape`. A failing stage
-//! stops the ones after it that need its result; the earlier ones are still reported.
+//! Stages: `spec` (the load rules), `sink` (the node's connections), `select`, `frame`, `shape`, `row` (what a SQL sink
+//! gives the database: each parameter of the statement, taken from the message by the code the sender uses). A failing
+//! stage stops the ones after it that need its result; the earlier ones are still reported.
 
 use chrono::{DateTime, Utc};
-use opentag_core::config::streams::{ContentType, QualityFilter, ShapeSpec, StreamSpec, TriggerSpec, STREAM_EVENTS};
+use opentag_core::config::streams::{
+    ContentType, QualityFilter, ShapeSpec, SinkSpec, StreamSpec, TriggerSpec, STREAM_EVENTS,
+};
 use serde_json::{json, Value as Json};
 
 use crate::catalog::{Catalog, CatalogTag, Selector};
 use crate::frame::{iso, Frame, QualityClass, Sample};
-use crate::shape::{ShapeError, ShapeLimits, Shaper};
+use crate::shape::{Message, ShapeError, ShapeLimits, Shaper};
+use crate::table::{bind, resolved_sink, Own};
 
 /// The current reading of a tag as the engine's API shows it.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,8 +30,8 @@ pub struct LiveValue {
 pub struct PreviewInput<'a> {
     pub spec: &'a StreamSpec,
     pub catalog: &'a Catalog,
-    /// The names of the node's MQTT connections.
-    pub connections: &'a [String],
+    /// The node's connections: the name and the type (`mqtt`, `postgres`, ...) of each.
+    pub connections: &'a [(String, String)],
     /// A frame the editor supplies (a captured one, or hand-made): used as it is.
     pub supplied_frame: Option<Json>,
     pub live: &'a dyn Fn(&CatalogTag) -> Option<LiveValue>,
@@ -42,6 +46,10 @@ pub struct PreviewInput<'a> {
 pub const MAX_SAMPLES: usize = 200;
 /// How much of a payload the answer carries.
 pub const MAX_PAYLOAD_SHOWN: usize = 64 * 1024;
+/// How much of one value of a row the answer carries, in characters.
+const MAX_VALUE_SHOWN: usize = 200;
+/// What the key of a message starts with in a preview: the real one ends in the number the outbox gives it.
+const PREVIEW_KEY: &str = "preview";
 
 fn error(stage: &str, message: impl Into<String>) -> Json {
     json!({"stage": stage, "message": message.into()})
@@ -98,6 +106,17 @@ fn class_of(l: &LiveValue) -> QualityClass {
     }
 }
 
+/// The row a SQL sink gives the database for one message: `{name, value}` for each parameter, in order; `null` is NULL.
+fn row_of(m: &Message, spec: &StreamSpec, at: &str, names: &[String]) -> Result<Json, String> {
+    let key = m.key.clone().unwrap_or_else(|| format!("{}:{PREVIEW_KEY}:1", spec.id));
+    let values = bind(&m.payload, Own { key: &key, stream: &spec.id, at }, names)?;
+    let shown = |v: String| match v.char_indices().nth(MAX_VALUE_SHOWN) {
+        Some((i, _)) => format!("{}...", &v[..i]),
+        None => v,
+    };
+    Ok(names.iter().zip(values).map(|(n, v)| json!({"name": n, "value": v.map(shown)})).collect())
+}
+
 /// Run the preview. The answer is always JSON; `ok` is false when any stage reported an error.
 pub fn preview(inp: &PreviewInput) -> Json {
     let spec = inp.spec;
@@ -110,11 +129,22 @@ pub fn preview(inp: &PreviewInput) -> Json {
                       "select": null, "frame": null, "messages": []});
     }
     let connection = spec.sink.connection();
-    if !inp.connections.iter().any(|c| c == connection) {
+    let connection_kind = inp.connections.iter().find(|(n, _)| n == connection).map(|(_, k)| k.as_str());
+    if let Some(kind) = connection_kind.filter(|k| !spec.sink.accepts(k)) {
+        errors.push(error(
+            "sink",
+            format!(
+                "{connection:?} is a {kind} connection, the sink is {}; the load refuses this stream",
+                spec.sink.kind()
+            ),
+        ));
+    }
+    if connection_kind.is_none() {
         let known = if inp.connections.is_empty() {
             "the node has none".to_string()
         } else {
-            format!("known: {}", inp.connections.join(", "))
+            let names: Vec<&str> = inp.connections.iter().map(|(n, _)| n.as_str()).collect();
+            format!("known: {}", names.join(", "))
         };
         errors.push(error(
             "sink",
@@ -134,6 +164,12 @@ pub fn preview(inp: &PreviewInput) -> Json {
     if ids.is_empty() && selector.events().is_empty() {
         warnings.push("the selection matches no tag (a stream with an empty selection loads and sends nothing)".into());
     }
+    for tag in crate::engine::unknown_field_tags(&spec.shape, &ids, inp.catalog) {
+        errors.push(error(
+            "select",
+            format!("no tag {tag:?} among the tags of this stream: its fields would always be empty"),
+        ));
+    }
     let paths: Vec<&str> = ids.iter().filter_map(|i| inp.catalog.get(*i)).map(|t| t.path.as_str()).collect();
     let select = json!({"matched": ids.len(), "paths": paths.iter().take(MAX_SAMPLES).collect::<Vec<_>>(),
                         "truncated": paths.len() > MAX_SAMPLES, "events": selector.events()});
@@ -151,7 +187,13 @@ pub fn preview(inp: &PreviewInput) -> Json {
         None => {
             let mut any_live = false;
             let mut samples: Vec<Sample> = Vec::new();
-            for id in ids.iter().take(MAX_SAMPLES) {
+            // the tags the fields of a snapshot name come first: a long selection is cut, its row is not
+            let mut order = ids.clone();
+            if let ShapeSpec::Fields { fields, .. } = &spec.shape {
+                let named: std::collections::HashSet<&str> = fields.iter().filter_map(|f| f.tag.as_deref()).collect();
+                order.sort_by_key(|i| !inp.catalog.get(*i).is_some_and(|t| named.contains(t.path.as_str())));
+            }
+            for id in order.iter().take(MAX_SAMPLES) {
                 let Some(t) = inp.catalog.get(*id) else { continue };
                 let live = (inp.live)(t);
                 any_live |= live.is_some();
@@ -218,6 +260,11 @@ pub fn preview(inp: &PreviewInput) -> Json {
     // shape
     let mut messages: Vec<Json> = Vec::new();
     let mut skipped = false;
+    // what a SQL sink runs: a table's statement is written here as the sender gets it
+    let sql = match resolved_sink(spec, connection_kind.unwrap_or_default()) {
+        SinkSpec::Sql { statement: Some(s), params, .. } => Some((s, params)),
+        _ => None,
+    };
     if let Some(frame) = &frame_json {
         let json_template = matches!(&spec.shape, ShapeSpec::Template { content_type: ContentType::Json, .. });
         let built = match &spec.shape {
@@ -243,22 +290,38 @@ pub fn preview(inp: &PreviewInput) -> Json {
             },
         };
         if let Some(shaper) = built {
-            let level = if shaper.is_jq() { "jq" } else { "template" };
+            let level = match &spec.shape {
+                ShapeSpec::Jq { .. } => "jq",
+                ShapeSpec::Fields { .. } => "fields",
+                _ => "template",
+            };
+            let at = frame.get("at").and_then(Json::as_str).map_or_else(|| iso(inp.now), String::from);
             match shaper.shape(frame) {
                 Err(e) => errors.push(located("shape", &e)),
                 Ok(out) => {
                     warnings.extend(out.warnings.iter().map(|w| format!("{level}: {w}")));
+                    warnings.extend(out.misfits.iter().map(|w| format!("{level}: {w}")));
                     skipped = out.messages.is_empty();
+                    let mut unfit: Vec<String> = Vec::new();
                     for m in out.messages {
+                        let row = sql.as_ref().map(|(_, names)| row_of(&m, spec, &at, names));
                         let bytes = m.payload.len();
                         let shown = &m.payload[..bytes.min(MAX_PAYLOAD_SHOWN)];
                         let (text, enc) = match std::str::from_utf8(shown) {
                             Ok(t) => (t.to_string(), "utf8"),
                             Err(_) => (String::from_utf8_lossy(shown).into_owned(), "lossy"),
                         };
-                        messages.push(json!({"topic": m.topic, "key": m.record_key, "content_type": m.content_type, "bytes": bytes,
-                                             "payload": text, "payload_encoding": enc, "truncated": bytes > MAX_PAYLOAD_SHOWN}));
+                        let mut shown = json!({"topic": m.topic, "key": m.record_key, "content_type": m.content_type, "bytes": bytes,
+                                               "payload": text, "payload_encoding": enc, "truncated": bytes > MAX_PAYLOAD_SHOWN});
+                        match row {
+                            Some(Ok(row)) => shown["row"] = row,
+                            Some(Err(why)) if !unfit.contains(&why) => unfit.push(why),
+                            _ => {}
+                        }
+                        messages.push(shown);
                     }
+                    // the database would never see such a message: it becomes a dead letter
+                    errors.extend(unfit.iter().map(|why| error("row", format!("{why}; the message would be refused"))));
                     if json_template {
                         if let Some(m) = messages.first() {
                             if serde_json::from_str::<Json>(m["payload"].as_str().unwrap_or("")).is_err()
@@ -273,8 +336,13 @@ pub fn preview(inp: &PreviewInput) -> Json {
         }
     }
 
-    json!({"ok": errors.is_empty(), "stream": spec.id, "select": select, "frame": frame_json, "frame_source": source,
-           "messages": messages, "skipped": skipped, "warnings": warnings, "errors": errors})
+    let mut out = json!({"ok": errors.is_empty(), "stream": spec.id, "select": select, "frame": frame_json,
+                         "frame_source": source, "messages": messages, "skipped": skipped, "warnings": warnings,
+                         "errors": errors});
+    if let Some((statement, _)) = sql {
+        out["statement"] = json!(statement);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -315,7 +383,15 @@ mod tests {
     fn run(spec_json: Json, frame: Option<Json>, live: bool) -> Json {
         let c = catalog();
         let s = spec(spec_json);
-        let conns = vec!["historian".to_string()];
+        let conns = [
+            ("historian", "mqtt"),
+            ("bus", "kafka"),
+            ("nats", "nats"),
+            ("pg", "postgres"),
+            ("my", "mysql"),
+            ("ms", "sqlserver"),
+        ]
+        .map(|(n, k)| (n.to_string(), k.to_string()));
         let now = Utc.with_ymd_and_hms(2026, 12, 1, 10, 0, 0).unwrap();
         let lv = |t: &CatalogTag| {
             live.then(|| LiveValue {
@@ -339,26 +415,141 @@ mod tests {
     #[test]
     fn a_kafka_stream_shows_its_topic_and_the_key_it_would_produce_with() {
         let mut v = good();
-        v["sink"] = json!({"type": "kafka", "connection": "historian", "topic": "plant.{{device | slug}}"});
+        v["sink"] = json!({"type": "kafka", "connection": "bus", "topic": "plant.{{device | slug}}"});
         let out = run(v, None, true);
         assert_eq!(out["ok"], json!(true), "{out}");
         let m = &out["messages"][0];
         assert_eq!((m["topic"].clone(), m["key"].clone()), (json!("plant.plc1"), json!("Plant A/PLC1")));
         let mut v = good();
-        v["sink"] = json!({"type": "nats", "connection": "historian", "subject": "plant.{{device | slug}}.data"});
+        v["sink"] = json!({"type": "nats", "connection": "nats", "subject": "plant.{{device | slug}}.data"});
         let out = run(v, None, true);
         assert_eq!(out["ok"], json!(true), "{out}");
         assert_eq!(out["messages"][0]["topic"], json!("plant.plc1.data"));
         assert_eq!(out["messages"][0]["key"], json!(null));
         // a subject that a tag could make a wildcard is an error of the shape stage, with the field named
         let mut v = good();
-        v["sink"] = json!({"type": "nats", "connection": "historian", "subject": "plant.{{tag}}"});
+        v["sink"] = json!({"type": "nats", "connection": "nats", "subject": "plant.{{tag}}"});
         let frame = json!({"trigger": "on_change", "at": "2026-12-01T10:00:00.000Z", "resync": false, "stream": "s1",
             "samples": [{"channel": "Plant A", "device": "PLC1", "tag": "*", "path": "Plant A/PLC1/*", "dtype": "float32",
                          "value": 1.0, "quality": "good", "ts": "2026-12-01T10:00:00.000Z"}], "changed": []});
         let out = run(v, Some(frame), false);
         assert_eq!(out["ok"], json!(false));
         assert!(out["errors"][0]["message"].as_str().unwrap().contains("sink.subject"), "{out}");
+    }
+
+    fn to_database(connection: &str, shape: Json, sink: Json) -> Json {
+        let mut v = good();
+        v["shape"] = shape;
+        v["sink"] = sink;
+        v["sink"]["type"] = json!("sql");
+        v["sink"]["connection"] = json!(connection);
+        v
+    }
+
+    #[test]
+    fn a_table_shows_its_statement_and_the_exact_row_for_each_database() {
+        let shape = json!({"kind": "fields", "fields": [
+            {"name": "ts", "source": "time"}, {"name": "tag", "source": "tag"},
+            {"name": "value", "source": "value", "type": "number", "round": 1}]});
+        let sink = json!({"table": "readings", "key_column": "k"});
+        for (connection, says) in [("pg", "ON CONFLICT (\"k\")"), ("my", "ON DUPLICATE KEY"), ("ms", "NOT EXISTS")] {
+            let out = run(to_database(connection, shape.clone(), sink.clone()), None, true);
+            assert_eq!(out["ok"], json!(true), "{out}");
+            assert!(out["statement"].as_str().unwrap().contains(says), "{out}");
+            assert_eq!(out["messages"].as_array().unwrap().len(), 3, "one row per tag");
+            assert_eq!(
+                out["messages"][0]["row"],
+                json!([{"name": "_uid", "value": "s1:preview:1@2026-12-01T10:00:00.000Z"},
+                       {"name": "ts", "value": "2026-12-01T09:59:59.000Z"}, {"name": "tag", "value": "FLOW_1"},
+                       {"name": "value", "value": "18.3"}])
+            );
+        }
+        // without live values the row has NULLs, not a mistake
+        let out = run(to_database("pg", shape, sink), None, false);
+        assert_eq!((out["ok"].clone(), out["messages"][0]["row"][3]["value"].clone()), (json!(true), Json::Null));
+    }
+
+    #[test]
+    fn a_statement_that_names_a_field_the_message_does_not_have_is_an_error_before_it_is_saved() {
+        let shape = json!({"kind": "template", "template": "{\"level\":{{value | json}}}"});
+        let stmt =
+            |p: &str| json!({"statement": "INSERT INTO t (k, v) VALUES ($1, $2::float8)", "params": ["_key", p]});
+        let out = run(to_database("pg", shape.clone(), stmt("level")), None, true);
+        assert_eq!(out["ok"], json!(true), "{out}");
+        assert_eq!(out["messages"][0]["row"][1], json!({"name": "level", "value": "18.34"}));
+        let out = run(to_database("pg", shape.clone(), stmt("levle")), None, true);
+        assert_eq!((out["ok"].clone(), out["errors"][0]["stage"].clone()), (json!(false), json!("row")), "{out}");
+        assert!(out["errors"][0]["message"].as_str().unwrap().contains("no field \"levle\""), "{out}");
+        assert!(out["messages"][0].get("row").is_none() && out["messages"][0]["payload"].is_string());
+        // the same when the connection is not there yet, and for a shape that is no JSON object
+        let out = run(to_database("nowhere", shape, stmt("levle")), None, true);
+        assert_eq!(out["errors"].as_array().unwrap().len(), 2, "{out}");
+        let out = run(to_database("pg", json!({"kind": "jq", "program": "[1]"}), stmt("level")), None, true);
+        assert!(out["errors"][0]["message"].as_str().unwrap().contains("not a JSON object"), "{out}");
+    }
+
+    #[test]
+    fn a_connection_of_another_type_is_an_error_of_the_sink() {
+        let mut v = good();
+        v["sink"]["connection"] = json!("pg");
+        let out = run(v, None, true);
+        assert_eq!(out["errors"][0]["stage"], "sink");
+        assert!(out["errors"][0]["message"].as_str().unwrap().contains("is a postgres connection"), "{out}");
+    }
+
+    #[test]
+    fn fields_say_what_does_not_fit_and_which_tag_is_not_there() {
+        let mut v = good();
+        v["select"]["include"] = json!(["Plant A/PLC1/*"]);
+        v["trigger"] = json!({"kind": "interval", "every_ms": 1000});
+        v["shape"] = json!({"kind": "fields", "rows": "snapshot", "fields": [
+            {"name": "run", "source": "value", "tag": "Plant A/PLC1/RUN", "type": "time"},
+            {"name": "flow", "source": "value", "tag": "Plant A/PLC1/FLOW_1"}]});
+        let out = run(v.clone(), None, true);
+        assert_eq!(out["ok"], json!(true), "{out}");
+        assert_eq!(out["messages"][0]["payload"], "{\"run\":null,\"flow\":18.34}");
+        assert!(out["warnings"][0].as_str().unwrap().starts_with("fields: field \"run\" of Plant A/PLC1/RUN"), "{out}");
+        // the pattern takes the name, but there is no such tag
+        v["shape"]["fields"][1]["tag"] = json!("Plant A/PLC1/FLOW_9");
+        let out = run(v, None, true);
+        assert_eq!((out["ok"].clone(), out["errors"][0]["stage"].clone()), (json!(false), json!("select")));
+        assert!(out["errors"][0]["message"].as_str().unwrap().contains("FLOW_9"), "{out}");
+    }
+
+    #[test]
+    fn a_snapshot_shows_its_tags_however_many_the_stream_selects() {
+        let mut c = Catalog::new();
+        for i in 0..MAX_SAMPLES + 50 {
+            c.add(CatalogTag {
+                channel: "C".into(),
+                device_id: "C/D".into(),
+                device: "D".into(),
+                tag: format!("T{i}"),
+                path: format!("C/D/T{i}"),
+                dtype: "int32".into(),
+                unit: None,
+                system: false,
+            });
+        }
+        let last = format!("C/D/T{}", MAX_SAMPLES + 49);
+        let s = spec(
+            json!({"id": "s", "select": {"include": ["C/D/*"]}, "trigger": {"kind": "interval", "every_ms": 1000},
+            "shape": {"kind": "fields", "rows": "snapshot", "fields": [{"name": "v", "source": "value", "tag": last}]},
+            "sink": {"type": "mqtt", "connection": "b", "topic": "t"}}),
+        );
+        let live = |_: &CatalogTag| Some(LiveValue { value: json!(7), quality: "good".into(), ts: None });
+        let out = preview(&PreviewInput {
+            spec: &s,
+            catalog: &c,
+            connections: &[("b".to_string(), "mqtt".to_string())],
+            project_dir: None,
+            supplied_frame: None,
+            live: &live,
+            now: Utc.with_ymd_and_hms(2026, 12, 1, 10, 0, 0).unwrap(),
+            limits: ShapeLimits::default(),
+        });
+        assert_eq!(out["messages"][0]["payload"], "{\"v\":7}", "{}", out["errors"]);
+        assert_eq!(out["frame"]["samples"].as_array().unwrap().len(), MAX_SAMPLES);
     }
 
     #[test]

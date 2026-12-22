@@ -1384,6 +1384,161 @@
         },
         {
           "additionalProperties": false,
+          "description": "Named, typed fields instead of a program (D-683). `per_tag`: one row for each reading; `snapshot`: one row for the frame, whose fields name their tags (the trigger is an interval, or an event with `include_values`).",
+          "properties": {
+            "content_type": {
+              "default": "json",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "type": "string"
+            },
+            "fields": {
+              "items": {
+                "additionalProperties": false,
+                "description": "One field of a `fields` shape: the key in the JSON object, the column of a table.",
+                "properties": {
+                  "convert": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "from": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "to": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "from",
+                          "to"
+                        ],
+                        "title": "UnitConvert",
+                        "type": "object",
+                        "description": "A conversion of the unit table, before `round`. Only for `source: value` with `type: number`."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "name": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "round": {
+                    "anyOf": [
+                      {
+                        "maximum": 15,
+                        "minimum": 0,
+                        "type": "integer",
+                        "description": "Decimals. Only for `source: value` with `type: number`."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "source": {
+                    "enum": [
+                      "value",
+                      "time",
+                      "quality",
+                      "unit",
+                      "tag",
+                      "path",
+                      "channel",
+                      "device",
+                      "at",
+                      "stream",
+                      "fixed"
+                    ],
+                    "type": "string"
+                  },
+                  "tag": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "`rows: snapshot` only: the tag Channel/Device/Tag the field reads."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "type": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "number",
+                          "integer",
+                          "boolean",
+                          "text",
+                          "time"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "value": {
+                    "anyOf": [
+                      {
+                        "maxLength": 512,
+                        "type": "string",
+                        "description": "`source: fixed` only: the text, the same in every row."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  }
+                },
+                "required": [
+                  "name",
+                  "source"
+                ],
+                "title": "FieldSpec",
+                "type": "object"
+              },
+              "maxItems": 200,
+              "minItems": 1,
+              "type": "array"
+            },
+            "kind": {
+              "const": "fields",
+              "type": "string"
+            },
+            "rows": {
+              "default": "per_tag",
+              "enum": [
+                "per_tag",
+                "snapshot"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "fields"
+          ],
+          "title": "Fields",
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "properties": {
             "kind": {
               "const": "preset",
@@ -1606,6 +1761,19 @@
               "pattern": "^[a-z0-9][a-z0-9-]*$",
               "type": "string"
             },
+            "key_column": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$",
+                  "type": "string",
+                  "description": "With `table`: a unique column that OpenTag fills with the row's own key, so that a row that is sent twice is written once."
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "params": {
               "default": [],
               "items": {
@@ -1617,9 +1785,30 @@
               "type": "array"
             },
             "statement": {
-              "maxLength": 8192,
-              "minLength": 1,
-              "type": "string"
+              "anyOf": [
+                {
+                  "maxLength": 8192,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "table": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}(\\.[A-Za-z_][A-Za-z0-9_]{0,62})?$",
+                  "type": "string",
+                  "description": "`table` or `schema.table`; it exists already."
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "type": {
               "const": "sql",
@@ -1628,11 +1817,11 @@
           },
           "required": [
             "type",
-            "connection",
-            "statement"
+            "connection"
           ],
           "title": "Sql",
-          "type": "object"
+          "type": "object",
+          "description": "A row in a database: a hand-written `statement` with its `params`, or a `table` whose columns are the fields of a `fields` shape (D-684). Exactly one of `statement` and `table`."
         },
         {
           "additionalProperties": false,

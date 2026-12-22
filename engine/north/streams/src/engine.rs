@@ -198,6 +198,12 @@ impl StreamsPlugin {
             let ids = selector.resolve(&catalog);
             index.add(&s.id, &ids);
             let stats = Arc::new(StreamStats::default());
+            // the rest of the row is still worth writing: the stream runs, and says what will be empty
+            for tag in unknown_field_tags(&s.shape, &ids, &catalog) {
+                let message = format!("no tag {tag:?} among the tags of this stream: its fields are null in every row");
+                warn!(stream = %s.id, tag, "stream.field_tag_unknown");
+                stats.fail(now, message);
+            }
             if let Some(p) = shaper.state_problem() {
                 stats.set_state_problem(Some(p.to_string()));
             }
@@ -227,6 +233,16 @@ impl StreamsPlugin {
     pub fn selected(&self) -> Vec<(String, usize)> {
         self.streams.iter().map(|r| (r.id.clone(), r.ids.len())).collect()
     }
+}
+
+/// The tags the fields of a snapshot name that the stream does not have (a tag that was removed by hand, a wrong name).
+pub(crate) fn unknown_field_tags<'a>(shape: &'a ShapeSpec, ids: &[usize], catalog: &Catalog) -> Vec<&'a str> {
+    let ShapeSpec::Fields { fields, .. } = shape else { return Vec::new() };
+    let known = |path: &str| catalog.find(path).is_some_and(|id| ids.contains(&id));
+    let mut out: Vec<&str> = fields.iter().filter_map(|f| f.tag.as_deref()).filter(|t| !known(t)).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 // --------------------------------------------------------------------------------------------------- the task
@@ -274,6 +290,11 @@ impl Loop<'_> {
                     for m in shaped.messages {
                         r.stats.messages.fetch_add(1, Ordering::Relaxed);
                         plugin.sink.deliver(&r.id, now, m);
+                    }
+                    if let Some(first) = shaped.misfits.first() {
+                        if r.stats.fail(now, first.clone()) {
+                            warn!(stream = %r.id, error = %first, "stream.field_misfit");
+                        }
                     }
                 }
                 Err(e) => {

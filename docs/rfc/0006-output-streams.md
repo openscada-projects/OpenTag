@@ -209,6 +209,9 @@ export default function shape(frame, ctx) {
 
 The script API, the sandbox and the engine choice are §9 and §16.
 
+**Amended (D-683):** a fourth shape, `fields`, comes before the template: a list of named fields with a source, a type, a unit
+conversion and rounding, for people who write none of the three. The `table` and `columns` of §6 are its database side (D-684).
+
 ### 5.6 What shaping returns
 
 `shape` returns: a string, bytes or JSON value (the payload alone), an object

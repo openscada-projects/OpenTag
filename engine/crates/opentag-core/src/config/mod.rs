@@ -36,6 +36,7 @@ pub mod redundancy;
 mod references;
 pub mod setup;
 pub mod stream_edit;
+pub mod stream_fields;
 pub mod streams;
 pub mod writer;
 pub mod writes;

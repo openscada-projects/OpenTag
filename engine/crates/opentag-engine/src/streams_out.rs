@@ -164,8 +164,12 @@ impl StreamOut {
 
     /// At every start or reload of the streams: the streams that send here, their numbers and the dead letters.
     pub fn attach(&self, specs: &[StreamSpec], stats: &HashMap<String, Arc<DeliveryStats>>, dead: &Arc<DeadLetters>) {
-        let mine: HashMap<String, SinkSpec> =
-            specs.iter().filter(|s| s.sink.connection() == self.name).map(|s| (s.id.clone(), s.sink.clone())).collect();
+        // as the sender runs it: a `table` is its statement for this kind of database (D-684)
+        let mine: HashMap<String, SinkSpec> = specs
+            .iter()
+            .filter(|s| s.sink.connection() == self.name)
+            .map(|s| (s.id.clone(), opentag_streams::table::resolved_sink(s, self.kind)))
+            .collect();
         let mut a = lock(&self.attach);
         a.stats = stats.iter().filter(|(id, _)| mine.contains_key(*id)).map(|(k, v)| (k.clone(), v.clone())).collect();
         a.dead = Some(dead.clone());
@@ -600,7 +604,7 @@ impl Sender for FileSender {
         }
         let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&live).map_err(io)?;
         if f.metadata().map_err(io)?.len() == 0 {
-            if let Some(h) = &header {
+            if let Some(h) = header.as_ref().filter(|h| !h.is_empty()) {
                 f.write_all(format!("{h}\n").as_bytes()).map_err(io)?;
             }
         }

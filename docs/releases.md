@@ -8,6 +8,7 @@ Pre-releases (`1.1.0-rc.1`) are marked as such and are not `:latest`.
 ## Unreleased
 
 - **First-login setup page:** a fresh node asks for the admin token and the MQTT broker in the browser; they are kept in `opentag.ui.env` next to `node.yaml`.
+- **Output streams, your own rows without a template or SQL:** a [Fields tab](configuration/streams.md#step-by-step-readings-into-a-database-table) names the fields of a message, with type, unit conversion and decimals, a row per reading or one of all tags; the database sink takes a table name and writes the INSERT itself, each row once with a key column; the preview shows the exact row and finds a misspelt field before the stream is saved.
 - **Web UI fixes:** the Project tab, the wizard, alarm saving and several display bugs.
 - **Documentation:** a [Features](features.md) page, a [Build from source](build.md) page, and the docs no longer talk about a "project v2": there is one project format, `project.json` plus `node.yaml`.
 

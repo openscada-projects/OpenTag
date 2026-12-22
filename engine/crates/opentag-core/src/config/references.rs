@@ -2,13 +2,14 @@
 //! (D-482 for groups, D-512 for a single tag; the module was the middle of `group_edit` before).
 //!
 //! The things that name a tag by its path `Channel/Device/Tag.Name` are an alarm's `tag`, the inputs of a derived tag,
-//! the columns of a wide log group, the `select` lists of streams and log groups (a literal path, a `group:` entry, or
-//! a pattern), the tags of the conditions of a log group (its `condition` trigger and its `run` window), and, inside the
+//! the columns of a wide log group, the fields of a stream's snapshot row (`shape.fields[].tag`), the `select` lists of
+//! streams and log groups (a literal path, a `group:` entry, or a pattern), the tags of the conditions of a log group (its `condition` trigger and its `run` window), and, inside the
 //! devices themselves, the interlocks of a write grant. The rule for all of them is the one
 //! the group routes always had: **a reference either follows the change or the change is refused with the list, and is
 //! never left dangling silently.**
 //!
-//! * a rename rewrites what names the tag literally (an alarm's `tag`, an input, a column, a literal `select` entry);
+//! * a rename rewrites what names the tag literally (an alarm's `tag`, an input, a column, a field, a literal `select`
+//!   entry);
 //! * what reaches the tag through a pattern is not rewritten: for a group the change is refused when a stream or a log
 //!   group would stop selecting a tag (or start selecting one an `exclude` kept out), for a single tag the answer says
 //!   it in a warning (the person named that one tag and sees the notice; a group rename can change hundreds of
@@ -338,6 +339,15 @@ pub(super) fn follow_rename(doc: &mut Json, id: &str, subject: &Subject, new: &s
                     }
                 });
             }
+            // the fields of a stream's snapshot row name their tags (D-683)
+            for (i, f) in
+                spec.pointer_mut("/shape/fields").and_then(Json::as_array_mut).into_iter().flatten().enumerate()
+            {
+                if let Some((from, to)) = f["tag"].as_str().and_then(|t| moved(t).map(|n| (t.to_string(), n))) {
+                    note(label, &sid, format!("shape.fields[{i}].tag"), &from, &to);
+                    f["tag"] = json!(to);
+                }
+            }
             if let Some(columns) = spec.get_mut("columns").and_then(Json::as_object_mut) {
                 let keys: Vec<String> = columns.keys().cloned().collect();
                 let mut out = Map::new();
@@ -475,6 +485,11 @@ pub(super) fn named_by(doc: &Json, id: &str, subject: &Subject) -> Vec<Json> {
                     if exact(&t) {
                         hit(field, &t);
                     }
+                }
+            }
+            for (i, f) in spec.pointer("/shape/fields").and_then(Json::as_array).into_iter().flatten().enumerate() {
+                if let Some(t) = f["tag"].as_str().filter(|t| exact(t)) {
+                    hit(format!("shape.fields[{i}].tag"), t);
                 }
             }
             for k in spec.get("columns").and_then(Json::as_object).into_iter().flat_map(|c| c.keys()) {

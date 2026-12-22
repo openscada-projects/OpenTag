@@ -4,6 +4,7 @@
 
 pub mod brokers;
 pub mod minibroker;
+pub mod stream_tables;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

@@ -32,6 +32,9 @@ pub struct Shaped {
     pub messages: Vec<Message>,
     /// `precision_loss` and the like.
     pub warnings: Vec<String>,
+    /// Values of a `fields` shape that could not be made into the type of their field and are `null` in the message (the
+    /// first few). The messages are sent; the stream counts an error and shows it.
+    pub misfits: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -169,6 +172,7 @@ enum Level {
     Template(TemplateShaper),
     Jq(crate::jq::JqShaper),
     Script(crate::script::ScriptShaper),
+    Fields(crate::fields::FieldsShaper),
 }
 
 impl Shaper {
@@ -237,6 +241,10 @@ impl Shaper {
                 )
                 .map(Level::Script)?
             }
+            ShapeSpec::Fields { rows, content_type, fields } => {
+                crate::fields::FieldsShaper::new(*rows, *content_type, fields, kind, Some(sink.target()), limits)
+                    .map(Level::Fields)?
+            }
             ShapeSpec::Preset { name } => {
                 return Err(ShapeError::Compile(format!("preset {name:?} is built in; a project cannot declare one")))
             }
@@ -280,16 +288,13 @@ impl Shaper {
         }
     }
 
-    /// Is this the level 2 (jq) shaper?
-    pub fn is_jq(&self) -> bool {
-        matches!(self.level, Level::Jq(_))
-    }
-
     pub fn shape(&self, frame: &Json) -> Result<Shaped, ShapeError> {
         let mut out = match &self.level {
             Level::Template(t) => t.shape(frame)?,
             Level::Jq(j) => j.shape(frame)?,
             Level::Script(sc) => sc.shape(frame)?,
+            // every row has its own topic and record key
+            Level::Fields(f) => return f.shape(frame, self.key.as_ref()),
         };
         if let Some(rule) = &self.key {
             // rendered once for the frame, and only when a message needs it: a shape's own `key` wins
@@ -354,7 +359,7 @@ impl TemplateShaper {
         let body = render("template", &self.payload, frame, self.output_max)?;
         let mut warnings = body.warnings;
         if body.text.trim().is_empty() {
-            return Ok(Shaped { messages: Vec::new(), warnings });
+            return Ok(Shaped { messages: Vec::new(), warnings, ..Default::default() });
         }
         let topic = match &self.topic {
             None => None,
@@ -380,6 +385,7 @@ impl TemplateShaper {
         Ok(Shaped {
             messages: vec![Message { payload: body.text.into_bytes(), topic, content_type, ..Default::default() }],
             warnings,
+            ..Default::default()
         })
     }
 }

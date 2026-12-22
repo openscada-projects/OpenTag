@@ -3,10 +3,13 @@
 //! while the database is stopped and the engine is killed. Every value is there once and in order, and a value the
 //! database refuses (a CHECK) becomes a dead letter without stopping the stream.
 //!
+//! `a_stream_writes_typed_rows_once_to_a_named_table` is about a **named table** (D-684): the INSERT that OpenTag writes, with
+//! every type of field.
+//!
 //! Ignored in the ordinary test run because it needs a server. Environment: `OPENTAG_TEST_MYSQL_HOST`, `_PORT`,
 //! `_USER`, `_PASSWORD`, `_DB`, and the shell commands `_STOP` and `_START` that stop and start it.
 //!
-//! The second test is about **TLS** (`tls: true`, D-602) and needs a server that has it: `tests/scada/mariadb-tls-server.sh start
+//! The last test is about **TLS** (`tls: true`, D-602) and needs a server that has it: `tests/scada/mariadb-tls-server.sh start
 //! <dir>` starts one (an unprivileged `mariadbd` with a throwaway authority, a user that the server accepts only over TLS) and
 //! writes `<dir>/env` with `OPENTAG_TEST_MYSQL_TLS_*`. Without `OPENTAG_TEST_MYSQL_TLS_CA` that test says so and passes (it skips).
 
@@ -18,9 +21,12 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 mod common;
-use common::Node;
+use common::{stream_tables, Node};
 
 const TABLE: &str = "streams_e2e_counts";
+
+/// The first test stops the server that both use: one at a time.
+static SERVER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn var(n: &str) -> String {
     std::env::var(format!("OPENTAG_TEST_MYSQL_{n}")).unwrap_or_else(|_| panic!("OPENTAG_TEST_MYSQL_{n} is not set"))
@@ -38,7 +44,8 @@ fn sh(line: &str) {
 
 fn query(sql: &str) -> Vec<String> {
     let out = Command::new("mariadb")
-        .args(["-N", "-B", "--protocol=tcp", "-h", &var("HOST"), "-P", &var("PORT"), "-u", &var("USER")])
+        .args(["-N", "-B", "--default-character-set=utf8mb4", "--protocol=tcp"])
+        .args(["-h", &var("HOST"), "-P", &var("PORT"), "-u", &var("USER")])
         .arg(format!("-p{}", var("PASSWORD")))
         .arg(var("DB"))
         .arg("-e")
@@ -83,16 +90,11 @@ fn project() -> serde_json::Value {
         "delivery": {"retry": {"initial_ms": 100, "max_ms": 500}}}]})
 }
 
-#[test]
-#[ignore = "needs a MySQL or MariaDB server (OPENTAG_TEST_MYSQL_*)"]
-fn a_stream_writes_every_message_once_through_an_outage_a_kill_and_a_refused_row() {
-    query(&format!("DROP TABLE IF EXISTS {TABLE}"));
-    query(&format!(
-        "CREATE TABLE {TABLE} (seq BIGINT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(190) NOT NULL UNIQUE, ts DATETIME(3) NOT NULL, value BIGINT, CONSTRAINT not_five CHECK (value <> 5)) ENGINE=InnoDB"
-    ));
+/// A node with that project and a connection `hist` to the server, not started.
+fn node_for(name: &str, project: serde_json::Value) -> Node {
     std::env::set_var("E2E_MY_USER", var("USER"));
     std::env::set_var("E2E_MY_PASSWORD", var("PASSWORD"));
-    let mut node = Node::prepare("streams-mysql", project(), false);
+    let node = Node::prepare(name, project, false);
     let yaml = node.dir.join("cfg/node.yaml");
     let mut text = std::fs::read_to_string(&yaml).unwrap();
     text.push_str(&format!(
@@ -102,6 +104,80 @@ fn a_stream_writes_every_message_once_through_an_outage_a_kill_and_a_refused_row
         var("DB")
     ));
     std::fs::write(&yaml, text).unwrap();
+    node
+}
+
+/// A stream that names a table instead of a statement: every type of field arrives as its column's type, a column with a reserved
+/// name works, and a row sent twice is there once, without an error.
+#[test]
+#[ignore = "needs a MySQL or MariaDB server (OPENTAG_TEST_MYSQL_*)"]
+fn a_stream_writes_typed_rows_once_to_a_named_table() {
+    use stream_tables::{delete_outboxes, previewed, state, NAME, READINGS, SNAPSHOT};
+    let _one = SERVER.lock().unwrap_or_else(|e| e.into_inner());
+    until("the server to answer", answers);
+    query(&format!("DROP TABLE IF EXISTS {READINGS}, {SNAPSHOT}"));
+    query(&format!(
+        "CREATE TABLE {READINGS} (seq BIGINT AUTO_INCREMENT PRIMARY KEY, uid VARCHAR(190) NOT NULL UNIQUE, ts DATETIME(3) NOT NULL, \
+         `Order` VARCHAR(100) NOT NULL, value DOUBLE, n INT, raw VARCHAR(20), made_ms BIGINT, quality VARCHAR(20), site VARCHAR(20)) ENGINE=InnoDB"
+    ));
+    query(&format!(
+        "CREATE TABLE {SNAPSHOT} (ts DATETIME(3), n BIGINT, temp_f DECIMAL(8,2), running BOOLEAN, name VARCHAR(100), never DATETIME(3)) \
+         ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+    ));
+    // the database's own name before the table, as a schema is written elsewhere
+    let project = stream_tables::project(&format!("{}.", var("DB")));
+    let mut node = node_for("streams-mysql-tables", project.clone());
+    node.start();
+    let rows = || number(&format!("SELECT count(*) FROM {READINGS}"));
+    until("rows in both tables", || {
+        rows() >= 5 && number(&format!("SELECT count(*) FROM {SNAPSHOT} WHERE n > 1")) >= 2
+    });
+
+    // the times are UTC, whatever the server's time zone
+    let first = query(&format!(
+        "SELECT CONCAT_WS('|', `Order`, value, n, raw, quality, site, ABS(TIMESTAMPDIFF(SECOND, ts, UTC_TIMESTAMP(3))) < 120, \
+         ABS(made_ms - TIMESTAMPDIFF(MICROSECOND, '1970-01-01', ts) / 1000) < 60000, MICROSECOND(ts) % 1000) FROM {READINGS} WHERE n = 3"
+    ));
+    assert_eq!(first, ["Sim/S1/N|3000|3|3|good|Plant A|1|1|0"]);
+    let snap = query(&format!("SELECT temp_f, running, never IS NULL, HEX(name) FROM {SNAPSHOT} WHERE n > 1 LIMIT 1"));
+    let hex: String = NAME.bytes().map(|b| format!("{b:02X}")).collect();
+    assert_eq!(snap, [format!("212.00\t1\t1\t{hex}")]);
+    let st = state(&node, "snapshot");
+    assert!(st.to_string().contains("never"), "{st}");
+
+    // the same row twice (what happens when a connection is lost after the row was written): one row, no error
+    let (statement, values) = previewed(&node, &project, 0);
+    let text = |v: &str| v.replace('\\', "\\\\").replace('\'', "''");
+    let set: Vec<String> = values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| format!("SET @p{i} = {};", v.as_ref().map_or("NULL".into(), |v| format!("'{}'", text(v)))))
+        .collect();
+    let using = (0..values.len()).map(|i| format!("@p{i}")).collect::<Vec<_>>().join(", ");
+    let run = format!("EXECUTE s USING {using};");
+    query(&format!("{} PREPARE s FROM '{}'; {run} {run}", set.concat(), text(&statement)));
+    let key = values[0].as_ref().unwrap();
+    assert_eq!(number(&format!("SELECT count(*) FROM {READINGS} WHERE uid = '{key}'")), 1);
+
+    // the outbox is deleted and the messages count from 1 again: the new rows are not taken for the old ones
+    node.stop();
+    delete_outboxes(&node);
+    let before = rows();
+    node.start();
+    until("rows of the new outbox", || rows() >= before + 5);
+    node.stop();
+    assert_eq!(number(&format!("SELECT count(*) FROM {READINGS} WHERE n = 3")), 2, "one of each life of the engine");
+}
+
+#[test]
+#[ignore = "needs a MySQL or MariaDB server (OPENTAG_TEST_MYSQL_*)"]
+fn a_stream_writes_every_message_once_through_an_outage_a_kill_and_a_refused_row() {
+    let _one = SERVER.lock().unwrap_or_else(|e| e.into_inner());
+    query(&format!("DROP TABLE IF EXISTS {TABLE}"));
+    query(&format!(
+        "CREATE TABLE {TABLE} (seq BIGINT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(190) NOT NULL UNIQUE, ts DATETIME(3) NOT NULL, value BIGINT, CONSTRAINT not_five CHECK (value <> 5)) ENGINE=InnoDB"
+    ));
+    let mut node = node_for("streams-mysql", project());
     node.start();
 
     until("rows in the database", || number(&format!("SELECT count(*) FROM {TABLE}")) >= 10);

@@ -41,9 +41,14 @@ pub fn known_pair(from: &str, to: &str) -> bool {
     GROUPS.iter().any(|g| factor(g, from).is_some() && factor(g, to).is_some())
 }
 
+/// The unit names of the table by group: a conversion stays inside one (the Fields tab offers them so).
+pub fn unit_groups() -> Vec<Vec<&'static str>> {
+    std::iter::once(TEMPERATURE.to_vec()).chain(GROUPS.iter().map(|g| g.iter().map(|(n, _)| *n).collect())).collect()
+}
+
 /// Every unit name of the table (the IDE lists them).
 pub fn unit_names() -> Vec<&'static str> {
-    TEMPERATURE.iter().copied().chain(GROUPS.iter().flat_map(|g| g.iter().map(|(n, _)| *n))).collect()
+    unit_groups().concat()
 }
 
 /// Convert `v` from `from` to `to`.

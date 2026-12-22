@@ -261,3 +261,28 @@ fn a_log_groups_condition_tags_follow_a_rename_and_refuse_a_delete() {
     load_config(&d).expect("the project loads with the new names");
     fs::remove_dir_all(&d).unwrap();
 }
+
+#[test]
+fn a_field_of_a_streams_snapshot_row_follows_a_rename_and_stands_in_the_way_of_a_delete() {
+    let mut snap = stream("snap", json!(["Plant A/PLC1/*"]), json!([]));
+    snap["trigger"] = json!({"kind": "interval", "every_ms": 1000});
+    snap["shape"] = json!({"kind": "fields", "rows": "snapshot", "fields": [
+        {"name": "at", "source": "at"},
+        {"name": "speed", "source": "value", "tag": "Plant A/PLC1/Pump.Speed"},
+        {"name": "level", "source": "value", "tag": "Plant A/PLC1/LEVEL"}]});
+    let (d, w, audit) = setup("fields", json!({"streams": [snap]}));
+    // a delete: refused, with the field named, and nothing changed
+    let rev = config_revision(&d);
+    let before = file(&d);
+    let e = w.delete_tag(&audit, &actor(), ID, "LEVEL", Some(&rev)).unwrap_err();
+    assert_eq!((e.status, e.errors[0]["loc"].clone()), (409, json!(["streams", "snap", "shape.fields[2].tag"])));
+    assert_eq!(file(&d), before);
+    // a rename: the field reads the tag by its new name
+    let o = w.update_tag(&audit, &actor(), ID, "Pump.Speed", &json!({"name": "Speed2"}), true, Some(&rev)).unwrap();
+    assert_eq!(file(&d)["streams"][0]["shape"]["fields"][1]["tag"], "Plant A/PLC1/Speed2");
+    assert_eq!(file(&d)["streams"][0]["shape"]["fields"][2]["tag"], "Plant A/PLC1/LEVEL");
+    assert_eq!(o.references_updated.len(), 1, "{:?}", o.references_updated);
+    assert_eq!(o.references_updated[0]["field"], "shape.fields[1].tag");
+    load_config(&d).unwrap();
+    fs::remove_dir_all(&d).unwrap();
+}

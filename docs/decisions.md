@@ -7083,3 +7083,49 @@ scale of the tag is already applied by the poller), the word order is per entry,
 **Why.** A scale on the map entry would apply a second scale to a value that is already scaled, and a master can scale a register
 itself; the tag's own scale or a derived tag does it in one place. Byte swap inside a register (`BADC`, `DCBA`) is wanted by few
 masters; it is not built until one needs it. **Not done:** `scale` and `byte_order` on the entry.
+
+### D-683 A `fields` shape: the message as a table of named fields
+
+**Decision.** `"shape": {"kind": "fields", "rows", "content_type", "fields": [...]}` describes a message without a template or a program:
+each field has a `name`, a `source` (value, time, quality, unit, the tag's names, the frame's time, the stream, a fixed text), and
+optionally a `type`, a `convert` between units and a `round`. `rows: per_tag` makes a message per reading with its own topic
+and record key; `rows: snapshot` makes one of all tags, where each field names its tag exactly. A snapshot is refused when its trigger
+does not bring every selected tag each time, and when a field's tag is not selected. A value that does not fit its type is `null` in
+the message, which is sent; the stream counts an error and names the field and the tag. When a field's tag is gone from the project
+the stream still runs (the field is `null`) and says so. A tag rename follows into the fields and a delete is refused, as for exact
+selections. The output is JSON or CSV; a CSV file without a `header` gets the names as its first line, and `"header": ""` writes none.
+The editor opens a new stream on this tab.
+
+**Why.** A person who wants "time, tag, value" in a file or a table had to write a template with loops, filters and escaping, or jq. The
+fields say the same thing as data: the editor can offer them as a table, a rename can follow into them, and their types tell the
+SQL sink what the columns are (D-684). A wrong value is a `null` and not a dropped message because one tag of forty must not
+cost the row of the other thirty-nine. Units come from the table the templates use. **Not done:** arithmetic (a derived tag, jq
+or JavaScript), nested objects, a field that reads another tag in a `per_tag` row, a default for a missing value.
+
+### D-684 The SQL sink takes a table name and writes the INSERT; the preview shows the row
+
+**Decision.** With a `fields` shape an SQL sink has `table` (and optionally `key_column`) instead of `statement` and `params`; exactly one
+of the two forms is given. When the sender starts, OpenTag writes the statement for the database of the connection: names quoted
+as spelled, every parameter still sent as text and cast by the type of its field (`timestamptz`, `numeric`, `bigint`, `boolean`; `DATETIME(3)`;
+`datetime2(3)`, `float`, `bigint`, `bit`). With `key_column` a repeated row is left out (`ON CONFLICT DO NOTHING`, `ON DUPLICATE KEY UPDATE k = k`,
+`WHERE NOT EXISTS`), and the column takes `_uid`, a new name for the message's key with its time, `<key>@<at>`. The preview returns
+the `statement` and each message's `row` (parameter and value), made by the code the senders use; a parameter the message
+does not have, or a message that is not a JSON object, is an error of the new stage `row`, and a test message with such an error is refused.
+
+**Why.** The statement, the order of its parameters, the casts and the duplicate clause differ between three databases, and a mistake
+in them showed only when the stream ran: a misspelt parameter passed every check and the preview and then made every message a
+dead letter. `_uid` instead of `_key`: the key counts the rows of the outbox file, and counts from 1 again when an operator deletes that
+file, so new rows would silently be taken for old ones. The statement is made at start and not stored, so the project does not
+depend on which database the connection is. RFC 0006 §6 had foreseen `table` and `columns`. **Not done:** creating the table or
+asking the database whether it fits (nothing connects before a stream runs, and the user it has may only insert), updating a row in
+place, several rows in one INSERT, reading the types of the columns from the database. SQL Server's `WHERE NOT EXISTS` relies on one sender per
+connection, which is how the engine runs it. MySQL 8 was not tried (MariaDB 10.11, PostgreSQL 16 and SQL Server 2025 were).
+
+### D-685 A saved output stream is a pending change
+
+**Decision.** `pending_reload` (`GET /api/v1/project/pending`, D-163: the files compared with the running node) is also true when the
+project's `streams` differ from the ones that run, so the web UI shows *Reload now* after a stream is made, edited or deleted.
+
+**Why.** Only the channels and `node.yaml` were compared: after saving a stream the page said it runs after a reload and offered none; the
+only button was on the Config tab. Found by following the step by step of the streams page. **Not done:** the alarms, log groups and
+derived tags of the project are not compared either, nor is the text of a script file (D-703), which changes the revision but not this flag.

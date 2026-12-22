@@ -1010,7 +1010,8 @@ async fn run_preview(
         // what the node would run after a reload: the files on disk
         let loaded = opentag_core::config::load_config(&dir).map_err(|e| e.to_string())?;
         let catalog = opentag_streams::catalog::Catalog::from_channels(&loaded.channels);
-        let connections: Vec<String> = loaded.poller.connections.keys().cloned().collect();
+        let connections: Vec<(String, String)> =
+            loaded.poller.connections.iter().map(|(n, c)| (n.clone(), c.kind().to_string())).collect();
         let cache = std::cell::RefCell::new(HashMap::<String, Option<Value>>::new());
         let live = |t: &opentag_streams::catalog::CatalogTag| {
             let mut c = cache.borrow_mut();

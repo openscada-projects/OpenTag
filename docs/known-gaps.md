@@ -37,14 +37,16 @@ Recorded when PR #431 (redundancy, SQL stream sinks, JS shapes, crash harness) w
 - **PostgreSQL TLS** logger test: skipped (needs a non-root `initdb`).
 - Redundancy was tested on one machine with UDP relays to cut links; not on two hosts, real switches or real PLCs. The MQTT witness
   has an inherent same-instant claim race (best effort by design).
-- SQL Server and MariaDB sinks were tested against one server version each (SQL Server 2022-class container build, MariaDB).
+- SQL Server and MariaDB sinks were tested against one server version each (SQL Server 2022-class container build, MariaDB). The INSERT that
+  OpenTag writes for a named table (D-684) was run against PostgreSQL 16, MariaDB 10.11 and SQL Server 2025, never against MySQL 8.
 - Browser suite covers the UI flows listed in `tests/ui`; the standby banner and switch-over button are covered, the translated
   (non-English) layouts are not.
 
 ## Not built
 
-- JS shapes: `persist: true` does not persist `ctx.state`; script `file:` is refused (inline `source` only); `ctx.tags` sees only the
-  frame's own samples; a shape runs on a blocking thread.
+- JS shapes: `ctx.tags` sees only the frame's own samples; a shape runs on a blocking thread.
+- Streams to a database table: no table is created and the preview does not check that it exists or fits; connections are written in
+  `node.yaml` by hand, not in the web UI.
 - Data logger: no trigger at a time of day; conditions are one comparison or two joined by `and`/`or` (no nesting, no tag against a
   tag); no KEPServerEX log-group import. No Oracle sink.
 - Redundancy: no mutual TLS (HMAC pre-shared secret only), no OPC UA `ServerUriArray`.

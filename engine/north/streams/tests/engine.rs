@@ -251,3 +251,40 @@ async fn shutdown_stops_the_task_and_an_empty_plugin_idles() {
     assert!(!h.is_finished());
     h.stop(Duration::from_secs(1)).await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_fields_stream_makes_a_row_per_tag_and_counts_what_did_not_fit() {
+    let rig = rig_with(64);
+    let mut s = stream("a", json!({"kind": "on_change"}));
+    s["select"]["include"] = json!(["Plant A/PLC1/*"]);
+    s["shape"] = json!({"kind": "fields", "fields": [{"name": "tag", "source": "tag"},
+                                                     {"name": "at", "source": "value", "type": "time"}]});
+    let (h, info) = start(&rig, &[spec(s)], None);
+    settle().await;
+    assert!(rig.writer.update([("FLOW_1", &f(1.5))]));
+    settle().await;
+    // a number is no time: the row is sent with a null, and the stream says so
+    assert_eq!(payloads(&rig), vec![("a".into(), "{\"tag\":\"FLOW_1\",\"at\":null}".into(), Some("t/flow_1".into()))]);
+    let st = info.stats("a");
+    assert_eq!((st.get(&st.messages), st.get(&st.errors)), (1, 1));
+    assert!(st.last_error().unwrap().1.contains("field \"at\" of Plant A/PLC1/FLOW_1"), "{:?}", st.last_error());
+    h.stop(Duration::from_secs(1)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_snapshot_runs_without_a_tag_that_is_gone_and_says_which() {
+    let rig = rig_with(64);
+    let mut s = stream("a", json!({"kind": "interval", "every_ms": 1000}));
+    s["shape"] = json!({"kind": "fields", "rows": "snapshot", "fields": [
+        {"name": "flow", "source": "value", "tag": "Plant A/PLC1/FLOW_1"},
+        {"name": "gone", "source": "value", "tag": "Plant A/PLC1/FLOW_GONE"}]});
+    s["sink"]["topic"] = json!("t/all");
+    let (h, info) = start(&rig, &[spec(s)], None);
+    assert!(info.problems.is_empty(), "{:?}", info.problems);
+    assert!(info.stats("a").last_error().unwrap().1.contains("FLOW_GONE"));
+    settle().await;
+    assert!(rig.writer.update([("FLOW_1", &f(1.5))]));
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(payloads(&rig), vec![("a".into(), "{\"flow\":1.5,\"gone\":null}".into(), Some("t/all".into()))]);
+    h.stop(Duration::from_secs(1)).await;
+}

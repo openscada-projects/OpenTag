@@ -363,6 +363,7 @@ Read the output before you post it anywhere public.
 
 - Every driver and what its status is: [Roadmap](roadmap.md) and [Drivers](drivers/index.md).
 - Day-to-day use of the browser UI: [Web UI guide](web-ui.md).
+- Your own data stream, to a database table, a file, a web service or another broker, with the fields you choose: [Output streams](configuration/streams.md#step-by-step-readings-into-a-database-table).
 - Alarms, the data logger and the OPC UA server for SCADA: [Alarms](configuration/alarms.md), [Data logger](configuration/data-logger.md), [OPC UA server](northbound/opcua-server/index.md).
 
 ## 8. Limits of this version

@@ -209,7 +209,7 @@ impl ScriptShaper {
         }
         warnings.sort();
         warnings.dedup();
-        Ok(Shaped { messages, warnings })
+        Ok(Shaped { messages, warnings, ..Default::default() })
     }
 
     /// The target a message names itself: its `file` for a file sink, its `topic` otherwise.

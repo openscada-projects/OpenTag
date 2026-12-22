@@ -11,7 +11,8 @@
 //!   keeps the message at the head of the outbox and is tried again; the cause shows in the connection's status.
 //!   What was in the open transaction when the connection was lost is written again: delivery is **at least once**
 //!   (a crash between the commit and the outbox delete repeats a batch), and `$n` can be `_key`, the message's stable
-//!   key, so a statement with `ON CONFLICT (key) DO NOTHING` makes it exactly once.
+//!   key, so a statement with `ON CONFLICT (key) DO NOTHING` makes it exactly once. For a `table` OpenTag writes that
+//!   statement (`opentag_streams::table`, D-684).
 //! - Every parameter is sent as text; the statement casts it (`$1::timestamptz`, `$2::double precision`).
 
 use std::collections::HashMap;
@@ -20,7 +21,7 @@ use std::time::Duration;
 
 use opentag_core::config::streams::{ConnectionCfg, SinkSpec};
 use opentag_datalogger::sink::postgres::{described, refuses_rows, tls_connector};
-use serde_json::Value;
+use opentag_streams::table::Own;
 use tokio::runtime::Handle;
 use tokio_postgres::config::SslMode;
 use tokio_postgres::types::{ToSql, Type};
@@ -259,7 +260,7 @@ impl PgSender {
 impl Sender for PgSender {
     fn send(&self, item: &Item) -> Result<(), SendError> {
         let sink = self.sinks.read().unwrap_or_else(|e| e.into_inner()).get(&item.env.stream).cloned();
-        let Some(SinkSpec::Sql { statement, params, .. }) = sink else {
+        let Some(SinkSpec::Sql { statement: Some(statement), params, .. }) = sink else {
             return Err(SendError::Reject(format!(
                 "the stream {:?} is not part of the project any more",
                 item.env.stream
@@ -276,43 +277,11 @@ impl Sender for PgSender {
     }
 }
 
-/// The text of each parameter: a field of the shaped JSON object (`a.b` reaches into an object), or one of `_key`,
-/// `_stream`, `_at`. A missing field or a message that is not a JSON object is refused for good: the message can never
-/// fit this statement.
+/// The text of each parameter (`opentag_streams::table::bind`, which the preview uses too). A message that can never fit
+/// this statement is refused for good.
 pub fn bind(item: &Item, names: &[String]) -> Result<Vec<Option<String>>, SendError> {
-    let needs_body = names.iter().any(|n| !n.starts_with('_'));
-    let body: Value = if needs_body {
-        match serde_json::from_slice(&item.payload) {
-            Ok(v @ Value::Object(_)) => v,
-            Ok(_) => return Err(SendError::Reject("the shaped message is not a JSON object".into())),
-            Err(e) => return Err(SendError::Reject(format!("the shaped message is not JSON: {e}"))),
-        }
-    } else {
-        Value::Null
-    };
-    names
-        .iter()
-        .map(|name| match name.as_str() {
-            "_key" => Ok(Some(item.key.clone())),
-            "_stream" => Ok(Some(item.env.stream.clone())),
-            "_at" => Ok(Some(item.env.at.clone())),
-            path => {
-                let mut v = &body;
-                for part in path.split('.') {
-                    v = v
-                        .get(part)
-                        .ok_or_else(|| SendError::Reject(format!("the shaped message has no field {path:?}")))?;
-                }
-                Ok(match v {
-                    Value::Null => None,
-                    Value::String(s) => Some(s.clone()),
-                    Value::Bool(b) => Some(b.to_string()),
-                    Value::Number(n) => Some(n.to_string()),
-                    other => Some(other.to_string()),
-                })
-            }
-        })
-        .collect()
+    let own = Own { key: &item.key, stream: &item.env.stream, at: &item.env.at };
+    opentag_streams::table::bind(&item.payload, own, names).map_err(SendError::Reject)
 }
 
 #[cfg(test)]
