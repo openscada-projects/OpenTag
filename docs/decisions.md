@@ -7240,3 +7240,13 @@ the 16-bit types and `bcd32` always were. `IR<n>[cols]` and `IR<n>[rows][cols]` 
 **Why.** `docs/protocols/omron-fins.md` §5 says "32-bit only", but a 64-bit type was accepted and `float64` read a register as the whole number in
 its bits. `IR0D` gave the binary number where BCD was asked for. An array read one register and gave a single value. **What changed for a
 user:** such a tag is refused with the reason instead of being read; use `uint32`.
+
+### D-720 A witness and an active node go on after a receive or an accept that failed
+
+**Decision.** The witness of a pair logs `witness.receive_failed` and waits for the next datagram. The active node logs `pair.accept_failed` and goes
+on answering the standby that copies its project. The buffer of a datagram holds the longest one there is.
+
+**Why.** Both ended for good at the first error. On Windows a datagram longer than the buffer (2,048 bytes) is an error of the socket, and so
+is an answer to a node that has gone (both documented for `WSARecvFrom`), so one stray datagram or a restarted node stopped the witness:
+the next failure of the active node had nobody to decide it. An active node that ran out of open files once gave its project to no
+standby any more until it was restarted.

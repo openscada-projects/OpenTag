@@ -144,17 +144,34 @@ impl LeaseTable {
 
 // ----------------------------------------------------------------------------------------------------- the service
 
+/// The pause after a receive that failed.
+const RECEIVE_RETRY: Duration = Duration::from_millis(100);
+
 /// `opentag-engine witness`: serve the lease of one pair until the process stops.
 pub async fn serve(listen: &str, pair: &str, secret_env: &str, state_dir: &Path) -> Result<(), String> {
     let secret = wire::secret("witness", secret_env)?;
     let socket = UdpSocket::bind(listen).await.map_err(|e| format!("witness: cannot listen on {listen}: {e}"))?;
     let epochs = EpochFile::new(state_dir, "witness", pair);
-    let mut table = LeaseTable::with_epoch(epochs.read());
+    let table = LeaseTable::with_epoch(epochs.read());
     info!(listen, pair, epoch = table.epoch(), "witness.started");
+    answer(socket, pair, &secret, table, epochs).await;
+    Ok(())
+}
+
+/// Answer the nodes of `pair` on `socket` until the task is dropped.
+async fn answer(socket: UdpSocket, pair: &str, secret: &[u8], mut table: LeaseTable, epochs: EpochFile) {
     let mut buf = vec![0u8; wire::DATAGRAM];
     loop {
-        let (n, from) = socket.recv_from(&mut buf).await.map_err(|e| format!("witness: {e}"))?;
-        let req = match open::<Request>(&buf[..n], &secret) {
+        let (n, from) = match socket.recv_from(&mut buf).await {
+            Ok(got) => got,
+            Err(e) => {
+                // on Windows this is how an answer to a node that has gone comes back; the other node still needs the witness
+                warn!(error = %e, "witness.receive_failed");
+                tokio::time::sleep(RECEIVE_RETRY).await;
+                continue;
+            }
+        };
+        let req = match open::<Request>(&buf[..n], secret) {
             Ok(req) => req,
             Err(e) => {
                 warn!(from = %from, error = %e.of("a request"), "witness.bad_mac");
@@ -174,7 +191,7 @@ pub async fn serve(listen: &str, pair: &str, secret_env: &str, state_dir: &Path)
             }
             info!(holder = %req.node, epoch = table.epoch(), "witness.lease_changed");
         }
-        let _ = socket.send_to(&seal(&Answer { nonce: req.nonce, reply }, &secret), from).await;
+        let _ = socket.send_to(&seal(&Answer { nonce: req.nonce, reply }, secret), from).await;
     }
 }
 
@@ -252,6 +269,28 @@ mod tests {
 
     fn at(base: Instant, ms: u64) -> Instant {
         base + Duration::from_millis(ms)
+    }
+
+    #[tokio::test]
+    async fn a_datagram_too_long_and_a_node_that_has_gone_do_not_end_the_witness() {
+        let dir = std::env::temp_dir().join(format!("opentag-witness-{}", std::process::id()));
+        let local = || UdpSocket::bind("127.0.0.1:0");
+        let (socket, stray, gone) = (local().await.unwrap(), local().await.unwrap(), local().await.unwrap());
+        let addr = socket.local_addr().unwrap();
+        let epochs = EpochFile::new(&dir, "witness", "p");
+        let table = LeaseTable::with_epoch(epochs.read());
+        let service = tokio::spawn(async move { answer(socket, "p", b"secret", table, epochs).await });
+        // Windows reports each of the two as an error of the next receive
+        stray.send_to(&[0; 9000], addr).await.unwrap();
+        gone.send_to(&seal(&req(Call::Read, "b", 0), b"secret"), addr).await.unwrap();
+        drop(gone);
+        let me = Member { pair: "p".into(), node: "a".into(), secret: b"secret".to_vec() };
+        let witness = HostWitness::new(&addr.to_string(), me, Duration::from_secs(5)).await.unwrap();
+        let reply = witness.call(Call::Claim, 0, Duration::from_secs(1)).await;
+        assert_eq!(reply, Reply::Granted { epoch: 1, ttl_left_ms: 1000 });
+        assert!(!service.is_finished());
+        service.abort();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

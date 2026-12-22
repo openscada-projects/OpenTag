@@ -140,6 +140,8 @@ configuration reload on a standby keeps the new project and polls nothing until 
 - The log: `pair.started`, `pair.role_changed` (with the reason: `claimed`, `takeover`, `peer_holds_lease`, `lease_lost`,
   `lease_unrenewed`, `peer_has_higher_epoch`, `switchover`, `giveback`), `pair.witness_unreachable`, `pair.bad_mac`, `pair.no_witness`;
   `node_active` and `node_standby` when the node starts or stops its work.
+- The log of the witness: `witness.started`, `witness.lease_changed` (with the new holder and the epoch), `witness.bad_mac` and
+  `witness.other_pair` for a request it does not answer, `witness.receive_failed`, `witness.epoch_not_saved`.
 
 ## Known limits
 

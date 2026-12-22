@@ -16,8 +16,8 @@ use super::machine::{PeerSeen, Role};
 
 /// The version of the messages. A node drops what has another one.
 pub const VERSION: u8 = 1;
-/// The longest datagram.
-pub const DATAGRAM: usize = 2048;
+/// Room for the longest datagram there is: on Windows one that does not fit is an error of the socket.
+pub const DATAGRAM: usize = 65_535;
 
 /// A node as a member of its pair: what its messages say of it, and what signs them.
 #[derive(Clone)]

@@ -300,6 +300,8 @@ pub fn alarm_revision(records: &[serde_json::Value]) -> String {
 
 const ALARMS: &str = "alarms";
 const NOT_ACTIVE: &str = "this node is not the active one";
+/// The pause after an accept that failed (too many open files, say).
+const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 
 #[derive(Serialize, Deserialize)]
 struct Request {
@@ -352,7 +354,14 @@ async fn write_frame(s: &mut TcpStream, body: &[u8]) -> Result<(), String> {
 /// Answer the standby's requests on `listener` until the task is dropped; `role` says whether this node is the active one.
 pub async fn serve(listener: TcpListener, me: Member, hooks: SyncHooks, role: watch::Receiver<RoleInfo>) {
     loop {
-        let Ok((stream, from)) = listener.accept().await else { return };
+        let (stream, from) = match listener.accept().await {
+            Ok(got) => got,
+            Err(e) => {
+                warn!(error = %e, "pair.accept_failed");
+                tokio::time::sleep(ACCEPT_RETRY).await;
+                continue;
+            }
+        };
         let (me, hooks, role) = (me.clone(), hooks.clone(), role.clone());
         tokio::spawn(async move {
             let work = answer(stream, &me, &hooks, &role);
@@ -547,6 +556,35 @@ mod tests {
         assert_eq!(Bundle::collect(&node).unwrap(), b);
     }
 
+    fn member(secret: &str, pair: &str, node: &str) -> Member {
+        Member { pair: pair.into(), node: node.into(), secret: secret.as_bytes().to_vec() }
+    }
+
+    fn of_the_active_node(dir: &Path) -> SyncHooks {
+        let apply: ApplyProject = Arc::new(|_| Box::pin(async { Err("only the standby copies".to_string()) }));
+        SyncHooks { dir: dir.to_path_buf(), apply, alarms: None }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_accept_that_failed_does_not_end_the_service() {
+        use std::os::fd::AsFd;
+        // a socket that does not listen: every accept fails
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let same = std::net::TcpListener::from(socket.as_fd().try_clone_to_owned().unwrap());
+        let addr = same.local_addr().unwrap();
+        let (_role, now) = watch::channel(RoleInfo { role: Role::Active, epoch: 1 });
+        let hooks = of_the_active_node(&project_dir("accept", PROJECT_OK));
+        let server = tokio::spawn(serve(TcpListener::from_std(same).unwrap(), member("secret", "p", "a"), hooks, now));
+        let standby = member("secret", "p", "b");
+        for _ in 0..2 {
+            assert!(pull_project(addr, &standby).await.unwrap_err().contains("connect"));
+        }
+        assert!(!server.is_finished());
+        server.abort();
+    }
+
     #[tokio::test]
     async fn the_standby_pulls_the_project_only_from_an_active_node_and_only_with_the_pairs_secret() {
         let active = project_dir("wire", PROJECT_OK);
@@ -559,14 +597,8 @@ mod tests {
             vec![serde_json::json!({"key": "a:hi", "state": "acknowledged"}), serde_json::json!({"key": "b:lo"})];
         let snapshot = records.clone();
         let hooks = SyncHooks {
-            dir: active.clone(),
-            apply: Arc::new(|_| Box::pin(async { Err("only the standby copies".to_string()) })),
             alarms: Some(AlarmHooks { snapshot: Arc::new(move || snapshot.clone()), apply: Arc::new(|_| Ok(())) }),
-        };
-        let member = |secret: &str, pair: &str, node: &str| Member {
-            pair: pair.into(),
-            node: node.into(),
-            secret: secret.as_bytes().to_vec(),
+            ..of_the_active_node(&active)
         };
         let standby = member("secret", "p", "b");
         let server = tokio::spawn(serve(listener, member("secret", "p", "a"), hooks, now));
