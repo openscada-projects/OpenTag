@@ -1,6 +1,6 @@
 //! ADR-0008, amended by D-115: RFC 0002 §10 says a write is a separate `Writer` capability compiled only with the
 //! `writes` feature, "not a method every driver inherits". The `Driver` trait has no method that could write, and
-//! the capability exists only inside `src/writes/`, behind `#[cfg(feature = "writes")]`. A build without the feature
+//! the capability exists only in `src/writes.rs` and `src/writes/`, behind `#[cfg(feature = "writes")]`. A build without the feature
 //! has no `Writer`, no pipeline and no write route (the other crates' guard tests check theirs).
 
 use opentag_testkit::guard::{self, file, Source};
@@ -26,16 +26,16 @@ fn the_driver_trait_has_no_write_method() {
     }
 }
 
-/// The write capability lives in `src/writes/` only. Anywhere else a mention of `Writer` or of the feature must be
+/// The write capability lives in `src/writes.rs` and `src/writes/` only. Anywhere else a mention of `Writer` or of the feature must be
 /// a `cfg` line (the one accessor on `Driver`, the worker's `write`, the loader's warning switch).
 #[test]
 fn the_writer_capability_exists_only_in_the_writes_module() {
     let mut files = sources();
-    files.retain(|f| !f.name.starts_with("writes/"));
+    files.retain(|f| f.name != "writes.rs" && !f.name.starts_with("writes/"));
     guard::assert_never_named(
         &files,
         &["trait Writer", "struct Writer", "trait DriverWriter"],
-        "the write capability is in src/writes/ (RFC 0002)",
+        "the write capability is in src/writes.rs and src/writes/ (RFC 0002)",
     );
     for f in files {
         for (n, line) in f.code.lines().enumerate().filter(|(_, l)| l.contains("feature = \"writes\"")) {
@@ -66,6 +66,6 @@ fn a_build_without_the_feature_has_no_writes_module() {
 fn no_source_file_builds_an_unapproved_frame() {
     let mut files: Vec<Source> = ["crates", "drivers", "north"].into_iter().flat_map(guard::sources_in).collect();
     // where it is defined
-    files.retain(|f| f.name != "crates/opentag-core/src/writes/mod.rs");
+    files.retain(|f| f.name != "crates/opentag-core/src/writes.rs");
     guard::assert_never_named(&files, &["unchecked_for_tests"], "a WriteFrame comes from the pipeline (RFC 0002)");
 }

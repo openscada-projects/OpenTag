@@ -121,59 +121,6 @@ fn excluded_driver_reason(driver: &str) -> Option<&'static str> {
     }
 }
 
-#[cfg(test)]
-mod dnp3_import_tests {
-    use super::*;
-
-    fn object(v: Json) -> Obj {
-        v.as_object().unwrap().clone()
-    }
-
-    #[test]
-    fn an_ethernet_master_maps_with_the_channel_destination_and_the_link_addresses() {
-        assert!(driver_mapper("DNP Client Ethernet").is_some() && driver_mapper("DNP Master Ethernet").is_some());
-        let ch = object(json!({"dnp.CHANNEL_DESTINATION_HOST": "192.0.2.40", "dnp.CHANNEL_DESTINATION_PORT": 20001}));
-        let dev = object(json!({
-            "dnp.DEVICE_SERVER_ADDRESS": 10,
-            "tags": [{"common.ALLTYPES_NAME": "A", "servermain.TAG_ADDRESS": "30.0.1.Explicit"},
-                     {"common.ALLTYPES_NAME": "B", "servermain.TAG_ADDRESS": "10.0.0.Operate"}],
-        }));
-        let m = map_dnp3(&ch, &dev, "C/D").ok().unwrap();
-        assert_eq!((m.driver, m.host.as_str(), m.port), ("dnp3", "192.0.2.40", 20001));
-        assert_eq!(
-            Json::Object(m.params),
-            json!({"master_address": 3, "outstation_address": 10, "integrity_interval_s": 3600})
-        );
-        assert!(m.problems.iter().any(|p| p.contains("not verified")));
-        assert!(m.problems.iter().any(|p| p.contains("1 DNP3 tags use .Explicit")));
-        assert!(m.problems.iter().any(|p| p.contains("1 DNP3 tags operate outputs")));
-    }
-
-    #[test]
-    fn serial_udp_and_a_missing_host_are_excluded_with_the_reason() {
-        assert_eq!(excluded_driver_reason("DNP Client Serial"), Some(REASON_DNP3_SERIAL));
-        let reason = |ch: Json| match map_dnp3(&object(ch), &Obj::new(), "C/D") {
-            Err(e) => e.0,
-            Ok(_) => panic!("mapped"),
-        };
-        assert!(reason(json!({"x.CHANNEL_PROTOCOL": "UDP", "x.CHANNEL_DESTINATION_HOST": "192.0.2.1"})).contains("UDP"));
-        assert!(reason(json!({})).contains("no destination host"));
-        assert!(reason(json!({"x.CHANNEL_DESTINATION_HOST": "255.255.255.255"})).contains("no destination host"));
-    }
-}
-
-#[cfg(test)]
-mod advanced_tags_tests {
-    use super::*;
-
-    #[test]
-    fn the_advanced_tags_plugin_is_reported_by_name_and_other_unknown_drivers_stay_generic() {
-        assert!(excluded_driver_reason("Advanced Tags").unwrap().contains("derived tag"));
-        assert!(excluded_driver_reason("advanced tags").is_some());
-        assert_eq!(excluded_driver_reason("Profibus DP"), None);
-    }
-}
-
 fn kep_type_name(code: i64) -> String {
     match code {
         -1 => "Default",
@@ -2238,4 +2185,52 @@ pub fn write_review_reports(
     doc["problems"] = json!(result.problems);
     replace(&summary_path, format!("{}\n", serde_json::to_string_pretty(&doc).unwrap_or_default()))?;
     Ok(vec![csv_path, summary_path])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn object(v: Json) -> Obj {
+        v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn an_ethernet_master_maps_with_the_channel_destination_and_the_link_addresses() {
+        assert!(driver_mapper("DNP Client Ethernet").is_some() && driver_mapper("DNP Master Ethernet").is_some());
+        let ch = object(json!({"dnp.CHANNEL_DESTINATION_HOST": "192.0.2.40", "dnp.CHANNEL_DESTINATION_PORT": 20001}));
+        let dev = object(json!({
+            "dnp.DEVICE_SERVER_ADDRESS": 10,
+            "tags": [{"common.ALLTYPES_NAME": "A", "servermain.TAG_ADDRESS": "30.0.1.Explicit"},
+                     {"common.ALLTYPES_NAME": "B", "servermain.TAG_ADDRESS": "10.0.0.Operate"}],
+        }));
+        let m = map_dnp3(&ch, &dev, "C/D").ok().unwrap();
+        assert_eq!((m.driver, m.host.as_str(), m.port), ("dnp3", "192.0.2.40", 20001));
+        assert_eq!(
+            Json::Object(m.params),
+            json!({"master_address": 3, "outstation_address": 10, "integrity_interval_s": 3600})
+        );
+        assert!(m.problems.iter().any(|p| p.contains("not verified")));
+        assert!(m.problems.iter().any(|p| p.contains("1 DNP3 tags use .Explicit")));
+        assert!(m.problems.iter().any(|p| p.contains("1 DNP3 tags operate outputs")));
+    }
+
+    #[test]
+    fn serial_udp_and_a_missing_host_are_excluded_with_the_reason() {
+        assert_eq!(excluded_driver_reason("DNP Client Serial"), Some(REASON_DNP3_SERIAL));
+        let reason = |ch: Json| match map_dnp3(&object(ch), &Obj::new(), "C/D") {
+            Err(e) => e.0,
+            Ok(_) => panic!("mapped"),
+        };
+        assert!(reason(json!({"x.CHANNEL_PROTOCOL": "UDP", "x.CHANNEL_DESTINATION_HOST": "192.0.2.1"})).contains("UDP"));
+        assert!(reason(json!({})).contains("no destination host"));
+        assert!(reason(json!({"x.CHANNEL_DESTINATION_HOST": "255.255.255.255"})).contains("no destination host"));
+    }
+
+    #[test]
+    fn the_advanced_tags_plugin_is_reported_by_name_and_other_unknown_drivers_stay_generic() {
+        assert!(excluded_driver_reason("Advanced Tags").unwrap().contains("derived tag"));
+        assert!(excluded_driver_reason("advanced tags").is_some());
+        assert_eq!(excluded_driver_reason("Profibus DP"), None);
+    }
 }

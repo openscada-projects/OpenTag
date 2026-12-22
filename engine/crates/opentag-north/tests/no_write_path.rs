@@ -72,7 +72,7 @@ fn the_sources_name_nothing_with_which_a_tag_or_a_device_could_be_written() {
     );
     // The value of a derived tag is computed here and put into the store, as the value of a tag that no device has (RFC 0006
     // section 9). Everything else reads the store.
-    files.retain(|f| f.name != "north/streams/src/derived/mod.rs");
+    files.retain(|f| f.name != "north/streams/src/derived.rs");
     for f in &mut files {
         f.code = f.code.replace("TagStoreReader", "").replace("METRICS.registry.register(", "");
     }

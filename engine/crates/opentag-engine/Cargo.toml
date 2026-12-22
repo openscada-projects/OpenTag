@@ -48,7 +48,6 @@ opcua = { package = "async-opcua", version = "0.19", default-features = false, f
 opentag-testkit = { path = "../opentag-testkit" }
 opentag-bacnet.workspace = true
 opentag-dnp3.workspace = true
-rand.workspace = true
 
 [dependencies]
 opentag-core.workspace = true
