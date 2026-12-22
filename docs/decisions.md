@@ -7231,3 +7231,12 @@ device sends as a float reads as an integer dtype whenever it fits; SNMP stopped
 a failed read names the device, `ab_pccc` says why a value did not decode, and `bacnet_ip` why a present value is not good. **Not
 done:** `ads` and `bacnet_ip` give a double that is read as `float32` with all its digits, the other drivers round it to a `float32`; making them
 alike would change values that are in use.
+
+### D-719 An index register of an Omron CPU is a 32-bit element, alone and in an array
+
+**Decision.** `IR<n>` takes `int32`, `uint32` and `float32`. The 64-bit types and the `D` (BCD) suffix are refused when the tags are planned, as
+the 16-bit types and `bcd32` always were. `IR<n>[cols]` and `IR<n>[rows][cols]` read as many registers as they say.
+
+**Why.** `docs/protocols/omron-fins.md` §5 says "32-bit only", but a 64-bit type was accepted and `float64` read a register as the whole number in
+its bits. `IR0D` gave the binary number where BCD was asked for. An array read one register and gave a single value. **What changed for a
+user:** such a tag is refused with the reason instead of being read; use `uint32`.

@@ -44,13 +44,12 @@ fn decode_item(item: &FinsItem, data: &[u8], p: &FinsParams) -> Result<Value, De
                 order => words_text(&words, a.str_len.unwrap_or(0) as usize, order != Some('L')),
             }))
         }
-        Kind::Word if a.area == Area::Ir => {
-            Ok(element(combine_words(&words(2)?, false), 2 * WORD, item.dtype, NonNormal::Unmodified)?)
-        }
         Kind::Word => {
             let n = words_of(item.dtype);
+            // an index register is one element of four bytes: its high word comes first whatever the CPU does elsewhere
+            let first_word_low = p.first_word_low && a.area != Area::Ir;
             let numbers = words(n * a.rows() * a.cols())?;
-            let numbers = numbers.chunks(n as usize).map(|w| number(combine_words(w, p.first_word_low), n, item, p));
+            let numbers = numbers.chunks(n as usize).map(|w| number(combine_words(w, first_word_low), n, item, p));
             Ok(shape(numbers.collect::<Result<_, _>>()?, &a.dims))
         }
     }

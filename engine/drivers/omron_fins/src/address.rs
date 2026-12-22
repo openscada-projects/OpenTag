@@ -195,7 +195,7 @@ impl FinsAddress {
                     n.div_ceil(2)
                 }
             }
-            Kind::Word if self.area == Area::Ir => 1,
+            Kind::Word if self.area == Area::Ir => self.rows() * self.cols(),
             Kind::Word => words_of(dtype.unwrap_or(self.default_dtype())) * self.rows() * self.cols(),
         }
     }
@@ -373,10 +373,10 @@ pub fn parse_fins_address(address: &str, dtype: Option<DType>, model: &str) -> R
     if let Some(d @ (DType::Bool | DType::String)) = dtype {
         return Err(err(Reason::Unsupported, format!("{d} needs a bit or string address")));
     }
-    if bcd && (matches!(raw, "T" | "C") || matches!(dtype, Some(DType::Bcd16 | DType::Bcd32 | DType::Float32))) {
+    if bcd && (matches!(raw, "T" | "C" | "IR") || matches!(dtype, Some(DType::Bcd16 | DType::Bcd32 | DType::Float32))) {
         return Err(err(Reason::Unsupported, "the 'D' (BCD) suffix is not allowed here".into()));
     }
-    if raw == "IR" && matches!(dtype, Some(DType::Uint16 | DType::Int16 | DType::Bcd16)) {
+    if raw == "IR" && dtype.is_some_and(|d| d.bits() != Some(2 * WORD)) {
         return Err(err(Reason::Unsupported, "index registers are 32-bit".into()));
     }
     let a = mk(Kind::Word, None, None, None, bcd);

@@ -25,7 +25,8 @@ Addresses use KEPServerEX's "Omron FINS Ethernet" syntax : `D100`, `CIO10.05`,
 | `local_port` | int | 0 | UDP: local port to bind; 9600 for units in static or IP-table mode that reply to the FINS port |
 
 dtypes: `bool` (bits and flags), `int16`/`uint16`, `int32`/`uint32`/`float32` (two words), 64-bit types (four words),
-`string`. KEPServerEX BCD and LBCD are `uint16`/`uint32` with the `D` suffix (Short/Long with `D` = signed BCD).
+`string`. An index register (`IR3`, `IR3[4]`) is one 32-bit element and takes `int32`, `uint32` and `float32` only.
+KEPServerEX BCD and LBCD are `uint16`/`uint32` with the `D` suffix (Short/Long with `D` = signed BCD).
 
 `bcd16` and `bcd32` (KEPServerEX BCD and LBCD) are tag data types of their own since D-470: a word address reads as
 four BCD digits, two words as eight, and the `D` suffix stays for a BCD value in an integer tag. They are refused on a

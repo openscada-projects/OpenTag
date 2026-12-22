@@ -219,6 +219,7 @@ and refuses any other model when the config is loaded.
   *signed* BCD, with the most significant bit as the sign. The PTC manual's example is
   `D0D @ Short = -50`, which is the raw word `8050`. The suffix is not allowed on Boolean,
   Float, String, BCD or LBCD tags, nor on timers and counters, whose default type is already BCD.
+  OpenTag refuses it on an index register too, which is a binary number.
 - **Strings:** the length goes where the bit number would be. `H` and `L` strings hold two
   characters per word (high byte first or low byte first), with an even length from 2 to 512.
   `D` and `E` strings hold one character per word (in the high or low byte), with a length from
@@ -298,7 +299,7 @@ accept that spelling.
 | `T<n>`, `C<n>` | timer / counter present value | **BCD** |
 | `TS<n>`, `CS<n>` | timer / counter completion flag | Boolean |
 | `TK<n>` | task flag (read-only) | Boolean |
-| `IR<n>` | index register (32-bit only) | **DWord** |
+| `IR<n>` | index register (32-bit only: the 16 and 64-bit types are refused) | **DWord** |
 | `DR<n>` | data register | Word |
 | `<word address>.<len>H` / `L` / `D` / `E` | string (§3.1) | String |
 | `<word address>D` | BCD suffix (§3.1) | |
