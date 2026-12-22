@@ -37,7 +37,7 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
-use tokio::task::JoinHandle;
+use tokio::task::{spawn_blocking, JoinHandle};
 use tracing::{error, info, warn};
 
 use opentag_core::config::{config_revision, read_config, Device, LoadedConfig};
@@ -192,7 +192,9 @@ impl Poller {
     /// Do what an active node does with the project that is loaded, and a node without a pair always: poll the devices, compute
     /// the derived tags, run the north agents. What runs already and has not changed goes on.
     async fn activate(&self) -> Changes {
-        let changes = self.apply_channels();
+        // a project of 200,000 tags takes seconds in a debug build: not on a thread the polls need (D-656)
+        let engine = self.me.upgrade().expect("somebody has the engine that runs this");
+        let changes = spawn_blocking(move || engine.apply_channels()).await.expect("the channels are applied");
         self.systags.rebuild();
         self.derived.restart(self).await;
         for agent in self.agents() {

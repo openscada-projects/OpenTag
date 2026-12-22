@@ -132,7 +132,8 @@ async fn status(State(app): State<App>) -> Answer {
 }
 
 async fn metrics(State(app): State<App>, Path(id): Path<String>) -> Answer {
-    answer::json(app.view.stream_metrics(&id).ok_or(StreamFailure::NotFound)?)
+    let numbers = blocking("the numbers of the stream", move || app.view.stream_metrics(&id)).await?;
+    answer::json(numbers.ok_or(StreamFailure::NotFound)?)
 }
 
 /// `?limit=`, at most 1000. One that is no number is as if it was left out.

@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use opentag_api::{bind_api, router, ApiOptions, RefusalLog};
+use opentag_shared::child::Reason;
 use tracing::field::{Field, Visit};
-use tracing::subscriber::{set_default, DefaultGuard};
+use tracing::subscriber::{set_default, set_global_default, DefaultGuard};
 use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::layer::{Context, SubscriberExt};
 use tracing_subscriber::Layer;
@@ -43,6 +44,9 @@ impl<S: Subscriber> Layer<S> for Capture {
 impl Capture {
     /// What this thread logs from now on, until the guard is dropped.
     fn start() -> (Self, DefaultGuard) {
+        // An event that is first reached on a thread nobody listens on is switched off for the whole process as long as there is
+        // one listener. The other tests run beside these: a listener for every thread keeps the events on.
+        let _ = set_global_default(tracing_subscriber::registry());
         let capture = Self::default();
         let guard = set_default(tracing_subscriber::registry().with(capture.clone()));
         (capture, guard)
@@ -117,10 +121,10 @@ async fn bind_failures_name_their_reason() {
     let taken = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = taken.local_addr().unwrap().port();
     let e = bind_api("127.0.0.1", port).await.unwrap_err();
-    assert_eq!(e.reason, "in_use");
+    assert_eq!(e.reason, Reason::InUse);
     assert!(e.message.starts_with(&format!("cannot bind 127.0.0.1:{port}")), "{}", e.message);
     // an address this host does not have
-    assert_eq!(bind_api("192.0.2.77", 0).await.unwrap_err().reason, "address_unavailable");
-    assert_eq!(bind_api("not an address!", 0).await.unwrap_err().reason, "bad_address");
+    assert_eq!(bind_api("192.0.2.77", 0).await.unwrap_err().reason, Reason::AddressUnavailable);
+    assert_eq!(bind_api("not an address!", 0).await.unwrap_err().reason, Reason::BadAddress);
     assert!(bind_api("127.0.0.1", 0).await.is_ok());
 }

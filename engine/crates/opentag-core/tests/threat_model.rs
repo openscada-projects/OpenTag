@@ -11,8 +11,7 @@ fn every_test_the_threat_model_names_exists() {
     let document = std::fs::read_to_string(repo("docs/plan/writes-threat-model.md")).expect("the threat model");
     // the odd parts are what stands between two backticks
     let quoted = document.split('`').skip(1).step_by(2);
-    let named: Vec<(&str, &str)> =
-        quoted.filter_map(|q| q.split_once(".rs::").map(|(file, test)| (file, test))).collect();
+    let named: Vec<(&str, &str)> = quoted.filter_map(|q| q.split_once(".rs::")).collect();
     assert!(named.len() > 150, "only {} tests found: did the form of the document change?", named.len());
     let gone: Vec<String> = named
         .into_iter()

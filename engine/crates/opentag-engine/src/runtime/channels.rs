@@ -92,7 +92,8 @@ impl Poller {
         channels
     }
 
-    /// Start, stop or restart workers so that they match the loaded project.
+    /// Start, stop or restart workers so that they match the loaded project. It takes the processor for a while: call it off the
+    /// async threads.
     pub(super) fn apply_channels(&self) -> Changes {
         let wanted: IndexMap<String, Channel> =
             self.active_channels().into_iter().map(|c| (c.name.clone(), c)).collect();
@@ -100,8 +101,9 @@ impl Poller {
             wanted.iter().map(|(name, c)| (name.clone(), channel_digest(c))).collect();
         let mut changes = Changes::default();
         let stats_interval_s = rlock(&self.loaded).poller.stats_interval_s;
+        let registry = Registry::build(wanted.values(), &self.factory);
         let mut running = wlock(&self.channels);
-        running.registry = Registry::build(wanted.values(), &self.factory);
+        running.registry = registry;
         // the devices that have dynamic tags, before any worker starts: a worker follows the registry's entry for its device
         self.dynamic.configure(
             running.registry.plans.values().filter(|p| p.ok() && p.device.enabled).map(|p| p.device.clone()),
