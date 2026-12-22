@@ -14,7 +14,10 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use super::logger::is_ident;
 use super::models::PollerConfig;
+use super::stream_fields::{check_fields, check_fields_in_stream};
+pub use super::stream_fields::{FieldRows, FieldSource, FieldSpec, FieldType, UnitConvert, MAX_FIELDS, MESSAGE_NAMES};
 
 /// Floor of every trigger period, as `MIN_PERIOD_MS` of the publisher (RFC 0006 §4).
 pub const MIN_TRIGGER_MS: i64 = 50;
@@ -183,6 +186,15 @@ pub enum ShapeSpec {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         persist: bool,
     },
+    /// A list of named, typed fields instead of a program (D-683): one row per reading or one per frame.
+    Fields {
+        #[serde(default)]
+        rows: FieldRows,
+        /// `json` (an object) or `csv` (one line, the fields in their order).
+        #[serde(default)]
+        content_type: ContentType,
+        fields: Vec<FieldSpec>,
+    },
     /// Built-in presets only (ids starting with `_`); refused in a project file.
     Preset {
         name: String,
@@ -219,18 +231,30 @@ pub enum SinkSpec {
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         headers: BTreeMap<String, String>,
     },
-    /// One SQL statement per message, run on the connection's PostgreSQL database (RFC 0006 §6). The shaped message
-    /// must be a JSON object; `params` names the fields that become `$1`, `$2`, ... Every parameter is sent as text,
-    /// so the statement casts it (`$1::timestamptz`). The names `_key` (the message's stable idempotency key, the
-    /// same after every retry), `_stream` and `_at` are always available.
+    /// One SQL statement per message, run on the connection's database (RFC 0006 §6): written here (`statement` and
+    /// `params`), or by OpenTag for a `table` whose columns are the fields of a `fields` shape (D-684). Exactly one of
+    /// the two.
+    ///
+    /// The shaped message must be a JSON object; `params` names the fields that become `$1`, `$2`, ... Every parameter
+    /// is sent as text, so the statement casts it (`$1::timestamptz`). The names `_key` (the message's stable
+    /// idempotency key, the same after every retry), `_uid` (the key and the frame's time), `_stream` and `_at` are
+    /// always available.
     Sql {
-        /// A name in the node's `connections` (type `postgres`).
+        /// A name in the node's `connections` (type `postgres`, `mysql` or `sqlserver`).
         connection: String,
         /// One statement (INSERT, UPDATE, `INSERT ... ON CONFLICT`, or a call of a function); not a script.
-        statement: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        statement: Option<String>,
         /// Field of the shaped JSON object for each `$n`, in order.
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         params: Vec<String>,
+        /// `table` or `schema.table`, which exists already.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        table: Option<String>,
+        /// With `table`: a unique column that OpenTag fills with the row's own key, so that a row that is sent twice is
+        /// written once.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key_column: Option<String>,
     },
     /// Lines appended to a file under the connection's `directory` (RFC 0006 §6).
     File {
@@ -1320,6 +1344,7 @@ fn check_shape(path: &str, s: &ShapeSpec) -> Result<(), String> {
             (None, Some(_)) => {}
             _ => return Err(format!("{path}: a script has either file or source")),
         },
+        ShapeSpec::Fields { rows, content_type, fields } => check_fields(path, *rows, *content_type, fields)?,
         ShapeSpec::Preset { name } => {
             return Err(format!("{path}: preset {name:?} is built in; a project file cannot declare a preset"));
         }
@@ -1483,7 +1508,34 @@ fn check_sink(path: &str, s: &SinkSpec) -> Result<(), String> {
                 }
             }
         }
-        SinkSpec::Sql { statement, params, .. } => {
+        SinkSpec::Sql { statement: None, params, table: Some(table), key_column, .. } => {
+            let parts: Vec<&str> = table.split('.').collect();
+            if parts.len() > 2 || !parts.iter().all(|p| is_ident(p)) {
+                return Err(format!(
+                    "{path}.table: {table:?} must be table or schema.table: letters, digits and _, not a digit first, at most 63 each"
+                ));
+            }
+            if !params.is_empty() {
+                return Err(format!(
+                    "{path}.params: only with a statement; the columns of a table are the fields of the shape"
+                ));
+            }
+            if let Some(k) = key_column.as_ref().filter(|k| !is_ident(k)) {
+                return Err(format!(
+                    "{path}.key_column: {k:?} is not a column name: letters, digits and _, not a digit first, at most 63"
+                ));
+            }
+        }
+        SinkSpec::Sql { statement: Some(_), table: Some(_), .. } => {
+            return Err(format!("{path}.table: a database sink has a table or a statement, not both"));
+        }
+        SinkSpec::Sql { key_column: Some(_), .. } => {
+            return Err(format!("{path}.key_column: only with a table (a statement names its own columns)"));
+        }
+        SinkSpec::Sql { statement: None, .. } => {
+            return Err(format!("{path}.statement: a database sink needs a table or an SQL statement"));
+        }
+        SinkSpec::Sql { statement: Some(statement), params, .. } => {
             if statement.trim().is_empty() || statement.len() > 8192 || statement.contains('\0') {
                 return Err(format!("{path}.statement: must be one SQL statement of at most 8192 bytes"));
             }
@@ -1620,6 +1672,17 @@ impl StreamSpec {
         check_trigger(&at(".trigger"), &self.trigger, false)?;
         check_shape(&at(".shape"), &self.shape)?;
         check_sink(&at(".sink"), &self.sink)?;
+        match &self.shape {
+            ShapeSpec::Fields { rows, content_type, fields } => {
+                check_fields_in_stream(&at(""), sel, &self.trigger, *rows, *content_type, fields, &self.sink)?;
+            }
+            _ if matches!(self.sink, SinkSpec::Sql { table: Some(_), .. }) => {
+                return Err(at(
+                    ".sink.table: needs a shape of kind fields (its fields are the columns); with another shape write the statement",
+                ));
+            }
+            _ => {}
+        }
         if !self.delivery.durable && self.sink.kind() != "mqtt" {
             return Err(at(&format!(
                 ".delivery.durable: false (a memory queue) is only for an mqtt sink; an {} sink always queues in its outbox",
@@ -1725,8 +1788,10 @@ mod tests {
         use super::*;
         let sink = |statement: &str, params: &[&str]| SinkSpec::Sql {
             connection: "db".into(),
-            statement: statement.into(),
+            statement: Some(statement.into()),
             params: params.iter().map(|p| p.to_string()).collect(),
+            table: None,
+            key_column: None,
         };
         assert!(check_sink("s", &sink("INSERT INTO t VALUES ($1::text, $2::float8)", &["tag", "value"])).is_ok());
         let e = check_sink("s", &sink("INSERT INTO t VALUES ($1, $2)", &["tag"])).unwrap_err();

@@ -106,7 +106,7 @@ pub struct RoutingSink {
 fn out_route(out: &Arc<StreamOut>, target: &str, s: &StreamSpec) -> (Via, String, i64, bool) {
     use opentag_core::config::streams::{ContentType, ShapeSpec};
     let content_type = match &s.shape {
-        ShapeSpec::Template { content_type, .. } => Some(match content_type {
+        ShapeSpec::Template { content_type, .. } | ShapeSpec::Fields { content_type, .. } => Some(match content_type {
             ContentType::Json => "application/json",
             ContentType::Csv => "text/csv",
             ContentType::Text => "text/plain",

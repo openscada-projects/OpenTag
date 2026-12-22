@@ -304,7 +304,7 @@ impl MysqlSender {
 impl Sender for MysqlSender {
     fn send(&self, item: &Item) -> Result<(), SendError> {
         let sink = self.sinks.read().unwrap_or_else(|e| e.into_inner()).get(&item.env.stream).cloned();
-        let Some(SinkSpec::Sql { statement, params, .. }) = sink else {
+        let Some(SinkSpec::Sql { statement: Some(statement), params, .. }) = sink else {
             return Err(SendError::Reject(format!(
                 "the stream {:?} is not part of the project any more",
                 item.env.stream

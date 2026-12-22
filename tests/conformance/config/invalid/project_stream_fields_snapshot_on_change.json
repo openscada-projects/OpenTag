@@ -1,0 +1,74 @@
+{
+  "document": "project",
+  "expected_error": "a snapshot needs a trigger",
+  "data": {
+    "version": 2,
+    "revision": 1,
+    "channels": [
+      {
+        "name": "Plant A",
+        "devices": [
+          {
+            "id": "Plant A/PLC1",
+            "channel": "Plant A",
+            "name": "PLC1",
+            "driver": "modbus_tcp",
+            "host": "192.0.2.10",
+            "port": 502,
+            "tags": [
+              {
+                "name": "FLOW_1",
+                "address": "400001",
+                "dtype": "float32"
+              },
+              {
+                "name": "TEMP_1",
+                "address": "400003",
+                "dtype": "float32"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "streams": [
+      {
+        "id": "snapshot-to-file",
+        "select": {
+          "include": [
+            "Plant A/PLC1/*"
+          ]
+        },
+        "trigger": {
+          "kind": "on_change"
+        },
+        "shape": {
+          "kind": "fields",
+          "rows": "snapshot",
+          "content_type": "csv",
+          "fields": [
+            {
+              "name": "at",
+              "source": "at"
+            },
+            {
+              "name": "Flow (m3/h)",
+              "source": "value",
+              "tag": "Plant A/PLC1/FLOW_1"
+            },
+            {
+              "name": "Temp ok",
+              "source": "quality",
+              "tag": "Plant A/PLC1/TEMP_1"
+            }
+          ]
+        },
+        "sink": {
+          "type": "file",
+          "connection": "files",
+          "path": "snapshots.csv"
+        }
+      }
+    ]
+  }
+}

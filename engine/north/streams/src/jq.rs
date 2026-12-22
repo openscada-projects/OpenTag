@@ -311,7 +311,7 @@ impl JqShaper {
         }
         warnings.sort();
         warnings.dedup();
-        Ok(Shaped { messages, warnings })
+        Ok(Shaped { messages, warnings, ..Default::default() })
     }
 }
 

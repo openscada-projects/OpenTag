@@ -5,9 +5,9 @@ Each stream is an entry of `streams` in `project.json`; where the messages go is
 `node.yaml`. A node with no stream behaves exactly as without the feature: the MQTT agent, Sparkplug B and the data logger
 are separate and unchanged.
 
-A stream shapes with a **template** or a **jq program** and sends to an **MQTT broker**, a **web service (HTTP)**, a
-**file**, a **PostgreSQL, MySQL/MariaDB or SQL Server database** (one SQL statement per message), an **Apache Kafka** topic
-or a **NATS JetStream** subject. Shapes can also be **JavaScript**. InfluxDB as a sink of its own and the built-in presets come
+A stream shapes with a list of **fields**, a **template**, a **jq program** or **JavaScript** and sends to an **MQTT broker**, a
+**web service (HTTP)**, a **file**, a **PostgreSQL, MySQL/MariaDB or SQL Server database** (a row of a table, or one SQL
+statement of your own, per message), an **Apache Kafka** topic or a **NATS JetStream** subject. InfluxDB as a sink of its own and the built-in presets come
 later (InfluxDB can be fed through the HTTP sink with a template that writes line protocol); a stream
 that asks for what this build cannot do is listed with its reason and the others run.
 
@@ -15,7 +15,7 @@ that asks for what this build cannot do is listed with its reason and the others
 
 1. **Select**: tag patterns (`Plant A/**`, `group:...`, `device:...`, `event:...`), exceptions, a quality filter, and `system: true` for system tags.
 2. **Trigger**: `on_change` (deadband, heartbeat), `interval` (optionally aligned to the wall clock), `quality_change`, `event`, `batch`, or `any_of`; every period is at least 50 ms.
-3. **Shape**: a template or a jq program writes the message (and the sink's target, a topic, path or file name, is a template of its own). A message the shape cannot render is dropped and counted as a shape error.
+3. **Shape**: a list of fields, a template, a jq program or a script writes the message (and the sink's target, a topic, path or file name, is a template of its own). A message the shape cannot render is dropped and counted as a shape error.
 4. **Deliver**: the message goes into the outbox of the stream's connection and the connection's sender takes it from there: the MQTT link, the HTTP client, the file writer, the database client, the Kafka producer or the NATS publisher. While the broker or the web service is away the messages wait on disk (`<streams.outbox_dir>/<connection>.sqlite`, agent `streams-<connection>`) and are sent in order when it is back, at least once (MQTT QoS 1, HTTP, file, Kafka and NATS always; NATS drops the repeats the server can see) or at most once (MQTT QoS 0). A message leaves the outbox only after the broker or the service has **acknowledged** it.
 
 ## Configuration
@@ -62,10 +62,10 @@ streams:
 |---|---|---|---|
 | `mqtt` | `topic` (template), `qos` 0-2, `retain` | `host`, `port`, `tls`, `username`, `password_env`, `client_id` | publishes through the connection's MQTT 3.1.1 link |
 | `http` | `path` (template, joined to `base_url`), `method` `POST` (default), `PUT` or `PATCH`, `headers` | `base_url` (`http://` or `https://`, the only host a stream can reach), `auth` `none`, `bearer_env` (`token_env`) or `basic_env` (`username`, `password_env`), `timeout_ms` (100-600 000, default 5000) | one request per message with the payload as the body, the shape's content type, the stream's `headers` and `Idempotency-Key: <stream>:<instance>:<outbox row id>` |
-| `file` | `path` (template, relative, under the connection's directory), `rotate`, `max_files`, `header` | `directory` | appends the payload and a newline; `header` is written as the first line of every new file |
+| `file` | `path` (template, relative, under the connection's directory), `rotate`, `max_files`, `header` | `directory` | appends the payload and a newline; `header` is written as the first line of every new file (a CSV of the `fields` shape writes its field names when `header` is not set; `"header": ""` writes none) |
 | `kafka` | `topic` (template), `key` (template, optional) | `brokers` (`host` or `host:port`), `tls`, `ca_file`, `sasl` `none`, `plain`, `scram_sha_256` or `scram_sha_512` (`user_env`, `password_env`), `timeout_ms` (100-600 000, default 10 000) | produces one record per message with `acks=all`, to the partition of the key's hash (see below) |
 | `nats` | `subject` (template) | `servers` (`nats://host[:port]` or `tls://host[:port]`), `tls`, `ca_file`, `auth` `none`, `token_env` (`token_env`) or `user_env` (`user_env`, `password_env`), `timeout_ms` (100-600 000, default 5000) | publishes one message to a JetStream stream and waits for the stream's acknowledgement (see below) |
-| `sql` | `statement` (one SQL statement), `params` (a field of the shaped message for each parameter) | type `postgres`, `mysql` (MariaDB too) or `sqlserver`: `host`, `port` (5432, 3306, 1433), `database`, `user_env`, `password_env`, `tls` (true), `ca_file`, `statement_timeout_ms` (30 000); `mysql` and `sqlserver` also `trust_server_certificate` | runs the statement once per message, in a transaction per batch (see below) |
+| `sql` | `table` and `key_column` (with a `fields` shape: OpenTag writes the INSERT), or `statement` (one SQL statement) and `params` (a field of the shaped message for each parameter) | type `postgres`, `mysql` (MariaDB too) or `sqlserver`: `host`, `port` (5432, 3306, 1433), `database`, `user_env`, `password_env`, `tls` (true), `ca_file`, `statement_timeout_ms` (30 000); `mysql` and `sqlserver` also `trust_server_certificate` | runs the statement once per message, in a transaction per batch (see below) |
 
 **HTTP.** `2xx` is accepted. `401`, `403`, `408`, `425`, `429`, any `5xx`, a timeout and a refused connection **wait**: the
 message stays at the head of its connection's outbox and is tried again with the backoff of `delivery.retry`, so a wrong
@@ -82,9 +82,47 @@ absolute path, an empty part, `.` or `..` makes the message a shape error, so a 
 directory. Lines are synced to disk before they leave the outbox; after a crash the last batch may be written twice.
 One writer per node writes a file; do not point two connections at the same directory.
 
-**SQL (PostgreSQL).** The shape makes a JSON object, and `params` says which field of it becomes each `$n`; a dotted name
+**A database table.** With a [`fields` shape](#shapes) a stream names a `table` and OpenTag writes the INSERT for the database of
+its connection: the fields are the columns, each with its type. The table must exist; OpenTag creates nothing.
+
+```json
+{"id": "levels-to-db",
+ "select": {"include": ["Plant A/**/LEVEL"]}, "trigger": {"kind": "on_change"},
+ "shape": {"kind": "fields", "fields": [
+   {"name": "ts", "source": "time"},
+   {"name": "tag", "source": "path"},
+   {"name": "value", "source": "value", "type": "number", "round": 2},
+   {"name": "quality", "source": "quality"}]},
+ "sink": {"type": "sql", "connection": "reports", "table": "readings", "key_column": "uid"}}
+```
+
+```sql
+-- PostgreSQL
+CREATE TABLE readings (uid text PRIMARY KEY, ts timestamptz, tag text, value double precision, quality text);
+-- MySQL and MariaDB
+CREATE TABLE readings (uid VARCHAR(190) PRIMARY KEY, ts DATETIME(3), tag VARCHAR(400), value DOUBLE, quality VARCHAR(20));
+-- SQL Server
+CREATE TABLE readings (uid NVARCHAR(190) PRIMARY KEY, ts DATETIME2(3), tag NVARCHAR(400), value FLOAT, quality NVARCHAR(20));
+```
+
+- **`key_column`: each row once.** Delivery is at least once, so a row can be sent again after a crash or a lost connection. Name a text
+  column **with a unique index**, here `uid`: OpenTag fills it with the message's `_uid` and leaves a row that is there already as it
+  is. It is not one of the fields. Without `key_column` the INSERT is plain and a repeated row is there twice. In PostgreSQL a
+  key column without a unique index is an error of the statement: the stream waits and says so.
+- **Names** are written in quotes, exactly as you spell them: letters, digits and `_`, at most 63. `plant.readings` is the table
+  `readings` of the schema `plant` (of the database `plant` in MySQL). PostgreSQL makes the names of an unquoted `CREATE TABLE`
+  lower case, so spell them in lower case here.
+- **Types.** Each field of a table has a type: `number` fits every number column, `integer` whole numbers, `boolean`, `text`, and `time`.
+  Times are UTC. Use `timestamptz` in PostgreSQL (a `timestamp` without a zone gets the time of the connection's time zone) and
+  `DATETIME(3)` in MySQL (a `TIMESTAMP` reads the UTC time as one of the server's zone).
+- The **preview** shows the statement and the row it would be given. It does not ask the database: a table or a column that does not
+  exist shows in the stream's status when it runs, and the messages wait until it is there.
+- `streams_pg_e2e`, `streams_mysql_e2e` and `streams_mssql_e2e` write every type into a named table and send a row twice. They were
+  run against PostgreSQL 16, MariaDB 10.11 and SQL Server 2025; MySQL 8 was not tried.
+
+**A statement of your own (PostgreSQL).** Any shape that makes a JSON object works, and `params` says which field of it becomes each `$n`; a dotted name
 (`sample.value`) reaches into an object, a JSON `null` is SQL `NULL`, an object or array arrives as its JSON text, and `_key`,
-`_stream` and `_at` are the message's own stable key, stream id and time. Every parameter is sent as **text**, so the
+`_uid`, `_stream` and `_at` are the message's own stable key, that key with its time, stream id and time. Every parameter is sent as **text**, so the
 statement casts it. The user and the password come from environment variables named by the connection, TLS with
 certificate checks is on unless `tls: false`, and a statement is one statement (no `;` followed by more).
 
@@ -104,6 +142,9 @@ certificate checks is on unless `tls: false`, and a statement is one statement (
   database's message, and the stream goes on.
 - **At least once.** After a crash between the commit and the outbox delete a batch is run again. Put `_key` in a unique column with
   `ON CONFLICT (key) DO NOTHING` to make it exactly once; the key is the same at every retry.
+  `_key` counts the messages of the outbox file and starts again when that file is deleted; `_uid` (`<_key>@<_at>`) does not repeat then.
+- **A field that is missing** from the message (a misspelt name in `params`) makes every message a dead letter. The preview shows the value
+  of each parameter and reports such a name before the stream is saved.
 - **MySQL and MariaDB: TLS** (`tls: true`, the default; D-602). The connection is upgraded to TLS in the MySQL handshake (rustls with
   ring, like every other connection of the node) and the server's certificate is verified **and its name is checked against `host`**.
   The authorities are the **operating system's trust store** (the certificate store of Windows and macOS, `/etc/ssl/certs` on Linux) or, with
@@ -216,6 +257,30 @@ of a Kafka or NATS stream goes through the same connection, topic or subject and
 
 ### Shapes
 
+**Fields.** A list of named fields, no template or program. It is the first tab of the editor and the way to a database table.
+
+```json
+{"kind": "fields", "rows": "per_tag", "content_type": "json", "fields": [
+  {"name": "ts", "source": "time"},
+  {"name": "tag", "source": "path"},
+  {"name": "temp_f", "source": "value", "type": "number", "convert": {"from": "degC", "to": "degF"}, "round": 1},
+  {"name": "site", "source": "fixed", "value": "Plant A"}]}
+```
+
+- **`rows`**: `per_tag` (the default) makes a message for each tag reading, with its own topic, path and record key; `snapshot` makes one
+  message of all tags side by side, where each field names the tag it reads: `{"name": "level", "source": "value", "tag":
+  "Plant A/PLC1/LEVEL"}`. A snapshot needs a trigger that brings every tag each time: `interval`, or `event` with `include_values`. Its
+  tags must be selected by the stream; renaming a tag renames it here, and a tag a field reads cannot be deleted.
+- **`source`**: `value`, `time` (of the reading), `quality`, `unit`, `path` (`Plant A/PLC1/LEVEL`), `tag`, `channel`, `device`, `at` (when the
+  message was made), `stream` (its id), or `fixed` with a `value`.
+- **`type`**: `number`, `integer`, `boolean`, `text` or `time`. Left out, a value is as the tag has it, a time is ISO 8601 text in UTC, the
+  rest is text. A time as `integer` is milliseconds since 1970; a quality as `integer` is 192, 64 or 0 (good, uncertain, bad).
+- **`convert`** and **`round`** (0 to 15 decimals) are for a value of type `number`; the units are those of the template filter `unit`.
+- A number in an `integer` is rounded to the nearest. **A value that does not fit** its type (the text `off` in a `number`) becomes `null`: the message is sent, and the stream counts an
+  error and says which field and tag. The preview warns of it.
+- **`content_type`**: `json` (an object) or `csv` (a line; in a file the names of the fields are the first line). A database takes `json`.
+- At most 200 fields, and `output_max_bytes` for each message.
+
 **Template.** `{{ }}` text, see the [template language](#templates-level-1-shaping). **jq.** `"shape": {"kind": "jq",
 "program": "{site: .samples[0].channel, data: (.samples | map({(.tag): .value}) | add)}"}`: the frame (JSON) goes in,
 every output is a message. A string output is sent as it is (`text/plain`), any other value as compact JSON
@@ -281,7 +346,7 @@ leading `$` or `/`, or an empty level.
 | Dead letters | `GET /api/v1/streams/{id}/dead[?limit=]`, `DELETE` to clear them (admin, audited) |
 | Pause and resume one stream | `POST /api/v1/streams/{id}/pause` and `/resume` (admin, audited): what the stream makes is dropped and counted (`paused_dropped`); a reload keeps the pause, a restart does not |
 | One test message | `POST /api/v1/streams/{id}/test-publish` (admin, audited): shapes one message of the saved definition from the live values and queues it through the stream's own connection, topic, QoS and retain flag, also while paused |
-| The dry run behind the editor | `POST /api/v1/streams/_preview` (admin): send a draft stream (and optionally a frame) and get the selected tags, the frame, the messages it would send and the errors by stage, with line and column. Nothing is stored or sent. |
+| The dry run behind the editor | `POST /api/v1/streams/_preview` (admin): send a draft stream (and optionally a frame) and get the selected tags, the frame, the messages it would send (for a database the statement and the `row` of parameters of each message) and the errors by stage, with line and column. Nothing is stored or sent. |
 | Create, replace, change, delete | `POST /api/v1/streams`, `PUT`, `PATCH` (a JSON merge patch), `DELETE /api/v1/streams/{id}`: admin, `If-Match`, audited as `stream.create`, `stream.update`, `stream.delete`; each shows as a pending reload |
 
 The numbers are also **system tags** (`_System._Streams.<id>.*`, see [system tags](../system-tags.md); other streams can select
@@ -309,7 +374,8 @@ read-only **Built in** table.
 
 ## Limits of this release
 
-- Shapes: templates, jq and JavaScript (see the limits above).
+- Shapes: fields, templates, jq and JavaScript (see the limits above). Fields: no reading of a tag in another tag's row, no arithmetic beyond units and rounding (a derived tag, jq or JavaScript does it).
+- A named table is only added to: no table is created, no row is updated (write the statement yourself for an upsert), and the preview does not ask the database whether the table is there.
 - Sinks: MQTT (3.1.1), HTTP, file, SQL (PostgreSQL, MySQL/MariaDB and SQL Server natively; Oracle goes through the data logger's ODBC destination for now), Apache Kafka and NATS JetStream. InfluxDB as a sink of its own is planned. Kafka: a record per request (no batching), at least once, no compression, no Kerberos or OAuth login. NATS: JetStream only, no NKeys, credentials files or client certificates. Because the MQTT link is 3.1.1, the idempotency key is not sent as an MQTT 5 user property (HTTP sends it as `Idempotency-Key`); put `{{stream.id}}` and `{{count}}` in the payload if an MQTT consumer needs one.
 - HTTP: no `batch_max` (one request per message), no private CA, `expect` is fixed to 2xx.
 - The outbox is per connection, not per stream.

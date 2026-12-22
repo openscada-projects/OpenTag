@@ -1634,9 +1634,40 @@
       <h3 x-text="t('streams.sec_shape')"></h3>
       <p class="muted small wide" id="stream-kept-shape" x-show="keptShape()" x-text="keptShapeText()"></p>
       <div class="ws-tabs wide" role="tablist" x-show="!keptShape()">
+        <button type="button" role="tab" id="tab-fields" :class="tabClass('fields')" :aria-selected="tabSelected('fields')" @click="pickTab('fields')" x-text="t('streams.tab_fields')"></button>
         <button type="button" role="tab" id="tab-template" :class="tabClass('template')" :aria-selected="tabSelected('template')" @click="pickTab('template')" x-text="t('streams.tab_template')"></button>
         <button type="button" role="tab" id="tab-jq" :class="tabClass('jq')" :aria-selected="tabSelected('jq')" @click="pickTab('jq')" x-text="t('streams.tab_jq')"></button>
         <button type="button" role="tab" id="tab-script" :class="tabClass('script')" :aria-selected="tabSelected('script')" @click="pickTab('script')" :disabled="tabDisabled('script')" :title="tabTitle('script')" x-text="t('streams.tab_script')"></button>
+      </div>
+      <div class="wide stream-fields" id="stream-fields" x-show="isTab('fields')">
+        <p class="muted small" x-text="t('streams.fields_intro')"></p>
+        <div class="grid-form">
+          <label><span x-text="t('streams.rows')"></span><select name="rows" x-model="form.rows" @change="fieldRowsChanged()"><option value="per_tag" x-text="t('streams.rows_per_tag')"></option><option value="snapshot" x-text="t('streams.rows_snapshot')"></option></select><span class="field-error" x-show="err('shape.rows')" x-text="err('shape.rows')"></span></label>
+          <label x-show="!isSink('sql')"><span x-text="t('streams.content_type')"></span><select name="ftype" x-model="form.ftype"><option value="json" x-text="t('streams.content_json')"></option><option value="csv" x-text="t('streams.content_csv')"></option></select></label>
+          <p class="muted small" x-show="isSnapshot()" x-text="t('streams.rows_snapshot_note')"></p>
+        </div>
+        <datalist id="stream-tag-paths"><template x-for="p in tagPaths" :key="p"><option :value="p"></option></template></datalist>
+        <div class="table-wrap"><table class="fields-table" id="fields-table">
+          <thead><tr><th x-text="t('streams.field_name')"></th><th x-text="t('streams.field_source')"></th><th x-text="t('streams.field_type')"></th><th x-text="t('streams.field_convert')"></th><th x-text="t('streams.field_round')"></th><th></th></tr></thead>
+          <tbody><template x-for="(r, i) in form.fields" :key="i"><tr>
+            <td><input class="f-name" x-model="r.name" autocomplete="off" spellcheck="false" :aria-label="t('streams.field_name')"><span class="field-error" x-show="fieldErr(i)" x-text="fieldErr(i)"></span></td>
+            <td><select class="f-source" x-model="r.source" @change="fieldSourceChanged(r)" :aria-label="t('streams.field_source')">
+                <option value="value" x-text="t('streams.src_value')"></option><option value="time" x-text="t('streams.src_time')"></option><option value="quality" x-text="t('streams.src_quality')"></option><option value="unit" x-text="t('streams.src_unit')"></option>
+                <option value="path" x-show="!isSnapshot()" :disabled="isSnapshot()" x-text="t('streams.src_path')"></option><option value="tag" x-show="!isSnapshot()" :disabled="isSnapshot()" x-text="t('streams.src_tag')"></option><option value="channel" x-show="!isSnapshot()" :disabled="isSnapshot()" x-text="t('streams.src_channel')"></option><option value="device" x-show="!isSnapshot()" :disabled="isSnapshot()" x-text="t('streams.src_device')"></option>
+                <option value="at" x-text="t('streams.src_at')"></option><option value="stream" x-text="t('streams.src_stream')"></option><option value="fixed" x-text="t('streams.src_fixed')"></option></select>
+              <input class="f-tag" x-show="fieldTakesTag(r)" x-model="r.tag" list="stream-tag-paths" autocomplete="off" spellcheck="false" :aria-label="t('streams.field_tag')" :placeholder="t('streams.field_tag_hint')">
+              <input class="f-fixed" x-show="r.source === 'fixed'" x-model="r.value" autocomplete="off" :aria-label="t('streams.field_fixed')" :placeholder="t('streams.field_fixed')"></td>
+            <td><select class="f-type" x-model="r.type" :aria-label="t('streams.field_type')">
+                <option value="number" x-show="fieldTypeOk(r, 'number')" :disabled="!fieldTypeOk(r, 'number')" x-text="t('streams.type_number')"></option><option value="integer" x-show="fieldTypeOk(r, 'integer')" :disabled="!fieldTypeOk(r, 'integer')" x-text="t('streams.type_integer')"></option><option value="boolean" x-show="fieldTypeOk(r, 'boolean')" :disabled="!fieldTypeOk(r, 'boolean')" x-text="t('streams.type_boolean')"></option>
+                <option value="text" x-text="t('streams.type_text')"></option><option value="time" x-show="fieldTypeOk(r, 'time')" :disabled="!fieldTypeOk(r, 'time')" x-text="t('streams.type_time')"></option><option value="" x-show="fieldTypeOk(r, '')" :disabled="!fieldTypeOk(r, '')" x-text="t('streams.type_as_is')"></option></select></td>
+            <td><span class="f-units" x-show="fieldIsNumber(r)"><select class="f-from" x-model="r.from" @change="fieldFromChanged(r)" :aria-label="t('streams.unit_from')"><option value="" x-text="t('streams.none_placeholder')"></option><template x-for="u in fieldUnits()" :key="u"><option :value="u" :selected="u === r.from" x-text="u"></option></template></select>
+              <span aria-hidden="true" x-show="r.from">→</span> <select class="f-to" x-show="r.from" x-model="r.to" :aria-label="t('streams.unit_to')"><option value="" x-text="t('streams.choose')"></option><template x-for="u in fieldUnitsTo(r)" :key="u"><option :value="u" :selected="u === r.to" x-text="u"></option></template></select></span></td>
+            <td><input class="f-round" x-show="fieldIsNumber(r)" x-model="r.round" inputmode="numeric" autocomplete="off" :aria-label="t('streams.field_round')"></td>
+            <td class="f-act"><button type="button" class="link f-up" @click="moveField(i, -1)" :disabled="i === 0" :aria-label="t('streams.field_up')">↑</button><button type="button" class="link f-down" @click="moveField(i, 1)" :disabled="i === form.fields.length - 1" :aria-label="t('streams.field_down')">↓</button><button type="button" class="link f-remove" @click="removeField(i)" :aria-label="t('streams.field_remove')">×</button></td>
+          </tr></template></tbody>
+        </table></div>
+        <span class="field-error" x-show="err('shape.fields')" x-text="err('shape.fields')"></span>
+        <div class="buttons"><button type="button" id="field-add" @click="addField()" x-text="t('streams.field_add')"></button> <button type="button" id="field-add-tags" x-show="isSnapshot()" @click="addTagFields()" x-text="t('streams.field_add_tags')"></button> <span class="muted small" id="field-note" x-text="tagNote"></span></div>
       </div>
       <div class="wide" x-show="isTab('template')">
         <label class="wide"><span x-text="t('streams.template')"></span>
@@ -1672,10 +1703,18 @@
         <label><span x-text="t('streams.method')"></span><select name="method" x-model="form.method"><template x-for="m in ['POST', 'PUT', 'PATCH']" :key="m"><option :value="m" x-text="m"></option></template></select></label>
         <label class="wide"><span x-text="t('streams.headers')"></span><textarea name="headers" rows="3" spellcheck="false" x-model="form.headers" :placeholder="t('streams.headers_hint')"></textarea><span class="field-error" x-show="err('sink.headers')" x-text="err('sink.headers')"></span></label>
       </div></template>
-      <template x-if="isSink('sql')"><div class="grid-form wide">
+      <label x-show="isSink('sql') && isTab('fields')"><span x-text="t('streams.sql_mode')"></span>
+        <select name="smode" x-model="form.smode" @change="columnTypes()"><option value="table" x-text="t('streams.sql_mode_table')"></option><option value="statement" x-text="t('streams.sql_mode_statement')"></option></select></label>
+      <template x-if="isTable()"><div class="grid-form wide">
+        <label><span x-text="t('streams.table')"></span><input name="table" x-model="form.table" autocomplete="off" spellcheck="false" :placeholder="t('streams.table_hint')"><span class="field-error" x-show="err('sink.table')" x-text="err('sink.table')"></span></label>
+        <label><span x-text="t('streams.key_column')"></span><input name="key_column" x-model="form.key_column" autocomplete="off" spellcheck="false" :placeholder="t('streams.none_placeholder')"><span class="field-error" x-show="err('sink.key_column')" x-text="err('sink.key_column')"></span></label>
+        <p class="muted small wide" x-text="t('streams.table_note')"></p>
+      </div></template>
+      <template x-if="isStatement()"><div class="grid-form wide">
         <label class="wide"><span x-text="t('streams.statement')"></span><textarea name="statement" rows="4" spellcheck="false" x-model="form.statement" :placeholder="t('streams.statement_hint')"></textarea><span class="field-error" x-show="err('sink.statement')" x-text="err('sink.statement')"></span></label>
         <label class="wide"><span x-text="t('streams.params')"></span><textarea name="params" rows="3" spellcheck="false" x-model="form.params" :placeholder="t('streams.params_hint')"></textarea><span class="field-error" x-show="err('sink.params')" x-text="err('sink.params')"></span></label>
         <p class="muted small wide" x-text="t('streams.sql_note')"></p>
+        <p class="muted small wide" x-show="!isTab('fields')" x-text="t('streams.sql_fields_note')"></p>
       </div></template>
       <template x-if="isSink('kafka')"><div class="grid-form wide">
         <label class="wide"><span x-text="t('streams.kafka_key')"></span><input name="key" x-model="form.key" autocomplete="off" spellcheck="false" :placeholder="t('streams.kafka_key_hint')"><span class="field-error" x-show="err('sink.key')" x-text="err('sink.key')"></span></label>
@@ -1688,7 +1727,7 @@
         <label><span x-text="t('streams.rotate')"></span><select name="rotate" x-model="form.rotate"><option value="none" x-text="t('streams.rotate_none')"></option><option value="size" x-text="t('streams.rotate_size')"></option><option value="hourly" x-text="t('streams.rotate_hourly')"></option><option value="daily" x-text="t('streams.rotate_daily')"></option></select></label>
         <label x-show="form.rotate === 'size'"><span x-text="t('streams.rotate_mb')"></span><input name="rotate_mb" x-model="form.rotate_mb" inputmode="numeric"><span class="field-error" x-show="err('sink.rotate')" x-text="err('sink.rotate')"></span></label>
         <label><span x-text="t('streams.max_files')"></span><input name="max_files" x-model="form.max_files" inputmode="numeric"><span class="field-error" x-show="err('sink.max_files')" x-text="err('sink.max_files')"></span></label>
-        <label class="wide"><span x-text="t('streams.file_header')"></span><input name="file_header" x-model="form.file_header" autocomplete="off" spellcheck="false"></label>
+        <label class="wide"><span x-text="t('streams.file_header')"></span><input name="file_header" x-model="form.file_header" autocomplete="off" spellcheck="false" :placeholder="fieldHeader()"></label>
       </div></template>
 
       <h3 x-text="t('streams.sec_delivery')"></h3>
@@ -1713,8 +1752,15 @@
           <p class="muted small" x-show="pvTruncated()" x-text="t('streams.preview_paths_truncated')"></p>
           <p class="small"><strong x-text="t('streams.preview_frame')"></strong> <span class="muted" id="stream-preview-source" x-text="pvFrameSource()"></span></p>
           <pre class="preview-box" id="stream-preview-frame" x-text="pvFrame()"></pre>
-          <p class="small"><strong x-text="t('streams.preview_messages')"></strong> <span class="muted" x-text="pvSkipped()"></span></p>
-          <template x-for="m in pvMessages()" :key="m.id"><div class="preview-msg">
+          <div class="stack preview-sql" id="stream-preview-rows" x-show="pvStatement()">
+            <p class="small"><strong x-text="t('streams.statement')"></strong></p>
+            <pre class="preview-box" id="stream-preview-statement" x-text="pvStatement()"></pre>
+            <p class="small" x-show="pvRows().length"><strong x-text="t('streams.preview_rows', { n: pvRows().length })"></strong> <span class="muted" x-text="t('streams.preview_rows_note')"></span></p>
+            <div class="table-wrap" x-show="pvRows().length"><table class="compact"><thead><tr><template x-for="(c, i) in pvColumns()" :key="i"><th x-text="c"></th></template></tr></thead>
+              <tbody><template x-for="(row, i) in pvRows()" :key="i"><tr><template x-for="(c, j) in row" :key="j"><td :class="pvCellClass(c)" x-text="pvCell(c)"></td></template></tr></template></tbody></table></div>
+          </div>
+          <p class="small" x-show="pvShowMessages()"><strong x-text="t('streams.preview_messages')"></strong> <span class="muted" x-text="pvSkipped()"></span></p>
+          <template x-for="m in (pvShowMessages() ? pvMessages() : [])" :key="m.id"><div class="preview-msg">
             <div class="small"><code x-text="m.topic"></code> · <span x-text="m.type"></span> · <span x-text="m.size"></span> <span class="muted" x-show="m.key" x-text="m.key"></span> <span class="muted" x-text="m.note"></span></div>
             <pre class="preview-box" x-text="m.payload"></pre>
           </div></template>

@@ -381,6 +381,24 @@ table.grid code { background: none; padding: 0; }
 .preview-paths { margin: 0; padding-left: 1.2rem; max-height: 9rem; overflow: auto; }
 .preview-box { margin: 0 0 6px; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; max-height: 14rem; overflow: auto; white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; }
 .preview-msg { border-left: 3px solid var(--line); padding-left: 8px; }
+/* a row has many columns: its table may use the whole page, the texts beside it keep a readable width */
+#stream-preview, #stream-preview > .stack, .preview-sql { max-width: none; }
+#stream-preview .preview-box, #stream-preview > label, #stream-preview .error-box { max-width: 900px; }
+.preview-sql table { width: auto; }
+.preview-sql td, .preview-sql th { white-space: nowrap; text-transform: none; }
+
+/* the Fields tab of a stream: one line per field */
+.stream-fields .buttons { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+.fields-table td { vertical-align: top; padding: 3px 6px; }
+.fields-table th { white-space: nowrap; }
+.fields-table .f-name { width: 11em; }
+.fields-table .f-tag, .fields-table .f-fixed { display: block; width: 20em; margin-top: 3px; }
+.fields-table .f-round { width: 4em; }
+.fields-table .f-units { white-space: nowrap; }
+.fields-table .f-act { white-space: nowrap; }
+/* the hover rule of a link button takes its padding away: the button would shrink from under the pointer */
+.fields-table .f-act button.link, .fields-table .f-act button.link:hover:not(:disabled) { padding: 2px 6px; }
+.fields-table .field-error { display: block; max-width: 22em; }
 
 
 

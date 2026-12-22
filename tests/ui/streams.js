@@ -15,7 +15,7 @@ function project() {
     version: 2, revision: 1, name: "streams-ui", title: "Streams UI",
     channels: [{ name: "Plant A", devices: [{ id: "Plant A/PLC1", channel: "Plant A", name: "PLC1", driver: "simulator", host: "sim", port: 0,
       scan_ms: 200, min_scan_ms: 200, publish: { sub_device_id: "SIM_PLC1" },
-      tags: [{ name: "LEVEL", address: "SINE(20000, 50, 40)", dtype: "float32" }] }] }],
+      tags: [{ name: "LEVEL", address: "SINE(20000, 40, 60)", dtype: "float32" }] }] }],
     streams: [{ id: "to-hist", select: { include: ["Plant A/**"] }, trigger: { kind: "interval", every_ms: 300 },
       shape: { kind: "template", content_type: "json", template: "{\"v\":{{value | json}}}" },
       sink: { type: "mqtt", connection: "hist", topic: "plant/data", qos: 1 }, delivery: { retry: { initial_ms: 100, max_ms: 500 } } }],
@@ -47,7 +47,7 @@ async function main() {
       watch(page, pseudo ? "pseudo" : "en");
       const data = pseudo ? await w.collectData(page) : new Set();
       // what the engine says, not the page: stream and connection ids, topics, the numbers
-      for (const s of ["to-hist", "hist", "plant/data", "mqtt", "template", "interval", "to-db", "reports", "js-shape", "plant/js"]) data.add(s);
+      for (const s of ["to-hist", "hist", "plant/data", "mqtt", "template", "interval", "to-db", "reports", "js-shape", "plant/js", "by-field"]) data.add(s);
       const translated = w.translator(page, data, pseudo);
       await w.login(page, base);
       await page.goto(base + "/ui/#/streams");
@@ -102,6 +102,14 @@ async function main() {
       await page.waitForSelector("input[name=dead_max]");
       check((await page.inputValue("input[name=dead_max]")) === (pseudo ? "25" : "1000"), pseudo ? "the dead-letter limit shows what was saved" : "the dead-letter limit shows its default");
       await translated("#view-stream", "the editor");
+      // a new stream opens on the Fields tab: every text of its table is in the page's language (unit names are not words)
+      await page.goto(base + "/ui/#/streamnew");
+      await page.waitForSelector("#tab-fields[aria-selected=true]");
+      if (pseudo) for (const u of await page.locator("#fields-table .f-from option").allInnerTexts()) data.add(u);
+      await translated("#view-stream", "the Fields tab");
+      check((await page.locator("#stream-preview .preview-msg").count()) === 0, "a new stream does not show the preview of the last one");
+      await page.goto(base + "/ui/#/stream/to-hist");
+      await page.waitForSelector("textarea[name=template]:visible");
       if (!pseudo) {
         await page.fill("input[name=dead_max]", "100001");
         await page.click("#stream-save");
@@ -195,7 +203,9 @@ async function main() {
         await page.click("#tab-jq");
         await page.fill("textarea[name=program]", "{ts: .at, tag: .samples[0].tag, value: .samples[0].value}");
         await page.selectOption("select[name=stype]", "sql");
-        check(await page.locator("textarea[name=statement]").isVisible() && !(await page.locator("input[name=topic]").isVisible()), "a database sink shows the statement, not a topic");
+        await page.waitForSelector("textarea[name=statement]");
+        await page.waitForSelector("input[name=topic]", { state: "hidden" });
+        check(!(await page.locator("input[name=table]").count()), "a database sink shows the statement, not a topic");
         const offered = (await page.locator("select[name=connection] option").allInnerTexts()).join(",");
         check(offered.includes("reports") && !offered.includes("erp") && !offered.includes("hist"), "only the PostgreSQL connections are offered: " + offered);
         await page.selectOption("select[name=connection]", "reports");
@@ -215,11 +225,101 @@ async function main() {
         check((await page.inputValue("textarea[name=params]")).split("\n").length === 4, "the editor shows the fields again, one per line");
         await shot(page, "streams-edit-sql");
 
+        // ---- the Fields tab: a new stream has the usual fields, and its preview needs no template
+        await page.goto(base + "/ui/#/streamnew");
+        await page.waitForSelector("#tab-fields[aria-selected=true]");
+        const line = (i) => page.locator("#fields-table tbody tr").nth(i);
+        const names = async () => page.locator("#fields-table .f-name").evaluateAll((l) => l.map((x) => x.value).join());
+        const visibleErrors = async () => (await page.locator(".field-error:visible").allInnerTexts()).join(" ");
+        check((await names()) === "ts,tag,value,quality", "a new stream starts with a time, the tag, its value and its quality: " + (await names()));
+        await page.fill("input[name=id]", "by-field");
+        await page.fill("textarea[name=include]", "Plant A/**");
+        await page.selectOption("select[name=connection]", "hist");
+        await page.fill("input[name=topic]", "plant/fields");
+        await waitFor(async () => (await page.locator("#stream-preview .preview-msg pre").count()) > 0, "the preview of the fields", 15000);
+        const fout = await page.locator("#stream-preview .preview-msg pre").first().innerText();
+        check(fout.includes('"tag":"Plant A/PLC1/LEVEL"') && /"value":\d/.test(fout) && fout.includes('"quality":"good"'), "the preview shows the message the fields make: " + fout);
+        await page.waitForSelector("#stream-preview-rows", { state: "hidden" });
+        check(!(await page.locator("#stream-preview-statement").innerText()), "a stream to a broker has no database row");
+
+        // ---- the same fields as the columns of a table: OpenTag writes the statement, and the preview shows the row
+        await page.selectOption("select[name=stype]", "sql");
+        await page.waitForSelector("input[name=table]");
+        check((await page.inputValue("select[name=smode]")) === "table" && !(await page.locator("textarea[name=statement]").count()), "a database with fields asks for a table, not for SQL");
+        await waitFor(async () => (await line(2).locator(".f-type").inputValue()) === "number", "the value of a table to have the type of its column", 15000);
+        await page.selectOption("select[name=connection]", "reports");
+        await page.click("#stream-save");
+        await waitFor(async () => (await visibleErrors()).includes("name of the table"), "the missing table name", 15000);
+        await page.fill("input[name=table]", "plant.readings");
+        await page.fill("input[name=key_column]", "uid");
+        await line(2).locator(".f-from").selectOption("degC");
+        await waitFor(async () => (await line(2).locator(".f-to option").allInnerTexts()).slice(1).join() === "degC,degF,K", "the units of the same kind, and only those", 15000);
+        await line(2).locator(".f-to").selectOption("degF");
+        await line(2).locator(".f-round").fill("1");
+        await page.click("#field-add");
+        await waitFor(async () => (await names()) === "ts,tag,value,quality,", "a new line", 15000);
+        await line(4).locator(".f-name").fill("site");
+        await line(4).locator(".f-fixed").fill("Plant A");
+        await line(4).locator(".f-up").click();
+        await waitFor(async () => (await names()) === "ts,tag,value,site,quality", "the field to move up", 15000);
+        await waitFor(async () => (await page.locator("#stream-preview-statement").innerText()).includes('INSERT INTO "plant"."readings" ("uid", "ts", "tag", "value", "site", "quality")'), "the statement of the table", 15000);
+        check((await page.locator("#stream-preview-statement").innerText()).includes('ON CONFLICT ("uid") DO NOTHING'), "with a key column a row is written once");
+        const cols = await page.locator("#stream-preview-rows th").allInnerTexts();
+        const cells = await page.locator("#stream-preview-rows tbody tr").first().locator("td").allInnerTexts();
+        check(cols.join() === "uid,ts,tag,value,site,quality" && cells[2] === "Plant A/PLC1/LEVEL" && /^\d+(\.\d)?$/.test(cells[3]) && cells[4] === "Plant A" && cells[5] === "good", "the preview shows the row under its columns: " + cols + " / " + cells);
+        await waitFor(async () => (await page.locator("#stream-preview .preview-msg").count()) === 0, "the row not to be shown a second time as a message", 15000);
+        await shot(page, "streams-fields-table");
+        // a name the engine refuses is said at its line, and so is a field without a name
+        await line(3).locator(".f-name").fill("my site");
+        await page.click("#stream-save");
+        await waitFor(async () => (await line(3).locator(".field-error").innerText()).length > 0, "the refusal of a column name", 15000);
+        check(!(await line(2).locator(".field-error").isVisible()), "only that line has the error");
+        await line(3).locator(".f-name").fill("");
+        await page.click("#stream-save");
+        await waitFor(async () => (await line(3).locator(".field-error").innerText()).includes("name"), "a field without a name", 15000);
+        await line(3).locator(".f-remove").click();
+        await waitFor(async () => (await names()) === "ts,tag,value,quality" && !(await page.locator("#fields-table .field-error:visible").count()), "the error to go with its line", 15000);
+        await page.click("#stream-save");
+        await waitFor(async () => ((await api("GET", "/api/v1/streams/by-field")).sink || {}).table === "plant.readings", "the stream saved with a table", 15000);
+        const byField = await api("GET", "/api/v1/streams/by-field");
+        check(JSON.stringify(byField.shape.fields[2]) === JSON.stringify({ name: "value", source: "value", type: "number", convert: { from: "degC", to: "degF" }, round: 1 }) && byField.sink.key_column === "uid" && byField.sink.statement === undefined, "the fields and the table are saved: " + JSON.stringify(byField.shape));
+        await page.waitForSelector("#streams-table");
+        check((await page.locator("#streams-table tr[data-id=by-field]").innerText()).includes("plant.readings"), "the list names the table");
+        await page.goto(base + "/ui/#/stream/by-field");
+        await page.waitForSelector("#tab-fields[aria-selected=true]");
+        await waitFor(async () => (await names()) === "ts,tag,value,quality", "the fields of the saved stream", 15000);
+        check((await line(2).locator(".f-from").inputValue()) === "degC" && (await line(2).locator(".f-to").inputValue()) === "degF" && (await page.inputValue("input[name=table]")) === "plant.readings", "the editor shows the fields and the table again");
+
+        // ---- one row of all tags: a field per tag, and the trigger it needs
+        await page.selectOption("select[name=rows]", "snapshot");
+        await waitFor(async () => (await names()) === "ts", "a row of all tags to start with its time", 15000);
+        await page.click("#field-add-tags");
+        await waitFor(async () => (await names()) === "ts,level", "a field for the selected tag", 15000);
+        await waitFor(async () => (await line(1).locator(".f-tag").inputValue()) === "Plant A/PLC1/LEVEL" && (await line(1).locator(".f-type").inputValue()) === "number", "the field to read the tag, as a number", 15000);
+        await page.click("#stream-save");
+        await waitFor(async () => (await visibleErrors()).includes("interval"), "a row of all tags on change is refused", 15000);
+        await page.selectOption("select[name=tkind]", "interval");
+        await waitFor(async () => (await page.locator("#stream-preview-rows th").allInnerTexts()).join() === "uid,ts,level", "the row of all tags", 15000);
+        await shot(page, "streams-fields-snapshot");
+        await page.click("#stream-save");
+        await waitFor(async () => ((await api("GET", "/api/v1/streams/by-field")).shape || {}).rows === "snapshot", "the snapshot saved", 15000);
+        await page.waitForSelector("#streams-table");
+
+        // ---- a statement of your own: a parameter the message does not have is said before the stream is saved
+        await page.goto(base + "/ui/#/stream/to-db");
+        await page.waitForSelector("textarea[name=params]");
+        await waitFor(async () => (await page.locator("#stream-preview-rows td").count()) === 4, "the row of the statement", 15000);
+        await page.fill("textarea[name=params]", "_key\nts\ntag\nvalve");
+        await waitFor(async () => (await page.locator("#stream-preview-errors").innerText()).includes("valve"), "the field that is missing", 15000);
+        check((await page.locator("#stream-preview-errors").innerText()).startsWith("Row:"), "a wrong parameter name is an error of the row");
+        await shot(page, "streams-row-error");
+
         // ---- Kafka: a topic, a record key, only the Kafka connections; the preview shows the key the record would have
         await page.goto(base + "/ui/#/streamnew");
         await page.waitForSelector("select[name=stype]");
         await page.fill("input[name=id]", "to-kafka");
         await page.fill("textarea[name=include]", "Plant A/**");
+        await page.click("#tab-template");
         await page.fill("textarea[name=template]", "{\"v\":{{value | json}}}");
         await page.selectOption("select[name=stype]", "kafka");
         check(await page.locator("input[name=key]").isVisible() && !(await page.locator("select[name=qos]").count()) && !(await page.locator("select[name=method]").count()) && !(await page.locator("input[name=durable]").isVisible()), "a Kafka sink shows the record key, not QoS, a method or the memory queue");
@@ -233,7 +333,7 @@ async function main() {
         check(true, "a Kafka topic with a slash is refused before it is sent");
         await page.fill("input[name=topic]", "plant.{{device | slug}}");
         await page.fill("input[name=key]", "{{path}}");
-        await waitFor(async () => (await page.locator("#stream-preview .preview-msg").count()) > 0, "the preview of the Kafka stream", 15000);
+        await waitFor(async () => (await page.locator("#stream-preview .preview-msg").allInnerTexts()).join().includes("plant.plc1"), "the preview of the Kafka stream", 15000);
         const kshown = await page.locator("#stream-preview .preview-msg").first().innerText();
         check(kshown.includes("plant.plc1") && kshown.includes("key Plant A/PLC1/LEVEL"), "the preview shows the topic and the key: " + kshown);
         await page.click("#stream-save");
@@ -251,6 +351,7 @@ async function main() {
         await page.waitForSelector("select[name=stype]");
         await page.fill("input[name=id]", "to-nats");
         await page.fill("textarea[name=include]", "Plant A/**");
+        await page.click("#tab-template");
         await page.fill("textarea[name=template]", "{\"v\":{{value | json}}}");
         await page.selectOption("select[name=stype]", "nats");
         check(!(await page.locator("input[name=key]").count()) && !(await page.locator("select[name=qos]").count()), "a NATS sink has no key and no QoS");

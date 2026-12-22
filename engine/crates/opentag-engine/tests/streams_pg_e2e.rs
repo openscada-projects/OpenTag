@@ -3,6 +3,8 @@
 //! database is stopped, crashed and the engine is killed. Every value is there once and in order, and a value the
 //! database refuses (a CHECK) becomes a dead letter without stopping the stream.
 //!
+//! A second test is about a **named table** (D-684): the INSERT that OpenTag writes, with every type of field.
+//!
 //! Ignored in the ordinary test run because it needs a server (see `logger_pg_e2e.rs` for how CI provides one).
 
 #![cfg(unix)]
@@ -12,13 +14,16 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 mod common;
-use common::Node;
+use common::{stream_tables, Node};
 
 #[path = "../../../north/datalogger/tests/pg/mod.rs"]
 mod pg;
 use pg::Pg;
 
 const TABLE: &str = "streams_e2e_counts";
+
+/// The first test stops the server that both may share: one at a time.
+static SERVER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn until(what: &str, mut ok: impl FnMut() -> bool) {
     let t = Instant::now();
@@ -45,15 +50,8 @@ fn project() -> serde_json::Value {
         "delivery": {"retry": {"initial_ms": 100, "max_ms": 500}}}]})
 }
 
-#[test]
-#[ignore = "needs a PostgreSQL server (CI job: data logger against PostgreSQL)"]
-fn a_stream_writes_every_message_once_through_outages_crashes_and_a_refused_row() {
-    let mut server = Pg::from_env_or_local("streams");
-    server.query(&format!("DROP TABLE IF EXISTS {TABLE}"));
-    // the database refuses the value 5: that message is a dead letter, the others go on
-    server.query(&format!(
-        "CREATE TABLE {TABLE} (seq bigserial, key text PRIMARY KEY, ts timestamptz NOT NULL, value bigint CHECK (value <> 5))"
-    ));
+/// A node with that project and a connection `hist` to the server, not started.
+fn node_for(server: &Pg, name: &str, project: serde_json::Value) -> Node {
     std::env::set_var("E2E_PG_USER", &server.user);
     let password = match &server.password {
         Some(p) => {
@@ -62,7 +60,7 @@ fn a_stream_writes_every_message_once_through_outages_crashes_and_a_refused_row(
         }
         None => "",
     };
-    let mut node = Node::prepare("streams-pg", project(), false);
+    let node = Node::prepare(name, project, false);
     let yaml = node.dir.join("cfg/node.yaml");
     let mut text = std::fs::read_to_string(&yaml).unwrap();
     text.push_str(&format!(
@@ -70,6 +68,20 @@ fn a_stream_writes_every_message_once_through_outages_crashes_and_a_refused_row(
         server.host, server.port, server.database
     ));
     std::fs::write(&yaml, text).unwrap();
+    node
+}
+
+#[test]
+#[ignore = "needs a PostgreSQL server (CI job: data logger against PostgreSQL)"]
+fn a_stream_writes_every_message_once_through_outages_crashes_and_a_refused_row() {
+    let _one = SERVER.lock().unwrap_or_else(|e| e.into_inner());
+    let mut server = Pg::from_env_or_local("streams");
+    server.query(&format!("DROP TABLE IF EXISTS {TABLE}"));
+    // the database refuses the value 5: that message is a dead letter, the others go on
+    server.query(&format!(
+        "CREATE TABLE {TABLE} (seq bigserial, key text PRIMARY KEY, ts timestamptz NOT NULL, value bigint CHECK (value <> 5))"
+    ));
+    let mut node = node_for(&server, "streams-pg", project());
     node.start();
 
     until("rows in the database", || number(&server, &format!("SELECT count(*) FROM {TABLE}")) >= 10);
@@ -119,4 +131,66 @@ fn a_stream_writes_every_message_once_through_outages_crashes_and_a_refused_row(
     }
     assert!(!values.contains(&5), "the refused value was written: {values:?}");
     assert_eq!(number(&server, &format!("SELECT count(*) - count(DISTINCT key) FROM {TABLE}")), 0);
+}
+
+/// A stream that names a table instead of a statement: every type of field arrives as its column's type, a table in a schema and
+/// a column with a capital and a reserved name work, and a row sent twice is there once, without an error.
+#[test]
+#[ignore = "needs a PostgreSQL server (CI job: data logger against PostgreSQL)"]
+fn a_named_table_gets_typed_rows_once_each() {
+    use stream_tables::{delete_outboxes, previewed, state, NAME, READINGS, SNAPSHOT};
+    let _one = SERVER.lock().unwrap_or_else(|e| e.into_inner());
+    let server = Pg::from_env_or_local("streams-tables");
+    server.query("DROP SCHEMA IF EXISTS e2e_plant CASCADE");
+    server.query("CREATE SCHEMA e2e_plant");
+    server.query(&format!(
+        "CREATE TABLE e2e_plant.{READINGS} (seq bigserial, uid text PRIMARY KEY, ts timestamptz NOT NULL, \"Order\" text NOT NULL, \
+         value double precision, n integer, raw text, made_ms bigint, quality text, site varchar(20))"
+    ));
+    server.query(&format!(
+        "CREATE TABLE e2e_plant.{SNAPSHOT} (ts timestamptz, n bigint, temp_f numeric(8,2), running boolean, name text, never timestamptz)"
+    ));
+    let project = stream_tables::project("e2e_plant.");
+    let mut node = node_for(&server, "streams-pg-tables", project.clone());
+    node.start();
+    let rows = || number(&server, &format!("SELECT count(*) FROM e2e_plant.{READINGS}"));
+    until("rows in both tables", || {
+        rows() >= 5 && number(&server, &format!("SELECT count(*) FROM e2e_plant.{SNAPSHOT} WHERE n > 1")) >= 2
+    });
+
+    let first = server.query(&format!(
+        "SELECT \"Order\", value, n, raw, quality, site, abs(extract(epoch FROM now() - ts)) < 120, \
+         abs(made_ms - extract(epoch FROM ts) * 1000) < 60000 FROM e2e_plant.{READINGS} WHERE n = 3"
+    ));
+    assert_eq!(first, ["Sim/S1/N|3000|3|3|good|Plant A|t|t"]);
+    let snap = server.query(&format!(
+        "SELECT temp_f, running, name, never IS NULL, abs(extract(epoch FROM now() - ts)) < 120 FROM e2e_plant.{SNAPSHOT} WHERE n > 1 LIMIT 1"
+    ));
+    assert_eq!(snap, [format!("212.00|t|{NAME}|t|t")]);
+    // the field that did not fit its type is said, the rows are written
+    let st = state(&node, "snapshot");
+    assert!(st.to_string().contains("never"), "{st}");
+    assert_eq!(node.http("GET", "/api/v1/streams/readings/dead", "vera", None).1["count"].as_u64().unwrap_or(0), 0);
+
+    // the same row twice (what happens when a connection is lost after the row was written): one row, no error
+    let (statement, values) = previewed(&node, &project, 0);
+    let values: Vec<String> =
+        values.iter().map(|v| v.as_ref().map_or("NULL".into(), |v| format!("'{}'", v.replace('\'', "''")))).collect();
+    let types = vec!["text"; values.len()].join(", ");
+    let run = format!("EXECUTE s({})", values.join(", "));
+    server.query(&format!("PREPARE s({types}) AS {statement}; {run}; {run}"));
+    let key = &values[0];
+    assert_eq!(number(&server, &format!("SELECT count(*) FROM e2e_plant.{READINGS} WHERE uid = {key}")), 1);
+
+    // the outbox is deleted and the messages count from 1 again: the new rows are not taken for the old ones
+    node.stop();
+    delete_outboxes(&node);
+    let before = rows();
+    node.start();
+    until("rows of the new outbox", || rows() >= before + 5);
+    node.stop();
+    assert_eq!(
+        number(&server, &format!("SELECT count(*) FROM e2e_plant.{READINGS} WHERE n = 3 AND seq > {before}")),
+        1
+    );
 }

@@ -1,0 +1,156 @@
+{
+  "document": "project",
+  "data": {
+    "version": 2,
+    "revision": 1,
+    "channels": [
+      {
+        "name": "Plant A",
+        "devices": [
+          {
+            "id": "Plant A/PLC1",
+            "channel": "Plant A",
+            "name": "PLC1",
+            "driver": "modbus_tcp",
+            "host": "192.0.2.10",
+            "port": 502,
+            "tags": [
+              {
+                "name": "FLOW_1",
+                "address": "400001",
+                "dtype": "float32"
+              },
+              {
+                "name": "TEMP_1",
+                "address": "400003",
+                "dtype": "float32"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "streams": [
+      {
+        "id": "readings-to-db",
+        "name": "One row per tag",
+        "select": {
+          "include": [
+            "Plant A/**"
+          ]
+        },
+        "trigger": {
+          "kind": "on_change",
+          "per": "tag"
+        },
+        "shape": {
+          "kind": "fields",
+          "rows": "per_tag",
+          "content_type": "json",
+          "fields": [
+            {
+              "name": "ts",
+              "source": "time"
+            },
+            {
+              "name": "tag",
+              "source": "path"
+            },
+            {
+              "name": "value",
+              "source": "value",
+              "type": "number",
+              "convert": {
+                "from": "degC",
+                "to": "degF"
+              },
+              "round": 2
+            },
+            {
+              "name": "quality",
+              "source": "quality",
+              "type": "integer"
+            },
+            {
+              "name": "site",
+              "source": "fixed",
+              "value": "Plant A"
+            }
+          ]
+        },
+        "sink": {
+          "type": "sql",
+          "connection": "reports",
+          "table": "plant.readings",
+          "key_column": "msg_key"
+        }
+      },
+      {
+        "id": "snapshot-to-file",
+        "select": {
+          "include": [
+            "Plant A/PLC1/*"
+          ]
+        },
+        "trigger": {
+          "kind": "interval",
+          "every_ms": 60000
+        },
+        "shape": {
+          "kind": "fields",
+          "rows": "snapshot",
+          "content_type": "csv",
+          "fields": [
+            {
+              "name": "at",
+              "source": "at"
+            },
+            {
+              "name": "Flow (m3/h)",
+              "source": "value",
+              "tag": "Plant A/PLC1/FLOW_1"
+            },
+            {
+              "name": "Temp ok",
+              "source": "quality",
+              "tag": "Plant A/PLC1/TEMP_1"
+            }
+          ]
+        },
+        "sink": {
+          "type": "file",
+          "connection": "files",
+          "path": "snapshots.csv"
+        }
+      },
+      {
+        "id": "fields-with-statement",
+        "select": {
+          "include": [
+            "Plant A/**"
+          ]
+        },
+        "trigger": {
+          "kind": "on_change"
+        },
+        "shape": {
+          "kind": "fields",
+          "fields": [
+            {
+              "name": "value",
+              "source": "value"
+            }
+          ]
+        },
+        "sink": {
+          "type": "sql",
+          "connection": "reports",
+          "statement": "INSERT INTO t (v) VALUES ($1::float8)",
+          "params": [
+            "value"
+          ]
+        }
+      }
+    ]
+  }
+}

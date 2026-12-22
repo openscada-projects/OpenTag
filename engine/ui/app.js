@@ -376,6 +376,7 @@
     if (!s) return "";
     if (s.kind === "template") return tr("streams.shape_template");
     if (s.kind === "jq") return tr("streams.shape_jq");
+    if (s.kind === "fields") return tr(s.rows === "snapshot" ? "streams.shape_fields_snapshot" : "streams.shape_fields_tag");
     if (s.kind === "script") return s.file ? tr("streams.shape_script_file", { file: s.file }) : tr("streams.shape_script");
     if (s.kind === "preset") return tr("streams.shape_preset", { name: s.name });
     return String(s.kind);
@@ -385,7 +386,7 @@
     if (k.type === "mqtt") return k.connection + " · " + k.topic;
     if (k.type === "http") return k.connection + " · " + (k.method || "POST") + " " + k.path;
     if (k.type === "file") return k.connection + " · " + k.path;
-    if (k.type === "sql") return k.connection + " · " + tr("streams.sink_sql");
+    if (k.type === "sql") return k.connection + " · " + (k.table || tr("streams.sink_sql"));
     if (k.type === "kafka") return k.connection + " · " + k.topic;
     if (k.type === "nats") return k.connection + " · " + k.subject;
     return "";
@@ -402,13 +403,63 @@
     return out;
   }
 
+  // ---- the Fields tab (D-683): one entry per field of the row. What a source can be made into, the first is its default
+  // (`""`: a value as the tag has it, which a column of a table cannot be), and the units of the engine's table by group (north/streams/tests/ui_units.rs compares them)
+  var FIELD_TYPES = { value: ["", "number", "integer", "boolean", "text", "time"], time: ["time", "integer", "text"], at: ["time", "integer", "text"],
+    quality: ["text", "integer"], fixed: ["text", "number", "integer", "boolean", "time"] };
+  var FIELD_UNITS = [["degC","degF","K"],["Pa","kPa","MPa","mbar","bar","psi","atm","mmHg"],["m3/s","m3/h","L/s","L/min","L/h","gal/min"],["m3","L","mL","gal"],["m","mm","cm","km","in","ft"],["m/s","km/h","mph","kn"],["J","kJ","MJ","Wh","kWh","MWh"]];
+  // a snapshot's fields read a named tag, except these
+  var ROW_SOURCES = ["at", "stream", "fixed"];
+  function fieldTypes(source) { return FIELD_TYPES[source] || ["text"]; }
+  function newField(name, source) { return { name: name, source: source, tag: "", value: "", type: fieldTypes(source)[0], from: "", to: "", round: "" }; }
+  function firstFields(rows) {
+    return rows === "snapshot" ? [newField("ts", "at")]
+      : [newField("ts", "time"), newField("tag", "path"), newField("value", "value"), newField("quality", "quality")];
+  }
+  function fieldToForm(x) {
+    var f = newField(x.name || "", x.source);
+    f.tag = x.tag || ""; f.value = x.value || "";
+    f.type = x.type || f.type;
+    if (x.convert) { f.from = x.convert.from; f.to = x.convert.to; }
+    if (x.round !== undefined && x.round !== null) f.round = String(x.round);
+    return f;
+  }
+  function formToFields(f, errs) {
+    var table = f.stype === "sql" && f.smode === "table";
+    return f.fields.map(function (r, i) {
+      var x = { name: r.name.trim(), source: r.source }, key = "shape.fields." + i;
+      if (!x.name) errs[key] = tr("streams.need_field_name");
+      if (f.rows === "snapshot" && ROW_SOURCES.indexOf(r.source) === -1) { x.tag = r.tag.trim(); if (!x.tag && !errs[key]) errs[key] = tr("streams.need_field_tag"); }
+      if (r.source === "fixed") x.value = r.value;
+      if (r.type !== fieldTypes(r.source)[0]) x.type = r.type;
+      if (table && r.source === "value" && !r.type && !errs[key]) errs[key] = tr("streams.need_column_type");
+      if (r.source === "value" && r.type === "number") {
+        if (r.from && r.to) x.convert = { from: r.from, to: r.to };
+        else if ((r.from || r.to) && !errs[key]) errs[key] = tr("streams.need_both_units");
+        var d = numberField(r.round, key, errs, { optional: true, int: true, min: 0, max: 15 });
+        if (d !== null && d !== undefined) x.round = d;
+      }
+      return x;
+    });
+  }
+  // the column a tag gets when it is added by a click: its name in lower case, other characters as _
+  function columnName(path, taken) {
+    var base = String(path).split("/").slice(2).join("_").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "value";
+    if (/^\d/.test(base)) base = "t_" + base;
+    base = base.slice(0, 55);
+    var name = base, n = 2;
+    while (taken.indexOf(name) !== -1) { name = base + "_" + n; n += 1; }
+    return name;
+  }
+
   function blankStream() {
     return {
       id: "", name: "", enabled: true,
       include: "", exclude: "", quality: "any", system: false,
       tkind: "on_change", per: "tag", db_kind: "none", db_val: "", heartbeat: "", every: "1000", align: "none", offset: "0", to: "any",
       ev_status: true, ev_values: false, flush: "window", max_samples: "", window: "",
-      skind: "template", template: "", ctype: "json", program: "", source: SCRIPT_TEMPLATE, persist: false,
+      skind: "fields", template: "", ctype: "json", program: "", source: SCRIPT_TEMPLATE, persist: false,
+      rows: "per_tag", ftype: "json", fields: firstFields("per_tag"), smode: "table", table: "", key_column: "",
       stype: "mqtt", connection: "", topic: "", qos: "1", retain: false, statement: "", params: "", key: "",
       method: "POST", headers: "", rotate: "none", rotate_mb: "10", max_files: "0", file_header: "",
       durable: true, max_mb: "256", drop: "oldest", retry_initial: "500", retry_max: "30000", rate: "", dead_max: "1000"
@@ -431,6 +482,7 @@
     f.skind = sh.kind === "script" && sh.file ? "script_file" : (sh.kind || "script");
     f.template = sh.template || ""; f.ctype = sh.content_type || "json"; f.program = sh.program || "";
     f.source = sh.kind === "script" && sh.source ? sh.source : SCRIPT_TEMPLATE; f.persist = !!sh.persist;
+    if (sh.kind === "fields") { f.rows = sh.rows || "per_tag"; f.ftype = sh.content_type || "json"; f.fields = (sh.fields || []).map(fieldToForm); f.ctype = "json"; }
     f.stype = k.type || "mqtt";
     f.connection = k.connection || ""; f.qos = String(k.qos === undefined ? 1 : k.qos); f.retain = !!k.retain;
     // what the sink calls its target: a topic (MQTT, Kafka), a subject (NATS), a path (HTTP, file)
@@ -439,6 +491,7 @@
     f.method = k.method || "POST"; f.headers = headersToText(k.headers);
     f.rotate = (k.rotate && k.rotate.by) || "none"; f.rotate_mb = k.rotate && k.rotate.max_bytes ? String(k.rotate.max_bytes / 1048576) : "10";
     f.max_files = String(k.max_files || 0); f.file_header = k.header || "";
+    f.smode = k.type === "sql" && !k.table ? "statement" : "table"; f.table = k.table || ""; f.key_column = k.key_column || "";
     f.statement = k.statement || ""; f.params = (k.params || []).join("\n");
     f.durable = d.durable !== false; f.max_mb = d.max_bytes ? String(Math.round(d.max_bytes / 1048576)) : "256"; f.drop = d.drop || "oldest";
     f.retry_initial = String((d.retry && d.retry.initial_ms) || 500); f.retry_max = String((d.retry && d.retry.max_ms) || 30000);
@@ -499,6 +552,10 @@
     if (keep.shape) sh = keep.shape;
     else if (f.skind === "template") { sh = { kind: "template", template: f.template, content_type: f.ctype }; if (!f.template.trim()) errs["shape.template"] = tr("streams.need_template"); }
     else if (f.skind === "jq") { sh = { kind: "jq", program: f.program }; if (!f.program.trim()) errs["shape.program"] = tr("streams.need_program"); }
+    else if (f.skind === "fields") {
+      sh = { kind: "fields", rows: f.rows, content_type: f.stype === "sql" ? "json" : f.ftype, fields: formToFields(f, errs) };
+      if (!sh.fields.length) errs["shape.fields"] = tr("streams.need_field");
+    }
     else { sh = { kind: "script", source: f.source, persist: !!f.persist }; if (!f.source.trim()) errs["shape.source"] = tr("streams.need_script"); }
     s.shape = sh;
     var target = f.topic.trim();
@@ -506,6 +563,10 @@
       s.sink = { type: "http", connection: f.connection.trim(), path: target, method: f.method };
       var hdr = textToHeaders(f.headers, errs);
       if (Object.keys(hdr).length) s.sink.headers = hdr;
+    } else if (f.stype === "sql" && f.skind === "fields" && !keep.shape && f.smode === "table") {
+      s.sink = { type: "sql", connection: f.connection.trim(), table: f.table.trim() };
+      if (!s.sink.table) errs["sink.table"] = tr("streams.need_table");
+      if (f.key_column.trim()) s.sink.key_column = f.key_column.trim();
     } else if (f.stype === "sql") {
       s.sink = { type: "sql", connection: f.connection.trim(), statement: f.statement.trim(), params: lines(f.params) };
       if (!s.sink.statement) errs["sink.statement"] = tr("streams.need_statement");
@@ -566,9 +627,10 @@
         else if (loc[0] === "streams") loc = loc.slice(2);    // ["streams", "<id>", field...]: the id is the stream being saved
         var key = loc.length === 0 ? "" : (["id", "name", "enabled"].indexOf(loc[0]) !== -1 ? loc[0] : loc.slice(0, 2).join("."));
         if (key === "sink.subject") key = "sink.topic";      // a NATS subject is edited in the field that holds a topic or a path
+        if (key === "shape.fields" && /^\d+$/.test(loc[2] || "")) key += "." + loc[2];   // the line of the field
         var rest = loc.slice(key.split(".").length);
         var msg = (x.msg || "").replace(/^streams\[\d+\] \([^)]*\)\.[^:]*: /, "");
-        if (rest.length && !/^\d+$/.test(rest.join("."))) msg = rest.join(".") + ": " + msg;
+        if (rest.length && key.indexOf("shape.fields.") !== 0 && !/^\d+$/.test(rest.join("."))) msg = rest.join(".") + ": " + msg;
         if (key && !fields[key]) fields[key] = msg; else general.push((key ? key + ": " : "") + msg);
       });
     } else general.push(e && e.message ? e.message : String(e));
@@ -3825,7 +3887,7 @@
       return Object.assign({}, helpers, {
         isNew: false, id: "", form: blankStream(), keep: {}, connections: null, revision: "", loaded: false, loadError: "",
         tab: "template", origKind: "", errors: {}, general: [], busy: false, problems: [], frameReady: false, _onMessage: null,
-        pv: { busy: false, data: null, note: "", off: false, frameText: "" }, _pvTimer: 0, _pvToken: 0,
+        pv: { busy: false, data: null, note: "", off: false, frameText: "" }, _pvTimer: 0, _pvToken: 0, tagPaths: [], tagTypes: {}, tagNote: "", otherFields: null,
         init: function () {
           var self = this;
           this._onMessage = function (ev) {
@@ -3850,7 +3912,8 @@
           this.isNew = r.name === "streamnew";
           this.id = this.isNew ? "" : r.arg;
           this.loaded = false; this.loadError = ""; this.errors = {}; this.general = []; this.problems = []; this.keep = {};
-          this.form = blankStream(); this.tab = "template"; this.origKind = "";
+          this._pvToken += 1; this.pv.data = null; this.pv.note = ""; this.pv.busy = false;    // not the preview of the last stream
+          this.form = blankStream(); this.tab = "fields"; this.origKind = ""; this.tagPaths = []; this.tagTypes = {}; this.tagNote = ""; this.otherFields = null;
           call("GET", "/api/v1/streams").then(function (res) {
             self.revision = res.revision || "";
             if (!self.isNew) {
@@ -3859,11 +3922,12 @@
               self.form = streamToForm(found);
               if (found.trigger && found.trigger.kind === "any_of") self.keep.trigger = found.trigger;
               if (found.shape && (found.shape.kind === "preset" || found.shape.file)) self.keep.shape = found.shape;
-              self.tab = found.shape && found.shape.kind === "jq" ? "jq" : found.shape && found.shape.kind === "script" && !found.shape.file ? "script" : "template";
+              self.tab = found.shape && (found.shape.kind === "jq" || found.shape.kind === "fields") ? found.shape.kind : found.shape && found.shape.kind === "script" && !found.shape.file ? "script" : "template";
               // a stream that already has a jq or JavaScript shape keeps its tab (its text stays editable); nobody can pick one for a new shape
               self.origKind = self.tab === "template" ? "" : self.tab;
             }
             self.loaded = true;
+            if (self.tab === "fields") self.loadTags();
             if (self.tab === "script") {
               if (self.frameReady) toEditor({ type: "open", source: self.form.source, dark: darkNow() });
               self.showFrame();
@@ -3897,6 +3961,7 @@
           call("POST", "/api/v1/streams/_preview", { body: req }).then(function (r) {
             if (my !== self._pvToken) return;
             self.pv.busy = false; self.pv.data = r;
+            if (!ft) self.takeTags(r);
             // errors of the shape stage with a position are marked in the editor; the rest are listed
             toEditor({ type: "markers", list: self.pvShapeMarks() });
           }).catch(function (e) {
@@ -3915,7 +3980,9 @@
           var self = this;
           return ((this.pv.data && this.pv.data.errors) || []).filter(function (x) { return !self.pvIsNotice(x); }).map(function (x) {
             var at = x.line ? tr("streams.preview_at", { line: x.line, col: x.col || 1 }) + " " : "";
-            return tr("streams.stage_" + x.stage) + ": " + at + x.message + (x.where ? " (" + x.where + ")" : "");
+            // `streams[0] (id).shape.fields[1].tag: ...` is the second line of the table on this page
+            var msg = String(x.message).replace(/^streams\[\d+\] \([^)]*\)\./, "").replace(/^shape\.fields\[(\d+)\]\.\w+: /, function (_, n) { return tr("streams.field_n", { n: Number(n) + 1 }) + ": "; });
+            return tr("streams.stage_" + x.stage) + ": " + at + msg + (x.where ? " (" + x.where + ")" : "");
           });
         },
         pvShapeMarks: function () {
@@ -3939,6 +4006,17 @@
               note: (m.payload_encoding === "lossy" ? tr("streams.preview_lossy") + " " : "") + (m.truncated ? tr("streams.preview_truncated") : "") };
           });
         },
+        // a database sink: the statement, and what it is given for each message as one line of a table
+        pvStatement: function () { var d = this.pv.data; return (d && d.statement) || ""; },
+        pvRows: function () { var d = this.pv.data; return ((d && d.messages) || []).filter(function (m) { return Array.isArray(m.row); }).map(function (m) { return m.row; }); },
+        pvColumns: function () {
+          var rows = this.pvRows(), key = this.isTable() ? this.form.key_column.trim() : "";
+          return rows.length ? rows[0].map(function (c) { return c.name === "_uid" && key ? key : c.name; }) : [];
+        },
+        pvCell: function (c) { return c.value === null ? "NULL" : c.value; },
+        pvCellClass: function (c) { return c.value === null ? "muted" : ""; },
+        // the messages themselves: not beside the rows they became, only when one did not become a row
+        pvShowMessages: function () { return this.pvRows().length === 0 || this.pvRows().length < this.pvMessages().length; },
         pvSkipped: function () { var d = this.pv.data; return d && d.skipped ? tr("streams.preview_skipped") : ""; },
         pvWarnings: function () { var d = this.pv.data; return (d && d.warnings) || []; },
         mayEdit: function () { return !!Alpine.store("app").streamsWritable; },
@@ -3951,12 +4029,87 @@
         tabTitle: function () { return ""; },
         // the sink: its type decides the fields, and the connections offered are those of that type
         isSink: function (t) { return this.form.stype === t; },
-        pickSink: function (t) { this.form.stype = t; if (this.form.connection && this.connectionList().indexOf(this.form.connection) === -1) this.form.connection = ""; },
+        // the Fields tab
+        // a column has a type: the one its tag's value has now, or a number
+        columnTypes: function () {
+          var self = this;
+          if (!this.isTable()) return;
+          this.form.fields.forEach(function (r) { if (r.source === "value" && !r.type) r.type = self.valueType(self.isSnapshot() ? [r.tag] : self.tagPaths); });
+        },
+        valueType: function (paths) {
+          var self = this, seen = {};
+          paths.forEach(function (p) { if (self.tagTypes[p]) seen[self.tagTypes[p]] = true; });
+          var l = Object.keys(seen);
+          return l.length === 1 ? l[0] : "number";
+        },
+        isTable: function () { return this.isSink("sql") && this.isTab("fields") && this.form.smode === "table"; },
+        isStatement: function () { return this.isSink("sql") && !this.isTable(); },
+        isSnapshot: function () { return this.form.rows === "snapshot"; },
+        fieldRowsChanged: function () {
+          // the two kinds of row have different fields: each keeps its own while the page is open
+          var other = this.otherFields || firstFields(this.form.rows);
+          this.otherFields = this.form.fields; this.form.fields = other;
+          this.columnTypes();
+          if (this.isSnapshot()) this.loadTags();
+        },
+        addField: function () { this.form.fields.push(newField("", this.isSnapshot() ? "value" : "fixed")); this.columnTypes(); },
+        removeField: function (i) { this.form.fields.splice(i, 1); this.clearFieldErrors(); },
+        moveField: function (i, by) {
+          var l = this.form.fields, j = i + by;
+          if (j < 0 || j >= l.length) return;
+          l.splice(j, 0, l.splice(i, 1)[0]); this.clearFieldErrors();
+        },
+        // an error belongs to a line, and the lines moved
+        clearFieldErrors: function () { var e = {}, k; for (k in this.errors) if (k.indexOf("shape.fields") !== 0) e[k] = this.errors[k]; this.errors = e; },
+        fieldErr: function (i) { return this.err("shape.fields." + i); },
+        fieldTakesTag: function (r) { return this.isSnapshot() && ROW_SOURCES.indexOf(r.source) === -1; },
+        fieldTypeOk: function (r, type) { return fieldTypes(r.source).indexOf(type) !== -1 && !(type === "" && this.isTable()); },
+        fieldSourceChanged: function (r) { if (!this.fieldTypeOk(r, r.type)) r.type = fieldTypes(r.source)[0]; this.columnTypes(); },
+        fieldIsNumber: function (r) { return r.source === "value" && r.type === "number"; },
+        fieldUnits: function () { return FIELD_UNITS.reduce(function (a, g) { return a.concat(g); }, []); },
+        fieldUnitsTo: function (r) { return FIELD_UNITS.filter(function (g) { return g.indexOf(r.from) !== -1; })[0] || []; },
+        fieldFromChanged: function (r) { if (this.fieldUnitsTo(r).indexOf(r.to) === -1) r.to = ""; },
+        fieldHeader: function () { return this.isTab("fields") && this.form.ftype === "csv" ? this.form.fields.map(function (r) { return r.name; }).join(",") : ""; },
+        // the tags the patterns above select, for the tag boxes and the button that adds them all
+        loadTags: function () {
+          var self = this, f = this.form, sel = { include: lines(f.include), exclude: lines(f.exclude), system: !!f.system };
+          this.tagNote = "";
+          if (!sel.include.length) { this.tagPaths = []; return Promise.resolve(); }
+          var probe = { id: "tags", select: sel, trigger: { kind: "interval", every_ms: 1000 }, shape: { kind: "template", template: "x" }, sink: { type: "mqtt", connection: "x", topic: "x" } };
+          return call("POST", "/api/v1/streams/_preview", { body: { stream: probe } }).then(function (r) {
+            self.takeTags(r);
+            if (r.select && r.select.truncated) self.tagNote = tr("streams.preview_paths_truncated");
+          }).catch(function (e) { self.tagPaths = []; self.tagNote = e.message; });
+        },
+        // what a preview says of the tags: which are selected, and what kind of value they have now
+        takeTags: function (r) {
+          var self = this;
+          this.tagPaths = (r.select && r.select.paths) || [];
+          ((r.frame && r.frame.samples) || []).forEach(function (s) {
+            var k = { number: "number", boolean: "boolean", string: "text" }[typeof s.value];
+            if (k) self.tagTypes[s.path] = k;
+          });
+        },
+        addTagFields: function () {
+          var self = this;
+          this.loadTags().then(function () {
+            var f = self.form, have = f.fields.map(function (r) { return r.tag; }), taken = f.fields.map(function (r) { return r.name; }), added = 0;
+            self.tagPaths.forEach(function (p) {
+              if (have.indexOf(p) !== -1 || f.fields.length >= 200) return;
+              var r = newField(columnName(p, taken), "value");
+              r.tag = p; taken.push(r.name); f.fields.push(r); added += 1;
+            });
+            self.columnTypes();
+            if (!self.tagNote || !added) self.tagNote = added ? tr("streams.tags_added", { n: added }) : tr(lines(f.include).length ? "streams.tags_none" : "streams.tags_no_select");
+          });
+        },
+        pickSink: function (t) { this.form.stype = t; if (this.form.connection && this.connectionList().indexOf(this.form.connection) === -1) this.form.connection = ""; this.columnTypes(); },
         connectionList: function () { var t = this.form.stype; return (this.connections || []).filter(function (c) { return t === "sql" ? (c.type === "postgres" || c.type === "mysql" || c.type === "sqlserver") : c.type === t; }).map(function (c) { return c.name; }); },
         targetLabel: function () { var t = this.form.stype; return tr(t === "mqtt" || t === "kafka" ? "streams.topic" : t === "nats" ? "streams.subject" : "streams.path"); },
         pickTab: function (name) {
           if (this.keep.shape || this.tabDisabled(name)) return;
           this.tab = name; this.form.skind = name;
+          if (name === "fields") this.loadTags();
           if (name === "script") this.showFrame();
         },
         tabClass: function (name) { return this.tab === name ? "tab on" : "tab"; },
