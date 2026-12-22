@@ -382,7 +382,7 @@ table.grid code { background: none; padding: 0; }
 .preview-box { margin: 0 0 6px; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; max-height: 14rem; overflow: auto; white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; }
 .preview-msg { border-left: 3px solid var(--line); padding-left: 8px; }
 /* a row has many columns: its table may use the whole page, the texts beside it keep a readable width */
-#stream-preview, #stream-preview > .stack, .preview-sql { max-width: none; }
+#stream-preview, #stream-preview > .stack, #stream-preview .preview-sql { max-width: none; }
 #stream-preview .preview-box, #stream-preview > label, #stream-preview .error-box { max-width: 900px; }
 .preview-sql table { width: auto; }
 .preview-sql td, .preview-sql th { white-space: nowrap; text-transform: none; }
