@@ -1,10 +1,12 @@
 //! What the node says about itself, and the reload.
 
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
+use opentag_api::EngineView;
 use serde_json::{json, Value};
 
-use crate::client::{Api, ADMIN, VIEWER};
+use crate::client::{empty_project, Api, Dir, ADMIN, VIEWER};
 use crate::engine::api;
 
 #[tokio::test]
@@ -56,4 +58,33 @@ async fn the_events_are_the_newest_first_with_filters_and_pages() {
         a.get(&format!("/api/v1/events?{bad}")).by(VIEWER).await.expect(422);
     }
     a.get("/api/v1/events").await.expect(401);
+}
+
+/// A standby copies the project of the active node, so an edit made here would be lost at the next copy (RFC 0003 §8).
+#[tokio::test]
+async fn a_standby_refuses_every_change_of_the_project_and_names_the_active_node() {
+    struct Standby;
+    impl EngineView for Standby {
+        fn standby_peer(&self) -> Option<String> {
+            Some("192.0.2.7:8080".into())
+        }
+    }
+    let dir = Dir::with_project(&empty_project(), "");
+    let api = Api::of(Arc::new(Standby), &dir);
+    let before = dir.text("project.json");
+    for (method, path) in [
+        ("POST", "/api/v1/channels"),
+        ("PATCH", "/api/v1/devices/Line 1/PLC"),
+        ("POST", "/api/v1/devices/Line 1/PLC/tags"),
+        ("POST", "/api/v1/devices/Line 1/PLC/tags:generate"),
+        ("POST", "/api/v1/devices/Line 1/PLC/groups"),
+        ("DELETE", "/api/v1/devices/Line 1/PLC/groups/Pumps"),
+        ("POST", "/api/v1/project/import"),
+    ] {
+        let said = api.ask(method, path).by(ADMIN).json(json!({"name": "FLOW_1"})).await.expect(409);
+        assert!(said["detail"].as_str().unwrap().contains("(192.0.2.7:8080)"), "{method} {path}: {said}");
+    }
+    assert_eq!(dir.text("project.json"), before);
+    // a question to a device, and what only this node has, is its own affair
+    api.post("/api/v1/devices/Line 1/PLC/read-once").by(ADMIN).await.expect(404);
 }

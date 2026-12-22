@@ -7309,3 +7309,11 @@ still dropped with its client, because nobody wants the answer. `stop()` ends wh
 
 **What else changed.** A device that does not say who it is within the safety time loses its connection, as it does after a read. A reload does not wait
 for a browse any more, which may take five minutes. A fault in such a handler is a 500 with a text; the connection was closed without an answer.
+
+### D-725 A standby takes no new tags and groups
+
+**Decision.** On a standby every request that changes the project is refused with 409 and the address of the active node (RFC 0003 §8), and what is no
+such change is a list in a test of `opentag-api/src/paths.rs`: an operation of `api/openapi.json` that is in neither fails it.
+
+**Why.** `POST /api/v1/devices/{id}/tags`, `/tags:generate` and `/groups` were let through. The standby stored the tags, answered 201, and lost them at the
+next copy of the project.

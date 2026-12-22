@@ -1,5 +1,6 @@
 //! What the guard has to know of a path before a handler sees the request: who may ask, and what it is about. A new
-//! route that is not a read for every token is looked at here.
+//! route that is not a read for every token is looked at here; the test below reads the contract and names one that
+//! nobody has thought about.
 
 use axum::http::Method;
 
@@ -62,7 +63,7 @@ pub(crate) fn is_project_edit(method: &Method, path: &str) -> bool {
         return !ends(&["/pause", "/resume", "/test-publish", "/_preview", "/dead"]);
     }
     if below("/api/v1/devices") {
-        return matches!(*method, Method::PUT | Method::PATCH | Method::DELETE);
+        return *method != Method::POST || !ends(&["/test", "/browse", "/field-check", "/read-once"]);
     }
     below("/api/v1/channels")
         || below("/api/v1/project/import")
@@ -105,16 +106,60 @@ mod tests {
         }
     }
 
-    /// The reset of a total acts on this node's own state, so a standby (which copies the project) takes it; every other change
-    /// of a derived tag is a project edit.
+    /// What the contract has besides reads and changes of the project: it acts on this node only, so a standby does it too.
+    /// An operation that is in neither list would be taken by a standby and lost at the next copy of the project.
+    const ON_THIS_NODE: [&str; 33] = [
+        "delete /api/v1/opcua-server/certificates/{thumbprint}",
+        "delete /api/v1/streams/{id}/dead",
+        "post /api/v1/alarms/ack-all",
+        "post /api/v1/alarms/{key}/ack",
+        "post /api/v1/derived/_preview",
+        "post /api/v1/derived/{derived_id}/reset-total",
+        "post /api/v1/devices/browse",
+        "post /api/v1/devices/test",
+        "post /api/v1/devices/{device_id}/browse",
+        "post /api/v1/devices/{device_id}/field-check",
+        "post /api/v1/devices/{device_id}/read-once",
+        "post /api/v1/north/{agent}/outbox/pause",
+        "post /api/v1/north/{agent}/outbox/purge",
+        "post /api/v1/north/{agent}/outbox/resume",
+        "post /api/v1/opcua-server/certificates/{thumbprint}/reject",
+        "post /api/v1/opcua-server/certificates/{thumbprint}/trust",
+        "post /api/v1/redundancy/switchover",
+        "post /api/v1/reload",
+        "post /api/v1/setup",
+        "post /api/v1/streams/_preview",
+        "post /api/v1/streams/{id}/pause",
+        "post /api/v1/streams/{id}/resume",
+        "post /api/v1/streams/{id}/test-publish",
+        "post /api/v1/writes/maintenance",
+        "post /api/v1/writes/maintenance/close",
+        "post /api/v1/writes/off",
+        "post /api/v1/writes/request",
+        "post /api/v1/writes/{id}/approve",
+        "post /api/v1/writes/{id}/cancel",
+        "post /api/v1/writes/{id}/confirm",
+        "post /devices/{device_id}/read-once",
+        "post /reload",
+        // `node.yaml` is each node's own
+        "put /api/v1/opcua-server/limits",
+    ];
+
     #[test]
-    fn a_reset_of_a_total_is_not_a_project_edit() {
-        let post = Method::POST;
-        assert!(!is_project_edit(&post, "/api/v1/derived/total/reset-total"));
-        assert!(!is_project_edit(&post, "/api/v1/derived/_preview"));
-        assert!(is_project_edit(&post, "/api/v1/derived"));
-        assert!(is_project_edit(&Method::PUT, "/api/v1/derived/total"));
-        assert!(is_project_edit(&Method::DELETE, "/api/v1/derived/total"));
-        assert!(is_project_edit(&Method::PATCH, "/api/v1/derived/total"));
+    fn every_operation_of_the_contract_changes_the_project_or_acts_on_this_node() {
+        let contract = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../api/openapi.json");
+        let contract: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(contract).unwrap()).unwrap();
+        let mut on_this_node = Vec::new();
+        for (path, operations) in contract["paths"].as_object().unwrap() {
+            for method in ["post", "put", "patch", "delete"].iter().filter(|m| operations.get(**m).is_some()) {
+                // the id of a device has a `/` in it
+                let asked = path.replace("{device_id}", "Line%201/PLC");
+                if !is_project_edit(&method.to_uppercase().parse().unwrap(), &asked) {
+                    on_this_node.push(format!("{method} {path}"));
+                }
+            }
+        }
+        on_this_node.sort();
+        assert_eq!(on_this_node, ON_THIS_NODE);
     }
 }
