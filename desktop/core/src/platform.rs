@@ -5,7 +5,7 @@
 #[cfg_attr(not(windows), path = "platform/linux.rs")]
 mod system;
 
-pub(crate) use system::{set_start_at_login, starts_at_login};
+pub(crate) use system::{browse, set_start_at_login, starts_at_login};
 
 /// Tells the app that nobody asked to see it: the system started it at login.
 pub const MINIMIZED: &str = "--minimized";

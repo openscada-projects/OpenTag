@@ -3,12 +3,20 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
-use opentag_shared::files;
+use opentag_shared::{child, files};
 
 use super::{MINIMIZED, NAME};
 
 pub(super) fn computer_name() -> Option<String> {
     fs::read_to_string("/proc/sys/kernel/hostname").ok()
+}
+
+/// Show an address in the browser of the person. It may take as long as the browser runs.
+pub(crate) fn browse(url: &str) -> io::Result<bool> {
+    let mut open = child::command(Path::new("xdg-open"));
+    // an AppImage has its own libraries, which another program does not start with
+    open.env_remove("LD_LIBRARY_PATH").arg(url);
+    Ok(open.status()?.success())
 }
 
 fn entry(config_home: &Path) -> PathBuf {

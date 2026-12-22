@@ -62,7 +62,7 @@ fn test(handle: &AppHandle) -> Result<serde_json::Value, String> {
     let shell = handle.shell();
     let launcher = timed("the launcher", || until_ready(|| shell.windows.launcher(), LAUNCHER_READY))?;
     let engine = timed("the engine", || shell.open(BUNDLED))?;
-    let web_ui = timed("the web UI", || until_ready(|| shell.windows.engine(BUNDLED), WEB_UI_READY))?;
+    let web_ui = timed("the web UI", || until_ready(|| Some(shell.windows.engine(BUNDLED)?.0), WEB_UI_READY))?;
     let stop = timed("stopping the engine", || stop(shell))?;
     Ok(json!({ "launcher": launcher, "engine": engine, "web_ui": web_ui, "stop": stop }))
 }

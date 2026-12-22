@@ -38,6 +38,8 @@ new `State` to the page and the tray. Nobody keeps a copy that could be old.
   `org.opentag.desktop`, never in a file.
 - **How an engine is:** its version, how many of its devices answer, and whether the stored token is accepted. A shape and words
   say it, not only a colour.
+- **What the web UI needs of a browser** (`src-tauri/src/windows.rs`): exported files go into the folder for downloads and the page
+  says where; another window for the Quick Client; links to other places open in the browser, `https` only.
 - **One app for each person:** a second start shows the first one.
 
 **Preferences** are all off on a new installation, and in `settings.json` beside the list:
@@ -92,6 +94,7 @@ export OPENTAG_DESKTOP_ENGINE_BIN=$PWD/../engine/target/debug/opentag-engine   #
 cargo run
 OPENTAG_TEST_ENGINE_BIN=$OPENTAG_DESKTOP_ENGINE_BIN cargo test                 # the tests with the real engine too
 NODE_PATH=<folder with playwright> node ../tests/ui/launcher.js x              # the launcher's page in a browser
+NODE_PATH=<folder with playwright> node ../tests/ui/desktop_window.js <engine>   # the web UI as the app shows it
 ```
 
 ## Installers

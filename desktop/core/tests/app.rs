@@ -183,3 +183,12 @@ fn a_later_app_shows_the_first_one_and_follows_it_when_it_has_ended() {
     assert!(dir.path().join("app.door").exists());
     assert!(matches!(claim(dir.path(), true).unwrap(), Claim::First(_)));
 }
+
+#[test]
+fn only_a_page_of_the_web_goes_to_the_browser() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_in(dir.path(), None);
+    for address in ["file:///etc/passwd", "http://192.0.2.1/", "ms-settings:about", "--help", "javascript:alert(1)"] {
+        app.browse(address).unwrap_err();
+    }
+}

@@ -206,9 +206,12 @@ fn new_id(list: &[Node]) -> String {
     (now..).map(|n| format!("p{n:x}")).find(|id| list.iter().all(|n| n.id != *id)).expect("some number is free")
 }
 
-/// The address of an engine out of what was typed or copied, such as `http://192.0.2.10:8080/ui/#/tree`.
+/// The address of an engine out of what was typed or copied, such as `http://192.0.2.10:8080/ui/#/tree` or `192.0.2.10:8080`.
 fn address(typed: &str) -> Result<String, String> {
-    let url = Url::parse(typed.trim()).map_err(|e| format!("This is not an address ({e}). One looks like {LOCAL}."))?;
+    let typed = typed.trim();
+    // a parser takes the name in `localhost:8080` for a scheme
+    let whole = if typed.contains("://") { typed.to_owned() } else { format!("http://{typed}") };
+    let url = Url::parse(&whole).map_err(|e| format!("This is not an address ({e}). One looks like {LOCAL}."))?;
     if !["http", "https"].contains(&url.scheme()) {
         return Err(format!("The address begins with http:// or https://, not with {}:", url.scheme()));
     }
@@ -287,12 +290,22 @@ mod tests {
             ("http://127.0.0.1:8080/ui/#/dashboard", "http://127.0.0.1:8080"),
             ("https://OpenTag.example:443", "https://opentag.example"),
             ("http://[::1]:8080", "http://[::1]:8080"),
+            ("192.0.2.10:8080", "http://192.0.2.10:8080"),
+            ("localhost:8080/ui/", "http://localhost:8080"),
+            ("opentag.example", "http://opentag.example"),
         ] {
             assert_eq!(address(typed).unwrap(), expected);
         }
-        for refused in
-            ["ftp://x", "file:///etc/passwd", "javascript:alert(1)", "http://u:p@host", "http://h/other", "nope", ""]
-        {
+        for refused in [
+            "ftp://x",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "http://u:p@host",
+            "u:p@host",
+            "http://h/other",
+            "a b",
+            "",
+        ] {
             assert!(address(refused).is_err(), "{refused}");
         }
     }
@@ -395,7 +408,7 @@ mod tests {
             (input(None, "plant ä", B, ""), "already"),
             (input(None, " ", B, ""), "name"),
             (input(Some("nope"), "X", B, ""), "not in the list"),
-            (input(None, "X", "nonsense", ""), "not an address"),
+            (input(None, "X", "no address", ""), "not an address"),
         ] {
             assert!(nodes.save(&wrong).unwrap_err().contains(why), "{wrong:?}");
         }

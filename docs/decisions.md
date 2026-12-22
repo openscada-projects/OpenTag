@@ -7473,3 +7473,20 @@ appears (Tauri's documentation).
   file. After an update of the engine it can no longer show an old script with a new page. Monaco stays as it was, for good
   under its versioned path.
 - `flate2` (MIT OR Apache-2.0) is named for it, with the zlib that `mysql_async` brings: nothing new is built.
+
+### D-735 The web UI has in the desktop app what a browser would give it
+
+**Finding.** In a window of the desktop app *Export* wrote its file without a word about where, and links to the documentation did
+nothing. *Quick Client in a new window* took over the window it was asked in. The Alpine.js licence replaced the web UI, with no way
+back.
+
+- **Files** go into the person's folder for downloads (where the system has none, into the folder the app was started in), a second
+  one with the same name beside the first. The page says where. The engine names the file, so a name that leads out of the folder is
+  refused.
+- **Other windows** (`window.open`, `target="_blank"`) with an address of the same engine are windows of the app, ten at most. All
+  others go to the person's browser, and only `https`: an engine may not start any other program through a link.
+- The page knows the app by `window.opentagDesktop` and hears of files by the event `opentag-saved`. It can ask the app for nothing
+  else; the three commands stay the launcher's.
+- A link to a file of the engine opens beside the web UI, in a browser too.
+- An address without `http://`, such as `192.0.2.10:8080`, can be typed for an engine.
+- The panel of the writes asks nothing while its page is hidden, as all others.

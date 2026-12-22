@@ -13,6 +13,12 @@ pub(super) fn computer_name() -> Option<String> {
     env::var("COMPUTERNAME").ok()
 }
 
+/// Show an address in the browser of the person.
+pub(crate) fn browse(url: &str) -> io::Result<bool> {
+    let mut open = child::command(Path::new("rundll32.exe"));
+    Ok(open.args(["url.dll,FileProtocolHandler", url]).status()?.success())
+}
+
 pub(crate) fn starts_at_login(_: &Path) -> Result<bool, String> {
     Ok(reg(&["query", KEY, "/v", NAME])?.0)
 }

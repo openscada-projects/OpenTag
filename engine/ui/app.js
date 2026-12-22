@@ -231,6 +231,7 @@
       }
       var node = document.createElement(m[2]);
       if (m[2] === "a" && m[3]) node.setAttribute("href", m[3]);
+      if (m[3] && m[3].charAt(0) !== "#") { node.target = "_blank"; node.rel = "noopener"; }   // a file has no way back to this page
       stack[stack.length - 1].appendChild(node);
       stack.push(node);
     }
@@ -258,7 +259,7 @@
     // `_onRoute`, and the Alarms view's destroy (it runs after the new view's init) removed the Project view's listener, so the
     // Project tab stopped following the URL.
     _onRoute: null, _stop: null, _clock: null, _fit: null, _ro: null, _key: null, _stopEvents: null, _stopStatus: null, _stopCfg: null, _stopDevs: null,
-    _mv: null, _up: null, _wdTimer: null, _wpTimer: null, _hintTimer: null, _onMessage: null, _stopPoll: null, _onVisible: null, _onHash: null,
+    _mv: null, _up: null, _wdTimer: null, _wpStop: null, _hintTimer: null, _onMessage: null, _stopPoll: null, _onVisible: null, _onHash: null,
     _pvTimer: null, _drvMsg: null, _drvStop: null,
     // the node's answer about the write path (GET /api/v1/writes/status), or null when it has none (no such route: not built in)
     writesInfo: function () { return Alpine.store("app").writes; },
@@ -332,7 +333,6 @@
     err: function (name) { return (this.errors && this.errors[name]) || ""; },
   };
 
-  // poll fn() every `ms` while the tab is visible; returns a stop function
   // Per-browser preferences (theme, pane sizes). localStorage can be blocked: the page works without it.
   var THEME_KEY = "opentag.theme";
   var SIZES_KEY = "opentag.ws.sizes";
@@ -344,6 +344,7 @@
   }
   function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
 
+  // poll fn() every `ms` while the tab is visible; returns a stop function
   // A tick is skipped while the previous one's promise (when fn returns one) has not settled (D-657): a slow answer stretches
   // the period instead of stacking requests.
   function poll(fn, ms) {
@@ -838,6 +839,11 @@
       if (level === "ok") setTimeout(function () { if (s.flash && s.flash.message === message) s.flash = null; }, 8000);
     }
 
+    // the desktop app says where it put a file (desktop/src-tauri/src/windows.rs); a browser shows that itself
+    document.addEventListener("opentag-saved", function (ev) {
+      if (ev.detail) shellFlash(tr("shell.saved", { path: ev.detail }), "ok"); else shellFlash(tr("shell.not_saved"), "error");
+    });
+
     // a view reloads when the route changes while it stays on screen (e.g. device A -> device B)
     function routed(self, load) {
       self._onRoute = function () { load.call(self); };
@@ -1313,6 +1319,7 @@
           if (this._stopEvents) this._stopEvents();
           this.endDrag();
           this.drvDestroy();
+          if (this._wpStop) this._wpStop();
           if (this._stopStatus) this._stopStatus(); if (this._stopDevs) this._stopDevs(); if (this._stopCfg) this._stopCfg(); unrouted(this); },
 
         // ---- route -> selection
@@ -2700,11 +2707,11 @@
           this.wpLoad(); this.startWp();
           setTimeout(function () { var e = document.getElementById("ws-wpdlg"); if (e) e.focus(); }, 0);
         },
-        startWp: function () { var self = this; if (this._wpTimer) clearInterval(this._wpTimer); this._wpTimer = setInterval(function () { if (self.wp.open) self.wpLoad(); }, 3000); },
-        closeWrites: function () { if (this._wpTimer) { clearInterval(this._wpTimer); this._wpTimer = null; } this.wp = { open: false, items: [], loading: false, error: "", sel: "", busy: false, kill: false, reason: "", note: "" }; },
+        startWp: function () { var self = this; if (this._wpStop) this._wpStop(); this._wpStop = poll(function () { return self.wpLoad(); }, 3000); },
+        closeWrites: function () { if (this._wpStop) { this._wpStop(); this._wpStop = null; } this.wp = { open: false, items: [], loading: false, error: "", sel: "", busy: false, kill: false, reason: "", note: "" }; },
         wpLoad: function () {
           var self = this;
-          loadWritesInfo().then(function (w) {
+          return loadWritesInfo().then(function (w) {
             if (!w || !w.built || !self.wpAllowed()) { self.wp.loading = false; self.wp.items = []; return null; }
             return call("GET", "/api/v1/writes").then(function (r) { self.wp.items = r.items || []; self.wp.loading = false; self.wp.error = ""; });
           }).catch(function (e) { self.wp.loading = false; self.wp.error = self.wdFail(e); });
@@ -2880,7 +2887,8 @@
         quickTarget: function () { return this.sel.id && (this.sel.kind === "device" || this.sel.kind === "tag") ? href("quick", this.sel.id) : "#/quick"; },
         openQuickWindow: function () {
           var w = window.open(location.pathname + this.quickTarget(), "_blank", "width=1000,height=640");
-          if (!w) { location.hash = this.quickTarget(); return; }      // a shell that blocks pop-ups: open it in this window
+          if (!w && window.opentagDesktop) return;                     // the desktop app opens the window itself
+          if (!w) { location.hash = this.quickTarget(); return; }      // pop-ups are blocked: open it in this window
           try { w.opener = null; } catch (e) { /* cross-origin: nothing to cut */ }
         },
         canReloadNow: function () { var p = Alpine.store("app").pending; return this.isAdmin() && !!(p && p.disk_valid !== false && p.pending_reload); },

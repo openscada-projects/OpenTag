@@ -22,6 +22,7 @@ use std::{env, thread};
 
 use opentag_shared::sync::lock;
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 use check::{Check, Checker, Health};
 use engine::{Engine, Status};
@@ -298,6 +299,20 @@ impl App {
         // at login nobody asked for a window
         let last = self.0.last(&settings).filter(|_| settings.open_last_on_launch && !minimized);
         last.map(|last| last.id)
+    }
+
+    /// Show a page that is not an engine's in the browser of the person. It may take as long as the browser runs.
+    pub fn browse(&self, address: &str) -> Result<(), String> {
+        let url = Url::parse(address).map_err(|e| format!("{address}: {e}"))?;
+        // an engine names it, so nothing that starts another program than a browser
+        if url.scheme() != "https" {
+            return Err(format!("{address} is not opened: only https addresses are."));
+        }
+        match platform::browse(url.as_str()) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(format!("{address} cannot be opened in a browser.")),
+            Err(e) => Err(format!("{address} cannot be opened in a browser: {e}")),
+        }
     }
 
     /// Stop what the app started, and wait for that.
