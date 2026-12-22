@@ -24,7 +24,7 @@ const ANONYMOUS: &str = "anonymous";
 
 /// Why the API changes nothing while it has no token.
 pub(crate) const OPEN_READ_ONLY: &str = "no API token is configured, so the API is read-only: \
-                                         set api.tokens (or api.token_env) in poller.yaml to make changes";
+                                         set api.tokens (or api.token_env) in node.yaml to make changes";
 
 /// Who is asking.
 #[derive(Debug, Clone, PartialEq, Eq)]

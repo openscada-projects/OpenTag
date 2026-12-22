@@ -2374,6 +2374,7 @@ dependencies = [
  "chrono",
  "futures-util",
  "http-body-util",
+ "indexmap",
  "opentag-alarms",
  "opentag-core",
  "opentag-datalogger",

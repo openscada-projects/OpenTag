@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
+use indexmap::{IndexMap, IndexSet};
 use serde_json::{json, Map, Value};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -33,6 +34,7 @@ use opentag_core::sync::lock;
 
 use crate::view::EngineView;
 
+/// The longest message of a client; a connection that sends a longer one ends.
 pub(crate) const MAX_MESSAGE: usize = 1024 * 1024;
 const MAX_SUBSCRIBE_ITEMS: usize = 100_000;
 const NOT_POLLED: &str = "not polled: unknown device, its channel is disabled or not selected, \
@@ -77,27 +79,31 @@ fn encode(v: &Value) -> String {
 
 // --- the subscribe message -------------------------------------------------------------------
 
-/// device -> the tag names asked for on it.
-type TagRefs = Vec<(String, Vec<String>)>;
+/// What a client asks for, in its order.
+#[derive(Debug, Default, PartialEq)]
+struct Asked {
+    /// All tags of these.
+    devices: IndexSet<String>,
+    /// These tags of others.
+    tags: IndexMap<String, HashSet<String>>,
+}
 
+/// What a client gets of each device: these tags, or all of them.
 type Subs = HashMap<String, Option<HashSet<String>>>;
 
-/// (devices, device -> tag names) of a subscribe message, or the error text.
-fn parse_subscribe(text: &str) -> Result<(Vec<String>, TagRefs), String> {
+/// A subscribe message, or the error text.
+fn parse_subscribe(text: &str) -> Result<Asked, String> {
     let help = |what: String| format!("{what}; expected {SUBSCRIBE_HELP}");
     let v: Value = serde_json::from_str(text).map_err(|e| help(format!("message: {e}")))?;
     let sub = v.get("subscribe").and_then(Value::as_object).ok_or_else(|| help("subscribe: Field required".into()))?;
-    let mut devices: Vec<String> = Vec::new();
+    let mut asked = Asked::default();
     for d in sub.get("devices").map_or(Ok(&Vec::new()), |d| {
         d.as_array().ok_or_else(|| help("subscribe.devices: Input should be a valid list".into()))
     })? {
         let d = d.as_str().ok_or_else(|| help("subscribe.devices: Input should be a valid string".into()))?;
-        if !devices.iter().any(|x| x == d) {
-            devices.push(d.to_string());
-        }
+        asked.devices.insert(d.to_string());
     }
-    let mut tags: TagRefs = Vec::new();
-    let mut items = devices.len();
+    let mut items = asked.devices.len();
     for r in sub.get("tags").map_or(Ok(&Vec::new()), |t| {
         t.as_array().ok_or_else(|| help("subscribe.tags: Input should be a valid list".into()))
     })? {
@@ -108,22 +114,32 @@ fn parse_subscribe(text: &str) -> Result<(Vec<String>, TagRefs), String> {
         let tag =
             r.get("tag").and_then(Value::as_str).ok_or_else(|| help("subscribe.tags.tag: Field required".into()))?;
         items += 1;
-        if devices.iter().any(|d| d == device) {
-            continue; // the whole device is subscribed already
-        }
-        match tags.iter_mut().find(|(d, _)| d == device) {
-            Some((_, names)) => {
-                if !names.iter().any(|n| n == tag) {
-                    names.push(tag.to_string());
-                }
-            }
-            None => tags.push((device.to_string(), vec![tag.to_string()])),
+        if !asked.devices.contains(device) {
+            asked.tags.entry(device.to_string()).or_default().insert(tag.to_string());
         }
     }
     if items > MAX_SUBSCRIBE_ITEMS {
         return Err(format!("at most {MAX_SUBSCRIBE_ITEMS} devices and tags per subscribe"));
     }
-    Ok((devices, tags))
+    Ok(asked)
+}
+
+impl Asked {
+    /// The ack: what the client gets from now on, the tags of a device sorted.
+    fn ack(&self, conflate: Duration) -> Value {
+        let mut tags: Vec<Value> = Vec::new();
+        for (device, names) in &self.tags {
+            let mut names: Vec<&String> = names.iter().collect();
+            names.sort();
+            tags.extend(names.into_iter().map(|name| json!({"device": device, "tag": name})));
+        }
+        json!({"type": "subscribed", "devices": self.devices, "tags": tags, "conflate_ms": conflate.as_millis() as u64})
+    }
+
+    fn subs(self) -> Subs {
+        let whole = self.devices.into_iter().map(|device| (device, None));
+        whole.chain(self.tags.into_iter().map(|(device, names)| (device, Some(names)))).collect()
+    }
 }
 
 // --- hub -------------------------------------------------------------------------------------
@@ -161,12 +177,41 @@ impl Feed {
     }
 }
 
+/// The devices whose next message is a snapshot, first come first served.
+#[derive(Default)]
+struct Pending {
+    order: VecDeque<String>,
+    names: HashSet<String>,
+}
+
+impl Pending {
+    fn of(devices: impl Iterator<Item = String>) -> Self {
+        let order: VecDeque<String> = devices.collect();
+        Self { names: order.iter().cloned().collect(), order }
+    }
+
+    fn has(&self, device: &str) -> bool {
+        self.names.contains(device)
+    }
+
+    fn add(&mut self, device: &str) {
+        if self.names.insert(device.to_string()) {
+            self.order.push_back(device.to_string());
+        }
+    }
+
+    fn next(&mut self) -> Option<String> {
+        let device = self.order.pop_front()?;
+        self.names.remove(&device);
+        Some(device)
+    }
+}
+
 #[derive(Default)]
 struct ClientState {
     /// Acks and errors, sent first.
     control: VecDeque<String>,
-    /// Devices whose next message is a snapshot (insertion order).
-    pending: Vec<String>,
+    pending: Pending,
     /// (device, encoded batch).
     queue: VecDeque<(String, String)>,
     queued_bytes: usize,
@@ -184,14 +229,14 @@ impl Client {
     fn offer(&self, hub: &LiveHub, device: &str, text: String) {
         let subs = lock(&self.subs).len();
         let mut st = lock(&self.st);
-        if st.pending.iter().any(|d| d == device) {
+        if st.pending.has(device) {
             return; // its snapshot is not sent yet and will hold this
         }
         if st.queued_bytes + text.len() > hub.cfg.max_queue_bytes || st.queue.len() >= 16 + 4 * subs {
             // fell behind: drop the backlog, send fresh snapshots instead
             st.queue.clear();
             st.queued_bytes = 0;
-            st.pending = lock(&self.subs).keys().cloned().collect();
+            st.pending = Pending::of(lock(&self.subs).keys().cloned());
             info!(who = %self.name, devices = subs, "live_client_resync");
         } else {
             st.queued_bytes += text.len();
@@ -206,15 +251,13 @@ impl Client {
         let mut st = lock(&self.st);
         st.queue.retain(|(d, _)| d != device);
         st.queued_bytes = st.queue.iter().map(|(_, t)| t.len()).sum();
-        if !st.pending.iter().any(|d| d == device) {
-            st.pending.push(device.to_string());
-        }
+        st.pending.add(device);
         drop(st);
         self.wake.notify_one();
     }
 
     fn restart(&self) {
-        let devices: Vec<String> = lock(&self.subs).keys().cloned().collect();
+        let devices = Pending::of(lock(&self.subs).keys().cloned());
         let mut st = lock(&self.st);
         st.queue.clear();
         st.queued_bytes = 0;
@@ -236,13 +279,12 @@ impl Client {
                 if let Some(t) = st.control.pop_front() {
                     return Some(t);
                 }
-                if st.pending.is_empty() {
-                    return st.queue.pop_front().map(|(_, t)| {
-                        st.queued_bytes -= t.len();
-                        t
-                    });
-                }
-                st.pending.remove(0)
+                let Some(device) = st.pending.next() else {
+                    let (_, batch) = st.queue.pop_front()?;
+                    st.queued_bytes -= batch.len();
+                    return Some(batch);
+                };
+                device
             };
             if let Some(text) = hub.message_for(self, &device) {
                 return Some(text);
@@ -323,13 +365,9 @@ impl LiveHub {
     }
 
     /// Replace the client's subscription; it then gets a snapshot of each device.
-    fn subscribe(&self, client: &Client, devices: &[String], tags: &[(String, Vec<String>)]) {
+    fn subscribe(&self, client: &Client, subs: Subs) {
         let mut inner = lock(&self.inner);
         Self::unsubscribe(&mut inner, client);
-        let mut subs: Subs = devices.iter().map(|d| (d.clone(), None)).collect();
-        for (d, names) in tags {
-            subs.entry(d.clone()).or_insert_with(|| Some(names.iter().cloned().collect()));
-        }
         for device in subs.keys() {
             if !inner.feeds.contains_key(device) {
                 let mut feed = Feed::new();
@@ -496,23 +534,11 @@ pub(crate) async fn serve(hub: Arc<LiveHub>, mut socket: WebSocket, who: String)
                 match message {
                     Message::Close(_) => break,
                     Message::Text(text) => {
-                        if text.len() > MAX_MESSAGE {
-                            client.say(&json!({"type": "error", "detail": format!("message larger than {MAX_MESSAGE} bytes")}));
-                            continue;
-                        }
                         match parse_subscribe(&text) {
-                            Ok((devices, tags)) => {
-                                hub.subscribe(&client, &devices, &tags);
-                                let tag_refs: Vec<Value> = tags
-                                    .iter()
-                                    .flat_map(|(d, names)| {
-                                        let mut names = names.clone();
-                                        names.sort();
-                                        names.into_iter().map(move |t| json!({"device": d, "tag": t}))
-                                    })
-                                    .collect();
-                                client.say(&json!({"type": "subscribed", "devices": devices, "tags": tag_refs,
-                                                   "conflate_ms": hub.cfg.conflate.as_millis() as u64}));
+                            Ok(asked) => {
+                                let ack = asked.ack(hub.cfg.conflate);
+                                hub.subscribe(&client, asked.subs());
+                                client.say(&ack);
                             }
                             Err(e) => client.say(&json!({"type": "error", "detail": e})),
                         }
@@ -525,4 +551,25 @@ pub(crate) async fn serve(hub: Arc<LiveHub>, mut socket: WebSocket, who: String)
     }
     hub.detach(&client);
     let _ = socket.send(Message::Close(Some(CloseFrame { code: 1000, reason: "".into() }))).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_subscribe_message_is_taken_in_its_order_and_once_each() {
+        let tag = |device: &str, tag: &str| json!({"device": device, "tag": tag});
+        let message = json!({"subscribe": {"devices": ["L/B", "L/A", "L/B"],
+            "tags": [tag("L/D", "z"), tag("L/A", "x"), tag("L/C", "y"), tag("L/D", "a"), tag("L/D", "z")]}});
+        let asked = parse_subscribe(&message.to_string()).unwrap();
+        assert_eq!(
+            asked.ack(Duration::from_millis(250)),
+            json!({"type": "subscribed", "devices": ["L/B", "L/A"], "conflate_ms": 250,
+                   "tags": [tag("L/D", "a"), tag("L/D", "z"), tag("L/C", "y")]}),
+            "the tags of a device that is asked for as a whole are in it"
+        );
+        let subs = asked.subs();
+        assert_eq!((subs.len(), &subs["L/A"], &subs["L/C"]), (4, &None, &Some(HashSet::from(["y".to_string()]))));
+    }
 }

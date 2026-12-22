@@ -16,6 +16,7 @@ opentag-streams.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 http-body-util.workspace = true
+indexmap.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
 tokio.workspace = true
