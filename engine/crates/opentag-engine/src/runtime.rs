@@ -2867,11 +2867,13 @@ impl Source for Poller {
                 json!({"name": ch.name, "enabled": ch.enabled, "devices": devices})
             })
             .collect();
-        let project = self.config_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let folder = || self.config_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let project = l.project_name.clone().unwrap_or_else(folder);
         serde_json::from_value(json!({
             "now": opentag_core::value::iso_utc(chrono::Utc::now()),
             "node": {"product_version": env!("CARGO_PKG_VERSION"), "engine": "rust", "instance": cfg.instance,
-                     "project_name": project, "project_revision": opentag_core::config::config_revision(&self.config_dir),
+                     "project_name": project, "project_title": l.project_title,
+                     "project_revision": opentag_core::config::config_revision(&self.config_dir),
                      "start_time": opentag_core::value::iso_utc(self.started_utc), "timezone": cfg.payload.timezone},
             "north": north,
             "channels": channels,
@@ -3723,6 +3725,28 @@ mod tests {
             assert!(task.is_some(), "{name} runs on the active node");
         }
         rig.finish().await;
+    }
+
+    /// `_ProjectName` and `_ProjectTitle` (docs/spec/system-tags.md section 5): what the project document says of itself.
+    #[test]
+    fn the_system_tags_have_the_name_and_the_title_of_the_project() {
+        let dir = std::env::temp_dir().join(format!("opentag-project-name-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("node.yaml"), "instance: t\n").unwrap();
+        let shown = |project: Value| {
+            std::fs::write(dir.join("project.json"), project.to_string()).unwrap();
+            let loaded = load_config(&dir).expect("config");
+            let poller = Poller::new(dir.clone(), loaded, None, opentag_drivers::default_factory());
+            let node = Source::static_state(&*poller).node;
+            (node.project_name, node.project_title.unwrap_or_default())
+        };
+        let named = json!({"version": 2, "name": "plant-a", "title": "Plant A, north hall", "channels": []});
+        assert_eq!(shown(named), ("plant-a".into(), "Plant A, north hall".into()));
+        // a project without a name goes by the name of its directory
+        let folder = dir.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(shown(json!({"version": 2, "channels": []})), (folder, String::new()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// `_Running` and `_Clients` follow the server (docs/spec/system-tags.md section 6): the server starts after the tags

@@ -7185,3 +7185,10 @@ had read, and nothing told them so. Found while the copies were compared; a node
 
 **Why.** They were read when the tags were built, which is before the server starts: `_Running` was false from the start of the engine until the next
 reload, and `_Clients` never changed. `docs/spec/system-tags.md` §6 always said otherwise.
+
+### D-715 `_ProjectName` and `_ProjectTitle` are the project's own
+
+**Decision.** The two tags are the `name` and the `title` of `project.json`. A project without a `name` goes by the name of its directory.
+
+**Why.** `docs/spec/system-tags.md` §5 and the entry on project v2 always said so, and both values were loaded for it, but the engine showed the name of
+the directory (usually `config`) and an empty title for every project.
