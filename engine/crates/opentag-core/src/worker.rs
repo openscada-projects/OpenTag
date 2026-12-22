@@ -82,6 +82,7 @@ use crate::push::{queue_capacity, PushQueue, PushUpdate};
 use crate::registry::DevicePlan;
 use crate::scheduler::{DeviceSchedule, START_JITTER};
 use crate::store::{DeviceWriter, Snapshot, TagIndex, TagLayout, TagStore};
+use crate::sync::lock;
 use crate::value::{mono, now_utc, Quality, TagValue, Value};
 
 pub const SAFETY_FACTOR: f64 = 1.25;
@@ -483,10 +484,6 @@ impl DynRun {
     fn registered(&self) -> Option<Arc<Registered>> {
         lock(&self.registered).clone()
     }
-}
-
-fn lock<T>(m: &StdMutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn round1(x: f64) -> f64 {

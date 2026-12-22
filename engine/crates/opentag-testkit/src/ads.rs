@@ -24,6 +24,8 @@ use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+use crate::lock;
+
 /// Index groups the device knows.
 pub const GROUP_MEMORY: u32 = 0x4020;
 pub const GROUP_DATA: u32 = 0x4040;
@@ -702,7 +704,7 @@ async fn serve(
     let (mut read, mut write) = stream.into_split();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
     let id = {
-        let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut s = lock(&state);
         let id = s.next_client;
         s.next_client += 1;
         s.clients.push(Client { id, tx: tx.clone(), notifs: BTreeMap::new(), source: ([0; 6], 0) });
@@ -733,7 +735,7 @@ async fn serve(
         let mut frame = head.to_vec();
         frame.extend(body);
         let outcome = {
-            let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut s = lock(&state);
             handle(&mut s, &opts, id, &frame)
         };
         let delay = delay_ms.load(Ordering::Relaxed);
@@ -747,7 +749,7 @@ async fn serve(
             }
         }
     }
-    state.lock().unwrap_or_else(|e| e.into_inner()).clients.retain(|c| c.id != id);
+    lock(&state).clients.retain(|c| c.id != id);
     writer.abort();
 }
 
@@ -774,7 +776,7 @@ impl AdsSim {
     }
 
     fn with<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
-        f(&mut self.state.lock().unwrap_or_else(|e| e.into_inner()))
+        f(&mut lock(&self.state))
     }
 
     /// Put bytes into an index group's memory (it grows to hold them). A client that has a notification on a place that

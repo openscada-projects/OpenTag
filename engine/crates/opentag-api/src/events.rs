@@ -7,6 +7,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use opentag_core::sync::lock;
+
 /// What a client is called in the log when the request carried no valid token.
 pub const UNKNOWN: &str = "unknown";
 
@@ -58,7 +60,7 @@ impl RefusalLog {
         via: &'static str,
     ) -> Option<Refusal> {
         let now = (self.clock)();
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = lock(&self.state);
         let key = (client.to_string(), status);
         let mut suppressed = 0;
         if let Some(entry) = state.get_mut(&key) {

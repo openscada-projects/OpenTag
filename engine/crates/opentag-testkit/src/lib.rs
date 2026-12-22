@@ -2,6 +2,8 @@
 //! is **measured on the wire**, not inferred: put a [`CountingProxy`] between the engine and a simulator and read how
 //! many requests of each function code went through. Loopback only; nothing here can reach a PLC.
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 pub mod ads;
 pub mod bacnet;
 pub mod dnp3;
@@ -26,3 +28,9 @@ pub use modbus::{ModbusSlave, SlaveBehaviour};
 pub use mqtt::{Acks, FakeBroker, Received};
 pub use proxy::CountingProxy;
 pub use snmp::{SimValue, SnmpOptions, SnmpSim};
+
+/// Locks also after a panic, so that a test that failed says why and not that a lock is poisoned. (What
+/// `opentag_core::sync::lock` does; this crate has no other use for opentag-core.)
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}

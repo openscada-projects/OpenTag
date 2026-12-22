@@ -17,6 +17,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
 use opentag_core::config::streams::{QualityFilter, ShapeSpec, StreamSpec, TriggerSpec, STREAM_EVENTS};
 use opentag_core::store::{Change, ChangeBatch, DeviceId, TagLayout, TagStoreReader};
+use opentag_core::sync::lock;
 use opentag_core::value::{Quality, TagValue};
 use opentag_north::plugin::{NorthContext, NorthError, NorthPlugin};
 use serde_json::{Map, Value as Json};
@@ -55,7 +56,7 @@ pub struct CollectingSink {
 
 impl MessageSink for CollectingSink {
     fn deliver(&self, stream: &str, at: DateTime<Utc>, message: Message) {
-        self.messages.lock().unwrap_or_else(|e| e.into_inner()).push((stream.to_string(), at, message));
+        lock(&self.messages).push((stream.to_string(), at, message));
     }
 }
 
@@ -86,22 +87,22 @@ impl StreamStats {
     }
 
     pub fn last_error(&self) -> Option<(DateTime<Utc>, String)> {
-        self.last_error.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.last_error).clone()
     }
 
     /// Why the state of a persisting script stream was not restored or not written (the latest), when it was not.
     pub fn state_problem(&self) -> Option<String> {
-        self.state_problem.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.state_problem).clone()
     }
 
     fn set_state_problem(&self, p: Option<String>) {
-        *self.state_problem.lock().unwrap_or_else(|e| e.into_inner()) = p;
+        *lock(&self.state_problem) = p;
     }
 
     /// Record an error; true when it should be logged (the first, then at most once a minute).
     fn fail(&self, at: DateTime<Utc>, message: String) -> bool {
         self.errors.fetch_add(1, Ordering::Relaxed);
-        let mut g = self.last_error.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = lock(&self.last_error);
         let log = g.as_ref().is_none_or(|(t, _)| at - *t >= Duration::seconds(60));
         *g = Some((at, message));
         log

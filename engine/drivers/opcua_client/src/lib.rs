@@ -35,6 +35,7 @@ use opentag_core::driver::{
     Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, PushSink, ReadResult, SubscribeRequest,
     Subscribed,
 };
+use opentag_core::sync::lock;
 use opentag_core::value::{Quality, TagValue};
 
 pub use params::OpcUaParams;
@@ -193,7 +194,7 @@ impl OpcUaClientDriver {
     }
 
     fn session_sink(&self) -> std::sync::MutexGuard<'_, Option<PushSink>> {
-        self.session_sink.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.session_sink)
     }
 
     fn timeout(&self) -> Duration {
@@ -357,7 +358,7 @@ impl Driver for OpcUaClientDriver {
                 }
             };
             // the session is over (the server went away, the channel closed): its subscriptions are too
-            if let Some(sink) = session_sink.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            if let Some(sink) = lock(&session_sink).take() {
                 sink.lost(format!("the session ended: {status}"));
             }
             status

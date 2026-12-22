@@ -34,6 +34,7 @@ use super::models::{Channel, ExcludedDevice, ProjectV2};
 use super::reader::without_nulls;
 use super::writer::{check_if_match, write_files};
 use super::writes::{devices_json_text, ConfigWriter, WriteFailure};
+use crate::sync::lock;
 
 /// The importer's memory: the last import, as it was written.
 pub const BASE_FILE: &str = ".import-base.json";
@@ -430,7 +431,7 @@ impl ConfigWriter {
         if_match: Option<&str>,
         staged_base: Option<&str>,
     ) -> Result<Json, WriteFailure> {
-        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = lock(&self.lock);
         let current = config_revision(&self.dir);
         check_if_match(if_match, &current)?;
         if let Some(fp) = staged_base {

@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use hmac::{Hmac, Mac};
 use opentag_core::config::redundancy::{GiveBack, PairPriority, RedundancyCfg, WitnessKind};
+use opentag_core::sync::lock;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use tokio::net::UdpSocket;
@@ -639,7 +640,7 @@ pub struct Handle {
 
 impl Handle {
     pub fn status(&self) -> Status {
-        self.status.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.status).clone()
     }
 
     pub fn stop(&self) {
@@ -812,7 +813,7 @@ pub async fn start(
             if now >= next_beat {
                 if let Some(h) = &sync {
                     my_rev = revisions.revision(&h.dir);
-                    st.lock().unwrap_or_else(|e| e.into_inner()).project_rev = my_rev.clone();
+                    lock(&st).project_rev = my_rev.clone();
                     my_alarm_rev = h.alarms.as_ref().map(|a| crate::projsync::alarm_revision(&(a.snapshot)()));
                 }
                 seq += 1;
@@ -833,7 +834,7 @@ pub async fn start(
                     alarm_rev: my_alarm_rev.clone(),
                 };
                 match socket.send_to(&wire.encode(&secret), peer_addr).await {
-                    Ok(_) => st.lock().unwrap_or_else(|e| e.into_inner()).sent += 1,
+                    Ok(_) => lock(&st).sent += 1,
                     Err(e) => {
                         // a name that moved: look it up again next time
                         warn!(peer = %peer_spec, error = %e, "pair.send_failed");
@@ -859,14 +860,14 @@ pub async fn start(
                 got = tokio::time::timeout(step, socket.recv_from(&mut buf)) => match got {
                     Ok(Ok((n, from))) => match Wire::decode(&buf[..n], &secret) {
                         Err(WireError::BadMac) => {
-                            st.lock().unwrap_or_else(|e| e.into_inner()).rejected_bad_mac += 1;
+                            lock(&st).rejected_bad_mac += 1;
                             warn!(from = %from, "pair.bad_mac");
                         }
                         Err(WireError::Malformed) => {
-                            st.lock().unwrap_or_else(|e| e.into_inner()).rejected_bad_mac += 1;
+                            lock(&st).rejected_bad_mac += 1;
                         }
                         Ok(w) if w.pair != pair || w.node == node => {
-                            st.lock().unwrap_or_else(|e| e.into_inner()).rejected_other_pair += 1;
+                            lock(&st).rejected_other_pair += 1;
                         }
                         Ok(w) if w.v != 1 => {
                             warn!(version = w.v, "pair.version_mismatch");
@@ -874,10 +875,10 @@ pub async fn start(
                         Ok(w) => {
                             let replayed = last_seen.is_some_and(|(b, s)| b == w.boot && w.seq <= s);
                             if replayed {
-                                st.lock().unwrap_or_else(|e| e.into_inner()).rejected_replayed += 1;
+                                lock(&st).rejected_replayed += 1;
                             } else {
                                 last_seen = Some((w.boot, w.seq));
-                                st.lock().unwrap_or_else(|e| e.into_inner()).received += 1;
+                                lock(&st).received += 1;
                                 change = machine.on_peer(
                                     Instant::now(),
                                     PeerSeen {
@@ -904,7 +905,7 @@ pub async fn start(
                 },
                 Some(result) = alarm_rx.recv() => {
                     pulling_alarms = false;
-                    let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut s = lock(&st);
                     match result {
                         Ok(rev) => {
                             s.alarm_synced_at = Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
@@ -923,7 +924,7 @@ pub async fn start(
                 }
                 Some(result) = sync_rx.recv() => {
                     pulling = false;
-                    let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut s = lock(&st);
                     match result {
                         Ok(rev) => {
                             s.project_synced_at = Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
@@ -999,7 +1000,7 @@ pub async fn start(
                 // the two projects agree again (the active node repaired its own): the standby has nothing to complain of
                 let agree = my_rev.is_some() && machine.peer().is_some_and(|p| p.project_rev == my_rev);
                 if agree {
-                    st.lock().unwrap_or_else(|e| e.into_inner()).project_sync_error = None;
+                    lock(&st).project_sync_error = None;
                 }
             }
             if let (Some(h), false) = (&sync, pulling) {
@@ -1065,7 +1066,7 @@ pub async fn start(
                     release = Some((c.epoch, now + Duration::from_secs(15)));
                 }
                 {
-                    let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut s = lock(&st);
                     match (c.role, c.reason) {
                         (Role::Active, _) => s.takeovers += 1,
                         (Role::Standby, "peer_has_higher_epoch" | "lease_lost") => s.demotions += 1,
@@ -1095,7 +1096,7 @@ pub async fn start(
                 },
                 std::sync::atomic::Ordering::Relaxed,
             );
-            let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+            let mut s = lock(&st);
             s.role = Some(machine.role());
             s.epoch = machine.epoch();
             s.since_ms = now.duration_since(role_since).as_millis() as u64;

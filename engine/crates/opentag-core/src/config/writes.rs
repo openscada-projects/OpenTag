@@ -17,6 +17,7 @@ use super::loader::{from_json, is_v2, PROJECT_FILE};
 use super::models::DevicesFile;
 use super::writer::{check_if_match, write_files, WriteError};
 use super::{config_revision, reader::without_nulls};
+use crate::sync::lock;
 
 /// Why a change was refused or failed, in the shape the API answers with.
 #[derive(Debug)]
@@ -419,7 +420,7 @@ impl ConfigWriter {
         if_match: Option<&str>,
         apply: impl FnOnce(&mut Json) -> Result<(Json, Json, Json), WriteFailure>,
     ) -> Result<Outcome, WriteFailure> {
-        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = lock(&self.lock);
         let current = config_revision(&self.dir);
         check_if_match(if_match, &current)?;
         self.require_project()?;
@@ -1056,7 +1057,7 @@ impl ConfigWriter {
         tags: &[Json],
         on_duplicate: OnDuplicate,
     ) -> Result<GeneratePreview, WriteFailure> {
-        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = lock(&self.lock);
         let revision = config_revision(&self.dir);
         let mut doc = self.read_devices()?;
         let (ci, di) = Self::locate(&mut doc, id)?;

@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::{SocketAddr, SocketAddrV4};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::net::UdpSocket;
@@ -24,6 +24,8 @@ use opentag_bacnet::npdu::{self, Address};
 use opentag_bacnet::service::{self, confirmed, segmentation, IAm, PropertyRef, Request};
 use opentag_bacnet::tag::Writer;
 use opentag_bacnet::{BacValue, BitString, ObjectId};
+
+use crate::lock;
 
 /// Segments the device proposes to send between two acknowledgements.
 const WINDOW: u8 = 3;
@@ -147,10 +149,6 @@ impl Drop for BacnetSim {
     fn drop(&mut self) {
         self.task.abort();
     }
-}
-
-fn lock(m: &Mutex<State>) -> MutexGuard<'_, State> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn text(s: &str) -> Prop {

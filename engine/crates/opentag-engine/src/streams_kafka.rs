@@ -28,6 +28,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use opentag_core::config::streams::{kafka_topic_ok, ConnectionCfg, KafkaSasl, SinkSpec};
+use opentag_core::sync::rlock;
 use rskafka::client::error::{Error as KafkaError, ProtocolError};
 use rskafka::client::partition::{Compression, PartitionClient, UnknownTopicHandling};
 use rskafka::client::{Client, ClientBuilder, Credentials, SaslConfig};
@@ -347,7 +348,7 @@ pub fn refuses_record(e: &ProtocolError) -> bool {
 
 impl Sender for KafkaSender {
     fn send(&self, item: &Item) -> Result<(), SendError> {
-        let sink = self.sinks.read().unwrap_or_else(|e| e.into_inner()).get(&item.env.stream).cloned();
+        let sink = rlock(&self.sinks).get(&item.env.stream).cloned();
         let Some(SinkSpec::Kafka { .. }) = sink else {
             return Err(SendError::Reject(format!(
                 "the stream {:?} is not part of the project any more",

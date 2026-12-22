@@ -34,13 +34,14 @@ use tracing::{debug, info, warn};
 
 use opentag_core::config::{DType, Device, Tag};
 use opentag_core::driver::{Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult};
+use opentag_core::sync::lock;
 use opentag_iec104::asdu::{cot, Family};
 
 pub use address::{parse_address, AddressError, Attribute, Flag, PointAddress, Reason};
 pub use params::Iec104Params;
 pub use station::{quality_of, Notice, Station};
 
-use conn::{lock, InterrogationError, Kind, Session, Settings};
+use conn::{InterrogationError, Kind, Session, Settings};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Iec104Tag {

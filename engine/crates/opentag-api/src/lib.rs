@@ -32,6 +32,8 @@ use axum::{Json, Router};
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 
+use opentag_core::sync::{lock, rlock, wlock};
+
 pub mod alarms_api;
 pub mod config_api;
 pub mod events;
@@ -591,7 +593,7 @@ impl Auth {
 
     /// First-login setup: the admin token `default`, only while no token exists (`false` = one exists already).
     pub fn set_first_admin(&self, secret: &str) -> bool {
-        let mut t = self.tokens.write().unwrap_or_else(|e| e.into_inner());
+        let mut t = wlock(&self.tokens);
         if !t.is_empty() {
             return false;
         }
@@ -601,18 +603,18 @@ impl Auth {
 
     /// How many tokens are configured (the legacy one included).
     pub fn token_count(&self) -> usize {
-        self.tokens.read().unwrap_or_else(|e| e.into_inner()).len()
+        rlock(&self.tokens).len()
     }
 
     /// No token configured: read-only, loopback only.
     pub fn is_open(&self) -> bool {
-        self.tokens.read().unwrap_or_else(|e| e.into_inner()).is_empty()
+        rlock(&self.tokens).is_empty()
     }
 
     /// The token's name and role. Compares against every token (constant time).
     fn check_token(&self, given: &str) -> Option<(String, Role)> {
         let mut found = None;
-        let tokens = self.tokens.read().unwrap_or_else(|e| e.into_inner());
+        let tokens = rlock(&self.tokens);
         for (secret, name, role) in tokens.iter() {
             if ct_eq(given.as_bytes(), secret) && found.is_none() {
                 found = Some((name.clone(), *role));
@@ -1475,7 +1477,7 @@ async fn device_identity(st: &AppState, id: &str, refresh: bool, admin: bool) ->
         return detail(StatusCode::FORBIDDEN, "refreshing the identity needs the admin role");
     }
     let cached = {
-        let cache = st.identity_cache.lock().unwrap_or_else(|e| e.into_inner());
+        let cache = lock(&st.identity_cache);
         cache.get(id).filter(|(at, _)| !refresh && at.elapsed() < IDENTITY_TTL).cloned()
     };
     if let Some((at, mut v)) = cached {
@@ -1488,10 +1490,7 @@ async fn device_identity(st: &AppState, id: &str, refresh: bool, admin: bool) ->
     match st.view.device_identity(id).await {
         Ok(mut v) => {
             if v["connected"] == true {
-                st.identity_cache
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .insert(id.to_string(), (std::time::Instant::now(), v.clone()));
+                lock(&st.identity_cache).insert(id.to_string(), (std::time::Instant::now(), v.clone()));
             }
             if let Value::Object(o) = &mut v {
                 o.insert("cached".into(), json!(false));

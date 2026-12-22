@@ -31,6 +31,7 @@ use tracing::{debug, info, warn};
 
 use opentag_core::config::{Device, Tag};
 use opentag_core::driver::{Block, BlockRef, Driver, DriverError, Plan, ReadResult};
+use opentag_core::sync::lock;
 use opentag_core::value::{now_utc, Quality, TagValue};
 
 pub use address::{parse_fins_address, AddressError, Area, FinsAddress, Kind, Reason};
@@ -45,7 +46,7 @@ use wire::{Command, Route};
 static NO_MULTI: LazyLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = LazyLock::new(Default::default);
 
 fn no_multi_for(device_id: &str) -> Arc<AtomicBool> {
-    NO_MULTI.lock().expect("registry").entry(device_id.to_string()).or_default().clone()
+    lock(&NO_MULTI).entry(device_id.to_string()).or_default().clone()
 }
 
 #[derive(Debug)]

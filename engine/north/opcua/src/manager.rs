@@ -21,6 +21,7 @@ use opcua::types::{AttributeId, DataEncoding, DataValue, NodeId, NumericRange, S
 
 use crate::status::OpcUaStatus;
 use crate::translate::IndexedTagsBuilder;
+use opentag_core::sync::lock;
 
 /// Puts `values` in the address space and tells the monitored items. The stack's own `set_values` samples a value for
 /// each item with the item's IndexRange, and the item then applies the range again, so a slice of an array was sliced
@@ -43,7 +44,7 @@ pub fn set_values(nm: &TagNodeManager, subscriptions: &SubscriptionCache, values
     // timestamp is (the stack counts the interval from the value's source timestamp)
     let mut maybe_held: Vec<(MonitoredItemHandle, Duration)> = Vec::new();
     {
-        let items = imp.items.lock().unwrap_or_else(|e| e.into_inner());
+        let items = lock(&imp.items);
         let mut notifier = subscriptions.data_notifier();
         for id in &changed {
             let Some(mut batch) = notifier.notify_for(id, AttributeId::Value) else { continue };
@@ -154,8 +155,8 @@ impl TagNodes {
             return;
         }
         let now = Instant::now();
-        let items = self.items.lock().unwrap_or_else(|e| e.into_inner());
-        let mut looks = self.looks.lock().unwrap_or_else(|e| e.into_inner());
+        let items = lock(&self.items);
+        let mut looks = lock(&self.looks);
         for (handle, lead) in handles {
             let Some(item) = items.get(handle) else { continue };
             looks.disarm(handle);
@@ -168,8 +169,8 @@ impl TagNodes {
 
     /// The items whose second look is due at `now`, with their node; they are no longer armed.
     fn take_due(&self, now: Instant) -> Vec<(MonitoredItemHandle, NodeId)> {
-        let items = self.items.lock().unwrap_or_else(|e| e.into_inner());
-        let mut looks = self.looks.lock().unwrap_or_else(|e| e.into_inner());
+        let items = lock(&self.items);
+        let mut looks = lock(&self.looks);
         let mut due = Vec::new();
         while let Some(entry) = looks.by_due.first_entry() {
             if entry.key().0 > now {
@@ -185,7 +186,7 @@ impl TagNodes {
     }
 
     fn next_due(&self) -> Option<Instant> {
-        let looks = self.looks.lock().unwrap_or_else(|e| e.into_inner());
+        let looks = lock(&self.looks);
         looks.by_due.keys().next().map(|(at, _)| *at)
     }
 }
@@ -277,7 +278,7 @@ impl InMemoryNodeManagerImpl for TagNodes {
                 continue;
             }
             {
-                let mut held = self.items.lock().unwrap_or_else(|e| e.into_inner());
+                let mut held = lock(&self.items);
                 if held.len() >= self.max_items {
                     drop(held);
                     self.status.item_refused();
@@ -299,7 +300,7 @@ impl InMemoryNodeManagerImpl for TagNodes {
     }
 
     async fn modify_monitored_items(&self, _context: &RequestContext, items: &[&MonitoredItemUpdateRef]) {
-        let mut held = self.items.lock().unwrap_or_else(|e| e.into_inner());
+        let mut held = lock(&self.items);
         for it in items {
             if let Some(item) = held.get_mut(&it.handle()) {
                 item.interval = interval_of(it.update().revised_sampling_interval);
@@ -308,8 +309,8 @@ impl InMemoryNodeManagerImpl for TagNodes {
     }
 
     async fn delete_monitored_items(&self, _context: &RequestContext, items: &[&MonitoredItemRef]) {
-        let mut held = self.items.lock().unwrap_or_else(|e| e.into_inner());
-        let mut looks = self.looks.lock().unwrap_or_else(|e| e.into_inner());
+        let mut held = lock(&self.items);
+        let mut looks = lock(&self.looks);
         for it in items {
             held.remove(&it.handle());
             looks.disarm(&it.handle());

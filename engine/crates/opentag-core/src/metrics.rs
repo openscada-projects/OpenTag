@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, RwLock};
 
+use crate::sync::{rlock, wlock};
 use prometheus::{
     Encoder, GaugeVec, Histogram, HistogramOpts, HistogramVec, IntCounter, IntCounterVec, IntGauge, IntGaugeVec, Opts,
     Registry, TextEncoder,
@@ -406,10 +407,10 @@ static COUNTS: LazyLock<RwLock<HashMap<String, Arc<DeviceCounts>>>> = LazyLock::
 
 /// The counters of one device (`Plant A/PLC1`), created on first use.
 pub fn device_counts(device: &str) -> Arc<DeviceCounts> {
-    if let Some(c) = COUNTS.read().unwrap_or_else(|e| e.into_inner()).get(device) {
+    if let Some(c) = rlock(&COUNTS).get(device) {
         return c.clone();
     }
-    let mut map = COUNTS.write().unwrap_or_else(|e| e.into_inner());
+    let mut map = wlock(&COUNTS);
     map.entry(device.to_string()).or_insert_with(|| Arc::new(DeviceCounts::new(device))).clone()
 }
 

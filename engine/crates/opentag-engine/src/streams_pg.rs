@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use opentag_core::config::streams::{ConnectionCfg, SinkSpec};
+use opentag_core::sync::{lock, rlock};
 use opentag_datalogger::sink::postgres::{described, refuses_rows, tls_connector};
 use opentag_streams::table::Own;
 use tokio::runtime::Handle;
@@ -148,8 +149,7 @@ impl PgSender {
             if s.client.is_closed() {
                 let lost = slot.take().filter(|s| s.pending > 0).map(|s| s.pending);
                 if let Some(n) = lost {
-                    *self.lost.lock().unwrap_or_else(|e| e.into_inner()) =
-                        Some(format!("the connection was lost with {n} messages not yet committed"));
+                    *lock(&self.lost) = Some(format!("the connection was lost with {n} messages not yet committed"));
                 }
             }
         }
@@ -162,15 +162,15 @@ impl PgSender {
     async fn run(&self, item: &Item, spec: (&str, &[String])) -> Result<(), SendError> {
         let (statement, names) = spec;
         let params = bind(item, names)?;
-        let mut taken = self.session.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let mut taken = lock(&self.session).take();
         let result = self.run_on(&mut taken, statement, &params).await;
         // after a refused message the connection is fine; after anything else it is made anew
         let keep = !matches!(&result, Err(SendError::Retry(_)));
         if keep {
-            *self.session.lock().unwrap_or_else(|e| e.into_inner()) = taken;
+            *lock(&self.session) = taken;
         } else if let Some(s) = taken {
             if s.pending > 0 {
-                *self.lost.lock().unwrap_or_else(|e| e.into_inner()) =
+                *lock(&self.lost) =
                     Some(format!("the connection was dropped with {} messages not yet committed", s.pending));
             }
         }
@@ -227,8 +227,8 @@ impl PgSender {
     }
 
     async fn commit(&self) -> Result<(), SendError> {
-        let lost = self.lost.lock().unwrap_or_else(|e| e.into_inner()).take();
-        let taken = self.session.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let lost = lock(&self.lost).take();
+        let taken = lock(&self.session).take();
         let Some(mut s) = taken else {
             return match lost {
                 Some(why) => Err(SendError::Retry(why)),
@@ -241,14 +241,14 @@ impl PgSender {
             return Err(SendError::Retry(why));
         }
         if !s.in_tx {
-            *self.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
+            *lock(&self.session) = Some(s);
             return Ok(());
         }
         match s.client.batch_execute("COMMIT").await {
             Ok(()) => {
                 s.in_tx = false;
                 s.pending = 0;
-                *self.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
+                *lock(&self.session) = Some(s);
                 Ok(())
             }
             // a deferred constraint speaks up here, and a lost connection: the batch is written again
@@ -259,7 +259,7 @@ impl PgSender {
 
 impl Sender for PgSender {
     fn send(&self, item: &Item) -> Result<(), SendError> {
-        let sink = self.sinks.read().unwrap_or_else(|e| e.into_inner()).get(&item.env.stream).cloned();
+        let sink = rlock(&self.sinks).get(&item.env.stream).cloned();
         let Some(SinkSpec::Sql { statement: Some(statement), params, .. }) = sink else {
             return Err(SendError::Reject(format!(
                 "the stream {:?} is not part of the project any more",
@@ -271,7 +271,7 @@ impl Sender for PgSender {
 
     fn flush(&self) -> Result<(), SendError> {
         self.handle.block_on(tokio::time::timeout(Duration::from_secs(60), self.commit())).unwrap_or_else(|_| {
-            *self.session.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            *lock(&self.session) = None;
             Err(SendError::Retry("postgres: the commit timed out".into()))
         })
     }

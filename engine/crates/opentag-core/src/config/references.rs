@@ -36,6 +36,7 @@ use super::stream_edit::read_project;
 use super::streams::path_pattern_matches;
 use super::writer::{check_if_match, write_files};
 use super::writes::{check_grants_unchanged, devices_json_text, ConfigWriter, Outcome, WriteFailure};
+use crate::sync::lock;
 
 /// What a change is about: a group of tags (every tag whose name lies below its path), one tag, or a list of tags
 /// (a delete of several).
@@ -616,7 +617,7 @@ impl ConfigWriter {
         if_match: Option<&str>,
         apply: impl FnOnce(&mut Json) -> Result<Applied, WriteFailure>,
     ) -> Result<Outcome, WriteFailure> {
-        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = lock(&self.lock);
         let current = config_revision(&self.dir);
         check_if_match(if_match, &current)?;
         self.require_project()?;

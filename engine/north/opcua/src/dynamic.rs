@@ -22,7 +22,7 @@
 //! Lock order: [`DynamicNodes`]' own lock, then the registry's, then the address space's. No lock is held across an await.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use opcua::server::address_space::{AccessLevel, NodeType, VariableBuilder};
@@ -34,6 +34,7 @@ use tracing::{info, warn};
 use opentag_core::config::{Device, Tag};
 use opentag_core::dynamic::{slot_name, split_spec, DynamicTags, Refusal, SpecError, SLOT_PREFIX};
 use opentag_core::store::TagStoreReader;
+use opentag_core::sync::lock;
 use opentag_core::value::{Quality, TagValue};
 
 use crate::manager::TagNodeManager;
@@ -117,10 +118,6 @@ pub struct DynamicNodes {
     store: OnceLock<TagStoreReader>,
     inner: Mutex<Inner>,
     logged: Mutex<HashMap<String, Instant>>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// A value of the store that says something (a reading, or why there is none), not the placeholder of a tag nobody read yet.

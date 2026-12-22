@@ -57,6 +57,7 @@ use tracing::warn;
 
 use crate::config::Device;
 use crate::metrics::METRICS;
+use crate::sync::{lock, rlock, wlock};
 use crate::value::{now_utc, Clock, Quality, TagValue, Value};
 
 /// Bus capacity in batches (03 §3.2). tokio rounds it up to a power of two.
@@ -269,7 +270,7 @@ pub struct DeviceSlot {
 
 impl DeviceSlot {
     fn lock(&self) -> MutexGuard<'_, SlotState> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.state)
     }
 
     fn snapshot(&self) -> Snapshot {
@@ -347,11 +348,11 @@ impl TagStore {
     }
 
     fn read_dir(&self) -> RwLockReadGuard<'_, Directory> {
-        self.dir.read().unwrap_or_else(|e| e.into_inner())
+        rlock(&self.dir)
     }
 
     fn write_dir(&self) -> RwLockWriteGuard<'_, Directory> {
-        self.dir.write().unwrap_or_else(|e| e.into_inner())
+        wlock(&self.dir)
     }
 
     fn slot(&self, device: &str) -> Option<Arc<DeviceSlot>> {

@@ -7,13 +7,15 @@
 //! read command is refused with a negative confirmation and counted** ([`Seen::forbidden`]). Loopback only.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::task::{JoinHandle, JoinSet};
+
+use crate::lock;
 
 pub const IV: u8 = 0x80;
 pub const NT: u8 = 0x40;
@@ -223,10 +225,6 @@ impl Drop for Iec104Sim {
     fn drop(&mut self) {
         self.accept.abort();
     }
-}
-
-fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
-    state.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn asdu(type_id: u8, sq: bool, count: usize, cause: u8, ca: u16, objects: &[u8]) -> Vec<u8> {

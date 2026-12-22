@@ -10,11 +10,12 @@ use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use chrono::{DateTime, Timelike, Utc};
 use opentag_core::config::streams::{ConnectionCfg, FileRotate, HttpAuth, SinkSpec, StreamSpec};
+use opentag_core::sync::{lock, rlock, wlock};
 use opentag_north::plugin::Outbox as SafOutbox;
 use opentag_north::saf::OutMsg;
 use serde::{Deserialize, Serialize};
@@ -29,10 +30,6 @@ use crate::streams_sink::DeliveryStats;
 const BATCH: usize = 64;
 /// How long the drain sleeps with nothing to do before it looks again (a wake-up ends it at once).
 const IDLE: Duration = Duration::from_secs(30);
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 // -------------------------------------------------------------------------------------------------- envelope
 
@@ -173,7 +170,7 @@ impl StreamOut {
         let mut a = lock(&self.attach);
         a.stats = stats.iter().filter(|(id, _)| mine.contains_key(*id)).map(|(k, v)| (k.clone(), v.clone())).collect();
         a.dead = Some(dead.clone());
-        *self.sinks.write().unwrap_or_else(|e| e.into_inner()) = mine;
+        *wlock(&self.sinks) = mine;
         self.attached.store(true, Ordering::Release);
         self.wake.notify_one();
     }
@@ -432,7 +429,7 @@ pub fn classify(status: u16) -> Result<(), SendError> {
 
 impl Sender for HttpSender {
     fn send(&self, item: &Item) -> Result<(), SendError> {
-        let sink = self.sinks.read().unwrap_or_else(|e| e.into_inner()).get(&item.env.stream).cloned();
+        let sink = rlock(&self.sinks).get(&item.env.stream).cloned();
         let Some(SinkSpec::Http { method, headers, .. }) = sink else {
             return Err(SendError::Reject(format!(
                 "the stream {:?} is not part of the project any more",
@@ -556,7 +553,7 @@ fn prune(live: &Path, max_files: usize) {
 
 impl Sender for FileSender {
     fn send(&self, item: &Item) -> Result<(), SendError> {
-        let sink = self.sinks.read().unwrap_or_else(|e| e.into_inner()).get(&item.env.stream).cloned();
+        let sink = rlock(&self.sinks).get(&item.env.stream).cloned();
         let Some(SinkSpec::File { rotate, max_files, header, .. }) = sink else {
             return Err(SendError::Reject(format!(
                 "the stream {:?} is not part of the project any more",

@@ -21,12 +21,13 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
 
 use opentag_core::device_time::DeviceZone;
 use opentag_core::push::{PushSink, PushUpdate};
+use opentag_core::sync::lock;
 use opentag_core::value::{now_utc, TagValue};
 
 use crate::codec::{filetime_to_utc, Stamp};
@@ -115,10 +116,6 @@ pub struct Listener {
     unknown: AtomicU64,
     held_dropped: AtomicU64,
     unreported: AtomicU64,
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn value_of(zone: &DeviceZone, slice: &Slice, bytes: &[u8], base: Option<u32>, ts: DateTime<Utc>) -> TagValue {

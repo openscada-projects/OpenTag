@@ -20,6 +20,7 @@ use super::loader::{
 use super::streams::StreamSpec;
 use super::writer::{check_if_match, write_files};
 use super::writes::{devices_json_text, ConfigWriter, Outcome, WriteFailure};
+use crate::sync::lock;
 
 pub(crate) fn read_project(dir: &Path) -> Result<Json, WriteFailure> {
     let raw = fs::read(dir.join(PROJECT_FILE))
@@ -192,7 +193,7 @@ impl ConfigWriter {
         if_match: Option<&str>,
         apply: impl FnOnce(&mut Vec<Json>) -> Result<(Json, Json, Json), WriteFailure>,
     ) -> Result<Outcome, WriteFailure> {
-        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = lock(&self.lock);
         let current = config_revision(&self.dir);
         check_if_match(if_match, &current)?;
         if !is_v2(&self.dir) {

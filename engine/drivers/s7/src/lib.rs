@@ -31,6 +31,7 @@ use tracing::{debug, info, warn};
 
 use opentag_core::config::{Device, Tag};
 use opentag_core::driver::{Block, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult};
+use opentag_core::sync::lock;
 use opentag_core::value::{now_utc, Quality, TagValue};
 
 pub use address::{parse_s7_address, S7Address};
@@ -70,7 +71,7 @@ static NEGOTIATED: LazyLock<Mutex<HashMap<String, SharedPdu>>> = LazyLock::new(D
 
 fn negotiated_for(device: &Device) -> SharedPdu {
     let key = format!("{}@{}:{}", device.id, device.host, device.port);
-    NEGOTIATED.lock().expect("pdu registry").entry(key).or_default().clone()
+    lock(&NEGOTIATED).entry(key).or_default().clone()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

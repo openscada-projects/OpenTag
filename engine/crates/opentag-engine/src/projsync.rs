@@ -22,6 +22,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tracing::{info, warn};
 
 use crate::witness::{sign, verify};
+use opentag_core::sync::lock;
 
 const PROJECT: &str = "project.json";
 const SCRIPTS: &str = "scripts";
@@ -200,7 +201,7 @@ impl RevisionCache {
     /// `None` when the directory holds no project.
     pub fn revision(&self, dir: &Path) -> Option<String> {
         let stamp = Self::stamp(dir);
-        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = lock(&self.inner);
         if let Some((s, rev)) = g.as_ref() {
             if *s == stamp {
                 return Some(rev.clone());

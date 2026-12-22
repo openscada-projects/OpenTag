@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex};
 
 use tokio::net::UdpSocket;
 
+use crate::lock;
+
 /// What an object holds.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SimValue {
@@ -326,24 +328,24 @@ impl State {
 
 fn handle(state: &Mutex<State>, counters: &Mutex<Counters>, options: &SnmpOptions, datagram: &[u8]) -> Option<Vec<u8>> {
     let Some(req) = parse(datagram) else {
-        counters.lock().unwrap().malformed += 1;
+        lock(counters).malformed += 1;
         return None;
     };
     let v1 = req.version == 0;
     if !(req.version == 1 || (v1 && options.v1)) {
-        counters.lock().unwrap().malformed += 1;
+        lock(counters).malformed += 1;
         return None;
     }
     if req.community != options.community.as_bytes() {
-        counters.lock().unwrap().wrong_community += 1;
+        lock(counters).wrong_community += 1;
         return None;
     }
-    let mut state = state.lock().unwrap();
+    let mut state = lock(state);
     if state.drop_next > 0 {
         state.drop_next -= 1;
         return None;
     }
-    let mut c = counters.lock().unwrap();
+    let mut c = lock(counters);
     let mut binds: Vec<(Vec<u32>, Cell)> = Vec::new();
     // v1 has no exception values and no Counter64: the whole request fails with noSuchName at the first such object
     let v1_ok = |v: &SimValue| !matches!(v, SimValue::Counter64(_));
@@ -465,7 +467,7 @@ impl SnmpSim {
     }
 
     pub fn counters(&self) -> Counters {
-        *self.counters.lock().unwrap()
+        *lock(&self.counters)
     }
 
     /// Requests received so far (answered or not).
@@ -476,12 +478,12 @@ impl SnmpSim {
     /// Put an object in the tree: `sim.set("1.3.6.1.2.1.1.5.0", SimValue::text("agent"))`. A change from the test is
     /// the only way an object changes (the network cannot).
     pub fn set(&self, oid: &str, value: SimValue) {
-        self.state.lock().unwrap().objects.insert(oid_of(oid), value);
+        lock(&self.state).objects.insert(oid_of(oid), value);
     }
 
     /// Do not answer the next `n` requests (a lost datagram).
     pub fn drop_next(&self, n: usize) {
-        self.state.lock().unwrap().drop_next = n;
+        lock(&self.state).drop_next = n;
     }
 
     /// Wait this long before every answer.

@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex};
 use indexmap::IndexMap;
 use tokio::sync::Notify;
 
+use crate::sync::lock;
 use crate::value::{mono, now_utc, Clock, Quality, TagValue};
 
 /// One value a driver delivers between scans: the tag's name and its raw value (the worker scales it).
@@ -93,7 +94,7 @@ impl PushQueue {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.inner)
     }
 
     pub fn capacity(&self) -> usize {

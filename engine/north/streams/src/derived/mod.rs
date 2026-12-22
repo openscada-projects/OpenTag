@@ -27,6 +27,7 @@ use opentag_core::config::derived::{
 use opentag_core::config::streams::ScriptLimits;
 use opentag_core::config::DType;
 use opentag_core::store::{Change, DeviceWriter, TagLayout, TagStore};
+use opentag_core::sync::lock;
 use opentag_core::value::{Clock, Quality, TagValue, Value};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
@@ -217,17 +218,17 @@ pub struct TagStats {
 
 impl TagStats {
     pub fn last_error(&self) -> Option<(DateTime<Utc>, String)> {
-        self.last_error.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.last_error).clone()
     }
 
     /// `plain`, `script` or `totalizer`; empty when the tag could not be built.
     pub fn engine(&self) -> &'static str {
-        *self.path.lock().unwrap_or_else(|e| e.into_inner())
+        *lock(&self.path)
     }
 
     fn fail(&self, at: DateTime<Utc>, message: String) -> bool {
         self.errors.fetch_add(1, Ordering::Relaxed);
-        let mut g = self.last_error.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = lock(&self.last_error);
         let log = g.as_ref().is_none_or(|(t, _)| at - *t >= chrono::Duration::seconds(60));
         *g = Some((at, message));
         log
@@ -362,12 +363,9 @@ fn keep_state_of(specs: &[DerivedSpec], state: &DerivedState) {
     let windows = ids(DerivedKind::Window);
     let no_persist: std::collections::HashSet<&str> =
         specs.iter().filter(|s| s.kind == DerivedKind::Totalizer && !s.persists()).map(|s| s.id.as_str()).collect();
-    state
-        .totals
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+    lock(&state.totals)
         .retain(|id, st| totalizers.contains(id.as_str()) && !(st.from_file && no_persist.contains(id.as_str())));
-    state.windows.lock().unwrap_or_else(|e| e.into_inner()).retain(|id, _| windows.contains(id.as_str()));
+    lock(&state.windows).retain(|id, _| windows.contains(id.as_str()));
 }
 
 fn tag_seed(id: &str) -> u32 {
@@ -457,7 +455,7 @@ impl DerivedSet {
             };
             let engine = match built {
                 Ok(e) => {
-                    *stats.path.lock().unwrap_or_else(|e| e.into_inner()) = match &e {
+                    *lock(&stats.path) = match &e {
                         Engine::Plain(_) => "plain",
                         Engine::Script(_) => "script",
                         Engine::Totalizer { .. } => "totalizer",
@@ -527,7 +525,7 @@ impl DerivedSet {
         if t.spec.quality == QualityMode::Propagate && worst != Quality::Good {
             if let Engine::Totalizer { .. } = engine {
                 // the time of a bad period is not integrated: restart from the next good evaluation
-                let mut g = self.state.totals.lock().unwrap_or_else(|e| e.into_inner());
+                let mut g = lock(&self.state.totals);
                 if let Some(s) = g.get_mut(&t.spec.id) {
                     s.last_t = None;
                     s.last_rate = None;
@@ -599,7 +597,7 @@ impl DerivedSet {
         };
         let now_ms = (self.state.mono)();
         let out = {
-            let mut g = self.state.windows.lock().unwrap_or_else(|e| e.into_inner());
+            let mut g = lock(&self.state.windows);
             let entry = g.entry(t.spec.id.clone()).or_insert_with(|| WinEntry {
                 fp: t.fingerprint.clone(),
                 window: window::Window::new(agg, mode, span_ms, period_ms, per_s),
@@ -636,7 +634,7 @@ impl DerivedSet {
             _ => return Err("the rate input has no numeric value".into()),
         };
         let period = t.every.unwrap_or(Duration::from_millis(DEFAULT_INTERVAL_MS as u64));
-        let mut g = self.state.totals.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = lock(&self.state.totals);
         let s = g.entry(t.spec.id.clone()).or_default();
         if s.fp != t.fingerprint {
             if !s.fp.is_empty() {
@@ -733,12 +731,12 @@ impl Poke {
     /// Ask for tag `id` to be evaluated (a request made while no task runs is evaluated by the next one, which evaluates every
     /// tag when it starts).
     pub fn tag(&self, id: &str) {
-        self.ids.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string());
+        lock(&self.ids).insert(id.to_string());
         self.wake.notify_one();
     }
 
     fn take(&self) -> BTreeSet<String> {
-        std::mem::take(&mut *self.ids.lock().unwrap_or_else(|e| e.into_inner()))
+        std::mem::take(&mut *lock(&self.ids))
     }
 }
 
@@ -795,8 +793,8 @@ impl DerivedTask {
             }
         }
         if let Some(sh) = shared {
-            *sh.stats.lock().unwrap_or_else(|e| e.into_inner()) = set.stats().into_iter().collect();
-            *sh.problems.lock().unwrap_or_else(|e| e.into_inner()) = set.problems().to_vec();
+            *lock(&sh.stats) = set.stats().into_iter().collect();
+            *lock(&sh.problems) = set.problems().to_vec();
         }
         let n = set.len();
         let poke = shared.map(|s| s.poke.clone()).unwrap_or_default();

@@ -24,6 +24,7 @@ use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields};
 use tracing_subscriber::registry::LookupSpan;
 
 use opentag_core::reasons;
+use opentag_core::sync::lock;
 
 /// Repeats are summarised at most this often.
 pub const FLOOD_INTERVAL_S: f64 = 60.0;
@@ -77,7 +78,7 @@ impl FloodControl {
             return Some(0);
         }
         let now = (self.clock)();
-        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+        let mut seen = lock(&self.seen);
         let key = (event.to_string(), device.to_string(), reason.to_string());
         let mut suppressed = 0;
         if let Some(entry) = seen.get_mut(&key) {

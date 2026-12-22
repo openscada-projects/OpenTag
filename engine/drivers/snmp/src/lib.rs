@@ -40,6 +40,7 @@ use opentag_core::driver::{
     Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult, SubscribeRequest, Subscribed,
 };
 use opentag_core::push::PushSink;
+use opentag_core::sync::lock;
 use opentag_core::value::{now_utc, Quality, TagValue};
 
 pub use address::{parse_snmp_address, AddressError, Reason, SnmpAddress};
@@ -67,7 +68,7 @@ pub struct Shared {
 static SHARED: LazyLock<Mutex<HashMap<String, Arc<Shared>>>> = LazyLock::new(Default::default);
 
 fn shared_for(device_id: &str) -> Arc<Shared> {
-    SHARED.lock().unwrap_or_else(|e| e.into_inner()).entry(device_id.to_string()).or_default().clone()
+    lock(&SHARED).entry(device_id.to_string()).or_default().clone()
 }
 
 /// Reads an environment variable; replaced in tests.

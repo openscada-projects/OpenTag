@@ -21,6 +21,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tracing::{debug, info, warn};
 
+use opentag_core::sync::lock;
 use opentag_core::value::now_utc;
 use opentag_iec104::apci::{self, Apdu, Decoder, UFunction};
 use opentag_iec104::asdu::{self, parse_asdu, Asdu, Body};
@@ -76,10 +77,6 @@ impl Drop for Session {
     fn drop(&mut self) {
         self.task.abort();
     }
-}
-
-pub fn lock(station: &Mutex<Station>) -> std::sync::MutexGuard<'_, Station> {
-    station.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Session {

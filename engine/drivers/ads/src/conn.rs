@@ -24,6 +24,7 @@ use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 
 use crate::codec::{self, AmsAddr, Answer, Frame, NetId, Refusal, Request, Stamp, TCP_HEADER};
+use opentag_core::sync::lock;
 
 #[derive(Debug)]
 pub enum ConnError {
@@ -66,10 +67,6 @@ struct Shared {
     receiver: Mutex<Option<Arc<dyn Receiver>>>,
     seq: AtomicU64,
     stats: Mutex<RecvStats>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Shared {

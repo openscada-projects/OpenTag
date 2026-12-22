@@ -5,6 +5,7 @@
 use std::collections::VecDeque;
 use std::sync::{Mutex, OnceLock};
 
+use crate::sync::lock;
 use serde_json::{json, Map, Value};
 
 /// Lines kept; the oldest are dropped first.
@@ -67,7 +68,7 @@ impl EventRing {
         {
             let _ = self.feed.send(line.to_string()); // no receiver: no stream listens
         }
-        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = lock(&self.inner);
         let seq = g.next_seq;
         g.next_seq += 1;
         g.lines.push_back((seq, map));
@@ -86,7 +87,7 @@ impl EventRing {
     pub fn query(&self, q: &EventQuery) -> Value {
         let limit = q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
         let min = q.severity.as_deref().and_then(rank).unwrap_or(0);
-        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let g = lock(&self.inner);
         let mut items = Vec::new();
         let mut more = false;
         for (seq, m) in g.lines.iter().rev() {

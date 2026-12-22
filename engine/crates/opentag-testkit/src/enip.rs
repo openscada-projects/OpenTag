@@ -16,6 +16,8 @@ use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+use crate::lock;
+
 pub const CLASS_IDENTITY: u16 = 0x01;
 pub const CLASS_ASSEMBLY: u16 = 0x04;
 const SERVICE_GET_ALL: u8 = 0x01;
@@ -261,7 +263,7 @@ impl EnipSim {
     }
 
     fn with<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
-        f(&mut self.state.lock().expect("sim state"))
+        f(&mut lock(&self.state))
     }
 
     /// The data of an assembly instance (attribute 3).
@@ -329,7 +331,7 @@ async fn serve(mut sock: TcpStream, state: Arc<Mutex<State>>, mut epoch: tokio::
             return;
         }
         let reply = {
-            let mut s = state.lock().expect("sim state");
+            let mut s = lock(&state);
             *s.by_command.entry(command).or_default() += 1;
             match command {
                 0x65 => {

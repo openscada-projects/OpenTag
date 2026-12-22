@@ -19,6 +19,8 @@ use std::sync::{Arc, Mutex};
 
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
+use opentag_core::sync::lock;
+
 use crate::endpoint::Kind;
 
 /// (driver, transport kind, host or device path, port): one physical line per driver protocol.
@@ -83,8 +85,7 @@ impl<C: Send + 'static> LinkPool<C> {
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<C, E>>,
     {
-        let link =
-            self.links.lock().expect("pool lock").entry(key).or_insert_with(|| Arc::new(SharedLink::new())).clone();
+        let link = lock(&self.links).entry(key).or_insert_with(|| Arc::new(SharedLink::new())).clone();
         let mut state = link.state.clone().lock_owned().await;
         if state.conn.is_none() {
             let conn = opener().await?;
@@ -93,13 +94,13 @@ impl<C: Send + 'static> LinkPool<C> {
             link.generation.store(state.generation, Ordering::SeqCst);
             link.open.store(true, Ordering::SeqCst);
         }
-        link.users.lock().expect("users lock").insert(owner);
+        lock(&link.users).insert(owner);
         Ok(Lease { generation: state.generation, link: link.clone(), owner })
     }
 
     /// How many drivers use the line now.
     pub fn users(&self, key: &LinkKey) -> usize {
-        self.links.lock().expect("pool lock").get(key).map_or(0, |l| l.users.lock().expect("users lock").len())
+        lock(&self.links).get(key).map_or(0, |l| lock(&l.users).len())
     }
 }
 
@@ -124,7 +125,7 @@ impl<C> Lease<C> {
 
     /// Number of drivers on this line.
     pub fn users(&self) -> usize {
-        self.link.users.lock().expect("users lock").len()
+        lock(&self.link.users).len()
     }
 
     /// Exclusive use of the line for one request. `None` when this lease's connection is gone.
@@ -139,7 +140,7 @@ impl<C> Lease<C> {
 
 impl<C> Drop for Lease<C> {
     fn drop(&mut self) {
-        let mut users = self.link.users.lock().expect("users lock");
+        let mut users = lock(&self.link.users);
         users.remove(&self.owner);
         if users.is_empty() {
             // Nobody else holds the state lock unless a new user is opening the line right

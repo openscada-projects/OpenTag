@@ -47,6 +47,7 @@ use opentag_core::driver::{
     Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, PushSink, PushUpdate, ReadResult,
     SubscribeRequest, Subscribed,
 };
+use opentag_core::sync::lock;
 use opentag_core::value::{now_utc, Quality, TagValue};
 
 pub use address::{parse_bacnet_address, AddressError, BacnetAddress, Reason};
@@ -73,9 +74,7 @@ static SHARED: LazyLock<Mutex<HashMap<String, Arc<Shared>>>> = LazyLock::new(Def
 static NEXT_PROCESS: AtomicU32 = AtomicU32::new(1);
 
 fn shared_for(device_id: &str) -> Arc<Shared> {
-    SHARED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+    lock(&SHARED)
         .entry(device_id.to_string())
         .or_insert_with(|| {
             Arc::new(Shared {
@@ -229,7 +228,7 @@ pub(crate) struct CovPush {
 
 impl CovPush {
     fn lock_pending(&self) -> std::sync::MutexGuard<'_, HashSet<ObjectId>> {
-        self.pending.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.pending)
     }
 
     /// Hand the tag values of `results` to the engine.

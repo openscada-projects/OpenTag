@@ -44,6 +44,7 @@ use opentag_core::driver::{
     Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult, SubscribeRequest, Subscribed,
 };
 use opentag_core::push::PushSink;
+use opentag_core::sync::lock;
 use opentag_dnp3::app::{ReadItem, Request};
 use opentag_dnp3::response::Iin;
 
@@ -51,7 +52,7 @@ pub use address::{parse_address, parse_point, AddressError, Attribute, PointAddr
 pub use params::{DeviceTime, DnpParams};
 pub use station::{quality_of, Notice, Station};
 
-use conn::{lock, ExchangeError, Session, Settings};
+use conn::{ExchangeError, Session, Settings};
 use subscribe::Listener;
 
 /// Requests in a row without a reply after which the connection is given up.

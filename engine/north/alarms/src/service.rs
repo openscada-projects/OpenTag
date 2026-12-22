@@ -12,6 +12,7 @@ use tracing::{error, info, warn};
 
 use opentag_core::config::alarms::{AlarmSpec, AlarmsNodeCfg, ConditionKind};
 use opentag_core::config::Channel;
+use opentag_core::sync::lock;
 use opentag_core::value::{iso_utc, mono, now_utc, TagValue};
 
 use crate::machine::{AckError, AlarmState, Event};
@@ -296,7 +297,7 @@ impl Service {
     }
 
     fn core(&self) -> MutexGuard<'_, Core> {
-        self.core.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.core)
     }
 
     /// Follow the conditions: every history row committed from now on (a condition that became active, was cleared or

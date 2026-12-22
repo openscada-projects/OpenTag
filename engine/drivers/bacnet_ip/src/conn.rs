@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -28,6 +28,7 @@ use opentag_bacnet::npdu::{self, Address};
 use opentag_bacnet::segment::{Ack, Reassembly, Step};
 use opentag_bacnet::service::{self, confirmed, CovNotification, IAm, PropertyRef, Request};
 use opentag_bacnet::{guard, names, BacValue, ObjectId};
+use opentag_core::sync::lock;
 use opentag_core::value::now_utc;
 
 /// What a device's driver does with a COV notification when it arrives: the object and the properties it reports.
@@ -38,10 +39,6 @@ pub type Listener = Arc<dyn Fn(ObjectId, &[(PropertyRef, Vec<BacValue>)]) + Send
 const QUEUE: usize = 1024;
 /// Subscribed objects whose latest notification is kept, per device.
 const MAX_NOTICES: usize = 10_000;
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TxError {

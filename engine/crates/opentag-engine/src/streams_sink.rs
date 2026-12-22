@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use chrono::{DateTime, Utc};
 use opentag_core::config::streams::{DropPolicy, StreamSpec};
+use opentag_core::sync::lock;
 use opentag_north::mqtt::MqttLink;
 use opentag_streams::engine::MessageSink;
 use opentag_streams::shape::Message;
@@ -39,18 +40,18 @@ pub struct DeliveryStats {
 
 impl DeliveryStats {
     pub fn last_error(&self) -> Option<String> {
-        self.last_error.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.last_error).clone()
     }
 
     /// The sink refused a message for good (it is a dead letter, kept by the sink's drain).
     pub fn record_rejected(&self, why: &str) {
         self.rejected.fetch_add(1, Ordering::Relaxed);
-        *self.last_error.lock().unwrap_or_else(|e| e.into_inner()) = Some(format!("dead letter: {why}"));
+        *lock(&self.last_error) = Some(format!("dead letter: {why}"));
     }
 
     fn fail(&self, why: String) {
         self.refused.fetch_add(1, Ordering::Relaxed);
-        *self.last_error.lock().unwrap_or_else(|e| e.into_inner()) = Some(why);
+        *lock(&self.last_error) = Some(why);
     }
 }
 
@@ -210,7 +211,7 @@ impl MessageSink for RoutingSink {
             return;
         }
         if let Some(l) = &r.limiter {
-            if !l.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            if !lock(l).take() {
                 r.stats.rate_limited.fetch_add(1, Ordering::Relaxed);
                 return;
             }
@@ -261,7 +262,7 @@ impl MessageSink for RoutingSink {
                 r.dead_max,
             );
             r.stats.rejected.fetch_add(1, Ordering::Relaxed);
-            *r.stats.last_error.lock().unwrap_or_else(|e| e.into_inner()) = Some(format!("dead letter: {why}"));
+            *lock(&r.stats.last_error) = Some(format!("dead letter: {why}"));
             return;
         }
         if !r.durable {
@@ -291,7 +292,7 @@ impl MessageSink for RoutingSink {
 }
 
 fn lock_full(link: &MqttLink) -> bool {
-    link.saf().lock().unwrap_or_else(|e| e.into_inner()).status().full
+    lock(link.saf()).status().full
 }
 
 #[cfg(test)]

@@ -19,6 +19,7 @@ use super::loader::{is_v2, load_node, NODE_FILE, POLLER_FILE};
 use super::models::{OpcUaServerCfg, PollerConfig};
 use super::writer::{check_if_match, scratch_dir, write_files};
 use super::writes::{yaml_has_comments, ConfigWriter, Outcome, WriteFailure};
+use crate::sync::lock;
 
 /// The keys `PUT /opcua-server/limits` may set, with what each limits.
 pub const LIMIT_KEYS: [&str; 11] = [
@@ -91,7 +92,7 @@ impl ConfigWriter {
                 return Err(WriteFailure::invalid(format!("{k}: must be a whole number"), &["body", k]));
             }
         }
-        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = lock(&self.lock);
         let current = config_revision(&self.dir);
         check_if_match(if_match, &current)?;
         let file = node_file(&self.dir);

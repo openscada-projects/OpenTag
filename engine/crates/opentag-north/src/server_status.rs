@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use chrono::{DateTime, Utc};
 use prometheus::{IntCounter, IntCounterVec, IntGauge, Opts};
@@ -26,6 +26,7 @@ use tracing::warn;
 
 use opentag_core::config::Device;
 use opentag_core::metrics::METRICS;
+use opentag_core::sync::lock;
 use opentag_core::value::iso_utc;
 
 /// How many open connections (and how many unresolved map entries) the status lists. The counts are always complete.
@@ -33,10 +34,6 @@ pub const MAX_LISTED: usize = 100;
 
 /// `ConnStats::master` while the master address is not known.
 pub const NO_MASTER: u32 = u32::MAX;
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// A map entry that did not resolve: the project has no such tag, so the point is not served.
 #[derive(Debug, Clone, PartialEq, Eq)]

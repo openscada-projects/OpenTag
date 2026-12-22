@@ -22,6 +22,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use crate::sync::lock;
 use chrono::{DateTime, Utc};
 use serde_json::{json, Map, Value};
 
@@ -167,7 +168,7 @@ impl AuditLog {
     /// `(seq, hash of the last line)`: keep it elsewhere to detect a removed last line. `None`: empty log.
     pub fn head(&self) -> Option<(u64, String)> {
         self.path.as_ref()?;
-        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut st = lock(&self.state);
         let head = st.head.get_or_insert_with(|| self.head_from_disk());
         head.as_ref().map(|h| (h.seq, h.hash.clone()))
     }
@@ -195,7 +196,7 @@ impl AuditLog {
             e.insert("detail".into(), d.clone());
         }
         let Some(path) = &self.path else { return Ok(Value::Object(e)) };
-        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut st = lock(&self.state);
         let head = st.head.get_or_insert_with(|| self.head_from_disk()).clone();
         let (seq, prev) = match &head {
             Some(h) => (h.seq + 1, h.hash.clone()),

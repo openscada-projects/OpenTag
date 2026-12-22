@@ -10,6 +10,8 @@ use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
+use opentag_core::sync::lock;
+
 /// How much of a payload the API shows.
 const PREVIEW_BYTES: usize = 200;
 
@@ -65,7 +67,7 @@ impl DeadLetters {
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.db.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.db)
     }
 
     /// Keep one dead letter, then trim its stream to the newest `keep` rows. `keep` 0 keeps none.

@@ -11,7 +11,7 @@
 //! deleting the wrong ones is not.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
@@ -19,6 +19,7 @@ use serde_json::{json, Value as Json};
 use tracing::warn;
 
 use super::Retention;
+use opentag_core::sync::lock;
 use opentag_core::value::iso_utc;
 
 /// How often a sink prunes (at most).
@@ -29,10 +30,6 @@ pub const DEFAULT_STEP_LIMIT: Duration = Duration::from_secs(3600);
 /// How long a step that stays is refused before the new clock is taken as the truth (monotonic time, from the first
 /// refused pass).
 pub const HOLD: Duration = Duration::from_secs(24 * 3600);
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// The two clocks a pass looks at. The engine uses [`SystemClock`]; a test injects its own and steps the wall clock
 /// without moving the monotonic one.

@@ -11,6 +11,7 @@ use serde_json::{json, Value as Json};
 
 use opentag_core::config::OpcUaServerCfg;
 use opentag_core::metrics::METRICS;
+use opentag_core::sync::lock;
 
 struct Gauges {
     sessions: IntGauge,
@@ -92,7 +93,7 @@ pub struct OpcUaStatus(Arc<Inner>);
 impl OpcUaStatus {
     pub fn new(cfg: &OpcUaServerCfg) -> Self {
         let s = Self::default();
-        *s.0.config.lock().unwrap_or_else(|e| e.into_inner()) = describe(cfg);
+        *lock(&s.0.config) = describe(cfg);
         LazyLock::force(&G);
         s
     }
@@ -108,7 +109,7 @@ impl OpcUaStatus {
 
     /// Record why the server is not serving (a start that failed, a server that ended).
     pub fn set_error(&self, error: impl Into<String>) {
-        *self.0.last_error.lock().unwrap_or_else(|e| e.into_inner()) = Some(error.into());
+        *lock(&self.0.last_error) = Some(error.into());
     }
 
     pub(crate) fn set_sessions(&self, sessions: u32, subscriptions: u32) {
@@ -165,12 +166,12 @@ impl OpcUaStatus {
     }
 
     pub fn last_error(&self) -> Option<String> {
-        self.0.last_error.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.0.last_error).clone()
     }
 
     /// `GET /api/v1/opcua-server/status`.
     pub fn snapshot(&self) -> Json {
-        let c = self.0.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let c = lock(&self.0.config).clone();
         let lim = |k: &str| c["limits"][k].clone();
         json!({
             "enabled": c["enabled"],

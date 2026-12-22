@@ -9,6 +9,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 
+use crate::lock;
+
 /// Function codes that only read (Modbus read coils, discrete inputs, holding, input registers, device identification).
 pub const READ_FCS: [u8; 5] = [1, 2, 3, 4, 43];
 /// What the proxy records for a MELSEC MC 3E request, one byte each: the batch read (0401), read CPU model (0101), the
@@ -244,14 +246,11 @@ impl CountingProxy {
                                 Protocol::Eip => eip_frames(&mut pending),
                                 Protocol::Mc => {
                                     let found = mc_frames(&mut pending);
-                                    seen_commands
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner())
-                                        .extend(found.iter().map(|(_, c)| *c));
+                                    lock(&seen_commands).extend(found.iter().map(|(_, c)| *c));
                                     found.into_iter().map(|(class, _)| class).collect()
                                 }
                             };
-                            seen.lock().unwrap_or_else(|e| e.into_inner()).extend(codes);
+                            lock(&seen).extend(codes);
                             if sw.write_all(&buf[..n]).await.is_err() {
                                 break;
                             }
@@ -278,12 +277,12 @@ impl CountingProxy {
 
     /// Every request seen, by function code (Modbus) or CIP service code (EtherNet/IP), in order.
     pub fn frames(&self) -> Vec<u8> {
-        self.frames.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.frames).clone()
     }
 
     /// MC 3E only: the (command, subcommand) of every request seen, in order.
     pub fn mc_commands(&self) -> Vec<(u16, u16)> {
-        self.commands.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.commands).clone()
     }
 
     pub fn count(&self, code: u8) -> usize {

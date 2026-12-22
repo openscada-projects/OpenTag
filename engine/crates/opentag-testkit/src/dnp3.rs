@@ -7,7 +7,7 @@
 //! Loopback only.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -15,6 +15,8 @@ use tokio::net::tcp::OwnedWriteHalf;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::task::{JoinHandle, JoinSet};
+
+use crate::lock;
 
 pub const ONLINE: u8 = 0x01;
 pub const RESTART: u8 = 0x02;
@@ -211,10 +213,6 @@ impl Drop for Dnp3Outstation {
     fn drop(&mut self) {
         self.accept.abort();
     }
-}
-
-fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
-    state.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Dnp3Outstation {

@@ -20,7 +20,7 @@
 //! [`DynamicTags::snapshot`].
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
@@ -31,6 +31,7 @@ use crate::config::arrays::tag_dims;
 use crate::config::drivers::{driver_info, Link};
 use crate::config::{DType, Device, DynamicTagsCfg, Tag};
 use crate::driver::{Driver, DriverFactory};
+use crate::sync::lock;
 
 /// The store slot of a device's dynamic tags. A device id is `channel/device` and a channel can never be named `_System`
 /// (reserved), so this is never the id of a device.
@@ -252,10 +253,6 @@ struct Inner {
 pub struct DynamicTags {
     factory: DriverFactory,
     inner: Mutex<Inner>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl DevState {

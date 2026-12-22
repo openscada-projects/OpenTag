@@ -20,6 +20,8 @@ use sha2::Sha256;
 use tokio::net::UdpSocket;
 use tracing::{info, warn};
 
+use opentag_core::sync::lock;
+
 type HmacSha256 = Hmac<Sha256>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -371,12 +373,12 @@ impl MqttWitness {
                 match eventloop.poll().await {
                     Ok(rumqttc::Event::Incoming(rumqttc::Packet::ConnAck(_))) => {
                         let _ = cl.subscribe(&tp, rumqttc::QoS::AtLeastOnce).await;
-                        st.lock().unwrap_or_else(|e| e.into_inner()).connected = true;
+                        lock(&st).connected = true;
                         ch.notify_waiters();
                     }
                     Ok(rumqttc::Event::Incoming(rumqttc::Packet::Publish(p))) if p.topic == tp => {
                         let Ok(m) = serde_json::from_slice::<LeaseMsg>(&p.payload) else { continue };
-                        let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+                        let mut s = lock(&st);
                         s.epoch_seen = s.epoch_seen.max(m.epoch);
                         s.latest = Some((m, Instant::now()));
                         drop(s);
@@ -384,7 +386,7 @@ impl MqttWitness {
                     }
                     Ok(_) => {}
                     Err(_) => {
-                        st.lock().unwrap_or_else(|e| e.into_inner()).connected = false;
+                        lock(&st).connected = false;
                         ch.notify_waiters();
                         tokio::time::sleep(Duration::from_millis(500)).await;
                     }
@@ -396,7 +398,7 @@ impl MqttWitness {
 
     /// Who holds the lease by now, at which epoch, for how long more.
     fn snapshot(&self, now: Instant) -> (Option<LeaseMsg>, u64, u64) {
-        let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let s = lock(&self.state);
         match &s.latest {
             Some((m, seen)) => {
                 let until = *seen + Duration::from_millis(m.ttl_ms);
@@ -409,7 +411,7 @@ impl MqttWitness {
     }
 
     fn connected(&self) -> bool {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).connected
+        lock(&self.state).connected
     }
 
     async fn publish(&self, msg: &LeaseMsg) -> Result<(), String> {
@@ -422,9 +424,7 @@ impl MqttWitness {
 
     /// Wait until the message with `nonce` is the latest one we see (our own publication came back), or `wait` is over.
     async fn echoed(&self, nonce: u64) -> bool {
-        let seen = || {
-            self.state.lock().unwrap_or_else(|e| e.into_inner()).latest.as_ref().is_some_and(|(m, _)| m.nonce == nonce)
-        };
+        let seen = || lock(&self.state).latest.as_ref().is_some_and(|(m, _)| m.nonce == nonce);
         let deadline = tokio::time::Instant::now() + self.wait;
         loop {
             let notified = self.changed.notified();

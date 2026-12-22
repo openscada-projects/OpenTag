@@ -11,6 +11,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
+use crate::lock;
 use crate::proxy::list_identity_body;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,7 +174,7 @@ impl LogixSim {
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
-        f(&mut self.state.lock().unwrap_or_else(|e| e.into_inner()))
+        f(&mut lock(&self.state))
     }
 
     pub fn set_behaviour(&self, b: LogixBehaviour) {
@@ -309,7 +310,7 @@ fn handle_cpf(connected: bool, body: &[u8], st: &Arc<Mutex<State>>, ot_id: &mut 
     let Some(data) = data else { return Action::Silent };
     let (seq, cip) = if connected && data.len() >= 2 { (Some([data[0], data[1]]), &data[2..]) } else { (None, data) };
     let reply = if connected {
-        let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+        let mut s = lock(st);
         match cip_request(&mut s, cip) {
             Some(r) => r,
             None => return if s.behaviour == LogixBehaviour::DropOnWrite { Action::Close } else { Action::Silent },

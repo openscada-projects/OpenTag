@@ -48,6 +48,7 @@ use tracing::{debug, warn};
 
 use opentag_alarms::{AlarmState, HistoryRow, Record};
 use opentag_core::config::alarms::split_tag_path;
+use opentag_core::sync::lock;
 
 /// How long a replay waits for a client to take what it was given before it gives up (a client that asked for a refresh and
 /// does not publish).
@@ -261,7 +262,7 @@ impl Conditions {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.inner)
     }
 
     /// Tell the table where the nodes are (when the address space is built).

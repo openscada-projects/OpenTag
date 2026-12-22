@@ -27,6 +27,7 @@ use opentag_core::config::{Device, MqttCfg, PollerConfig, SPARKPLUG_REPLAY_RATE_
 use opentag_core::health::State;
 use opentag_core::metrics::METRICS;
 use opentag_core::store::{Change, Snapshot};
+use opentag_core::sync::lock;
 use opentag_core::value::{Quality, TagValue, Value};
 use opentag_north::mqtt::{client_options, set_nodelay};
 use opentag_north::pipe::{LinkEvent, Pipe};
@@ -487,7 +488,7 @@ impl Runner {
     fn reap(&mut self, s: &mut Session) -> Result<(), String> {
         let done = s.pipe.pop_acked();
         if !done.is_empty() {
-            self.outbox.lock().unwrap_or_else(|e| e.into_inner()).ack(&done).map_err(|e| e.to_string())?;
+            lock(&self.outbox).ack(&done).map_err(|e| e.to_string())?;
         }
         METRICS.mqtt_inflight.with_label_values(&[&self.agent]).set(s.pipe.rows_in_flight() as i64);
         Ok(())
@@ -524,7 +525,7 @@ impl Runner {
             return Ok(());
         }
         let batch = {
-            let mut ob = self.outbox.lock().unwrap_or_else(|e| e.into_inner());
+            let mut ob = lock(&self.outbox);
             ob.peek_after(s.pipe.cursor, n).map_err(|e| e.to_string())?
         };
         if batch.len() < n {
@@ -610,7 +611,7 @@ impl Runner {
             }
             _ => {
                 let p = Payload { timestamp: Some(now_ms()), metrics, seq: None, uuid: None, body: None };
-                let mut ob = self.outbox.lock().unwrap_or_else(|e| e.into_inner());
+                let mut ob = lock(&self.outbox);
                 ob.put(&topic, &encode_payload(&p), 0, false).map(drop).map_err(|e| e.to_string())
             }
         }

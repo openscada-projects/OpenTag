@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use opentag_core::config::streams::ScriptLimits;
+use opentag_core::sync::lock;
 use rquickjs::{Context, Function, Runtime};
 use tokio::sync::oneshot;
 
@@ -260,7 +261,7 @@ impl ScriptHost {
     /// of the user's text where QuickJS gives them.
     pub fn compile(&self, spec: ScriptSpec) -> Result<ScriptId, String> {
         {
-            let mut n = self.count.lock().unwrap_or_else(|e| e.into_inner());
+            let mut n = lock(&self.count);
             if *n >= self.limits.max_scripts {
                 return Err(format!("at most {} script tags per node", self.limits.max_scripts));
             }
@@ -274,7 +275,7 @@ impl ScriptHost {
             Err(_) => Err("the script thread stopped".into()),
         };
         if out.is_err() {
-            *self.count.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+            *lock(&self.count) -= 1;
         }
         out.map(|()| id)
     }
@@ -302,7 +303,7 @@ impl ScriptHost {
 
     pub fn forget(&self, id: ScriptId) {
         let _ = self.tx.send(Job::Drop(id));
-        let mut n = self.count.lock().unwrap_or_else(|e| e.into_inner());
+        let mut n = lock(&self.count);
         *n = n.saturating_sub(1);
     }
 }
@@ -772,14 +773,14 @@ impl Live {
 
     /// Run `__run_shape` on a frame under the same limits as a derived tag's call.
     fn shape(&self, limits: &JsLimits, now_ms: i64, frame: &str) -> Result<ShapeOut, JsError> {
-        *self.deadline.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now() + limits.wall);
+        *lock(&self.deadline) = Some(Instant::now() + limits.wall);
         self.ticks_left.store(limits.ticks, Ordering::Relaxed);
         let started = Instant::now();
         let r = self.ctx.with(|c| {
             let f: Function = c.globals().get("__run_shape").map_err(|e| e.to_string())?;
             f.call::<_, String>((now_ms as f64, frame.to_string())).map_err(|e| describe(&c, e, 0))
         });
-        *self.deadline.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *lock(&self.deadline) = None;
         match r {
             Ok(text) => {
                 let out = parse_shape(&text).map_err(JsError::Failed)?;
@@ -825,14 +826,14 @@ impl Live {
                 .collect(),
         )
         .to_string();
-        *self.deadline.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now() + limits.wall);
+        *lock(&self.deadline) = Some(Instant::now() + limits.wall);
         self.ticks_left.store(limits.ticks, Ordering::Relaxed);
         let started = Instant::now();
         let r = self.ctx.with(|c| {
             let f: Function = c.globals().get("__run").map_err(|e| e.to_string())?;
             f.call::<_, String>((now_ms as f64, json)).map_err(|e| describe(&c, e, 0))
         });
-        *self.deadline.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *lock(&self.deadline) = None;
         match r {
             Ok(text) if text.len() > limits.output_max => {
                 Err(JsError::Limit(format!("the result is larger than the limit of {} bytes", limits.output_max)))

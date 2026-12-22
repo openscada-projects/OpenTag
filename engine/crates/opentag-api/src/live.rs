@@ -34,6 +34,7 @@ use tokio::task::JoinHandle;
 use tracing::{debug, info};
 
 use crate::EngineView;
+use opentag_core::sync::lock;
 
 pub const PROTOCOL: &str = "opentag.v1";
 pub const BEARER_PREFIX: &str = "opentag.bearer.";
@@ -64,10 +65,6 @@ impl Default for LiveCfg {
             max_connections: 256,
         }
     }
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// `{"tag": name, "value", "quality", "source_ts"}`.

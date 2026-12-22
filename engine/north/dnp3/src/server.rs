@@ -18,6 +18,7 @@ use tracing::{debug, info, warn};
 use opentag_core::config::dnp3_server::Dnp3ServerCfg;
 use opentag_core::config::Device;
 use opentag_core::store::{Change, TagStoreReader};
+use opentag_core::sync::lock;
 use opentag_core::value::now_utc;
 use opentag_dnp3::request::function;
 use opentag_north::plugin::{NorthContext, NorthError, NorthPlugin};
@@ -112,10 +113,7 @@ impl ServerReport for Dnp3Status {
         });
         let c = &self.counters;
         let n = |a: &AtomicU64| a.load(Ordering::Relaxed);
-        let by_function: Vec<Json> = self
-            .refusals
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        let by_function: Vec<Json> = lock(&self.refusals)
             .iter()
             .map(|(code, count)| json!({"code": code, "name": function::name(*code), "count": count}))
             .collect();
@@ -354,7 +352,7 @@ async fn serve_connection(conn: Connection, shared: &Shared, store: TagStoreRead
                         Kind::Refused(f) | Kind::RefusedSilently(f) => {
                             counters.refused_requests.fetch_add(1, Ordering::Relaxed);
                             guard.refused(is_command_function(*f));
-                            *shared.refusals.lock().unwrap_or_else(|e| e.into_inner()).entry(*f).or_default() += 1;
+                            *lock(&shared.refusals).entry(*f).or_default() += 1;
                             if refused_logged.insert(*f) {
                                 // once per connection and function: a master that retries must not fill the log
                                 warn!(peer = %peer, function = function::name(*f), code = *f, read_only = true, "dnp3_server_request_refused");

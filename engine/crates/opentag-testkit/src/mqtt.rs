@@ -7,7 +7,7 @@
 //! cancel itself out). Loopback only.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -15,6 +15,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
+
+use crate::lock;
 
 /// One PUBLISH the broker received.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,10 +76,6 @@ pub struct FakeBroker {
     port: u16,
     state: Arc<Mutex<State>>,
     accept: JoinHandle<()>,
-}
-
-fn lock(m: &Mutex<State>) -> MutexGuard<'_, State> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl FakeBroker {

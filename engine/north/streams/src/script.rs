@@ -16,6 +16,7 @@ use crate::derived::js::{
     JsError, JsLimits, PayloadKind, PersistSpec, ScriptHost, ScriptId, ScriptSpec, ShapeMsg, Source,
 };
 use crate::shape::{check_target, Message, ShapeError, ShapeLimits, Shaped, Target, TargetKind};
+use opentag_core::sync::lock;
 
 /// One host (one OS thread) for the stream scripts of the node, made with the limits of the first stream that has one.
 static HOST: OnceLock<Arc<ScriptHost>> = OnceLock::new();
@@ -106,7 +107,7 @@ impl ScriptShaper {
     /// The state to write, when it changed since the last time this was asked (or since it was put back by
     /// [`ScriptShaper::state_unsaved`]).
     pub fn take_dirty_state(&self) -> Option<String> {
-        let mut c = self.state.as_ref()?.lock().unwrap_or_else(|e| e.into_inner());
+        let mut c = lock(self.state.as_ref()?);
         if c.dirty {
             c.dirty = false;
             c.latest.clone()
@@ -118,13 +119,13 @@ impl ScriptShaper {
     /// A write of the state failed: offer it again next time.
     pub fn state_unsaved(&self) {
         if let Some(c) = &self.state {
-            c.lock().unwrap_or_else(|e| e.into_inner()).dirty = true;
+            lock(c).dirty = true;
         }
     }
 
     fn note_state(&self, state: Option<&String>) {
         let (Some(cell), Some(state)) = (&self.state, state) else { return };
-        let mut c = cell.lock().unwrap_or_else(|e| e.into_inner());
+        let mut c = lock(cell);
         if c.latest.as_ref() != Some(state) && !(c.latest.is_none() && state == "{}") {
             c.dirty = true;
         }

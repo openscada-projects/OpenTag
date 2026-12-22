@@ -24,6 +24,7 @@ use std::time::Duration;
 use async_nats::jetstream::{self, context::PublishErrorKind, ErrorCode};
 use async_nats::{ConnectOptions, Event, HeaderMap};
 use opentag_core::config::streams::{nats_subject_ok, ConnectionCfg, NatsAuth, SinkSpec};
+use opentag_core::sync::{lock, rlock};
 use tokio::runtime::Handle;
 
 use crate::streams_out::{Item, SendError, Sender};
@@ -49,10 +50,6 @@ pub struct NatsSender {
     /// The last thing the server complained about (an authorization violation, a permissions violation): the reason a
     /// publish that gets no answer is given.
     server_said: Arc<Mutex<Option<String>>>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl NatsSender {
@@ -270,7 +267,7 @@ fn headers_size(h: &HeaderMap) -> usize {
 
 impl Sender for NatsSender {
     fn send(&self, item: &Item) -> Result<(), SendError> {
-        let sink = self.sinks.read().unwrap_or_else(|e| e.into_inner()).get(&item.env.stream).cloned();
+        let sink = rlock(&self.sinks).get(&item.env.stream).cloned();
         let Some(SinkSpec::Nats { .. }) = sink else {
             return Err(SendError::Reject(format!(
                 "the stream {:?} is not part of the project any more",

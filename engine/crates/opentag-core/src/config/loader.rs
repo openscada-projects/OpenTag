@@ -22,6 +22,7 @@ use super::drivers::driver_info;
 use super::models::*;
 use super::{default_topic, ids_text};
 use crate::pyfmt::py_repr_str as r;
+use crate::sync::lock;
 
 pub const POLLER_FILE: &str = "poller.yaml";
 pub const DEVICES_FILE: &str = "devices.json";
@@ -39,14 +40,14 @@ static LOAD_CHECKS: std::sync::Mutex<Vec<LoadCheck>> = std::sync::Mutex::new(Vec
 
 /// Add a driver check to every following load (a check already added is not added twice).
 pub fn register_load_check(check: LoadCheck) {
-    let mut checks = LOAD_CHECKS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut checks = lock(&LOAD_CHECKS);
     if !checks.iter().any(|c| std::ptr::fn_addr_eq(*c, check)) {
         checks.push(check);
     }
 }
 
 fn run_load_checks(channels: &[Channel], warnings: &mut Vec<String>) -> Result<(), ConfigError> {
-    let checks: Vec<LoadCheck> = LOAD_CHECKS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let checks: Vec<LoadCheck> = lock(&LOAD_CHECKS).clone();
     for check in checks {
         warnings.extend(check(channels).map_err(invalid)?);
     }

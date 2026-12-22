@@ -26,6 +26,7 @@ use std::time::Duration;
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Error, OptsBuilder, Params, SslOpts, Value};
 use opentag_core::config::streams::{ConnectionCfg, SinkSpec};
+use opentag_core::sync::{lock, rlock};
 use rustls::pki_types::{pem::PemObject, CertificateDer};
 use tokio::runtime::Handle;
 
@@ -210,19 +211,18 @@ impl MysqlSender {
 
     fn note_lost(&self, pending: usize) {
         if pending > 0 {
-            *self.lost.lock().unwrap_or_else(|e| e.into_inner()) =
-                Some(format!("the connection was dropped with {pending} messages not yet committed"));
+            *lock(&self.lost) = Some(format!("the connection was dropped with {pending} messages not yet committed"));
         }
     }
 
     async fn run(&self, item: &Item, statement: &str, names: &[String]) -> Result<(), SendError> {
         let params = bind(item, names)?;
-        let mut taken = self.session.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let mut taken = lock(&self.session).take();
         let result = self.run_on(&mut taken, statement, &params).await;
         // after a refused message the connection is fine; after anything else it is made anew
         match (&result, taken) {
             (Err(SendError::Retry(_)), Some(s)) => self.note_lost(s.pending),
-            (_, kept) => *self.session.lock().unwrap_or_else(|e| e.into_inner()) = kept,
+            (_, kept) => *lock(&self.session) = kept,
         }
         result
     }
@@ -276,8 +276,8 @@ impl MysqlSender {
     }
 
     async fn commit(&self) -> Result<(), SendError> {
-        let lost = self.lost.lock().unwrap_or_else(|e| e.into_inner()).take();
-        let taken = self.session.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let lost = lock(&self.lost).take();
+        let taken = lock(&self.session).take();
         let Some(mut s) = taken else {
             return lost.map_or(Ok(()), |why| Err(SendError::Retry(why)));
         };
@@ -285,14 +285,14 @@ impl MysqlSender {
             return Err(SendError::Retry(why));
         }
         if !s.in_tx {
-            *self.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
+            *lock(&self.session) = Some(s);
             return Ok(());
         }
         match tokio::time::timeout(self.timeout, s.conn.query_drop("COMMIT")).await {
             Ok(Ok(())) => {
                 s.in_tx = false;
                 s.pending = 0;
-                *self.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
+                *lock(&self.session) = Some(s);
                 Ok(())
             }
             Ok(Err(e)) => Err(SendError::Retry(described(&e))),
@@ -303,7 +303,7 @@ impl MysqlSender {
 
 impl Sender for MysqlSender {
     fn send(&self, item: &Item) -> Result<(), SendError> {
-        let sink = self.sinks.read().unwrap_or_else(|e| e.into_inner()).get(&item.env.stream).cloned();
+        let sink = rlock(&self.sinks).get(&item.env.stream).cloned();
         let Some(SinkSpec::Sql { statement: Some(statement), params, .. }) = sink else {
             return Err(SendError::Reject(format!(
                 "the stream {:?} is not part of the project any more",
@@ -315,7 +315,7 @@ impl Sender for MysqlSender {
 
     fn flush(&self) -> Result<(), SendError> {
         self.handle.block_on(tokio::time::timeout(Duration::from_secs(60), self.commit())).unwrap_or_else(|_| {
-            *self.session.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            *lock(&self.session) = None;
             Err(SendError::Retry("mysql: the commit timed out".into()))
         })
     }
