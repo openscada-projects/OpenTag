@@ -36,7 +36,8 @@ async fn the_token_is_asked_for_before_the_body_and_the_body_has_a_cap() {
     a.post("/reload").header("Content-Length", "9").body("{not json").await.expect(401);
     a.post("/reload").by("wrong").header("Content-Length", &declared(5 * MIB)).await.expect(401);
     // too large: by its declared length, or while it is read
-    a.post("/reload").by(ADMIN).header("Content-Length", &declared(MIB + 1)).await.expect(413);
+    let refused = a.post("/reload").by(ADMIN).header("Content-Length", &declared(MIB + 1)).await.expect(413);
+    assert_eq!(detail(&refused), "request body larger than 1048576 bytes");
     let refused = a.post("/reload").by(ADMIN).body(chunked(MIB + 1)).await.expect(413);
     assert_eq!(detail(&refused), "request body larger than 1048576 bytes");
     assert_eq!(engine.reloads.load(Ordering::SeqCst), 0);

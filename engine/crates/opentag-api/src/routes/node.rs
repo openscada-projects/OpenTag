@@ -37,7 +37,7 @@ async fn about(State(app): State<App>) -> Answer {
 }
 
 async fn support(State(app): State<App>) -> Answer {
-    answer::json(app.view.support())
+    off_runtime(move || answer::json(app.view.support())).await
 }
 
 /// Is there no token yet? The login page asks.

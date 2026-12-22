@@ -214,7 +214,7 @@ pub enum CertFailure {
 }
 
 /// What the API shows of the engine and what it can ask it to do. A method that is not `async` and reads files or goes
-/// through every device is called off the async threads (`work::off_runtime`).
+/// through every device is called off the async threads (`work`), except [`readiness`](Self::readiness): a probe does not wait.
 #[async_trait]
 pub trait EngineView: Send + Sync + 'static {
     /// `GET /health`.

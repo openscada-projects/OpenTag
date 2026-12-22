@@ -484,7 +484,7 @@ async fn a_tag_that_something_names_is_not_deleted_and_the_refusal_lists_it() {
 #[tokio::test]
 async fn a_device_or_channel_that_something_names_is_not_deleted_and_a_put_cannot_drop_a_named_tag() {
     let (d, a) = setup();
-    let files = || (d.text("project.json"), d.text("audit.jsonl"));
+    let files = || (d.text("project.json"), std::fs::read(d.join("audit.jsonl")).ok());
     let before = files();
     let named = [
         r#"["alarms","pump-run","tag"]"#,

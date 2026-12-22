@@ -101,7 +101,9 @@ fn routes_to(handlers: &str, method: &str) -> bool {
     handlers.match_indices(&call).any(|(at, _)| handlers[..at].ends_with([' ', '.', '\n']))
 }
 
-/// The answer to an operation nobody serves is the 404 of the router, or a 405.
+/// The answer to an operation nobody serves is the 404 of the router, or a 405. Not always: `/streams/_status` without a route
+/// of its own is asked for as the stream `_status`. So the sources must have a route too; those of a device take the rest of the
+/// path apart themselves, and one they do not know is for them a part of the device's name.
 #[tokio::test]
 async fn the_api_serves_every_operation_of_the_contract() {
     let project = json!({"version": 2, "channels": [{"name": "x", "devices": [
@@ -116,11 +118,15 @@ async fn the_api_serves_every_operation_of_the_contract() {
             }
             continue;
         }
+        if !path.contains("{device_id}") && !routed.contains(&(method, fill(&path, "{}"))) {
+            missing.push(format!("{method} {path}: no route in the sources"));
+        }
         let d = Dir::with_project(&project, "instance: t\n");
         let a = Api::of(Arc::new(Engine::default()), &d);
         let of_a_device = path.replace("{device_id}", "x/x");
         let answer = a.ask(&method.to_uppercase(), &fill(&of_a_device, "x")).by(ADMIN).await;
-        let nobody = answer.status == 404 && answer.body["detail"] == "Not Found";
+        let detail = answer.body["detail"].as_str().unwrap_or_default();
+        let nobody = answer.status == 404 && (detail == "Not Found" || detail.contains("'x/x/"));
         if nobody || answer.status == 405 {
             missing.push(format!("{method} {path}: {}", answer.status));
         }

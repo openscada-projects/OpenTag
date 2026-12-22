@@ -128,7 +128,7 @@ impl From<StreamFailure> for Problem {
 }
 
 async fn status(State(app): State<App>) -> Answer {
-    answer::json(app.view.streams_status())
+    answer::json(blocking("the status of the streams", move || app.view.streams_status()).await?)
 }
 
 async fn metrics(State(app): State<App>, Path(id): Path<String>) -> Answer {

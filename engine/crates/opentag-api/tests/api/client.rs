@@ -105,8 +105,12 @@ impl Deref for Dir {
 }
 
 impl Drop for Dir {
+    /// Windows does not remove a file that the API has kept open: that is a fault, so the removal has to work.
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let gone = std::fs::remove_dir_all(&self.0);
+        if !std::thread::panicking() {
+            gone.unwrap();
+        }
     }
 }
 
@@ -135,7 +139,7 @@ impl Api {
         Ask {
             router: self.0.clone(),
             asked: format!("{method} {path}"),
-            host: "127.0.0.1:8080".into(),
+            host: Some("127.0.0.1:8080".into()),
             request: Request::builder().method(method).uri(uri),
             body: Body::empty(),
         }
@@ -174,18 +178,25 @@ impl Api {
     /// An edit of the project by the admin, with the revision of now.
     pub async fn edit(&self, method: &str, path: &str, body: impl Into<Option<Value>>) -> Answer {
         let ask = self.ask(method, path).by(ADMIN).at(&self.revision().await);
-        match body.into() {
-            Some(body) => ask.json(body).await,
-            None => ask.await,
+        let ask = match body.into() {
+            Some(body) => ask.json(body),
+            None => ask,
+        };
+        let answer = ask.await;
+        if answer.status.is_success() {
+            // a client sends the revision of the answer with its next edit
+            assert_eq!(answer.body["revision"], self.revision().await, "{}", answer.asked);
         }
+        answer
     }
 }
 
 /// A request that is being put together; `await` sends it.
+#[must_use = "a request is sent when it is awaited"]
 pub struct Ask {
     router: Router,
     asked: String,
-    host: String,
+    host: Option<String>,
     request: request::Builder,
     body: Body,
 }
@@ -202,7 +213,13 @@ impl Ask {
     }
 
     pub fn host(mut self, host: &str) -> Self {
-        self.host = host.into();
+        self.host = Some(host.into());
+        self
+    }
+
+    /// As an HTTP/1.0 client may.
+    pub fn without_host(mut self) -> Self {
+        self.host = None;
         self
     }
 
@@ -211,8 +228,9 @@ impl Ask {
         self
     }
 
+    /// Without a `Content-Type`: only the first login asks for one.
     pub fn json(self, body: Value) -> Self {
-        self.header("Content-Type", "application/json").body(body.to_string())
+        self.body(body.to_string())
     }
 
     pub fn body(mut self, body: impl Into<Body>) -> Self {
@@ -227,7 +245,8 @@ impl IntoFuture for Ask {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let request = self.request.header("Host", self.host).body(self.body).unwrap();
+            let request = self.host.into_iter().fold(self.request, |request, host| request.header("Host", host));
+            let request = request.body(self.body).unwrap();
             let (parts, body) = self.router.oneshot(request).await.unwrap().into_parts();
             let bytes = to_bytes(body, 8 << 20).await.unwrap();
             let body = serde_json::from_slice(&bytes)
@@ -237,6 +256,7 @@ impl IntoFuture for Ask {
     }
 }
 
+#[must_use = "look at the status with `expect`"]
 pub struct Answer {
     /// The method and the path.
     asked: String,
@@ -256,6 +276,7 @@ impl Answer {
 
     /// A header, as text; empty when there is none.
     pub fn header(&self, name: &str) -> &str {
+        assert!(self.headers.get_all(name).iter().count() <= 1, "{}: {name} is sent twice", self.asked);
         self.headers.get(name).map_or("", |value| value.to_str().unwrap())
     }
 }

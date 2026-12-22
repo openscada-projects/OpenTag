@@ -32,7 +32,11 @@ async fn a_reload_knows_who_asked_for_it_and_from_where() {
     let (a, engine) = api();
     for path in ["/api/v1/reload", "/reload"] {
         let done = a.post(path).by(ADMIN).await.expect(200);
-        assert_eq!((&done["restarted"], &done["who"], &done["via"]), (&json!(["X"]), &json!("boss"), &json!("api")));
+        let nothing = json!([]);
+        assert_eq!(
+            done,
+            json!({"started": nothing, "restarted": ["X"], "stopped": nothing, "unchanged": nothing, "who": "boss", "via": "api"})
+        );
         let done = a.post(path).by(ADMIN).header("X-OpenTag-Client", "ui").await.expect(200);
         assert_eq!(done["via"], "ui");
     }

@@ -73,7 +73,8 @@ async fn channels_devices_and_tags_are_made_changed_and_deleted_and_the_audit_lo
     a.edit("DELETE", tags, json!(["A", "Nope"])).await.expect(404);
     let gone = a.edit("DELETE", tags, json!(["A", "B"])).await.expect(200);
     assert_eq!(gone["target"], "B/D 1 (2 tags)");
-    assert_eq!(a.read(tags).await["total"], 1);
+    let left = a.read(tags).await;
+    assert_eq!((&left["total"], left["tags"].as_array().unwrap().len()), (&json!(1), 1));
 
     a.edit("DELETE", device, None).await.expect(200);
     a.edit("DELETE", "/api/v1/channels/Nope", None).await.expect(404);

@@ -3,7 +3,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use opentag_api::Auth;
+use opentag_api::{router, ApiOptions, Auth};
 use serde_json::{json, Value};
 
 use crate::client::{empty_project, Api, Ask, Dir};
@@ -14,7 +14,18 @@ const TOKEN: &str = "a-long-enough-token";
 
 /// The request the web UI makes.
 fn login(a: &Api, body: Value) -> Ask {
-    a.post(SETUP).header("X-OpenTag-Client", "ui").json(body)
+    a.post(SETUP).header("X-OpenTag-Client", "ui").header("Content-Type", "application/json").json(body)
+}
+
+/// `api.audit_log: ""`.
+#[tokio::test]
+async fn a_node_without_an_audit_log_has_a_first_login_and_an_empty_log() {
+    let d = Dir::with_project(&empty_project(), "instance: t\n");
+    let options = ApiOptions { config_dir: Some(d.to_path_buf()), ..Default::default() };
+    let a = Api(router(Arc::new(Engine::default()), Auth::default(), options));
+    login(&a, json!({"token": TOKEN})).await.expect(200);
+    assert_eq!(a.get("/api/v1/audit").by(TOKEN).await.expect(200)["entries"], json!([]));
+    assert!(!d.join("audit.jsonl").exists());
 }
 
 #[tokio::test]

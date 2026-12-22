@@ -31,7 +31,7 @@ async fn a_token_is_needed_for_everything_that_is_not_open() {
     a.get("/nothing").await.expect(401);
     a.get("/api/v1/nothing").await.expect(401);
     a.get("/nothing").by(ADMIN).await.expect(404);
-    a.get("/api/v1/auth-info").await.expect(200);
+    assert_eq!(a.get("/api/v1/auth-info").await.expect(200), json!({"open": false}), "and nothing else is said");
 }
 
 #[tokio::test]
@@ -78,6 +78,7 @@ async fn a_token_has_a_name_and_a_role() {
     unknown.expect(401);
     // with a token any host is answered: the token is the protection
     a.get("/channels").by("wall-secret").host("192.0.2.30:8080").await.expect(200);
+    a.get("/channels").by("wall-secret").without_host().await.expect(200);
 }
 
 /// RFC 0002: an operator asks for writes and acknowledges alarms; besides that the role reads.

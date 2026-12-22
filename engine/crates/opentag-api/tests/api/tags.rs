@@ -38,6 +38,7 @@ async fn a_pattern_is_tried_first_and_then_written_with_the_revision_of_the_tria
     post(&body).by(ADMIN).at("old").await.expect(412);
     let made = post(&body).by(ADMIN).at(&revision(&trial)).await.expect(200);
     assert_eq!(made["data"]["added"].as_array().unwrap().len(), 4);
+    assert_eq!(revision(&made), a.revision().await);
     assert_eq!(a.read(TAGS).await["total"], 6);
     assert_eq!(d.actions(), ["tag.generate"]);
 }
