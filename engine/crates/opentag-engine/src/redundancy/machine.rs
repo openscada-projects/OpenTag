@@ -429,19 +429,19 @@ impl Machine {
             }
             Reply::Granted { epoch, .. } => {
                 self.set_witness(now, true);
-                match call {
-                    Call::Release => None,
-                    _ => {
-                        self.lease_mut().ok_at = Some(now);
-                        self.lease_mut().holder = None;
-                        if self.role == Role::Active {
-                            None
-                        } else {
-                            let reason = if self.role == Role::Starting { "claimed" } else { "takeover" };
-                            self.become_role(Role::Active, *epoch, reason, now)
-                        }
-                    }
+                // a renewal that was under way when this node gave its role up does not give it back
+                let given_up = call == Call::Renew && self.role == Role::Standby;
+                if call == Call::Release || given_up {
+                    return None;
                 }
+                self.lease_mut().ok_at = Some(now);
+                self.lease_mut().holder = None;
+                let reason = match self.role {
+                    Role::Active => return None,
+                    Role::Starting => "claimed",
+                    Role::Standby | Role::Isolated => "takeover",
+                };
+                self.become_role(Role::Active, *epoch, reason, now)
             }
             Reply::Held { holder, epoch, remaining_ms } => {
                 self.set_witness(now, true);
@@ -856,6 +856,37 @@ mod tests {
         // only an active node can hand over
         let mut b = lease(&c, "b", PairPriority::Secondary);
         assert_eq!(b.yield_now(c.at(1.0), "switchover"), None);
+    }
+
+    #[test]
+    fn a_renewal_that_was_under_way_does_not_take_a_planned_hand_over_back() {
+        let c = Clock(Instant::now());
+        let mut a = active_a(&c);
+        a.on_peer(c.at(1.0), peer(&c, 1.0, "b", Role::Standby, 1, PairPriority::Secondary));
+        assert_eq!(a.next_call(c.at(1.0)), Some(Call::Renew));
+        // the operator asks while the witness still thinks about the renewal
+        a.yield_now(c.at(1.01), "switchover").expect("the node is active");
+        assert_eq!(a.on_reply(c.at(1.02), Call::Renew, &granted(1)), None);
+        assert_eq!((a.role(), a.poll_until(c.at(1.02))), (Role::Standby, PollUntil::Closed));
+        // the same for a peer that is ahead
+        let mut a = active_a(&c);
+        a.next_call(c.at(1.0));
+        a.on_peer(c.at(1.01), peer(&c, 1.01, "b", Role::Active, 2, PairPriority::Secondary)).expect("b is ahead");
+        assert_eq!(a.on_reply(c.at(1.02), Call::Renew, &granted(1)), None);
+        assert_eq!((a.role(), a.epoch()), (Role::Standby, 2));
+    }
+
+    #[test]
+    fn a_renewal_that_comes_late_brings_an_isolated_node_back() {
+        let c = Clock(Instant::now());
+        let mut a = active_a(&c);
+        a.next_call(c.at(1.0));
+        assert_eq!(a.tick(c.at(4.0)).map(|change| change.role), Some(Role::Isolated));
+        assert_eq!(
+            a.on_reply(c.at(4.1), Call::Renew, &granted(1)),
+            Some(Change { role: Role::Active, epoch: 1, reason: "takeover" }),
+            "it never gave the lease up, and has it again"
+        );
     }
 
     #[test]

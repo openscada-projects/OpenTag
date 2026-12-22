@@ -97,6 +97,14 @@ enum What {
     Alarms,
 }
 
+/// After a planned hand-over: the lease to give up once the node has stopped polling.
+struct Release {
+    epoch: u64,
+    /// By when at the latest.
+    latest: Instant,
+    stopped: bool,
+}
+
 struct Running {
     pair: Task,
     /// With `seq` it tells the heartbeats of this start from those of an earlier one.
@@ -106,11 +114,10 @@ struct Running {
     last_seen: Option<(u64, u64)>,
     next_beat: Instant,
     role_since: Instant,
-    /// A call to the witness is under way.
+    /// A call to the witness is under way. There is one at a time: the lease is released after the answer to the last renewal,
+    /// and no call takes the answer of another.
     asking: bool,
-    /// After a planned hand-over: the epoch of the lease to release once the node has stopped polling, and by when at the
-    /// latest.
-    release: Option<(u64, Instant)>,
+    release: Option<Release>,
     revisions: RevisionCache,
     project: Mirror,
     alarms: Mirror,
@@ -126,9 +133,6 @@ impl Running {
         self.ask_the_witness();
         let event = self.next().await;
         let change = self.handle(event).or_else(|| self.pair.machine.tick(Instant::now()));
-        if self.release.is_some_and(|(_, latest)| Instant::now() >= latest) {
-            self.release_the_lease();
-        }
         self.copy_from_the_active_node();
         if let Some(change) = change {
             self.role_changed(&change);
@@ -183,10 +187,16 @@ impl Running {
     /// Make the call the machine wants, on a task of its own: a witness that does not answer must not stop the heartbeat.
     fn ask_the_witness(&mut self) {
         let Some(witness) = self.pair.witness.as_ref().filter(|_| !self.asking) else { return };
-        let Some(call) = self.pair.machine.next_call(Instant::now()) else { return };
+        let now = Instant::now();
+        let (call, epoch) = if let Some(release) = self.release.take_if(|r| r.stopped || now >= r.latest) {
+            (Call::Release, release.epoch)
+        } else if let Some(call) = self.pair.machine.next_call(now) {
+            (call, self.pair.machine.epoch())
+        } else {
+            return;
+        };
         self.asking = true;
-        let (witness, tell) = (witness.clone(), self.tell.clone());
-        let (epoch, ttl) = (self.pair.machine.epoch(), self.pair.timing.takeover);
+        let (witness, tell, ttl) = (witness.clone(), self.tell.clone(), self.pair.timing.takeover);
         tokio::spawn(async move {
             let reply = witness.call(call, epoch, ttl).await;
             let _ = tell.send(Event::Answer(call, reply)).await;
@@ -225,7 +235,11 @@ impl Running {
             }
             Event::Command(Command::Switchover { who, reply }) => return self.switch_over(&who, reply),
             Event::Copied(what, result) => self.copied(what, result),
-            Event::Deactivated => self.release_the_lease(),
+            Event::Deactivated => {
+                if let Some(release) = &mut self.release {
+                    release.stopped = true;
+                }
+            }
             Event::Quiet => {}
         }
         None
@@ -285,14 +299,6 @@ impl Running {
         info!(who = %who, "pair.switchover_requested");
         let _ = reply.send(Ok(()));
         change
-    }
-
-    /// Give the lease up after a planned hand-over, if that has not happened yet.
-    fn release_the_lease(&mut self) {
-        if let (Some((epoch, _)), Some(witness)) = (self.release.take(), self.pair.witness.clone()) {
-            let ttl = self.pair.timing.takeover;
-            tokio::spawn(async move { witness.call(Call::Release, epoch, ttl).await });
-        }
     }
 
     /// A standby whose project or alarm state is not that of the active node fetches it.
@@ -362,9 +368,11 @@ impl Running {
                 warn!(path = %self.pair.epochs.path().display(), error = %e, "pair.epoch_not_saved");
             }
         }
-        if matches!(change.reason, "switchover" | "giveback") {
-            self.release = Some((change.epoch, now + RELEASE_ANYWAY));
-        }
+        self.release = matches!(change.reason, "switchover" | "giveback").then(|| Release {
+            epoch: change.epoch,
+            latest: now + RELEASE_ANYWAY,
+            stopped: false,
+        });
         let mut status = lock(&self.pair.status);
         status.reason = change.reason.to_string();
         let event = match (change.role, change.reason) {
@@ -435,4 +443,134 @@ fn tell_the_end(
         let result = copy.await;
         let _ = tell.send(Event::Copied(what, result)).await;
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use async_trait::async_trait;
+    use opentag_testkit::wait::eventually;
+    use tokio::sync::Semaphore;
+
+    use super::super::witness::{LeaseTable, Request};
+    use super::*;
+
+    /// A witness that answers a call only when the test lets it.
+    struct SlowWitness {
+        node: String,
+        table: Mutex<LeaseTable>,
+        /// One permit is one answer.
+        answers: Semaphore,
+        /// The calls that have come, and how many of them wait for their answer.
+        calls: Mutex<Vec<Call>>,
+        waiting: Mutex<usize>,
+    }
+
+    #[async_trait]
+    impl Witness for SlowWitness {
+        async fn call(&self, call: Call, epoch: u64, ttl: Duration) -> Reply {
+            lock(&self.calls).push(call);
+            *lock(&self.waiting) += 1;
+            assert_eq!(*lock(&self.waiting), 1, "{call:?} while another call is under way");
+            let (v, node, pair) = (wire::VERSION, self.node.clone(), "p".to_string());
+            let request = Request { v, pair, call, node, epoch, ttl_ms: ttl.as_millis() as u64, nonce: 0 };
+            let reply = lock(&self.table).apply(Instant::now(), &request).0;
+            self.answers.acquire().await.expect("never closed").forget();
+            *lock(&self.waiting) -= 1;
+            reply
+        }
+    }
+
+    #[tokio::test]
+    async fn a_switchover_during_a_renewal_hands_over_and_the_lease_is_released_after_the_answer() {
+        let folder = std::env::temp_dir().join(format!("opentag-pair-task-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let timing = Timing { heartbeat: Duration::from_millis(100), takeover: Duration::from_secs(60) };
+        let (node, peer) =
+            (UdpSocket::bind("127.0.0.1:0").await.unwrap(), UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let (node_addr, peer_addr) = (node.local_addr().unwrap(), peer.local_addr().unwrap());
+        let member = |node: &str| Member { pair: "p".into(), node: node.into(), secret: b"secret".to_vec() };
+        let witness = Arc::new(SlowWitness {
+            node: "a".into(),
+            table: Mutex::new(LeaseTable::default()),
+            answers: Semaphore::new(1),
+            calls: Mutex::default(),
+            waiting: Mutex::default(),
+        });
+        let (role_tx, mut role) = watch::channel(RoleInfo { role: Role::Starting, epoch: 0 });
+        let (commands, command_rx) = mpsc::channel(4);
+        let deactivated = Arc::new(Notify::new());
+        let task = Task {
+            me: member("a"),
+            version: "test".into(),
+            priority: PairPriority::Primary,
+            timing,
+            socket: node,
+            peer: peer_addr.to_string(),
+            peer_addr,
+            witness: Some(witness.clone()),
+            machine: Machine::new("a", PairPriority::Primary, timing, 0, Instant::now())
+                .with_witness(timing.takeover, None),
+            epochs: EpochFile::new(&folder, "redundancy", "p"),
+            sync: None,
+            fence: Fence::default(),
+            status: Arc::default(),
+            role: role_tx,
+            commands: command_rx,
+            deactivated: deactivated.clone(),
+        };
+        let task = tokio::spawn(task.run());
+        // the claim is answered; the renewal that follows is not
+        role.wait_for(|r| r.role == Role::Active).await.unwrap();
+        eventually("a renewal to be under way", 10, || lock(&witness.calls).last() == Some(&Call::Renew)).await;
+        let beat = Heartbeat {
+            v: wire::VERSION,
+            pair: "p".into(),
+            node: "b".into(),
+            boot: 1,
+            seq: 1,
+            role: Role::Standby,
+            epoch: 1,
+            priority: PairPriority::Secondary,
+            ready: true,
+            version: "test".into(),
+            witness_ok: true,
+            want_switch: false,
+            project_rev: None,
+            alarm_rev: None,
+        };
+        // a switchover needs a peer that is up: asked again until its heartbeat has been heard
+        loop {
+            peer.send_to(&seal(&beat, b"secret"), node_addr).await.unwrap();
+            let (reply, answer) = oneshot::channel();
+            commands.send(Command::Switchover { who: "ada".into(), reply }).await.unwrap();
+            if answer.await.unwrap().is_ok() {
+                break;
+            }
+        }
+        role.wait_for(|r| r.role == Role::Standby).await.unwrap();
+        deactivated.notify_one();
+        let before = lock(&witness.calls).len();
+        // the node has stopped, the renewal is granted: it stays the standby, and only now gives the lease up
+        witness.answers.add_permits(1);
+        eventually("the lease to be released", 10, || lock(&witness.calls).last() == Some(&Call::Release)).await;
+        assert_eq!(lock(&witness.calls).len(), before + 1, "{:?}", lock(&witness.calls));
+        witness.answers.add_permits(1000);
+        eventually("the node to look who holds the lease", 10, || lock(&witness.calls).last() == Some(&Call::Read))
+            .await;
+        assert_eq!(role.borrow().role, Role::Standby);
+        let free = Request {
+            v: wire::VERSION,
+            pair: "p".into(),
+            call: Call::Read,
+            node: "b".into(),
+            epoch: 0,
+            ttl_ms: 1000,
+            nonce: 0,
+        };
+        let (reply, _) = lock(&witness.table).apply(Instant::now(), &free);
+        assert_eq!(reply, Reply::Held { holder: None, epoch: 1, remaining_ms: 0 });
+        assert!(!task.is_finished());
+        task.abort();
+        let _ = std::fs::remove_dir_all(&folder);
+    }
 }

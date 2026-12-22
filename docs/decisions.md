@@ -7370,3 +7370,13 @@ changed: the end of the path was taken for the action. An action is one only aft
 
 **What stays.** Who holds 512 connections and opens them again as they are closed keeps others from the API, not the PLCs from the engine. The API belongs
 behind a firewall or a reverse proxy.
+
+### D-729 A switchover holds when a renewal of the lease is under way
+
+**Decision.** A renewal that the witness grants after the node has given its role up does not make it active again. A node makes one call to the witness
+at a time, and the release of the lease after a planned hand-over is one of them: it is made after the answer to the last renewal.
+
+**Why.** A switchover (or a give-back) that was asked for while a renewal was on its way was lost: the answer came a moment after the node had stood
+down, and "granted" was read as "take over". The lease was released all the same, so for up to a heartbeat the other node could take it while this one
+polled again, which is what the lease is there to prevent. It showed as a browser test that failed once under load. The release also shared the socket
+with whatever call was under way, and each could swallow the answer of the other: the witness then looked unreachable for a moment.
