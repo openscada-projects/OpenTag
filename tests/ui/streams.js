@@ -120,6 +120,8 @@ async function main() {
         await waitFor(async () => ((await api("GET", "/api/v1/streams/to-hist")).delivery || {}).dead_max === 25, "the saved limit", 15000);
         await page.waitForSelector("#streams-table");
         check(true, "the limit is saved in the project");
+        await page.locator("#pending button").waitFor({ timeout: 10000 });
+        check((await page.locator("#pending button").innerText()) === "Reload now", "after a save the page offers the reload that starts the stream");
       }
       if (!pseudo) {
         // ---- a new stream that sends the result of a jq program to a web service: the editor offers the sink's own fields

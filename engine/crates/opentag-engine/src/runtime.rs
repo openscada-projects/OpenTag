@@ -2131,8 +2131,10 @@ impl EngineView for Poller {
                         .iter()
                         .filter(|f| ["instance", "log_level", "mqtt", "saf", "api"].contains(&f.as_str()))
                         .collect();
+                    // the output streams as well (D-685): a saved stream runs only after a reload
                     out["pending_reload"] = json!(
                         !(added.is_empty() && removed.is_empty() && changed.is_empty() && poller_changed.is_empty())
+                            || old.streams != new.streams
                     );
                     out["channels"] = json!({"added": added, "removed": removed, "changed": changed});
                     out["restart_needed"] = json!(restart);

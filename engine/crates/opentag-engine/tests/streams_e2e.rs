@@ -75,6 +75,8 @@ fn streams_run_report_their_numbers_and_follow_a_reload() {
     let rev = n.http("GET", "/api/v1/project/status", "ada", None).1["revision"].as_str().unwrap().to_string();
     let mut body = project()["streams"][0].clone();
     body["enabled"] = json!(false);
+    let pending = || n.http("GET", "/api/v1/project/pending", "ada", None).1["pending_reload"].clone();
+    assert_eq!(pending(), json!(false));
     let put = n
         .try_http(
             "PUT",
@@ -85,7 +87,10 @@ fn streams_run_report_their_numbers_and_follow_a_reload() {
         )
         .unwrap();
     assert_eq!(put.0, 200, "{}", put.1);
+    // a saved stream alone is a change the node has not applied (D-685)
+    assert_eq!(pending(), json!(true));
     assert_eq!(n.http("POST", "/api/v1/reload", "ada", None).0, 200);
+    assert_eq!(pending(), json!(false));
     wait_for("the stream to stop", || stream(&status(&n, "vera"), "every-second")["state"] == json!("disabled"));
     let st = status(&n, "vera");
     assert_eq!(st["running"], json!(true), "the script stream is still enabled: {st}");

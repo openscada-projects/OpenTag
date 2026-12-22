@@ -1205,7 +1205,7 @@
  "streams.id": "Id (letters, digits, dashes)",
  "streams.include": "Tags to send (one pattern per line)",
  "streams.include_hint": "Plant A/PLC1/*",
- "streams.intro": "An output stream sends selected tags to a broker, a web service or a file, shaped the way you need. A stream runs after you save it and <strong>reload</strong>; the Running column shows what it did since then.",
+ "streams.intro": "An output stream sends selected tags to a broker, a web service, a file or a database, shaped the way you need. A stream runs after you save it and <strong>reload</strong>; the Running column shows what it did since then.",
  "streams.jq": "jq program",
  "streams.kafka_key": "Record key (a template; the device path when empty)",
  "streams.kafka_key_hint": "Plant A/PLC1",
