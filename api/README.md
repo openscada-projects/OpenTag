@@ -3,8 +3,8 @@
 `openapi.json` is the committed OpenAPI 3.1 contract of the admin + configuration API
 (ADR-0002: both engines served it; ADR-0010: the UI uses only `/api/v1`). It is **frozen**: a file edited by hand
 together with the routes (it was generated from the Python FastAPI app until the Python engine was removed, D-157).
-The Rust test `engine/crates/opentag-api/tests/openapi_drift.rs` fails when a route the engine serves is not in it, and
-when a documented path is neither served nor listed in its `NOT_YET` list (the routes the engine does not serve yet).
+The Rust test `engine/crates/opentag-api/tests/api/openapi_drift.rs` fails when a route the engine serves is not in it, and
+when an operation it describes is not served.
 
 The running server does not serve this document.
 

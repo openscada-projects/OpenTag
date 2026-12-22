@@ -1041,15 +1041,16 @@ fn d_audit_log() -> String {
     "data/audit.jsonl".into()
 }
 
-/// What a token may do: `viewer` = safe methods only (GET/HEAD), `admin` = also changes
-/// (reload, read-once, config writes). Python `ApiToken.role`. `operator` (RFC 0002, D-167) reads like a
-/// viewer and is the role of the value-write routes on tags that grant it; it changes no configuration.
+/// What a token of the API may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
+    /// Reads.
     #[default]
     Viewer,
+    /// Reads, acknowledges alarms, and may ask for the write of a value to a tag whose grant lists the role (RFC 0002).
     Operator,
+    /// Everything else too: the configuration, reload, read-once.
     Admin,
 }
 

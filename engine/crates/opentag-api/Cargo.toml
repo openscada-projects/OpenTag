@@ -1,6 +1,6 @@
 [package]
 name = "opentag-api"
-description = "opentag engine admin REST API (same routes and auth as the Python engine)"
+description = "opentag engine HTTP API and web UI"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

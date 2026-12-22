@@ -39,6 +39,14 @@ impl OnDuplicate {
             _ => None,
         }
     }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Fail => "fail",
+            Self::Skip => "skip",
+            Self::Replace => "replace",
+        }
+    }
 }
 
 /// One proposed tag and what generating it would do.

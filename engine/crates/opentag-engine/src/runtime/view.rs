@@ -85,10 +85,6 @@ impl EngineView for Poller {
         Some(check::check_report(&self.config_dir, site, verbose, &self.factory))
     }
 
-    async fn reload(&self) -> Result<Value, String> {
-        Poller::reload(self).await
-    }
-
     async fn reload_by(&self, who: &str, via: &str) -> Result<Value, String> {
         self.reload_as(Some((who, via))).await
     }

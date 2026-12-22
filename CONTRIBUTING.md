@@ -55,10 +55,10 @@ Test conventions:
   to test exhaustively.
 - **Free ports only.** Bind port 0. Several test runs may share a machine.
 - **No sleeps as synchronization.** Wait for a condition with a timeout.
-- **The web UI** is checked by `engine/crates/opentag-api/tests/ui_strings.rs` (every string comes from the string
+- **The web UI** is checked by `engine/crates/opentag-api/tests/api/ui_strings.rs` (every string comes from the string
   table, no PLC-write wording) and by running it against a real engine, for example with Playwright.
 - **Frozen contract files:** `api/openapi.json` and `schema/*.json` are edited by hand with the code; the drift tests in
-  `opentag-api/tests/openapi_drift.rs` and `opentag-core/tests/schema_drift.rs` fail when they disagree.
+  `opentag-api/tests/api/openapi_drift.rs` and `opentag-core/tests/schema_drift.rs` fail when they disagree.
 
 ## Engineering protocol
 
@@ -239,7 +239,7 @@ conflicts, and keep every entry when you resolve them:
 | `engine/crates/opentag-drivers/src/lib.rs` | one line in `driver_crates!` |
 | `engine/crates/opentag-core/src/config/models.rs` | new optional fields |
 | `engine/crates/opentag-engine/src/main.rs` | one new subcommand |
-| `engine/crates/opentag-api/src/lib.rs`, `config_api.rs` | one route (and its entry in `api/openapi.json`) |
+| `engine/crates/opentag-api/src/routes.rs` | one line for a new file of routes (a route itself goes into the file of its resource and into `api/openapi.json`) |
 | `docs/decisions.md` | new `D-NNN` entries at the end; if two PRs take the same number, the one merged second renumbers |
 | `engine/Cargo.toml` | one workspace member |
 

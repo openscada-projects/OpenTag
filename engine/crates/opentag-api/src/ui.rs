@@ -1,9 +1,28 @@
-//! The web UI: a static bundle (`engine/ui/`, ADR-0010, copied from the Python engine's
-//! `src/opentag/api/ui/`) compiled into the binary, so a single executable serves it. It uses
-//! only `/api/v1`. No inline script or style (Alpine.js runs as its CSP build).
+//! The web UI: the files of `engine/ui/` (ADR-0010), compiled into the binary, so that one executable serves it. It has no
+//! route of its own besides its files: it uses `/api/v1`. There is no inline script or style in it (Alpine.js runs as its
+//! CSP build).
 
+use axum::extract::Path;
 use axum::http::{header, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
+use axum::routing::get;
+use axum::Router;
+
+use crate::answer::Problem;
+use crate::state::App;
+
+/// `/` and `/ui` go to `/ui/`.
+pub(crate) fn routes() -> Router<App> {
+    Router::new()
+        .route("/", get(to_index))
+        .route("/ui", get(to_index))
+        .route("/ui/", get(|| async { serve("index.html") }))
+        .route("/ui/{*path}", get(|Path(path): Path<String>| async move { serve(&path) }))
+}
+
+async fn to_index() -> Redirect {
+    Redirect::temporary("/ui/")
+}
 
 struct File {
     /// The path below `/ui/`.
@@ -92,7 +111,7 @@ static FILES: &[File] = &[
     file!("vendor/monaco-0.58.0/codicon-NOTICE.txt", "text/plain; charset=utf-8"),
 ];
 
-/// On every file of the bundle (Python `UI_HEADERS`).
+/// On every file of the bundle.
 const SECURITY_HEADERS: [(&str, &str); 4] = [
     (
         "content-security-policy",
@@ -118,16 +137,10 @@ const EDITOR_SECURITY_HEADERS: [(&str, &str); 4] = [
     ("referrer-policy", "same-origin"),
 ];
 
-/// `/ui` and `/` go to the bundle's index.
-pub fn to_ui() -> Response {
-    Redirect::temporary("/ui/").into_response()
-}
-
-/// One file of the bundle by its path below `/ui/` (empty = the index).
-pub fn serve(path: &str) -> Response {
-    let wanted = if path.is_empty() { "index.html" } else { path };
+/// One file of the bundle by its path below `/ui/`.
+fn serve(wanted: &str) -> Response {
     let Some(file) = FILES.iter().find(|f| f.path == wanted) else {
-        return (StatusCode::NOT_FOUND, axum::Json(serde_json::json!({"detail": "Not Found"}))).into_response();
+        return Problem::new(StatusCode::NOT_FOUND, "Not Found").into_response();
     };
     let mut resp = (StatusCode::OK, file.bytes).into_response();
     let h = resp.headers_mut();

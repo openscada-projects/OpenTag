@@ -806,19 +806,6 @@ async fn cmd_run(
     }
     configure_logging(&loaded.poller.log_level, Some(&loaded.poller.instance));
     let api_cfg = loaded.poller.api.clone();
-    let specs: Vec<opentag_api::TokenSpec> = api_cfg
-        .tokens
-        .iter()
-        .map(|t| opentag_api::TokenSpec {
-            name: t.name.clone(),
-            role: match t.role {
-                opentag_core::config::Role::Admin => opentag_api::Role::Admin,
-                opentag_core::config::Role::Viewer => opentag_api::Role::Viewer,
-                opentag_core::config::Role::Operator => opentag_api::Role::Operator,
-            },
-            token_env: t.token_env.clone(),
-        })
-        .collect();
     // The process does not run without its API: every way the API cannot start is one
     // `api.bind_failed` line (D-079) and exit status 1.
     let bind_failed = |reason: &str, error: &str| {
@@ -826,9 +813,8 @@ async fn cmd_run(
         eprintln!("{error}"); // the operator running `run` by hand sees why it stopped
         Ok(1)
     };
-    let auth = match opentag_api::Auth::new(opentag_api::token_from_env(&api_cfg.token_env), &specs, |name| {
-        opentag_api::token_from_env(name)
-    }) {
+    let secret = opentag_api::token_from_env;
+    let auth = match opentag_api::Auth::new(secret(&api_cfg.token_env), &api_cfg.tokens, secret) {
         Ok(a) => a,
         Err(e) => return bind_failed("config", &e),
     };
@@ -844,7 +830,7 @@ async fn cmd_run(
     let (open_mode, tokens) = (auth.is_open(), auth.token_count());
     let listener_port = listener.local_addr().map_or(api_cfg.port, |a| i64::from(a.port()));
     let only = if sites.is_empty() { None } else { Some(sites) };
-    // `audit_log` (relative to the working directory, as in the Python engine); empty keeps none
+    // `audit_log`, relative to the working directory; empty keeps none
     let audit_path = Some(loaded.poller.api.audit_log.clone()).filter(|p| !p.is_empty()).map(PathBuf::from);
     // `writes.audit_retention_days` (at least 365, RFC 0002 §11) is how long a rotated audit file is kept
     let retention_days = audit_retention_days(loaded.poller.writes.audit_retention_days);
@@ -897,7 +883,7 @@ async fn cmd_run(
     let (api_stop_tx, api_stop_rx) = tokio::sync::oneshot::channel::<()>();
     let api = tokio::spawn(opentag_api::serve(
         listener,
-        opentag_api::router_with_options(
+        opentag_api::router(
             view,
             auth,
             opentag_api::ApiOptions {
