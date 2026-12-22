@@ -6,10 +6,10 @@
 //! names are in the project file; the values are read when the driver connects, never logged and never returned by the
 //! API. A device with no `community_env` uses the community `public`, SNMP's well-known default, which is not a secret.
 
-use serde_json::{Map, Value as Json};
+use serde_json::Value as Json;
 
 use opentag_core::config::Device;
-use opentag_core::pyfmt::py_repr_json;
+use opentag_core::params::Params;
 
 use crate::names;
 
@@ -103,43 +103,6 @@ pub struct SnmpParams {
 /// engine does not run as root (D-500).
 pub const DEFAULT_TRAP_PORT: u16 = 1162;
 
-fn get<'a>(p: &'a Map<String, Json>, key: &str) -> Option<&'a Json> {
-    p.get(key).filter(|v| !v.is_null())
-}
-
-fn bad(key: &str, v: &Json, what: &str) -> String {
-    format!("snmp param {key}={}: {what}", py_repr_json(v))
-}
-
-fn int(p: &Map<String, Json>, key: &str, lo: i64, hi: i64) -> Result<Option<i64>, String> {
-    match get(p, key) {
-        None => Ok(None),
-        Some(v) => match v.as_i64() {
-            Some(n) if (lo..=hi).contains(&n) => Ok(Some(n)),
-            Some(_) => Err(bad(key, v, &format!("must be {lo}..{hi}"))),
-            None => Err(bad(key, v, "expected an integer")),
-        },
-    }
-}
-
-fn boolean(p: &Map<String, Json>, key: &str, default: bool) -> Result<bool, String> {
-    match get(p, key) {
-        None => Ok(default),
-        Some(Json::Bool(b)) => Ok(*b),
-        Some(Json::Number(n)) if n.as_i64() == Some(0) || n.as_i64() == Some(1) => Ok(n.as_i64() == Some(1)),
-        Some(v) => Err(bad(key, v, "expected true or false")),
-    }
-}
-
-/// Text; an empty string means the default.
-fn text<'a>(p: &'a Map<String, Json>, key: &str) -> Result<Option<&'a str>, String> {
-    match get(p, key) {
-        None => Ok(None),
-        Some(Json::String(s)) => Ok(Some(s.trim()).filter(|s| !s.is_empty())),
-        Some(v) => Err(bad(key, v, "expected text")),
-    }
-}
-
 /// `(key a project file must not hold, key that names the environment variable)`.
 const SECRET_KEYS: [(&str, &str); 11] = [
     ("community", "community_env"),
@@ -156,129 +119,121 @@ const SECRET_KEYS: [(&str, &str); 11] = [
 ];
 
 /// An environment variable name: letters, digits and underscores, not starting with a digit.
-fn env_name(p: &Map<String, Json>, key: &str) -> Result<Option<String>, String> {
-    let Some(s) = text(p, key)? else { return Ok(None) };
+fn env_name(p: &Params, key: &str) -> Result<Option<String>, String> {
+    let Some(s) = p.text(key)? else { return Ok(None) };
     let ok = !s.starts_with(|c: char| c.is_ascii_digit()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-    if ok {
-        Ok(Some(s.to_string()))
-    } else {
-        Err(bad(
+    ok.then(|| Some(s.to_string())).ok_or_else(|| {
+        p.bad(
             key,
-            &Json::from(s),
             "expected the NAME of an environment variable (letters, digits and underscores), not the secret itself",
-        ))
+        )
+    })
+}
+
+fn version_of(p: &Params) -> Result<Version, String> {
+    let name = match p.get("version") {
+        None => return Ok(Version::V2c),
+        Some(Json::String(s)) => s.trim().to_ascii_lowercase(),
+        Some(v) => v.to_string(),
+    };
+    match name.trim_start_matches('v') {
+        "1" => Ok(Version::V1),
+        "2" | "2c" => Ok(Version::V2c),
+        "3" => Ok(Version::V3),
+        _ => Err(p.bad("version", "must be 1, 2c or 3")),
     }
 }
 
-fn version_of(p: &Map<String, Json>) -> Result<Version, String> {
-    match get(p, "version") {
-        None => Ok(Version::V2c),
-        Some(v) => {
-            let s = match v {
-                Json::String(s) => s.trim().to_ascii_lowercase(),
-                Json::Number(n) => n.to_string(),
-                _ => String::new(),
-            };
-            match s.trim_start_matches('v') {
-                "1" => Ok(Version::V1),
-                "2" | "2c" => Ok(Version::V2c),
-                "3" => Ok(Version::V3),
-                _ => Err(bad("version", v, "must be 1, 2c or 3")),
-            }
-        }
-    }
+/// One of the names of the protocol, written with or without `-` and `_`.
+fn named<T: Copy>(p: &Params, key: &str, names: &[(&str, T)], what: &str) -> Result<Option<T>, String> {
+    let Some(s) = p.text(key)? else { return Ok(None) };
+    let s = s.replace(['-', '_'], "");
+    let found = names.iter().find(|(name, _)| name.eq_ignore_ascii_case(&s));
+    found.map(|(_, value)| Some(*value)).ok_or_else(|| p.bad(key, what))
 }
 
-fn level_of(s: Option<&str>) -> Result<SecurityLevel, String> {
-    let Some(s) = s else { return Ok(SecurityLevel::AuthPriv) };
-    match s.to_ascii_lowercase().replace(['-', '_'], "").as_str() {
-        "noauthnopriv" | "none" => Ok(SecurityLevel::NoAuthNoPriv),
-        "authnopriv" | "auth" => Ok(SecurityLevel::AuthNoPriv),
-        "authpriv" | "priv" => Ok(SecurityLevel::AuthPriv),
-        _ => Err(bad("security_level", &Json::from(s), "must be noAuthNoPriv, authNoPriv or authPriv")),
-    }
-}
+const LEVELS: [(&str, SecurityLevel); 6] = [
+    ("noauthnopriv", SecurityLevel::NoAuthNoPriv),
+    ("none", SecurityLevel::NoAuthNoPriv),
+    ("authnopriv", SecurityLevel::AuthNoPriv),
+    ("auth", SecurityLevel::AuthNoPriv),
+    ("authpriv", SecurityLevel::AuthPriv),
+    ("priv", SecurityLevel::AuthPriv),
+];
 
-fn auth_of(s: Option<&str>) -> Result<AuthProtocol, String> {
-    let Some(s) = s else { return Ok(AuthProtocol::Sha1) };
-    match s.to_ascii_lowercase().replace(['-', '_'], "").as_str() {
-        "md5" => Ok(AuthProtocol::Md5),
-        "sha" | "sha1" => Ok(AuthProtocol::Sha1),
-        "sha224" => Ok(AuthProtocol::Sha224),
-        "sha256" => Ok(AuthProtocol::Sha256),
-        "sha384" => Ok(AuthProtocol::Sha384),
-        "sha512" => Ok(AuthProtocol::Sha512),
-        _ => Err(bad("auth_protocol", &Json::from(s), "must be md5, sha, sha224, sha256, sha384 or sha512")),
-    }
-}
+const AUTH_PROTOCOLS: [(&str, AuthProtocol); 7] = [
+    ("md5", AuthProtocol::Md5),
+    ("sha", AuthProtocol::Sha1),
+    ("sha1", AuthProtocol::Sha1),
+    ("sha224", AuthProtocol::Sha224),
+    ("sha256", AuthProtocol::Sha256),
+    ("sha384", AuthProtocol::Sha384),
+    ("sha512", AuthProtocol::Sha512),
+];
 
-fn priv_of(s: Option<&str>) -> Result<PrivProtocol, String> {
-    let Some(s) = s else { return Ok(PrivProtocol::Aes128) };
-    match s.to_ascii_lowercase().replace(['-', '_'], "").as_str() {
-        "des" => Ok(PrivProtocol::Des),
-        "aes" | "aes128" => Ok(PrivProtocol::Aes128),
-        "aes192" => Ok(PrivProtocol::Aes192),
-        "aes256" => Ok(PrivProtocol::Aes256),
-        _ => Err(bad("priv_protocol", &Json::from(s), "must be des, aes (aes128), aes192 or aes256")),
-    }
-}
+const PRIV_PROTOCOLS: [(&str, PrivProtocol); 5] = [
+    ("des", PrivProtocol::Des),
+    ("aes", PrivProtocol::Aes128),
+    ("aes128", PrivProtocol::Aes128),
+    ("aes192", PrivProtocol::Aes192),
+    ("aes256", PrivProtocol::Aes256),
+];
 
 impl SnmpParams {
     pub fn from_device(device: &Device) -> Result<Self, String> {
-        let p = &device.params;
+        let p = Params::new("snmp", &device.params);
         for (key, env_key) in SECRET_KEYS {
-            if get(p, key).is_some() {
+            if p.get(key).is_some() {
                 return Err(format!(
                     "{}: snmp param '{key}' is not allowed: put the secret in an environment variable and name it in {env_key}",
                     device.id
                 ));
             }
         }
-        let version = version_of(p)?;
-        let security_level = level_of(text(p, "security_level")?)?;
-        let key_extension = match text(p, "key_extension")? {
-            None => KeyExtension::Reeder,
-            Some(s) if s.eq_ignore_ascii_case("reeder") => KeyExtension::Reeder,
-            Some(s) if s.eq_ignore_ascii_case("blumenthal") => KeyExtension::Blumenthal,
-            Some(s) => return Err(bad("key_extension", &Json::from(s), "must be reeder or blumenthal")),
-        };
-        let browse_root = match text(p, "browse_root")? {
+        let browse_root = match p.text("browse_root")? {
             None => names::arcs_of("1.3.6.1.2.1").expect("a constant"),
             Some(s) => {
-                let a = crate::address::parse_snmp_address(s)
-                    .map_err(|e| bad("browse_root", &Json::from(s), &e.message))?;
+                let a = crate::address::parse_snmp_address(s).map_err(|e| p.bad("browse_root", e.message))?;
                 if a.next {
-                    return Err(bad("browse_root", &Json::from(s), "expected an OID, without next:"));
+                    return Err(p.bad("browse_root", "expected an OID, without next:"));
                 }
                 a.oid
             }
         };
+        let trap_bind = p.text("trap_bind")?.filter(|s| !s.eq_ignore_ascii_case("auto")).map(|s| {
+            s.parse().map_err(|_| p.bad("trap_bind", "expected an IP address (0.0.0.0 for every interface) or auto"))
+        });
+        let extensions = [("reeder", KeyExtension::Reeder), ("blumenthal", KeyExtension::Blumenthal)];
         let out = Self {
-            version,
-            community_env: env_name(p, "community_env")?,
-            username_env: env_name(p, "username_env")?,
-            auth_password_env: env_name(p, "auth_password_env")?,
-            priv_password_env: env_name(p, "priv_password_env")?,
-            security_level,
-            auth_protocol: auth_of(text(p, "auth_protocol")?)?,
-            priv_protocol: priv_of(text(p, "priv_protocol")?)?,
-            key_extension,
-            context: text(p, "context")?.unwrap_or("").to_string(),
-            max_per_request: int(p, "max_per_request", 1, 60)?.unwrap_or(10) as usize,
-            bulk_repetitions: int(p, "bulk_repetitions", 1, 100)?.unwrap_or(10) as u32,
-            use_bulk: boolean(p, "use_bulk", true)?,
-            max_walk: int(p, "max_walk", 100, 1_000_000)?.unwrap_or(20_000) as usize,
+            version: version_of(&p)?,
+            community_env: env_name(&p, "community_env")?,
+            username_env: env_name(&p, "username_env")?,
+            auth_password_env: env_name(&p, "auth_password_env")?,
+            priv_password_env: env_name(&p, "priv_password_env")?,
+            security_level: named(&p, "security_level", &LEVELS, "must be noAuthNoPriv, authNoPriv or authPriv")?
+                .unwrap_or(SecurityLevel::AuthPriv),
+            auth_protocol: named(
+                &p,
+                "auth_protocol",
+                &AUTH_PROTOCOLS,
+                "must be md5, sha, sha224, sha256, sha384 or sha512",
+            )?
+            .unwrap_or(AuthProtocol::Sha1),
+            priv_protocol: named(&p, "priv_protocol", &PRIV_PROTOCOLS, "must be des, aes (aes128), aes192 or aes256")?
+                .unwrap_or(PrivProtocol::Aes128),
+            key_extension: p
+                .choice("key_extension", &extensions, "must be reeder or blumenthal")?
+                .unwrap_or(KeyExtension::Reeder),
+            context: p.text("context")?.unwrap_or("").to_string(),
+            max_per_request: p.int("max_per_request", 1..=60)?.unwrap_or(10),
+            bulk_repetitions: p.int("bulk_repetitions", 1..=100)?.unwrap_or(10),
+            use_bulk: p.flag("use_bulk", true)?,
+            max_walk: p.int("max_walk", 100..=1_000_000)?.unwrap_or(20_000),
             browse_root,
-            traps: boolean(p, "traps", false)?,
-            trap_port: int(p, "trap_port", 0, 65_535)?.map_or(DEFAULT_TRAP_PORT, |n| n as u16),
-            trap_bind: match text(p, "trap_bind")? {
-                None => None,
-                Some(s) if s.eq_ignore_ascii_case("auto") => None,
-                Some(s) => Some(s.parse::<std::net::IpAddr>().map_err(|_| {
-                    bad("trap_bind", &Json::from(s), "expected an IP address (0.0.0.0 for every interface) or auto")
-                })?),
-            },
-            trap_community_env: env_name(p, "trap_community_env")?,
+            traps: p.flag("traps", false)?,
+            trap_port: p.int("trap_port", 0..=u16::MAX)?.unwrap_or(DEFAULT_TRAP_PORT),
+            trap_bind: trap_bind.transpose()?,
+            trap_community_env: env_name(&p, "trap_community_env")?,
         };
         if out.traps && out.version == Version::V3 {
             return Err(format!(

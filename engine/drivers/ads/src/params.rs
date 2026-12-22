@@ -3,10 +3,9 @@
 //! ADS has no password: the PLC lets a client in when its route table has an entry for the client's AMS NetId. The
 //! parameters only say which AMS addresses to use. The project holds nothing secret.
 
-use serde_json::{Map, Value as Json};
-
 use opentag_core::config::Device;
-use opentag_core::pyfmt::py_repr_json;
+use opentag_core::device_time::DeviceZone;
+use opentag_core::params::Params;
 
 use crate::codec::NetId;
 
@@ -34,7 +33,7 @@ pub struct AdsParams {
     /// Elements of an array that a browse lists.
     pub max_array: usize,
     /// Whose clock the PLC's DT and DATE values are in (`device_timezone`, DEV-13); UTC when it is not set.
-    pub zone: opentag_core::device_time::DeviceZone,
+    pub zone: DeviceZone,
     /// `update_mode: subscribe` (D-497): the PLC reports changes by device notifications between scans.
     pub subscribe: bool,
     /// A notification's cycle time: how often the PLC looks at the variable, in milliseconds.
@@ -49,61 +48,34 @@ pub struct AdsParams {
     pub notify_check_s: u64,
 }
 
-fn get<'a>(p: &'a Map<String, Json>, key: &str) -> Option<&'a Json> {
-    p.get(key).filter(|v| !v.is_null())
-}
-
-fn bad(key: &str, v: &Json, what: &str) -> String {
-    format!("ads param {key}={}: {what}", py_repr_json(v))
-}
-
-fn int(p: &Map<String, Json>, key: &str, lo: i64, hi: i64) -> Result<Option<i64>, String> {
-    match get(p, key) {
-        None => Ok(None),
-        Some(v) => match v.as_i64() {
-            Some(n) if (lo..=hi).contains(&n) => Ok(Some(n)),
-            Some(_) => Err(bad(key, v, &format!("must be {lo}..{hi}"))),
-            None => Err(bad(key, v, "expected an integer")),
-        },
+/// An AMS NetId; an empty text means the default.
+fn net_id(p: &Params, key: &str) -> Result<Option<NetId>, String> {
+    if p.get(key).is_some_and(|v| !v.is_string()) {
+        return Err(p.bad(key, "expected an AMS NetId such as 192.168.1.10.1.1"));
     }
-}
-
-fn net_id(p: &Map<String, Json>, key: &str) -> Result<Option<NetId>, String> {
-    match get(p, key) {
-        None => Ok(None),
-        Some(Json::String(s)) if s.trim().is_empty() => Ok(None),
-        Some(Json::String(s)) => s.parse().map(Some).map_err(|e: String| bad(key, &Json::from(s.as_str()), &e)),
-        Some(v) => Err(bad(key, v, "expected an AMS NetId such as 192.168.1.10.1.1")),
-    }
+    p.text(key)?.map(|s| s.parse().map_err(|e: String| p.bad(key, e))).transpose()
 }
 
 impl AdsParams {
     pub fn from_device(device: &Device) -> Result<Self, String> {
-        let p = &device.params;
+        let p = Params::new("ads", &device.params);
         Ok(Self {
-            ams_net_id: net_id(p, "ams_net_id")?,
-            ams_port: int(p, "ams_port", 1, 65_535)?.unwrap_or(i64::from(DEFAULT_AMS_PORT)) as u16,
-            source_net_id: net_id(p, "source_net_id")?,
-            source_port: int(p, "source_port", 1, 65_535)?.unwrap_or(i64::from(DEFAULT_SOURCE_PORT)) as u16,
-            max_read_bytes: int(p, "max_read_bytes", 16, 65_536)?.unwrap_or(4096) as usize,
-            max_gap: int(p, "max_gap", 0, 1024)?.unwrap_or(16) as usize,
-            symbol_check_s: int(p, "symbol_check_s", 0, 86_400)?.unwrap_or(30) as u64,
-            max_upload_bytes: int(p, "max_upload_bytes", 65_536, 268_435_456)?.unwrap_or(16 * 1024 * 1024) as usize,
-            max_array: int(p, "max_array", 1, 100_000)?.unwrap_or(1000) as usize,
-            zone: opentag_core::device_time::check_param(p.get("device_timezone"))
-                .map_err(|e| format!("ads param device_timezone {e}"))?
-                .unwrap_or(opentag_core::device_time::DeviceZone::Utc),
-            subscribe: match get(p, "update_mode") {
-                None => false,
-                Some(Json::String(s)) if s.eq_ignore_ascii_case("poll") => false,
-                Some(Json::String(s)) if s.eq_ignore_ascii_case("subscribe") => true,
-                Some(v) => return Err(bad("update_mode", v, "must be poll or subscribe")),
-            },
-            notify_cycle_ms: int(p, "notify_cycle_ms", 1, 3_600_000)?.unwrap_or(100) as u32,
-            notify_max_delay_ms: int(p, "notify_max_delay_ms", 0, 3_600_000)?.unwrap_or(0) as u32,
-            notify_max_bytes: int(p, "notify_max_bytes", 1, 65_536)?.unwrap_or(4096) as usize,
-            keepalive_s: int(p, "keepalive_s", 0, 86_400)?.unwrap_or(10) as u64,
-            notify_check_s: int(p, "notify_check_s", 0, 86_400)?.unwrap_or(60) as u64,
+            ams_net_id: net_id(&p, "ams_net_id")?,
+            ams_port: p.int("ams_port", 1..=u16::MAX)?.unwrap_or(DEFAULT_AMS_PORT),
+            source_net_id: net_id(&p, "source_net_id")?,
+            source_port: p.int("source_port", 1..=u16::MAX)?.unwrap_or(DEFAULT_SOURCE_PORT),
+            max_read_bytes: p.int("max_read_bytes", 16..=65_536)?.unwrap_or(4096),
+            max_gap: p.int("max_gap", 0..=1024)?.unwrap_or(16),
+            symbol_check_s: p.int("symbol_check_s", 0..=86_400)?.unwrap_or(30),
+            max_upload_bytes: p.int("max_upload_bytes", 65_536..=268_435_456)?.unwrap_or(16 * 1024 * 1024),
+            max_array: p.int("max_array", 1..=100_000)?.unwrap_or(1000),
+            zone: p.device_zone()?,
+            subscribe: p.subscribes()?,
+            notify_cycle_ms: p.int("notify_cycle_ms", 1..=3_600_000)?.unwrap_or(100),
+            notify_max_delay_ms: p.int("notify_max_delay_ms", 0..=3_600_000)?.unwrap_or(0),
+            notify_max_bytes: p.int("notify_max_bytes", 1..=65_536)?.unwrap_or(4096),
+            keepalive_s: p.int("keepalive_s", 0..=86_400)?.unwrap_or(10),
+            notify_check_s: p.int("notify_check_s", 0..=86_400)?.unwrap_or(60),
         })
     }
 
@@ -123,7 +95,7 @@ impl AdsParams {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{json, Value as Json};
 
     use super::*;
 

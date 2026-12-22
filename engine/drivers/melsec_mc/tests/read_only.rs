@@ -11,7 +11,7 @@ use opentag_driver_melsec_mc::McParams;
 #[test]
 fn every_buildable_request_is_a_read() {
     for plc_type in ["Q", "L", "QnA", "iQ-L", "iQ-R"] {
-        let p = McParams { plc_type: plc_type.into(), ..McParams::default() };
+        let p = McParams { plc_type, ..McParams::default() };
         let frames =
             [batch_read_words(&p, 4, 0xA8, 0, 1), batch_read_words(&p, 4, 0x90, 16, 960), read_cpu_model(&p, 4)];
         for f in frames {

@@ -368,8 +368,8 @@ fn latin1(b: &[u8]) -> String {
 
 fn number(u: u64, size: usize, dtype: DType, p: &S7Params) -> Value {
     match dtype {
-        DType::Float32 => Value::Float(float32(u as u32, p)),
-        DType::Float64 => Value::Float(float64(u, p)),
+        DType::Float32 => Value::Float(p.nonnormal_float.float32(u as u32)),
+        DType::Float64 => Value::Float(p.nonnormal_float.float64(u)),
         DType::Int8 | DType::Int16 | DType::Int32 | DType::Int64 => {
             let bits = size * 8;
             if bits == 64 {
@@ -382,22 +382,6 @@ fn number(u: u64, size: usize, dtype: DType, p: &S7Params) -> Value {
         }
         _ => Value::from_u64(u),
     }
-}
-
-fn float32(u: u32, p: &S7Params) -> f64 {
-    let (exp, mant) = ((u >> 23) & 0xFF, u & 0x7F_FFFF);
-    if (exp == 0xFF || (exp == 0 && mant != 0)) && p.nonnormal_float == "zero" {
-        return 0.0;
-    }
-    f64::from(f32::from_bits(u))
-}
-
-fn float64(u: u64, p: &S7Params) -> f64 {
-    let (exp, mant) = ((u >> 52) & 0x7FF, u & ((1u64 << 52) - 1));
-    if (exp == 0x7FF || (exp == 0 && mant != 0)) && p.nonnormal_float == "zero" {
-        return 0.0;
-    }
-    f64::from_bits(u)
 }
 
 fn shape(mut values: Vec<Value>, dims: &[u128]) -> Value {

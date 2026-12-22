@@ -7155,3 +7155,14 @@ and the simulator), and the web UI takes the list of drivers and the port of a n
 
 **Why.** The UI had its own list of drivers and its own table of ports, which a new driver had to be added to by hand. The settings form of a
 driver is part of the driver. **Not done:** the UI's address hints (`help.addr_<driver>`) stay in the string table, because they are translated text.
+
+### D-712 One reader for `Device.params`
+
+**Decision.** `opentag_core::params::Params` reads a device's parameters for every driver: missing and `null` mean the default, whole
+numbers with their range, flags, text, names from a list, and the parameters several drivers have (`update_mode`, `device_timezone`,
+`nonnormal_float`). A new driver uses it. The texts that the conformance vectors pin (`melsec_mc`, `ab_logix`, `ab_pccc`, `ab_df1`) stay.
+
+**Why.** Twelve drivers had their own copy of the same functions, with small differences nobody had decided. **What changed for a user**, all of it more
+lenient: `dnp3`, `iec104` and `opcua_client` take 1 and 0 for a flag as the other drivers do; a name such as `"TCP"` or `"Subscribe"` is
+taken in any case and an empty text means the default in `ads`, `dnp3`, `omron_fins` and `opcua_client` too. The error of a wrong
+`latency_ms` of the simulator says "must be >= 0", and an error shows the value as it was written, with its blanks and its case.

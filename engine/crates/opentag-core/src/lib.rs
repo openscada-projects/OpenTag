@@ -13,6 +13,7 @@ pub mod dynamic;
 pub mod eventlog;
 pub mod health;
 pub mod metrics;
+pub mod params;
 pub mod push;
 pub mod pyfmt;
 pub mod reasons;

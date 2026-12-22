@@ -248,30 +248,12 @@ fn decode_scalar(words: &[u16], dtype: DType, p: &McParams) -> Result<Value, Str
         DType::Int16 => Value::Int(i64::from(u as u16 as i16)),
         DType::Int32 => Value::Int(i64::from(u as u32 as i32)),
         DType::Int64 => Value::Int(u as i64),
-        DType::Float32 => Value::Float(float32(u as u32, p)),
-        DType::Float64 => Value::Float(float64(u, p)),
+        DType::Float32 => Value::Float(p.nonnormal_float.float32(u as u32)),
+        DType::Float64 => Value::Float(p.nonnormal_float.float64(u)),
         DType::Bcd16 => Value::from_u64(bcd_decode(u, 4)?),
         DType::Bcd32 => Value::from_u64(bcd_decode(u, 8)?),
         other => return Err(format!("dtype {} is not read from words", other.as_str())),
     })
-}
-
-fn float32(u: u32, p: &McParams) -> f64 {
-    let (exp, mant) = ((u >> 23) & 0xFF, u & 0x7F_FFFF);
-    let nonnormal = exp == 0xFF || (exp == 0 && mant != 0);
-    if nonnormal && p.nonnormal_float == "zero" {
-        return 0.0;
-    }
-    f64::from(f32::from_bits(u))
-}
-
-fn float64(u: u64, p: &McParams) -> f64 {
-    let (exp, mant) = ((u >> 52) & 0x7FF, u & ((1u64 << 52) - 1));
-    let nonnormal = exp == 0x7FF || (exp == 0 && mant != 0);
-    if nonnormal && p.nonnormal_float == "zero" {
-        return 0.0;
-    }
-    f64::from_bits(u)
 }
 
 fn decode_string(words: &[u16], length: usize, order: char) -> String {
@@ -294,6 +276,7 @@ fn decode_string(words: &[u16], length: usize, order: char) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use opentag_core::dtypes::NonNormal;
 
     fn tag(name: &str, address: &str, dtype: DType) -> Tag {
         Tag::new(name, address, dtype)
@@ -368,7 +351,7 @@ mod tests {
     fn nonnormal_floats_follow_the_param() {
         let nan = [0x0000, 0x7FC0];
         assert_eq!(one("D0", DType::Float32, &nan, &McParams::default()), Ok(Value::Float(0.0)));
-        let keep = McParams { nonnormal_float: "unmodified".into(), ..McParams::default() };
+        let keep = McParams { nonnormal_float: NonNormal::Unmodified, ..McParams::default() };
         assert!(matches!(one("D0", DType::Float32, &nan, &keep), Ok(Value::Float(f)) if f.is_nan()));
     }
 

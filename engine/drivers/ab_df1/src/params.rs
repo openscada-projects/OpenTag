@@ -1,50 +1,47 @@
-//! `Device.params` of an `ab_df1` device (Python `Df1Params`).
+//! `Device.params` of an `ab_df1` device. Its numbers and flags may also be text, as they are in many exported projects.
+
+use std::fmt::Display;
+use std::ops::RangeInclusive;
 
 use serde_json::{Map, Value as Json};
 
+use opentag_core::params::Params;
 use opentag_core::pyfmt::py_repr_json;
 
 use crate::frame::Check;
 use crate::request::{FNC_TYPED_READ_2, FNC_TYPED_READ_3};
 
-pub const MAX_STATION: i64 = 254;
+pub const MAX_STATION: u8 = 254;
 pub const DEFAULT_ACK_TIMEOUT_MS: i64 = 1000;
 
-fn int(p: &Map<String, Json>, key: &str, default: i64, lo: i64, hi: i64) -> Result<i64, String> {
-    let bad = |v: &Json| format!("ab_df1 param {key}={}: expected an integer", py_repr_json(v));
-    let value = match p.get(key) {
-        None | Some(Json::Null) => return Ok(default),
-        Some(v @ Json::Bool(_)) => return Err(bad(v)),
-        Some(v @ Json::Number(n)) => n.as_i64().ok_or_else(|| bad(v))?,
-        Some(v @ Json::String(s)) => s.trim().parse::<i64>().map_err(|_| bad(v))?,
-        Some(v) => return Err(bad(v)),
+/// A whole number, also one written as text.
+fn int<T>(p: &Params, key: &str, range: RangeInclusive<T>) -> Result<Option<T>, String>
+where
+    T: TryFrom<i64> + PartialOrd + Display,
+{
+    let n = match p.get(key) {
+        Some(Json::String(s)) => s.trim().parse::<i64>().map_err(|_| p.bad(key, "expected an integer"))?,
+        _ => return p.int(key, range),
     };
-    if !(lo..=hi).contains(&value) {
-        return Err(format!("ab_df1 param {key}={value}: must be {lo}..{hi}"));
-    }
-    Ok(value)
+    let found = T::try_from(n).ok().filter(|n| range.contains(n));
+    found.map(Some).ok_or_else(|| format!("ab_df1 param {key}={n}: must be {}..{}", range.start(), range.end()))
 }
 
-fn boolean(p: &Map<String, Json>, key: &str, default: bool) -> Result<bool, String> {
-    let bad = |v: &Json| format!("ab_df1 param {key}={}: expected true or false", py_repr_json(v));
-    match p.get(key) {
-        None | Some(Json::Null) => Ok(default),
-        Some(Json::Bool(b)) => Ok(*b),
-        Some(v) => {
-            if let Some(n) = v.as_i64().filter(|n| *n == 0 || *n == 1) {
-                return Ok(n == 1);
-            }
-            let text = match v {
-                Json::String(s) => s.trim().to_lowercase(),
-                other => py_repr_json(other).to_lowercase(),
-            };
-            match text.as_str() {
-                "true" | "yes" | "on" | "1" => Ok(true),
-                "false" | "no" | "off" | "0" => Ok(false),
-                _ => Err(bad(v)),
-            }
-        }
+/// `true` or `false`, 1 or 0, or one of the words for them.
+fn boolean(p: &Params, key: &str, default: bool) -> Result<bool, String> {
+    match p.get(key).and_then(Json::as_str) {
+        None => p.flag(key, default),
+        Some(s) => match s.trim().to_lowercase().as_str() {
+            "true" | "yes" | "on" | "1" => Ok(true),
+            "false" | "no" | "off" | "0" => Ok(false),
+            _ => Err(p.bad(key, "expected true or false")),
+        },
     }
+}
+
+/// The value as lower case text: `162` and `"A2"` are both names of a function.
+fn lower(v: &Json) -> String {
+    v.as_str().map(|s| s.trim().to_lowercase()).unwrap_or_else(|| py_repr_json(v).to_lowercase())
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -64,49 +61,27 @@ pub struct Df1Params {
 }
 
 impl Df1Params {
-    pub fn from_map(p: &Map<String, Json>) -> Result<Self, String> {
-        let check_raw = match p.get("error_check") {
-            None | Some(Json::Null) => "crc".to_string(),
-            Some(Json::String(s)) if s.is_empty() => "crc".to_string(),
-            Some(Json::String(s)) => s.trim().to_lowercase(),
-            Some(other) => py_repr_json(other).to_lowercase(),
+    pub fn from_map(params: &Map<String, Json>) -> Result<Self, String> {
+        let p = Params::new("ab_df1", params);
+        let error_check = match p.get("error_check").map(lower).as_deref() {
+            None | Some("") => Check::Crc,
+            Some(name) => Check::parse(name).map_err(|_| p.bad("error_check", "must be crc or bcc"))?,
         };
-        let error_check = Check::parse(&check_raw).map_err(|_| {
-            format!(
-                "ab_df1 param error_check={}: must be crc or bcc",
-                py_repr_json(p.get("error_check").unwrap_or(&Json::Null))
-            )
-        })?;
-        let fnc_raw = p.get("read_fnc");
-        let fnc_text = match fnc_raw {
-            None | Some(Json::Null) => "a2".to_string(),
-            Some(Json::String(s)) => s.trim().to_lowercase(),
-            Some(other) => py_repr_json(other).to_lowercase(),
-        };
-        let read_fnc = match fnc_text.as_str() {
-            "a2" | "0xa2" | "162" => FNC_TYPED_READ_3,
-            "a1" | "0xa1" | "161" => FNC_TYPED_READ_2,
-            _ => {
-                return Err(format!(
-                    "ab_df1 param read_fnc={}: must be a2 or a1",
-                    py_repr_json(fnc_raw.unwrap_or(&Json::Null))
-                ))
-            }
-        };
-        let ack = match p.get("ack_timeout_ms") {
-            None | Some(Json::Null) => None,
-            Some(_) => Some(int(p, "ack_timeout_ms", 1000, 1, 60_000)?),
+        let read_fnc = match p.get("read_fnc").map(lower).as_deref() {
+            None | Some("a2" | "0xa2" | "162") => FNC_TYPED_READ_3,
+            Some("a1" | "0xa1" | "161") => FNC_TYPED_READ_2,
+            _ => return Err(p.bad("read_fnc", "must be a2 or a1")),
         };
         Ok(Self {
-            station: int(p, "station", 1, 0, MAX_STATION)? as u8,
-            src_station: int(p, "src_station", 0, 0, MAX_STATION)? as u8,
+            station: int(&p, "station", 0..=MAX_STATION)?.unwrap_or(1),
+            src_station: int(&p, "src_station", 0..=MAX_STATION)?.unwrap_or(0),
             error_check,
-            ack_timeout_ms: ack,
-            nak_retries: int(p, "nak_retries", 3, 0, 20)? as u32,
-            enq_retries: int(p, "enq_retries", 3, 0, 20)? as u32,
+            ack_timeout_ms: int(&p, "ack_timeout_ms", 1..=60_000)?,
+            nak_retries: int(&p, "nak_retries", 0..=20)?.unwrap_or(3),
+            enq_retries: int(&p, "enq_retries", 0..=20)?.unwrap_or(3),
             read_fnc,
-            duplicate_detect: boolean(p, "duplicate_detect", true)?,
-            close_on_timeout: boolean(p, "close_on_timeout", false)?,
+            duplicate_detect: boolean(&p, "duplicate_detect", true)?,
+            close_on_timeout: boolean(&p, "close_on_timeout", false)?,
         })
     }
 

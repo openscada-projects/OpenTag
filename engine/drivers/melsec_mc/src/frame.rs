@@ -200,7 +200,7 @@ mod tests {
 
     #[test]
     fn iqr_uses_four_byte_numbers_two_byte_codes_and_subcommand_2() {
-        let q = McParams { plc_type: "iQ-R".into(), ..p() };
+        let q = McParams { plc_type: "iQ-R", ..p() };
         let f = batch_read_words(&q, 4, 0xA8, 100, 5);
         assert_eq!(&f[11..15], &[0x01, 0x04, 0x02, 0x00]);
         assert_eq!(&f[15..], &[0x64, 0, 0, 0, 0xA8, 0, 0x05, 0]);

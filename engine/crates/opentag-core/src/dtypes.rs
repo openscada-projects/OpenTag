@@ -1,4 +1,5 @@
-//! What the dtypes added by D-470 mean, in one place for every driver and consumer: packed BCD and the `date` value.
+//! What a raw value means where several drivers and consumers must agree: packed BCD, the `date` value (both D-470), and the
+//! floats that are not normal numbers.
 //!
 //! - **BCD** (`bcd16`, `bcd32`): each 4 bits are one decimal digit, most significant first. A nibble above 9 is not a
 //!   number: [`bcd_decode`] returns an error and the driver reports `bad_decode`, never a value.
@@ -6,6 +7,10 @@
 //!   (`2026-11-16T10:15:00.000Z`), the format of the payload's own timestamps. [`date_value`] writes it and
 //!   [`parse_date`] reads it back for the consumers that have a native time type (OPC UA `DateTime`, Sparkplug
 //!   `DateTime`).
+//! - **floats** ([`NonNormal`]): the drivers with the parameter `nonnormal_float` read a NaN, an infinity and a denormal
+//!   number as 0 unless it says otherwise, as KEPServerEX does.
+
+use std::num::FpCategory;
 
 use chrono::{DateTime, TimeZone, Utc};
 
@@ -48,6 +53,36 @@ pub fn parse_date(text: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(text).ok().map(|t| t.to_utc())
 }
 
+/// The parameter `nonnormal_float`: what a NaN, an infinity or a denormal number reads as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NonNormal {
+    /// 0, KEPServerEX's default.
+    Zero,
+    Unmodified,
+}
+
+impl NonNormal {
+    /// The value of the 32 bits of a `float32`.
+    pub fn float32(self, bits: u32) -> f64 {
+        let x = f32::from_bits(bits);
+        // asked of the 32-bit float: a denormal one is a normal number as a `f64`
+        self.read(f64::from(x), x.classify())
+    }
+
+    /// The value of the 64 bits of a `float64`.
+    pub fn float64(self, bits: u64) -> f64 {
+        let x = f64::from_bits(bits);
+        self.read(x, x.classify())
+    }
+
+    fn read(self, x: f64, category: FpCategory) -> f64 {
+        match (self, category) {
+            (NonNormal::Unmodified, _) | (NonNormal::Zero, FpCategory::Normal | FpCategory::Zero) => x,
+            (NonNormal::Zero, _) => 0.0,
+        }
+    }
+}
+
 /// Milliseconds since 1970-01-01 UTC as an instant, `None` outside chrono's range.
 pub fn from_unix_millis(ms: i64) -> Option<DateTime<Utc>> {
     Utc.timestamp_millis_opt(ms).single()
@@ -85,5 +120,24 @@ mod tests {
         assert_eq!(parse_date("2026-11-16T15:45:00+05:30"), Some(t));
         assert_eq!(parse_date("yesterday"), None);
         assert_eq!(from_unix_millis(0).map(iso_utc).as_deref(), Some("1970-01-01T00:00:00.000Z"));
+    }
+
+    #[test]
+    fn a_float_that_is_not_a_normal_number_reads_as_zero_or_as_it_is() {
+        let (zero, keep) = (NonNormal::Zero, NonNormal::Unmodified);
+        for x in [42.5f32, -1.0, 0.0, -0.0, f32::MIN_POSITIVE, f32::MAX] {
+            assert_eq!(zero.float32(x.to_bits()).to_bits(), f64::from(x).to_bits(), "{x}");
+        }
+        for x in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::from_bits(1), -f32::from_bits(0x7F_FFFF)] {
+            assert_eq!(zero.float32(x.to_bits()), 0.0, "{x}");
+            assert_eq!(keep.float32(x.to_bits()).to_bits(), f64::from(x).to_bits(), "{x}");
+        }
+        for x in [42.5f64, -0.0, f64::MIN_POSITIVE, f64::MAX] {
+            assert_eq!(zero.float64(x.to_bits()).to_bits(), x.to_bits(), "{x}");
+        }
+        for x in [f64::NAN, f64::INFINITY, f64::from_bits(1)] {
+            assert_eq!(zero.float64(x.to_bits()), 0.0, "{x}");
+            assert_eq!(keep.float64(x.to_bits()).to_bits(), x.to_bits(), "{x}");
+        }
     }
 }

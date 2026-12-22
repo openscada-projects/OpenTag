@@ -1,11 +1,13 @@
 # `Device.params` contract per driver
 
-The same keys, types and ranges are served by the API as JSON Schema: `GET /api/v1/drivers/{name}` (`params_schema`),
-generated from the drivers (`Driver.params_schema`), together with the dtypes and address examples. This page adds
-the KEPServer source of each key and the meaning.
+The same keys, types and ranges are served by the API as JSON Schema: `GET /api/v1/drivers/{name}` (`params_schema`, from
+the `catalogue.json` of the driver's crate), together with the dtypes and address examples. This page adds the KEPServer
+source of each key and the meaning.
 
-The importer (`config/kep_import.py`) writes these keys; the drivers read them with the
-defaults below when a key is absent. Hand edits go in the device's `params` in `project.json` (or in the web UI).
+The KEPServerEX import writes these keys; hand edits go in the device's `params` in `project.json` (or in the web UI). The
+drivers read them by the same rules: a missing key and `null` mean the default below, a bool may also be written as 1 or 0, the
+case of a name such as `"tcp"` does not matter where the driver has a fixed list of names (`melsec_mc` and `nonnormal_float` want
+them exactly), and an unknown key is ignored.
 
 KEPServer keys are shown without the driver prefix where obvious.
 

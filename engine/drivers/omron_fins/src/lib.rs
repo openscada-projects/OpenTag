@@ -89,7 +89,7 @@ pub fn plan_tags<'a>(p: &FinsParams, tags: impl IntoIterator<Item = &'a Tag>, no
             continue;
         }
         let dtype = tag.dtype.as_str();
-        match parse_fins_address(&tag.address, Some(dtype), &p.model) {
+        match parse_fins_address(&tag.address, Some(dtype), p.model) {
             Ok(a) => parsed.push((tag.name.clone(), a, dtype.to_string())),
             Err(e) => {
                 invalid.insert(tag.name.clone(), e.message);
@@ -393,7 +393,7 @@ impl Driver for FinsDriver {
         out.insert("transport".into(), Json::from(if tcp { "tcp" } else { "udp" }));
         out.insert("node".into(), Json::from(route.da1));
         out.insert("source_node".into(), Json::from(route.sa1));
-        out.insert("model_family".into(), Json::from(self.params.model.clone()));
+        out.insert("model_family".into(), Json::from(self.params.model));
         info!(device = %self.device.id, model = %out.get("model").and_then(|v| v.as_str()).unwrap_or(""), "omron_fins.identity");
         out
     }
