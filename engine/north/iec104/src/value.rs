@@ -60,14 +60,6 @@ fn base_quality(tv: Option<&TagValue>) -> Qds {
     q
 }
 
-/// A number from a value: a bool is 0 or 1, text and lists are not numbers.
-fn number(v: &Value) -> Option<f64> {
-    match v {
-        Value::Bool(b) => Some(f64::from(u8::from(*b))),
-        other => other.as_f64(),
-    }
-}
-
 /// `n` rounded to an integer within `lo..=hi`: the integer, and whether `n` was outside (then the nearest bound).
 fn clamp_round(n: f64, lo: i64, hi: i64) -> (i64, bool) {
     if n.is_nan() {
@@ -88,7 +80,7 @@ pub fn element(kind: Iec104Type, tv: Option<&TagValue>) -> Element {
     let mut q = base_quality(tv);
     let value = tv.and_then(|t| t.value.as_ref());
     // `None`: no value to convert, the zero of the type goes out (the quality already says IV)
-    let n = value.and_then(number);
+    let n = value.and_then(Value::number);
     let unusable = value.is_some() && n.is_none();
     if unusable {
         q.invalid = true;
@@ -132,7 +124,7 @@ pub fn element(kind: Iec104Type, tv: Option<&TagValue>) -> Element {
         Iec104Type::Bitstring => {
             let bits = match value {
                 Some(Value::UInt(u)) => u32::try_from(*u).map_err(|_| ()),
-                Some(other) => match number(other) {
+                Some(other) => match other.number() {
                     Some(f) if f.is_finite() => {
                         let r = f.round();
                         if (0.0..=f64::from(u32::MAX)).contains(&r) {

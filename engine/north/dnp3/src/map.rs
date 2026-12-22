@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use opentag_core::config::dnp3_server::{Dnp3MapEntry, Dnp3PointType};
 use opentag_core::config::{DType, Device};
+use opentag_north::server::resolve_tag;
 
 /// One mapped tag, resolved against the project.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,24 +61,6 @@ pub fn kind_of_group(group: u8) -> Option<Dnp3PointType> {
     }
 }
 
-/// Where the tag `<channel>.<device>.<tag>` is: the device whose `<channel>.<name>.` is a prefix of it, and a tag that
-/// device has. The longest device name wins (a channel may hold `A` and `A.B`). The same rule as the OPC UA address
-/// space and the Modbus server.
-pub fn resolve_tag<'d>(devices: &'d [Device], path: &str) -> Option<(&'d Device, &'d opentag_core::config::Tag)> {
-    let mut best: Option<(&Device, &opentag_core::config::Tag)> = None;
-    for d in devices {
-        let base = format!("{}.{}.", d.channel, d.name);
-        if let Some(rest) = path.strip_prefix(&base) {
-            if let Some(tag) = d.tags.iter().find(|t| t.name == rest) {
-                if best.is_none_or(|(b, _)| b.name.len() < d.name.len()) {
-                    best = Some((d, tag));
-                }
-            }
-        }
-    }
-    best
-}
-
 /// The default static and event variation of a point: analog values that are floats go as floats (g30v5, g32v7), the
 /// rest as 32-bit integers; events carry their time.
 fn defaults(kind: Dnp3PointType, dtype: DType) -> (u8, u8) {
@@ -99,13 +82,13 @@ pub struct PointMap {
 }
 
 impl PointMap {
-    /// Entries whose tag the project has; the rest come back as `(index, path)` so the caller can say which were skipped.
-    pub fn build(entries: &[Dnp3MapEntry], devices: &[Device]) -> (PointMap, Vec<(usize, String)>) {
+    /// Entries whose tag the project has, and the paths of those it does not have.
+    pub fn build(entries: &[Dnp3MapEntry], devices: &[Device]) -> (PointMap, Vec<String>) {
         let mut points = Vec::new();
-        let mut skipped = Vec::new();
-        for (i, e) in entries.iter().enumerate() {
+        let mut missing = Vec::new();
+        for e in entries {
             let Some((dev, tag)) = resolve_tag(devices, &e.tag) else {
-                skipped.push((i, e.tag.clone()));
+                missing.push(e.tag.clone());
                 continue;
             };
             let (static_default, event_default) = defaults(e.kind, tag.dtype);
@@ -127,7 +110,7 @@ impl PointMap {
         for (i, p) in points.iter().enumerate() {
             by_tag.entry((p.device.clone(), p.tag.clone())).or_default().push(i);
         }
-        (PointMap { points, by_tag }, skipped)
+        (PointMap { points, by_tag }, missing)
     }
 
     pub fn points(&self) -> &[Point] {

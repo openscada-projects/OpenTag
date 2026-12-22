@@ -12,6 +12,3 @@ pub mod pdu;
 pub mod server;
 
 pub use server::{ModbusNorth, ModbusStatus};
-
-/// The agent name and plugin kind.
-pub const KIND: &str = "modbus";

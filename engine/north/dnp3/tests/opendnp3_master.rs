@@ -29,6 +29,7 @@ use opentag_core::health::{HealthStatus, State};
 use opentag_core::store::{DeviceWriter, TagStore, TagStoreReader};
 use opentag_core::value::{Quality, TagValue, Value};
 use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north::server::Server;
 use opentag_north_dnp3::{Dnp3North, Dnp3Status};
 
 const DEVICE: &str = "SITE/PLC";

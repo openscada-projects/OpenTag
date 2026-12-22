@@ -41,6 +41,25 @@ impl Value {
         }
     }
 
+    /// The number a value stands for: [`Value::as_f64`], and a bool as 0 or 1.
+    pub fn number(&self) -> Option<f64> {
+        match self {
+            Value::Bool(b) => Some(f64::from(u8::from(*b))),
+            other => other.as_f64(),
+        }
+    }
+
+    /// Whether a value is on: a bool as it is, a number when it is not 0. NaN, text and lists are neither on nor off.
+    pub fn truth(&self) -> Option<bool> {
+        match self {
+            Value::Bool(b) => Some(*b),
+            Value::Int(i) => Some(*i != 0),
+            Value::UInt(u) => Some(*u != 0),
+            Value::Float(f) => (!f.is_nan()).then_some(*f != 0.0),
+            Value::Str(_) | Value::List(_) => None,
+        }
+    }
+
     /// Python `repr()` of the equivalent object (used by `opentag-engine read`).
     pub fn py_repr(&self) -> String {
         match self {
@@ -192,5 +211,24 @@ mod tests {
         assert_eq!(v.py_repr(), "[True, 1.0, 'x']");
         assert_eq!(Value::from_u64(u64::MAX), Value::UInt(u64::MAX));
         assert_eq!(Value::from_u64(5), Value::Int(5));
+    }
+
+    #[test]
+    fn a_value_as_a_number_and_as_on_or_off() {
+        let nan = f64::NAN;
+        for (value, number, truth) in [
+            (Value::Bool(true), Some(1.0), Some(true)),
+            (Value::Bool(false), Some(0.0), Some(false)),
+            (Value::Int(-3), Some(-3.0), Some(true)),
+            (Value::UInt(u64::MAX), Some(u64::MAX as f64), Some(true)),
+            (Value::Float(-0.0), Some(0.0), Some(false)),
+            (Value::Float(f64::INFINITY), Some(f64::INFINITY), Some(true)),
+            (Value::Str("1".into()), None, None),
+            (Value::List(vec![Value::Int(1)]), None, None),
+        ] {
+            assert_eq!((value.number(), value.truth()), (number, truth), "{value:?}");
+        }
+        assert!(Value::Float(nan).number().is_some_and(f64::is_nan));
+        assert_eq!(Value::Float(nan).truth(), None);
     }
 }

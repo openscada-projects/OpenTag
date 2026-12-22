@@ -19,8 +19,7 @@ use opentag_core::config::modbus_server::{
     ModbusMapEntry, ModbusQualityBlock, ModbusServerCfg, ModbusTable, ModbusType, WordOrder,
 };
 use opentag_core::config::{Channel, DType, Device, Tag};
-
-use crate::map::resolve_tag;
+use opentag_north::server::resolve_tag;
 
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -171,7 +170,7 @@ pub fn generate(channels: &[Channel], opts: &Options) -> Result<Generated, Strin
             }
             // the server finds a tag by its path: it must lead back to this device and tag
             match resolve_tag(&live, &path) {
-                Some((d, t)) if d.id == dev.id && t == tag.name => {}
+                Some((d, t)) if d.id == dev.id && t.name == tag.name => {}
                 _ => {
                     skip("the path is ambiguous (another device or tag has the same name)");
                     continue;

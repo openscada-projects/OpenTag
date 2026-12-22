@@ -241,7 +241,7 @@ One folder per configured north agent or data server, enabled or not.
 | `_OutboxMemoryMessages` | uint64 | tick | durable agents | messages held in memory because the outbox file cannot be used | `/api/v1/outboxes` `memory_messages` |
 | `_ForwardMode` | string | event | durable agents | `ordered` or `live_first` (SAF-08; `ordered` until then) | `saf_forward_mode{agent}` |
 
-The Rust engine builds a folder for `mqtt`, `sparkplug` and `logger-<destination>` (`_Kind` `logger`: no `_Connected` or `_Published`, the logger has no single peer). A *client agent* connects to a peer (MQTT, Sparkplug, REST client); a *server* accepts clients
+The Rust engine builds a folder for `mqtt`, `sparkplug`, `logger-<destination>` (`_Kind` `logger`: no `_Connected` or `_Published`, the logger has no single peer), `streams-<connection>` and `opcua_server`, each while it is enabled. `_Running`, `_Clients` and `_LastError` of `opcua_server` are updated by the tick (D-714). A *client agent* connects to a peer (MQTT, Sparkplug, REST client); a *server* accepts clients
 (OPC UA, Modbus TCP server); a *durable agent* has an outbox (ADR-0011). Tags whose source feature
 does not exist yet (SAF-06, SAF-14) take the placeholder of §4 until it does; the follow-up issue
 names them. KEPServerEX shows this information in its `_ThingWorx` folder under its own names

@@ -16,6 +16,7 @@ use opentag_core::store::{DeviceWriter, TagStore};
 use opentag_core::value::{now_utc, Quality, TagValue, Value};
 use opentag_driver_dnp3::DnpDriver;
 use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north::server::{Server, ServerReport};
 use opentag_north_dnp3::{Dnp3North, Dnp3Status};
 
 const DEVICE: &str = "SITE/PLC";
@@ -141,7 +142,7 @@ async fn the_master_driver_reads_every_point_type_from_the_outstation() {
     assert_eq!(get("total"), good(Value::Int(77)));
     assert_eq!(get("level_flags"), good(Value::Int(1)), "ONLINE");
     assert_eq!(get("missing"), (Quality::BadConfig, None), "a point the outstation does not have");
-    assert_eq!(r.status.mapped, 6);
+    assert_eq!(r.status.core().mapped(), 6);
     r.stop().await;
 }
 

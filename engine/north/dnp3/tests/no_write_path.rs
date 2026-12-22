@@ -119,13 +119,3 @@ fn the_sources_name_nothing_with_which_a_tag_or_a_device_could_be_written() {
         }
     }
 }
-
-#[test]
-fn the_only_thing_a_session_can_read_is_one_value_by_name() {
-    // `TagSource` is the whole of what the application layer is given: one method, `get`, and it takes `&self`
-    let session = sources().into_iter().find(|(f, _)| f == "session.rs").unwrap().1;
-    let at = session.find("pub trait TagSource").expect("the trait");
-    let block = &session[at..at + session[at..].find("\n}\n").unwrap()];
-    assert_eq!(block.matches("fn ").count(), 1, "{block}");
-    assert!(block.contains("fn get(&self"));
-}

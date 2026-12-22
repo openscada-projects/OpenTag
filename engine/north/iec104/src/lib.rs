@@ -23,7 +23,3 @@ pub mod time;
 pub mod value;
 
 pub use server::{Counters, Iec104North, Iec104Status};
-pub use station::TagSource;
-
-/// The agent name and plugin kind.
-pub const KIND: &str = "iec104";

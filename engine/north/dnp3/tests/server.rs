@@ -20,6 +20,7 @@ use opentag_dnp3::request::function;
 use opentag_dnp3::response::{parse_response, Iin, PointKind, PointValue, Response};
 use opentag_dnp3::transport::{segment, Reassembler};
 use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north::server::{Server, ServerReport};
 use opentag_north_dnp3::{Dnp3North, Dnp3Status};
 
 const OUTSTATION: u16 = 10;
@@ -224,8 +225,9 @@ async fn an_integrity_poll_over_the_wire_returns_the_tags_and_the_restart_bit() 
         ],
         "the mapped tag that is not in the project is skipped, the rest are served"
     );
-    assert_eq!(r.status.mapped, 5);
-    assert_eq!(r.status.skipped, vec!["SITE.PLC.Gone".to_string()]);
+    let points = &r.status.snapshot()["points"];
+    assert_eq!((&points["mapped"], &points["unresolved"]), (&5.into(), &1.into()));
+    assert_eq!(points["unresolved_list"][0]["tag"], "SITE.PLC.Gone");
     // a value follows the store
     r.set("Level", Value::Float(-1.0));
     let resp = m.read(3, "1E 00 06").await;
@@ -595,7 +597,7 @@ async fn the_connection_limit_and_the_allow_list() {
     let r = rig(|c| c.allowed_clients = vec!["10.9.9.9".into()]).await;
     let mut s = TcpStream::connect(("127.0.0.1", r.port)).await.unwrap();
     assert!(closed(&mut s).await);
-    assert_eq!(r.status.counters.refused_connections.load(Ordering::Relaxed), 1);
+    assert_eq!(r.status.core().connections_turned_away(), 1);
     r.stop().await;
 }
 
@@ -784,7 +786,7 @@ async fn a_status_made_for_a_server_that_is_off_has_the_settings_and_zeros() {
     let mut cfg = base_cfg();
     cfg.enabled = false;
     cfg.port = 20001;
-    let v = Dnp3Status::new(&cfg).snapshot();
+    let v = Dnp3North::off(&cfg).snapshot();
     assert_eq!(
         (v["enabled"].clone(), v["running"].clone(), v["port"].clone()),
         (false.into(), false.into(), 20001.into())

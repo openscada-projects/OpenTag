@@ -52,14 +52,14 @@ pub fn report(point: &Point, tv: Option<&TagValue>, now_ms: u64) -> Reported {
         }
     };
     let reading = match point.kind {
-        Dnp3PointType::BinaryInput => match value.and_then(binary) {
+        Dnp3PointType::BinaryInput => match value.and_then(Value::truth) {
             Some(on) => Reading::State(on),
             None => {
                 octet = lose_online(octet, value.is_some());
                 Reading::State(false)
             }
         },
-        Dnp3PointType::AnalogInput => match value.and_then(Value::as_f64_loose).filter(|v| v.is_finite()) {
+        Dnp3PointType::AnalogInput => match value.and_then(Value::number).filter(|v| v.is_finite()) {
             Some(v) => Reading::Analog(v * point.scale),
             None => {
                 octet = lose_online(octet, value.is_some());
@@ -67,7 +67,7 @@ pub fn report(point: &Point, tv: Option<&TagValue>, now_ms: u64) -> Reported {
             }
         },
         Dnp3PointType::Counter | Dnp3PointType::FrozenCounter => {
-            match value.and_then(Value::as_f64_loose).filter(|v| v.is_finite() && *v > -0.5) {
+            match value.and_then(Value::number).filter(|v| v.is_finite() && *v > -0.5) {
                 Some(v) => Reading::Count(v.round() as u64),
                 None => {
                     octet = lose_online(octet, value.is_some());
@@ -85,30 +85,6 @@ fn lose_online(octet: u8, had_value: bool) -> u8 {
         octet & !flags::ONLINE
     } else {
         octet
-    }
-}
-
-fn binary(v: &Value) -> Option<bool> {
-    match v {
-        Value::Bool(b) => Some(*b),
-        Value::Int(i) => Some(*i != 0),
-        Value::UInt(u) => Some(*u != 0),
-        Value::Float(f) if !f.is_nan() => Some(*f != 0.0),
-        _ => None,
-    }
-}
-
-trait Loose {
-    fn as_f64_loose(&self) -> Option<f64>;
-}
-
-impl Loose for Value {
-    /// Numbers, and a bool as 0 or 1.
-    fn as_f64_loose(&self) -> Option<f64> {
-        match self {
-            Value::Bool(b) => Some(f64::from(u8::from(*b))),
-            other => other.as_f64(),
-        }
     }
 }
 

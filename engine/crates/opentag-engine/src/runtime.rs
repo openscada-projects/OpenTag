@@ -30,6 +30,7 @@ use opentag_north::mqtt::{LinkOptions, MqttLink};
 use opentag_north::plugin::{self, DeviceStatusReader, NorthContext, NorthHandle, Outbox as SafOutbox};
 use opentag_north::publisher::{Publisher, PublisherOptions, Sink};
 use opentag_north::saf::{adopt_legacy, Adoption, PurgeError, SafOptions, SafStatus, StoreAndForward};
+use opentag_north::server::{Server as _, ServerReport as _};
 
 use crate::systags::{Source, SystemTags};
 
@@ -321,7 +322,11 @@ impl Poller {
         let store = Arc::new(TagStore::new());
         let config_dir_for_revision = config_dir.clone();
         // the series of the socket servers exist (at zero) whether the servers are on or not
-        for kind in [opentag_north_modbus::KIND, opentag_north_iec104::KIND, opentag_north_dnp3::KIND] {
+        for kind in [
+            opentag_north_modbus::ModbusNorth::KIND,
+            opentag_north_iec104::Iec104North::KIND,
+            opentag_north_dnp3::Dnp3North::KIND,
+        ] {
             opentag_north::server_status::register_metrics(kind);
         }
         Arc::new_cyclic(|me| Self {
@@ -546,6 +551,21 @@ impl Poller {
         self.restart_dnp3(false).await;
     }
 
+    /// Stop the servers whose protocol cannot tell a client that this node is the standby: Modbus TCP, IEC 104, DNP3.
+    async fn stop_servers(&self) {
+        for agent in [&self.modbus, &self.iec104, &self.dnp3] {
+            let mut server = agent.lock().await;
+            if let Some(h) = server.1.take() {
+                h.stop(NORTH_STOP_GRACE).await;
+            }
+            server.0 = None; // the next activation starts it again
+        }
+        // a server that does not run is described by the settings of the project that is loaded
+        *lock(&self.modbus_status) = None;
+        *lock(&self.iec104_status) = None;
+        *lock(&self.dnp3_status) = None;
+    }
+
     /// Stop polling and every north agent: what a standby node does. The API, the system tags and the MQTT link stay.
     async fn deactivate(&self) {
         self.stop_derived().await;
@@ -558,6 +578,7 @@ impl Poller {
             h.stop(NORTH_STOP_GRACE).await;
         }
         *lock(&self.sparkplug_outbox) = None;
+        self.stop_servers().await;
         // the OPC UA server stays: a standby serves with a low ServiceLevel (RFC 0003 §9)
         let workers: Vec<Arc<ChannelWorker>> = wlock(&self.state).workers.drain(..).map(|(_, w)| w).collect();
         wlock(&self.state).channel_cfg.clear();
@@ -641,25 +662,7 @@ impl Poller {
         if let Some(h) = self.opcua.lock().await.1.take() {
             h.stop(NORTH_STOP_GRACE).await;
         }
-        {
-            let mut modbus = self.modbus.lock().await;
-            if let Some(h) = modbus.1.take() {
-                h.stop(NORTH_STOP_GRACE).await;
-            }
-            modbus.0 = None; // the next activation starts it again
-        }
-        {
-            let mut iec104 = self.iec104.lock().await;
-            if let Some(h) = iec104.1.take() {
-                h.stop(NORTH_STOP_GRACE).await;
-            }
-            iec104.0 = None; // the next activation starts it again
-            let mut dnp3 = self.dnp3.lock().await;
-            if let Some(h) = dnp3.1.take() {
-                h.stop(NORTH_STOP_GRACE).await;
-            }
-            dnp3.0 = None; // the next activation starts it again
-        }
+        self.stop_servers().await;
         let workers: Vec<Arc<ChannelWorker>> = wlock(&self.state).workers.drain(..).map(|(_, w)| w).collect();
         wlock(&self.state).channel_cfg.clear();
         for w in workers {
@@ -1632,7 +1635,7 @@ impl Poller {
         guard.0 = Some(fingerprint);
         // a server that is replaced shows why the old one failed until it listens itself
         let old = lock(&self.modbus_status).take();
-        let status = opentag_north_modbus::ModbusStatus::new(&cfg);
+        let status = opentag_north_modbus::ModbusNorth::off(&cfg);
         if !cfg.enabled {
             *lock(&self.modbus_status) = Some(status);
             return;
@@ -1643,17 +1646,17 @@ impl Poller {
             Err(e) => {
                 error!(bind = %bind, error = %e, "modbus_server_start_failed");
                 // the status page says why instead of showing nothing
-                status.set_start_error(e);
+                status.core().set_start_error(e);
                 *lock(&self.modbus_status) = Some(status);
                 return;
             }
         };
         let status = north.status();
         if let Some(old) = &old {
-            status.inherit_error(old);
+            status.core().inherit_error(old.core());
         }
         *lock(&self.modbus_status) = Some(status);
-        let ctx = NorthContext::new(opentag_north_modbus::KIND, self.store.reader(), self.status_reader());
+        let ctx = NorthContext::new(opentag_north_modbus::ModbusNorth::KIND, self.store.reader(), self.status_reader());
         guard.1 = Some(plugin::spawn(Box::new(north), ctx));
     }
 
@@ -1671,7 +1674,7 @@ impl Poller {
         }
         guard.0 = Some(fingerprint);
         let old = lock(&self.iec104_status).take();
-        let status = opentag_north_iec104::Iec104Status::new(&cfg);
+        let status = opentag_north_iec104::Iec104North::off(&cfg);
         if !cfg.enabled {
             *lock(&self.iec104_status) = Some(status);
             return;
@@ -1681,17 +1684,17 @@ impl Poller {
             Ok(n) => n,
             Err(e) => {
                 error!(bind = %bind, error = %e, "iec104_server_start_failed");
-                status.set_start_error(e);
+                status.core().set_start_error(e);
                 *lock(&self.iec104_status) = Some(status);
                 return;
             }
         };
         let status = north.status();
         if let Some(old) = &old {
-            status.inherit_error(old);
+            status.core().inherit_error(old.core());
         }
         *lock(&self.iec104_status) = Some(status);
-        let ctx = NorthContext::new(opentag_north_iec104::KIND, self.store.reader(), self.status_reader());
+        let ctx = NorthContext::new(opentag_north_iec104::Iec104North::KIND, self.store.reader(), self.status_reader());
         guard.1 = Some(plugin::spawn(Box::new(north), ctx));
     }
 
@@ -1709,7 +1712,7 @@ impl Poller {
         }
         guard.0 = Some(fingerprint);
         let old = lock(&self.dnp3_status).take();
-        let status = opentag_north_dnp3::Dnp3Status::new(&cfg);
+        let status = opentag_north_dnp3::Dnp3North::off(&cfg);
         if !cfg.enabled {
             *lock(&self.dnp3_status) = Some(status);
             return;
@@ -1719,17 +1722,17 @@ impl Poller {
             Ok(n) => n,
             Err(e) => {
                 error!(bind = %bind, error = %e, "dnp3_server_start_failed");
-                status.set_start_error(e);
+                status.core().set_start_error(e);
                 *lock(&self.dnp3_status) = Some(status);
                 return;
             }
         };
         let status = north.status();
         if let Some(old) = &old {
-            status.inherit_error(old);
+            status.core().inherit_error(old.core());
         }
         *lock(&self.dnp3_status) = Some(status);
-        let ctx = NorthContext::new(opentag_north_dnp3::KIND, self.store.reader(), self.status_reader());
+        let ctx = NorthContext::new(opentag_north_dnp3::Dnp3North::KIND, self.store.reader(), self.status_reader());
         guard.1 = Some(plugin::spawn(Box::new(north), ctx));
     }
 
@@ -1948,15 +1951,15 @@ impl EngineView for Poller {
         Some(match name {
             "modbus" => lock(&self.modbus_status)
                 .clone()
-                .unwrap_or_else(|| opentag_north_modbus::ModbusStatus::new(&cfg.modbus_server))
+                .unwrap_or_else(|| opentag_north_modbus::ModbusNorth::off(&cfg.modbus_server))
                 .snapshot(),
             "iec104" => lock(&self.iec104_status)
                 .clone()
-                .unwrap_or_else(|| opentag_north_iec104::Iec104Status::new(&cfg.iec104_server))
+                .unwrap_or_else(|| opentag_north_iec104::Iec104North::off(&cfg.iec104_server))
                 .snapshot(),
             "dnp3" => lock(&self.dnp3_status)
                 .clone()
-                .unwrap_or_else(|| opentag_north_dnp3::Dnp3Status::new(&cfg.dnp3_server))
+                .unwrap_or_else(|| opentag_north_dnp3::Dnp3North::off(&cfg.dnp3_server))
                 .snapshot(),
             _ => return None,
         })
@@ -1967,12 +1970,12 @@ impl EngineView for Poller {
         let opcua = self.opcua_server();
         let modbus = lock(&self.modbus_status)
             .clone()
-            .unwrap_or_else(|| opentag_north_modbus::ModbusStatus::new(&cfg.modbus_server));
+            .unwrap_or_else(|| opentag_north_modbus::ModbusNorth::off(&cfg.modbus_server));
         let iec104 = lock(&self.iec104_status)
             .clone()
-            .unwrap_or_else(|| opentag_north_iec104::Iec104Status::new(&cfg.iec104_server));
+            .unwrap_or_else(|| opentag_north_iec104::Iec104North::off(&cfg.iec104_server));
         let dnp3 =
-            lock(&self.dnp3_status).clone().unwrap_or_else(|| opentag_north_dnp3::Dnp3Status::new(&cfg.dnp3_server));
+            lock(&self.dnp3_status).clone().unwrap_or_else(|| opentag_north_dnp3::Dnp3North::off(&cfg.dnp3_server));
         json!({"items": [
             {"name": "opcua", "enabled": opcua["enabled"], "running": opcua["running"], "port": endpoint_port(&cfg.opcua_server.endpoint),
              "connections": opcua["sessions"]["current"].as_u64().unwrap_or(0), "last_error": opcua["last_error"]},
@@ -2843,12 +2846,7 @@ impl Source for Poller {
             north.push(json!({"name": format!("streams-{name}"), "kind": "streams", "enabled": true}));
         }
         if cfg.opcua_server.enabled {
-            // the live server's state (a server that has not been started yet is not running, with no error)
-            let live = lock(&self.opcua_status).clone();
-            north.push(json!({"name": "opcua_server", "kind": "opcua_server", "enabled": true,
-                              "running": live.as_ref().is_some_and(|s| s.running()),
-                              "clients": live.as_ref().map_or(0, |s| s.sessions()),
-                              "last_error": live.as_ref().and_then(|s| s.last_error())}));
+            north.push(json!({"name": "opcua_server", "kind": "opcua_server", "enabled": true}));
         }
         let channels: Vec<Value> = l
             .channels
@@ -3029,6 +3027,13 @@ impl Source for Poller {
                 "sparkplug" => {
                     agent.connected = opentag_north_sparkplug::node::connected();
                     agent.published = opentag_north_sparkplug::node::published();
+                }
+                "opcua_server" => {
+                    // a server that has not been started yet is not running, with no error
+                    let live = lock(&self.opcua_status).clone();
+                    agent.running = live.as_ref().is_some_and(|s| s.running());
+                    agent.clients = live.as_ref().map_or(0, |s| s.sessions());
+                    agent.last_error = live.and_then(|s| s.last_error());
                 }
                 _ => {}
             }
@@ -3537,8 +3542,9 @@ mod tests {
             std::fs::write(cfg.join("project.json"), rig_project("a", json!({"a": 1, "b": 2})).to_string()).unwrap();
             let text = |p: &std::path::Path| p.display().to_string().replace('\\', "/");
             let mut node = format!(
-                "instance: t\nlog_level: WARNING\nmqtt: {{host: 127.0.0.1, port: 1}}\nsaf: {{path: \"{}\"}}\n",
-                text(&dir.join("saf.sqlite"))
+                "instance: t\nlog_level: WARNING\nmqtt: {{host: 127.0.0.1, port: 1}}\nsaf: {{path: \"{}\", dir: \"{}\"}}\n",
+                text(&dir.join("saf.sqlite")),
+                text(&dir.join("outbox"))
             );
             if servers {
                 node += &format!(
@@ -3680,6 +3686,58 @@ mod tests {
         }
         rig.finish().await;
     }
+
+    /// A SCADA client of a pair must not read the values a standby had when it stopped polling: the servers whose
+    /// protocol cannot say "I am the standby" are off there. OPC UA can say it, with its ServiceLevel (RFC 0003 §9).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_node_that_becomes_the_standby_stops_its_scada_servers_and_starts_them_when_it_is_active_again() {
+        let rig = AgentRig::start("agents-standby", true).await;
+        let ports = {
+            let cfg = rlock(&rig.poller.loaded).poller.clone();
+            [cfg.modbus_server.port, cfg.iec104_server.port, cfg.dnp3_server.port].map(|p| p as u16)
+        };
+        let listening = |port: u16| std::net::TcpStream::connect(("127.0.0.1", port)).is_ok();
+        // the servers that run, as `GET /api/v1/north-servers` says
+        let running = || -> Vec<String> {
+            let servers = EngineView::north_servers(&*rig.poller);
+            let items = servers["items"].as_array().unwrap().clone();
+            items.iter().filter(|s| s["running"] == true).map(|s| s["name"].as_str().unwrap().to_string()).collect()
+        };
+        let all: Vec<String> = ["opcua", "modbus", "iec104", "dnp3"].map(String::from).to_vec();
+        until("the servers to listen", || running() == all).await;
+        assert!(ports.into_iter().all(listening));
+
+        rig.poller.set_active(false).await;
+        assert_eq!(running(), ["opcua"]);
+        for (name, task, _) in rig.agents().await {
+            assert_eq!(task.is_some(), name == "opcua", "{name} on a standby");
+        }
+        for port in ports {
+            assert!(!listening(port), "a standby still answers on port {port}");
+        }
+
+        rig.poller.set_active(true).await;
+        until("the servers to listen again", || running() == all).await;
+        assert!(ports.into_iter().all(listening));
+        for (name, task, _) in rig.agents().await {
+            assert!(task.is_some(), "{name} runs on the active node");
+        }
+        rig.finish().await;
+    }
+
+    /// `_Running` and `_Clients` follow the server (docs/spec/system-tags.md section 6): the server starts after the tags
+    /// were built, and a client comes when it wants.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_system_tags_of_the_opc_ua_server_follow_it() {
+        let rig = AgentRig::start("agents-opcua-tags", true).await;
+        let tag = |name: &str| rig.poller.store.get("_System._North.opcua_server", name).and_then(|t| t.value);
+        assert_eq!(tag("_Enabled"), Some(V::Bool(true)));
+        until("_Running to say that the server listens", || tag("_Running") == Some(V::Bool(true))).await;
+        assert_eq!(tag("_Clients"), Some(V::Int(0)));
+        assert_eq!(tag("_LastError"), Some(V::Str("".into())));
+        rig.finish().await;
+    }
+
     #[test]
     fn a_channel_is_told_from_another_by_the_digest_of_the_text_it_serializes_to() {
         use sha2::{Digest, Sha256};
@@ -3721,7 +3779,12 @@ mod tests {
                 .collect();
             std::fs::write(dir.join("project.json"), json!({"version": 2, "channels": channels}).to_string()).unwrap();
         };
-        std::fs::write(dir.join("node.yaml"), "instance: t\nlog_level: WARNING\n").unwrap();
+        let saf = dir.join("saf.sqlite").display().to_string().replace('\\', "/");
+        std::fs::write(
+            dir.join("node.yaml"),
+            format!("instance: t\nlog_level: WARNING\nmqtt: {{host: 127.0.0.1, port: 1}}\nsaf: {{path: \"{saf}\"}}\n"),
+        )
+        .unwrap();
         write(vec![("A", vec!["S", "S2"]), ("B", vec!["S"])]);
         let loaded = load_config(&dir).expect("config");
         let poller = Poller::new(dir.clone(), loaded, None, opentag_drivers::default_factory());
@@ -3734,6 +3797,7 @@ mod tests {
         assert!(poller.store.contains("A/S"), "a device that stays keeps its slot");
         assert!(!poller.store.contains("A/S2"), "a removed device of a kept channel is unregistered");
         assert!(!poller.store.contains("B/S"), "a removed channel's devices are unregistered");
+        poller.stop().await;
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

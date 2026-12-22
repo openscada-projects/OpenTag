@@ -85,13 +85,7 @@ impl Term {
         let equal = |same: bool| if self.op == CmpOp::Eq { same } else { self.op == CmpOp::Ne && !same };
         match (&self.value, v) {
             (CondValue::Number(n), v) => {
-                let lhs = match v {
-                    Value::Bool(b) => f64::from(u8::from(*b)),
-                    Value::Int(i) => *i as f64,
-                    Value::UInt(u) => *u as f64,
-                    Value::Float(f) => *f,
-                    Value::Str(_) | Value::List(_) => return false,
-                };
+                let Some(lhs) = v.number() else { return false };
                 n.as_f64().is_some_and(|rhs| ordered(lhs, rhs))
             }
             (CondValue::Bool(b), Value::Bool(x)) => equal(b == x),

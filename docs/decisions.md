@@ -7166,3 +7166,22 @@ numbers with their range, flags, text, names from a list, and the parameters sev
 lenient: `dnp3`, `iec104` and `opcua_client` take 1 and 0 for a flag as the other drivers do; a name such as `"TCP"` or `"Subscribe"` is
 taken in any case and an empty text means the default in `ads`, `dnp3`, `omron_fins` and `opcua_client` too. The error of a wrong
 `latency_ms` of the simulator says "must be >= 0", and an error shows the value as it was written, with its blanks and its case.
+
+### D-713 The servers for SCADA clients share their socket code, and a standby stops them
+
+**Decision.** `opentag_north::server` has what the Modbus TCP server, the IEC 60870-5-104 server and the DNP3 outstation did each for itself: the
+listening socket, `allowed_clients`, `max_connections`, one task per client, the stop, the search for a tag by its path, and the status. A
+server crate brings its settings, its map and its protocol (the traits `Server` and `ServerReport`). A node that gives up the active role stops
+these three servers with its other north agents, and starts them when it is active again. Only the OPC UA server stays, with its low
+`ServiceLevel` (RFC 0003 §9).
+
+**Why.** Three copies of one loop drift apart. **What was wrong:** the pages of the three servers promise that a standby does not listen, but only the
+stop of the whole engine stopped them. After a switch-over the former active node went on answering its clients with the last values it
+had read, and nothing told them so. Found while the copies were compared; a node that started as the standby was never affected.
+
+### D-714 `_Running` and `_Clients` of the OPC UA server follow the server
+
+**Decision.** The tags of `_System._North.opcua_server` are read at every tick, as the other agents' are.
+
+**Why.** They were read when the tags were built, which is before the server starts: `_Running` was false from the start of the engine until the next
+reload, and `_Clients` never changed. `docs/spec/system-tags.md` §6 always said otherwise.

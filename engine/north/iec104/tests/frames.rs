@@ -9,6 +9,7 @@ mod rig;
 use std::time::Duration;
 
 use opentag_core::value::{Quality, Value};
+use opentag_north::server::ServerReport;
 use rig::*;
 
 const ASDU_GI_CON: &str = "64 01 07 00 01 00 00 00 00 14";
@@ -537,7 +538,7 @@ async fn the_connection_limit_and_the_allow_list() {
     let mut second = Raw::connect(r.port).await;
     second.try_send(&STARTDT_ACT).await;
     assert!(second.closed().await, "the second connection is closed at once");
-    assert!(r.status.counters.refused.load(std::sync::atomic::Ordering::Relaxed) >= 1);
+    assert!(r.status.core().connections_turned_away() >= 1);
     r.stop().await;
     // 127.0.0.1 is not on the list: refused
     let r = rig(|c| c.allowed_clients = vec!["10.9.9.9".into()]).await;

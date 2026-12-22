@@ -106,17 +106,10 @@ fn py_eq(a: &Value, b: &Value) -> bool {
         (Value::List(x), Value::List(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| py_eq(p, q)),
         (Value::Str(x), Value::Str(y)) => x == y,
         (Value::Bool(x), Value::Bool(y)) => x == y,
-        _ => match (num(a), num(b)) {
+        _ => match (a.number(), b.number()) {
             (Some(x), Some(y)) => x == y,
             _ => false,
         },
-    }
-}
-
-fn num(v: &Value) -> Option<f64> {
-    match v {
-        Value::Bool(b) => Some(*b as i64 as f64),
-        other => other.as_f64(),
     }
 }
 

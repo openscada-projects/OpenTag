@@ -16,7 +16,8 @@ use opentag_core::health::{HealthStatus, State};
 use opentag_core::store::TagStore;
 use opentag_core::value::Value;
 use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
-use opentag_north_iec104::{Iec104North, Iec104Status};
+use opentag_north::server::{Server, ServerReport};
+use opentag_north_iec104::Iec104North;
 use rig::*;
 
 /// Wait until `f` holds: the server updates its status after it has answered, so a read right after a reply may be early.
@@ -194,7 +195,7 @@ async fn a_server_that_cannot_bind_says_why_and_is_not_running() {
 #[tokio::test]
 async fn a_status_made_for_a_server_that_is_off_has_the_settings_and_zeros() {
     let cfg: Iec104ServerCfg = serde_json::from_value(json!({"enabled": false, "port": 12404})).unwrap();
-    let status = Iec104Status::new(&cfg);
+    let status = Iec104North::off(&cfg);
     let v = status.snapshot();
     assert_eq!(
         (v["enabled"].clone(), v["running"].clone(), v["port"].clone()),

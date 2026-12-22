@@ -141,10 +141,6 @@ fn dword_words(u: u32, first_word_low: bool) -> [u16; 2] {
     }
 }
 
-fn as_f64(v: &Value) -> Option<f64> {
-    v.as_f64()
-}
-
 /// The request for one approved value. Pure: the inverse of `decode_block` for the scalar types phase 1 writes.
 pub fn plan_write(
     address: &str,
@@ -178,7 +174,7 @@ pub fn plan_write(
             }
             let words: Vec<u16> = match (regs_per_dtype(a.dtype), a.dtype) {
                 (1, d) => {
-                    let n = as_f64(raw).ok_or("a register takes a number")?;
+                    let n = raw.as_f64().ok_or("a register takes a number")?;
                     let w = if d == "int16" {
                         i16::try_from(n as i64).map_err(|_| format!("{n} does not fit int16"))? as u16
                     } else {
@@ -192,7 +188,7 @@ pub fn plan_write(
                 (2, d) => {
                     let u: u32 = match d {
                         "float32" => {
-                            let n = as_f64(raw).ok_or("a float32 takes a number")?;
+                            let n = raw.as_f64().ok_or("a float32 takes a number")?;
                             let f = n as f32;
                             if !f.is_finite() {
                                 return Err(format!("{n} does not fit float32"));
@@ -200,14 +196,14 @@ pub fn plan_write(
                             f.to_bits()
                         }
                         "int32" => {
-                            let n = as_f64(raw).ok_or("an int32 takes a number")?;
+                            let n = raw.as_f64().ok_or("an int32 takes a number")?;
                             if n.fract() != 0.0 {
                                 return Err(format!("{n} is not a whole number"));
                             }
                             i32::try_from(n as i64).map_err(|_| format!("{n} does not fit int32"))? as u32
                         }
                         _ => {
-                            let n = as_f64(raw).ok_or("a uint32 takes a number")?;
+                            let n = raw.as_f64().ok_or("a uint32 takes a number")?;
                             if n.fract() != 0.0 {
                                 return Err(format!("{n} is not a whole number"));
                             }

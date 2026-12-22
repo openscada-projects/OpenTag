@@ -17,6 +17,7 @@ use opentag_core::health::{HealthStatus, State};
 use opentag_core::store::{DeviceWriter, TagStore};
 use opentag_core::value::{now_utc, Quality, TagValue, Value};
 use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north::server::{Server, ServerReport};
 use opentag_north_modbus::{ModbusNorth, ModbusStatus};
 
 struct Rig {
@@ -121,8 +122,9 @@ async fn a_client_reads_all_four_tables() {
     r.set("Level", Value::Float(-1.0));
     assert_eq!(c.read_holding_registers(0, 2).await.unwrap().unwrap(), vec![0xBF80, 0x0000]);
     drop(c);
-    assert_eq!(r.status.mapped, 5);
-    assert_eq!(r.status.skipped, vec!["SITE.PLC.Gone".to_string()]);
+    let points = &r.status.snapshot()["points"];
+    assert_eq!((&points["mapped"], &points["unresolved"]), (&5.into(), &1.into()));
+    assert_eq!(points["unresolved_list"][0]["tag"], "SITE.PLC.Gone");
     r.stop().await;
 }
 
@@ -251,7 +253,7 @@ async fn the_connection_limit_and_the_allow_list() {
     let r = rig(|c| c.allowed_clients = vec!["10.9.9.9".into()]).await;
     let mut s = TcpStream::connect(("127.0.0.1", r.port)).await.unwrap();
     assert_eq!(tokio::time::timeout(Duration::from_secs(2), s.read(&mut buf)).await.unwrap().unwrap(), 0);
-    assert_eq!(r.status.counters.refused.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert_eq!(r.status.core().connections_turned_away(), 1);
     r.stop().await;
 }
 
@@ -412,7 +414,7 @@ async fn a_status_made_for_a_server_that_is_off_has_the_settings_and_zeros() {
     let mut cfg = base_cfg();
     cfg.enabled = false;
     cfg.port = 1502;
-    let status = ModbusStatus::new(&cfg);
+    let status = ModbusNorth::off(&cfg);
     let v = status.snapshot();
     assert_eq!(
         (v["enabled"].clone(), v["running"].clone(), v["port"].clone()),
@@ -420,11 +422,6 @@ async fn a_status_made_for_a_server_that_is_off_has_the_settings_and_zeros() {
     );
     assert_eq!(v["requests"], serde_json::json!({"answered": 0, "refused": 0, "refused_commands": 0}));
     assert_eq!(v["exceptions"], serde_json::json!({"total": 0, "by_code": []}));
-    // a replacement inherits the error of the server it replaces
-    let old = ModbusStatus::new(&cfg);
-    old.set_start_error("cannot listen on 0.0.0.0:1502: Address already in use");
-    status.inherit_error(&old);
-    assert_eq!(status.snapshot()["last_error"], "cannot listen on 0.0.0.0:1502: Address already in use");
 }
 
 fn with_quality(address: i64, table: &str) -> impl FnOnce(&mut ModbusServerCfg) {
