@@ -7293,3 +7293,19 @@ Channels and devices are in `device_edit.rs`, tags in `tag_edit.rs`. They were i
 - A refusal names `project.json` and `node.yaml` without a folder, and its `loc` for a channel, device or tag is `["channels"]`, not
   `["channels", ""]`. The web UI shows it without the file name, a tag the project does not allow at the Tags page of the wizard. It looked for the
   name of the file of the old layout, which no message has had since D-424.
+
+### D-724 What a request has begun comes to its end when its client leaves
+
+**Decision.** The guard of the API runs every request that is not a read in a task of its own (`guard::answered`), and `ChannelWorker` does the same
+with whatever a caller asks of a device: `read_once`, `identity` and `browse` go through `one_shot`. A read of the engine's memory or of the files is
+still dropped with its client, because nobody wants the answer. `stop()` ends what is asked of a device, and waits only for a write that is on the wire.
+
+**Why.** hyper drops the future of a handler when the client closes the connection, at whatever `await` it has come to. Four things could stop halfway:
+- a reload: agents that were stopped to be started anew stayed stopped. The data logger recorded nothing until the next reload, and `/health` was `ok`;
+- the write of a value: the PLC had it, and the audit log had `write.request` and `write.sending` but no outcome;
+- the identity of a device, which every role may ask for, and a browse: the answer came later and was read as the one of the next request. A MELSEC
+  device had parts of its model name as good values for one scan;
+- the first login: the token was in its file, and not in force.
+
+**What else changed.** A device that does not say who it is within the safety time loses its connection, as it does after a read. A reload does not wait
+for a browse any more, which may take five minutes. A fault in such a handler is a 500 with a text; the connection was closed without an answer.

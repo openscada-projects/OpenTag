@@ -25,6 +25,7 @@ tracing.workspace = true
 writes = ["opentag-core/writes"]
 
 [dev-dependencies]
+opentag-testkit = { path = "../opentag-testkit" }
 futures-util.workspace = true
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect"] }
 tokio = { workspace = true, features = ["test-util"] }

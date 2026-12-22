@@ -2378,6 +2378,7 @@ dependencies = [
  "opentag-core",
  "opentag-datalogger",
  "opentag-streams",
+ "opentag-testkit",
  "rusqlite",
  "serde_json",
  "tokio",

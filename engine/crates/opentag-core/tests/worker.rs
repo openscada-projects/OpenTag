@@ -10,12 +10,15 @@ use async_trait::async_trait;
 use indexmap::IndexMap;
 
 use opentag_core::config::{Channel, DType, Device, Scale, Tag};
-use opentag_core::driver::{Block, BlockRef, Driver, DriverError, DriverFactory, Plan, ReadResult};
+use opentag_core::driver::{
+    Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, DriverFactory, Plan, ReadResult,
+};
 use opentag_core::health::State;
 use opentag_core::registry::{plan_device, DevicePlan};
 use opentag_core::store::{Change, TagStore};
 use opentag_core::value::{mono, now_utc, Quality, TagValue, Value};
 use opentag_core::worker::{ChannelWorker, WorkerOptions};
+use opentag_testkit::wait::eventually;
 
 #[derive(Debug)]
 struct FakeBlock {
@@ -51,6 +54,8 @@ struct Script {
     batch: bool,
     /// values carry a device time an hour old, and the driver says so (`stale_by_read_time`)
     old_device_time: bool,
+    /// how long the device takes to say who it is, and to list what it has
+    slow_answer: Duration,
     // records
     connect_attempts: Vec<f64>,
     connects_ok: usize,
@@ -58,6 +63,9 @@ struct Script {
     reads: Vec<String>,
     batch_calls: usize,
     good_reads: HashMap<String, i64>,
+    /// questions about the device that were put, and those whose answer was read
+    asked: usize,
+    answered: usize,
 }
 
 impl Script {
@@ -97,6 +105,19 @@ struct FakeDriver {
     script: Arc<Mutex<Script>>,
     probes: Vec<Arc<Probe>>,
     connected: bool,
+}
+
+impl FakeDriver {
+    /// One request that is not a read, and its answer.
+    async fn question(&self) {
+        let slow = {
+            let mut s = self.script.lock().unwrap();
+            s.asked += 1;
+            s.slow_answer
+        };
+        tokio::time::sleep(slow).await;
+        self.script.lock().unwrap().answered += 1;
+    }
 }
 
 fn key_of(address: &str) -> &str {
@@ -178,6 +199,16 @@ impl Driver for FakeDriver {
             out.push(self.read(*b).await);
         }
         out
+    }
+
+    async fn identity(&mut self) -> serde_json::Map<String, serde_json::Value> {
+        self.question().await;
+        serde_json::Map::from_iter([("vendor".to_string(), "ACME".into())])
+    }
+
+    async fn browse(&mut self, _: &BrowseRequest) -> Result<BrowseResult, DriverError> {
+        self.question().await;
+        Ok(BrowseResult::default())
     }
 
     async fn read(&mut self, block: &dyn Block) -> ReadResult {
@@ -658,6 +689,63 @@ async fn read_once_without_start_on_disabled_device_and_not_polled_reasons() {
     assert_eq!(s2.workers[0].device_status("C/D").unwrap().last_error.as_deref(), Some("channel disabled"));
 }
 
+/// Many protocols do not number their answers: one that is still on its way when nobody waits for it any more would be read
+/// as the answer to the next request, as good values of the wrong registers (D-724).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_caller_that_gives_up_does_not_leave_an_answer_on_the_wire() {
+    let s = setup(vec![device("S/D", &[("X", "a.0")])]);
+    let worker = &s.workers[0];
+    worker.read_once("S/D").await.unwrap();
+    s.rig.script("S/D").slow_answer = Duration::from_millis(100);
+    let asked = |n: usize| {
+        let rig = s.rig.clone();
+        eventually("the question is put", 20, move || rig.script("S/D").asked == n)
+    };
+    let (me, request) = (worker.clone(), BrowseRequest::default());
+    let caller = tokio::spawn(async move { me.identity("S/D").await.map(|_| ()) });
+    asked(1).await;
+    caller.abort();
+    let me = worker.clone();
+    let caller = tokio::spawn(async move { me.browse("S/D", &request).await.map(|_| ()) });
+    asked(2).await;
+    caller.abort();
+    worker.read_once("S/D").await.unwrap();
+    let script = s.rig.script("S/D");
+    assert_eq!(script.answered, 2, "the next request waits until the answers are read");
+    assert_eq!(script.connects_ok, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_does_not_say_who_it_is_loses_its_connection() {
+    let mut d = device("S/D", &[("X", "a.0")]);
+    d.timeout_ms = 40; // safety net 0.15 s
+    let s = setup(vec![d]);
+    let worker = &s.workers[0];
+    worker.read_once("S/D").await.unwrap();
+    s.rig.script("S/D").slow_answer = Duration::from_secs(3600);
+    let said = worker.identity("S/D").await.unwrap_err().to_string();
+    assert_eq!(said, "S/D: the identity request timed out");
+    assert!(!worker.device_status("S/D").unwrap().connected, "its answer may still come");
+    assert_eq!(s.rig.script("S/D").closes, 1);
+    worker.read_once("S/D").await.unwrap();
+    assert_eq!(s.rig.script("S/D").connects_ok, 2);
+}
+
+/// What a caller has asked for ends with the worker, as polling does: a reload does not wait for a long browse.
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_ends_a_browse() {
+    let s = setup(vec![device("S/D", &[("X", "a.0")])]);
+    let worker = s.workers[0].clone();
+    s.rig.script("S/D").slow_answer = Duration::from_secs(3600);
+    let me = worker.clone();
+    let browse = tokio::spawn(async move { me.browse("S/D", &BrowseRequest::default()).await });
+    let rig = s.rig.clone();
+    eventually("the browse has begun", 20, move || rig.script("S/D").asked == 1).await;
+    tokio::time::timeout(Duration::from_secs(10), worker.stop()).await.expect("stop does not wait for the answer");
+    assert_eq!(browse.await.unwrap().unwrap_err().to_string(), "channel worker stopped");
+    assert_eq!(s.rig.script("S/D").closes, 1);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn driver_without_io_stops_polling_the_device() {
     let s = setup(vec![device("S/D", &[("X", "a.0")])]);
@@ -842,7 +930,6 @@ async fn a_block_that_fails_inside_a_batch_is_retried_alone_and_the_rest_stay_go
 
 use opentag_core::config::DynamicTagsCfg;
 use opentag_core::dynamic::{slot_name, DynamicTags};
-use opentag_testkit::wait::eventually;
 
 fn dyn_device(id: &str, tags: &[(&str, &str)]) -> Device {
     let mut d = device(id, tags);

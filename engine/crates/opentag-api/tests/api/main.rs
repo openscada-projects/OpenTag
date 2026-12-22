@@ -1,8 +1,9 @@
 //! The API as its clients see it: the router over a fake engine, asked without a socket.
 //!
 //! There is a file for each file of `src/routes/`, and some that are about all routes: who may ask ([`auth`]), what they
-//! may send ([`bodies`]), what the log has of a refusal ([`refusals`]), and whether the contract has every route
-//! ([`openapi_drift`]). [`client`] puts the requests; [`engine`] is the engine behind most of them.
+//! may send ([`bodies`]), what the log has of a refusal ([`refusals`]), what is done for a client that has left
+//! ([`leaving`]), and whether the contract has every route ([`openapi_drift`]). [`client`] puts the requests; [`engine`]
+//! is the engine behind most of them.
 
 mod client;
 mod engine;
@@ -17,6 +18,7 @@ mod drivers;
 mod health;
 mod history;
 mod import;
+mod leaving;
 mod live;
 mod logger;
 mod node;

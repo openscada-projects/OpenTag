@@ -65,7 +65,7 @@ pub(crate) async fn guard(State(app): State<App>, req: Request, next: Next) -> R
     let client = client.unwrap_or_else(|| UNKNOWN.to_string());
     let via = if is_the_ui(&parts.headers) { "ui" } else { "api" };
     let stopped = match admit(&app, &mut parts, body, &client, via).await {
-        Ok(body) => return next.run(Request::from_parts(parts, body)).await,
+        Ok(body) => return answered(next, Request::from_parts(parts, body)).await,
         Err(stopped) => stopped,
     };
     let (status, who) = (stopped.problem.status(), stopped.who.as_deref());
@@ -77,6 +77,20 @@ pub(crate) async fn guard(State(app): State<App>, req: Request, next: Next) -> R
         drain(rest).await;
     }
     stopped.problem.into_response()
+}
+
+/// The answer of the handler. When a client closes its connection the server drops what it was waiting for, at whatever
+/// `await` that has come to. For a read that is right: nobody wants the answer any more. A request that does something
+/// runs to its end in a task of its own: half a reload leaves agents stopped, and the outcome of a write to a PLC has to
+/// be recorded (D-724).
+async fn answered(next: Next, req: Request) -> Response {
+    if paths::is_read(req.method()) {
+        return next.run(req).await;
+    }
+    tokio::spawn(next.run(req)).await.unwrap_or_else(|_| {
+        let text = "the request failed, a fault of the engine: its output says where";
+        Problem::new(StatusCode::INTERNAL_SERVER_ERROR, text).into_response()
+    })
 }
 
 /// Is the client the web UI? It says so itself: enough for the log, and more than a page of another site can say without
