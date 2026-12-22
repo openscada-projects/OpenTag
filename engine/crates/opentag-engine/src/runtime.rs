@@ -40,7 +40,7 @@ use serde_json::{json, Value};
 use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
 
-use opentag_core::config::{config_revision, load_config, Device, LoadedConfig};
+use opentag_core::config::{config_revision, read_config, Device, LoadedConfig};
 use opentag_core::driver::DriverFactory;
 use opentag_core::dynamic::DynamicTags;
 use opentag_core::store::TagStore;
@@ -227,8 +227,7 @@ impl Poller {
     /// `by`: who asked the API for it, the name of the token and `api` or `ui`.
     async fn reload_as(&self, by: Option<(&str, &str)>) -> Result<Value, String> {
         let _guard = self.reload_lock.lock().await;
-        let revision = config_revision(&self.config_dir); // before the read: an edit in between shows as pending
-        let loaded = load_config(&self.config_dir).map_err(|e| {
+        let (revision, loaded) = read_config(&self.config_dir).await.map_err(|e| {
             error!(error = %e, "reload_failed");
             e.to_string()
         })?;

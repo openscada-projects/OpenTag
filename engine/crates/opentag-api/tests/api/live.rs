@@ -9,6 +9,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use opentag_api::{router, ApiOptions, Auth, EngineView, LiveCfg};
 use serde_json::{json, Value};
+use tokio::io::AsyncWriteExt;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::{HeaderName, HeaderValue};
 use tokio_tungstenite::tungstenite::Message;
@@ -185,19 +186,35 @@ async fn the_connection_cap_refuses_with_503() {
     let cfg = LiveCfg { max_connections: 1, ..quick() };
     let addr = start(Arc::default(), Auth::single("tok"), &[], cfg).await;
     let h = [("Authorization", "Bearer tok")];
-    let _first = connect(addr, "opentag.v1", &h).await.unwrap();
-    // the first connection counts once its task has attached; allow that a moment
-    let mut got = None;
-    for _ in 0..100 {
-        match connect(addr, "opentag.v1", &h).await {
-            Err(c) => {
-                got = Some(c);
-                break;
-            }
-            Ok(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+    // many at once: one of them gets the place
+    let tries = futures_util::future::join_all((0..8).map(|_| connect(addr, "opentag.v1", &h))).await;
+    let (open, refused): (Vec<_>, Vec<_>) = tries.into_iter().partition(Result::is_ok);
+    assert_eq!((open.len(), refused.len()), (1, 7));
+    assert!(refused.into_iter().all(|r| r.err() == Some(503)));
+    // and leaves it to the next one
+    drop(open);
+    let mut next = connect(addr, "opentag.v1", &h).await;
+    for _ in 0..500 {
+        if next.is_ok() {
+            break;
         }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        next = connect(addr, "opentag.v1", &h).await;
     }
-    assert_eq!(got, Some(503));
+    assert!(next.is_ok(), "the place of a client that has left is free");
+}
+
+/// The cap of a message counts for what a frame announces, not only for what has come: the rest of it may never come.
+#[tokio::test]
+async fn a_frame_over_the_cap_is_refused_by_its_head() {
+    let mut ws = connected(&Arc::default(), quick()).await;
+    let announced = 2 * 1024 * 1024u64;
+    let mut head = vec![0x81, 0xff];
+    head.extend(announced.to_be_bytes());
+    head.extend([0; 4]);
+    ws.get_mut().write_all(&head).await.unwrap();
+    let ended = async { while let Some(Ok(_)) = ws.next().await {} };
+    tokio::time::timeout(Duration::from_secs(10), ended).await.expect("the engine closes the connection");
 }
 
 #[tokio::test]

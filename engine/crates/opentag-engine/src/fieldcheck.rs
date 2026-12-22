@@ -23,7 +23,7 @@ use anyhow::{anyhow, bail, Context as _};
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value as Json};
 
-use opentag_core::config::{driver_info, load_config, Channel, Device, Tag};
+use opentag_core::config::{driver_info, read_config, Channel, Device, Tag};
 use opentag_core::driver::{BrowseKind, BrowseRequest, DriverFactory};
 use opentag_core::registry::{plan_device, DevicePlan};
 use opentag_core::store::TagStore;
@@ -345,8 +345,8 @@ pub async fn run(
     };
 
     // --- config: does it load, is the device there, what does the driver plan --------------------------------
-    let loaded = match load_config(&opts.config_dir) {
-        Ok(l) => l,
+    let (revision, loaded) = match read_config(&opts.config_dir).await {
+        Ok(read) => read,
         Err(e) => {
             let shown = if opts.redact_names { "(not loaded)".to_string() } else { opts.device_id.clone() };
             (steps.say)(report::header_line(&shown, None, &engine_json(None), &r));
@@ -355,7 +355,7 @@ pub async fn run(
             return Ok(finish(steps, &r, engine_json(None), Json::Null, json!({})));
         }
     };
-    let engine = engine_json(Some(opentag_core::config::config_revision(&opts.config_dir)));
+    let engine = engine_json(Some(revision));
     let found = loaded
         .channels
         .iter()

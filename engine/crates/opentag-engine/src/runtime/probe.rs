@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 
 use opentag_api::{BrowseFailure, BrowseTarget, FieldCheckFailure, FieldCheckRequest};
 use opentag_core::config::loader::from_json;
-use opentag_core::config::{load_config, Channel, Device};
+use opentag_core::config::{read_config, Channel, Device};
 use opentag_core::driver::{BrowseRequest, BrowseResult, DriverError};
 use opentag_core::registry::plan_device;
 use opentag_core::store::{Snapshot, TagStore};
@@ -72,7 +72,8 @@ impl Poller {
         device_id: &str,
         request: FieldCheckRequest,
     ) -> Result<Value, FieldCheckFailure> {
-        let project = load_config(&self.config_dir)
+        let (_, project) = read_config(&self.config_dir)
+            .await
             .map_err(|e| FieldCheckFailure::Unsupported(format!("the configuration does not load: {e}")))?;
         if !project.devices().any(|d| d.id == device_id) {
             return Err(FieldCheckFailure::UnknownDevice);
@@ -107,7 +108,7 @@ impl Poller {
             BrowseError::Failed(why) => BrowseFailure::Failed(why),
         };
         let (device, polled) = match target {
-            BrowseTarget::Device(id) => (self.device_of_the_project(&id)?, self.worker_for(&id)),
+            BrowseTarget::Device(id) => (self.device_of_the_project(&id).await?, self.worker_for(&id)),
             BrowseTarget::Unsaved(value) => (device_from(value).map_err(BrowseFailure::Invalid)?, None),
         };
         // A protocol without a browse service says so before any connection is tried: a refused connection must not hide the
@@ -130,11 +131,11 @@ impl Poller {
     }
 
     /// As it runs, else as it is in the files: one that is disabled, or was added since the last reload.
-    fn device_of_the_project(&self, id: &str) -> Result<Device, BrowseFailure> {
+    async fn device_of_the_project(&self, id: &str) -> Result<Device, BrowseFailure> {
         if let Some(plan) = rlock(&self.channels).registry.plans.get(id) {
             return Ok(Device::clone(&plan.device));
         }
-        let project = load_config(&self.config_dir).map_err(|e| BrowseFailure::Failed(e.to_string()))?;
+        let (_, project) = read_config(&self.config_dir).await.map_err(|e| BrowseFailure::Failed(e.to_string()))?;
         let found = project.devices().find(|d| d.id == id).cloned();
         found.ok_or(BrowseFailure::UnknownDevice)
     }

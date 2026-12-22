@@ -1,6 +1,6 @@
 //! `api.request_refused` (D-079, #222): one line for each request the guard refused before a handler ran (401, 403, 409
-//! on a standby, 413), at most one per second per client address and status; the next line written carries `suppressed`,
-//! the number of lines dropped in between. Never the token, the query string or the body.
+//! on a standby, 413, 415 at the first login), at most one per second per client address and status; the next line written
+//! carries `suppressed`, the number of lines dropped in between. Never the token, the query string or the body.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -71,7 +71,7 @@ impl RefusalLog {
         }
         state.insert(key, (now, 0));
         if state.len() > Self::PRUNE_AT {
-            state.retain(|_, (at, dropped)| now - *at < 60.0 || *dropped > 0);
+            state.retain(|_, (at, _)| now - *at < 60.0);
         }
         Some(Refusal {
             method: method.to_string(),
@@ -141,8 +141,10 @@ mod tests {
         for i in 0..600 {
             assert!(log.admit("GET", "/", 401, None, &format!("10.0.{}.{}", i / 256, i % 256), "api").is_some());
         }
+        // a second refusal, which is not written, keeps nobody in the table
+        assert!(log.admit("GET", "/", 401, None, "10.0.0.1", "api").is_none());
         *now.lock().unwrap() = 120.0;
         log.admit("GET", "/", 401, None, "192.0.2.9", "api");
-        assert!(log.state.lock().unwrap().len() < 10, "stale entries dropped once the table is large");
+        assert_eq!(log.state.lock().unwrap().len(), 1, "stale entries dropped once the table is large");
     }
 }

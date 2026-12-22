@@ -7,6 +7,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use opentag_api::EngineView;
+use opentag_core::config::load_config;
 use opentag_core::value::Value as V;
 use opentag_testkit::wait::eventually;
 

@@ -9,7 +9,7 @@ use serde_json::json;
 
 use crate::answer::{self, Answer};
 use crate::state::App;
-use crate::work::off_runtime;
+use crate::work::{blocking, off_runtime};
 
 pub(crate) fn routes() -> Router<App> {
     Router::new()
@@ -20,7 +20,8 @@ pub(crate) fn routes() -> Router<App> {
 }
 
 async fn health(State(app): State<App>) -> Answer {
-    answer::json(app.view.health())
+    // it asks the outboxes how full they are, and one of them may be busy
+    answer::json(blocking("the health", move || app.view.health()).await?)
 }
 
 /// 200 while the process answers requests.

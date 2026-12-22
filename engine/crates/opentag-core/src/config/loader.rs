@@ -16,7 +16,7 @@ use serde_json::{Map, Value as Json};
 
 use super::drivers::driver_info;
 use super::models::*;
-use super::{default_topic, ids_text};
+use super::{config_revision, default_topic, ids_text};
 use crate::pyfmt::py_repr_str as r;
 use crate::sync::lock;
 
@@ -319,6 +319,16 @@ pub fn load_config(config_dir: &Path) -> Result<LoadedConfig, ConfigError> {
             old.join(", ")
         )
     }))
+}
+
+/// The configuration of `config_dir` and its revision, read apart from the async threads: a large one takes seconds (D-656).
+pub async fn read_config(config_dir: &Path) -> Result<(String, LoadedConfig), ConfigError> {
+    let dir = config_dir.to_path_buf();
+    let read = tokio::task::spawn_blocking(move || {
+        let revision = config_revision(&dir); // before the read: an edit in between shows as pending
+        load_config(&dir).map(|loaded| (revision, loaded))
+    });
+    read.await.unwrap_or_else(|e| Err(invalid(format!("the configuration cannot be read: {e}"))))
 }
 
 // --- project v2 (ADR-0013, #186) --------------------------------------------------------

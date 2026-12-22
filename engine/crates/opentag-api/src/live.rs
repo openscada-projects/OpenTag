@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use indexmap::{IndexMap, IndexSet};
 use serde_json::{json, Map, Value};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinHandle;
 use tracing::{debug, info};
 
@@ -304,20 +304,24 @@ pub(crate) struct LiveHub {
     cfg: LiveCfg,
     inner: Mutex<Inner>,
     next_id: AtomicU64,
+    /// One for each connection that may be open.
+    places: Arc<Semaphore>,
 }
 
 impl LiveHub {
     pub fn new(view: Arc<dyn EngineView>, cfg: LiveCfg) -> Arc<Self> {
         Arc::new(Self {
             view,
+            places: Arc::new(Semaphore::new(cfg.max_connections)),
             cfg,
             inner: Mutex::new(Inner { clients: HashMap::new(), feeds: HashMap::new(), ticker: None }),
             next_id: AtomicU64::new(1),
         })
     }
 
-    pub fn full(&self) -> bool {
-        lock(&self.inner).clients.len() >= self.cfg.max_connections
+    /// The place of one more connection, held as long as it is open; `None` when all are taken.
+    pub fn place(&self) -> Option<OwnedSemaphorePermit> {
+        self.places.clone().try_acquire_owned().ok()
     }
 
     pub fn max_connections(&self) -> usize {
@@ -515,7 +519,7 @@ impl LiveHub {
 // --- one connection --------------------------------------------------------------------------
 
 /// Serve one upgraded connection until it closes.
-pub(crate) async fn serve(hub: Arc<LiveHub>, mut socket: WebSocket, who: String) {
+pub(crate) async fn serve(hub: Arc<LiveHub>, mut socket: WebSocket, who: String, _place: OwnedSemaphorePermit) {
     let client = hub.attach(&who);
     debug!(who = %who, "live_connected");
     loop {

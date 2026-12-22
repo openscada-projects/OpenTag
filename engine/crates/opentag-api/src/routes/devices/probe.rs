@@ -1,14 +1,16 @@
 //! What the engine asks a device because somebody wants to know, not to poll it: who it is, what tags it has, whether it
-//! answers as expected. Each costs requests to a real device, so each is for an admin (the identity is kept for five
-//! minutes, and that answer is for everybody). All of them read.
+//! answers as expected. Each costs requests to a real device, so each is for an admin, except the identity: every role may ask
+//! for it, and the answer is kept for five minutes. All of them read.
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
+use tokio::sync::Mutex as AsyncMutex;
 
 use opentag_core::driver::{BrowseRequest, BROWSE_LIMIT, BROWSE_MAX_DEPTH};
 use opentag_core::sync::lock;
@@ -16,7 +18,7 @@ use opentag_core::sync::lock;
 use crate::answer::{self, Answer, Problem};
 use crate::extract::{Caller, JsonBody};
 use crate::params::Params;
-use crate::state::{App, AppState};
+use crate::state::App;
 use crate::view::{
     BrowseFailure, BrowseTarget, FieldCheckFailure, FieldCheckRequest, ReadOnceError, FIELD_CHECK_MAX_CYCLES,
 };
@@ -26,6 +28,9 @@ use super::{not_polled, unknown};
 
 /// How long the identity of a connected device is kept.
 const IDENTITY_TTL: Duration = Duration::from_secs(300);
+
+/// How long it is kept that a connected device does not say who it is.
+const NO_IDENTITY_TTL: Duration = Duration::from_secs(10);
 
 /// The longest file of expected values a field check takes.
 const EXPECT_MAX: usize = 256 * 1024;
@@ -53,29 +58,61 @@ pub(super) async fn test(State(app): State<App>, caller: Caller, body: Bytes) ->
 
 // ------------------------------------------------------------------------------------------------------ identity
 
+/// What each device said it is. To ask costs a request to the device, and the poll waits meanwhile: the device is asked
+/// one question at a time, and everybody who comes meanwhile gets its answer.
+#[derive(Default)]
+pub(crate) struct Identities(Mutex<HashMap<String, Arc<AsyncMutex<Option<Said>>>>>);
+
+struct Said {
+    at: Instant,
+    answer: Value,
+    /// How long it is good for.
+    keep: Duration,
+}
+
+impl Identities {
+    fn of(&self, id: &str) -> Arc<AsyncMutex<Option<Said>>> {
+        lock(&self.0).entry(id.to_string()).or_default().clone()
+    }
+
+    fn forget(&self, id: &str) {
+        lock(&self.0).remove(id);
+    }
+}
+
 /// What the device says it is, over the open connection. The answer is kept for [`IDENTITY_TTL`]; `refresh` asks again.
-pub(super) async fn identity(app: &AppState, caller: &Caller, id: &str, refresh: bool) -> Answer {
+pub(super) async fn identity(app: App, caller: &Caller, id: String, refresh: bool) -> Answer {
     if refresh {
         caller.must_be_admin("refreshing the identity needs the admin role")?;
     }
-    let kept = lock(&app.identities).get(id).filter(|(at, _)| !refresh && at.elapsed() < IDENTITY_TTL).cloned();
-    if let Some((at, mut identity)) = kept {
-        identity["cached"] = json!(true);
-        identity["age_s"] = json!(at.elapsed().as_secs());
-        return answer::json(identity);
+    let mut said = app.identities.of(&id).lock_owned().await;
+    if let Some(said) = said.as_ref().filter(|said| !refresh && said.at.elapsed() < said.keep) {
+        let mut answer = said.answer.clone();
+        answer["cached"] = json!(true);
+        answer["age_s"] = json!(said.at.elapsed().as_secs());
+        return answer::json(answer);
     }
-    match app.view.device_identity(id).await {
-        Ok(mut identity) => {
-            if identity["connected"] == true {
-                lock(&app.identities).insert(id.to_string(), (Instant::now(), identity.clone()));
+    // in a task of its own: the answer is for the others too when the client who asked has left
+    let asked = tokio::spawn(async move {
+        let (answer, keep) = match app.view.device_identity(&id).await {
+            Ok(answer) if answer["connected"] == true => (answer, IDENTITY_TTL),
+            Ok(not_connected) => (not_connected, Duration::ZERO),
+            // a device that is there and does not say who it is: an answer, not a failure
+            Err(ReadOnceError::Failed(why)) => {
+                (json!({"connected": true, "identity": {}, "error": why}), NO_IDENTITY_TTL)
             }
-            identity["cached"] = json!(false);
-            answer::json(identity)
-        }
-        Err(ReadOnceError::UnknownDevice) => Err(not_polled(id)),
-        // a device that is there and does not say who it is: an answer, not a failure
-        Err(ReadOnceError::Failed(why)) => answer::json(json!({"connected": true, "identity": {}, "error": why})),
-    }
+            Err(ReadOnceError::UnknownDevice) => {
+                app.identities.forget(&id);
+                return Err(not_polled(&id));
+            }
+        };
+        *said = Some(Said { at: Instant::now(), answer: answer.clone(), keep });
+        Ok(answer)
+    });
+    let fault = |e| Problem::new(StatusCode::INTERNAL_SERVER_ERROR, format!("the identity failed: {e}"));
+    let mut answer = asked.await.map_err(fault)??;
+    answer["cached"] = json!(false);
+    answer::json(answer)
 }
 
 // -------------------------------------------------------------------------------------------------------- browse
@@ -147,7 +184,7 @@ async fn nodes(app: App, caller: &Caller, target: BrowseTarget, request: BrowseR
 }
 
 /// Mark the nodes that a tag of the device reads already: `present`, and the name of the `tag`.
-fn mark_present(app: &AppState, id: &str, nodes: &mut [Value]) {
+fn mark_present(app: &App, id: &str, nodes: &mut [Value]) {
     let Ok(device) = app.reader().and_then(|reader| Ok(reader.get_device(id)?)) else { return };
     let tags = device["device"]["tags"].as_array().into_iter().flatten();
     let by_address: HashMap<&str, &str> =
@@ -165,7 +202,7 @@ fn mark_present(app: &AppState, id: &str, nodes: &mut [Value]) {
 /// `POST /api/v1/devices/{id}/field-check`, body `{cycles?, expect?, redact_names?}`: the check of the first contact with a
 /// device, as `opentag-engine field-check` does it. The answer has the whole report, its Markdown and the lines of its
 /// progress.
-pub(super) async fn field_check(app: &AppState, caller: &Caller, id: &str, body: &[u8]) -> Answer {
+pub(super) async fn field_check(app: &App, caller: &Caller, id: &str, body: &[u8]) -> Answer {
     caller.must_be_admin("running a field check needs the admin role")?;
     let body = optional(body)?;
     let cycles = match &body["cycles"] {

@@ -142,12 +142,16 @@ fn limit(params: &Params, default: usize) -> usize {
 
 /// The outbox of the stream's connection, the number of its dead letters and the newest of them (`?limit=`, default 20).
 async fn outbox(State(app): State<App>, Path(id): Path<String>, params: Params) -> Answer {
-    answer::json(app.view.stream_outbox(&id, limit(&params, 20)).ok_or(StreamFailure::NotFound)?)
+    let limit = limit(&params, 20);
+    let found = blocking("the read of the outbox", move || app.view.stream_outbox(&id, limit)).await?;
+    answer::json(found.ok_or(StreamFailure::NotFound)?)
 }
 
 /// The dead letters of the stream, the newest first (`?limit=`, default 100).
 async fn dead(State(app): State<App>, Path(id): Path<String>, params: Params) -> Answer {
-    answer::json(app.view.stream_dead(&id, limit(&params, 100)).ok_or(StreamFailure::NotFound)?)
+    let limit = limit(&params, 100);
+    let found = blocking("the read of the dead letters", move || app.view.stream_dead(&id, limit)).await?;
+    answer::json(found.ok_or(StreamFailure::NotFound)?)
 }
 
 async fn control(act: Act, id: String, op: StreamOp) -> Answer {

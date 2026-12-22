@@ -36,6 +36,10 @@ RestartSec=5
 # (a deadlock or a hung runtime), which Restart=on-failure alone would never notice.
 WatchdogSec=60
 
+# One open file for each connection to a PLC, a server or a client of the API: the default of 1024 is little for a large
+# plant (D-728).
+LimitNOFILE=65536
+
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=opentagd

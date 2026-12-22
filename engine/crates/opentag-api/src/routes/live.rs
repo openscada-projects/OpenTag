@@ -43,14 +43,16 @@ async fn open(
     let not_one = "this is a WebSocket endpoint: send an Upgrade request";
     let upgrade = upgrade.map_err(|_| Problem::new(StatusCode::BAD_REQUEST, not_one))?;
     let hub = app.live.clone();
-    if hub.full() {
+    let full = || {
         let text = format!("at most {} live connections", hub.max_connections());
-        return Err(Problem::new(StatusCode::SERVICE_UNAVAILABLE, text));
-    }
+        Problem::new(StatusCode::SERVICE_UNAVAILABLE, text)
+    };
+    let place = hub.place().ok_or_else(full)?;
     Ok(upgrade
         .protocols([PROTOCOL])
         .max_message_size(live::MAX_MESSAGE)
-        .on_upgrade(move |socket| live::serve(hub, socket, principal.name)))
+        .max_frame_size(live::MAX_MESSAGE)
+        .on_upgrade(move |socket| live::serve(hub, socket, principal.name, place)))
 }
 
 /// The token of a subprotocol `opentag.bearer.<base64url>`; an empty one, which no token is, when it does not decode.

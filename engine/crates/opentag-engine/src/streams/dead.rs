@@ -110,17 +110,17 @@ impl DeadLetters {
     pub fn list(&self, stream: &str, limit: usize) -> Vec<Value> {
         let c = self.conn();
         let Ok(mut st) = c.prepare(
-            "SELECT id, at, topic, qos, retain, reason, bytes, payload FROM dead WHERE stream = ?1 ORDER BY id DESC LIMIT ?2",
+            "SELECT id, at, topic, qos, retain, reason, bytes, substr(payload, 1, ?3) FROM dead
+             WHERE stream = ?1 ORDER BY id DESC LIMIT ?2",
         ) else {
             return Vec::new();
         };
-        let rows = st.query_map(params![stream, limit as i64], |r| {
-            let payload: Vec<u8> = r.get(7)?;
-            let cut = &payload[..payload.len().min(PREVIEW_BYTES)];
+        let rows = st.query_map(params![stream, limit as i64, PREVIEW_BYTES as i64], |r| {
+            let (bytes, cut): (i64, Vec<u8>) = (r.get(6)?, r.get(7)?);
             Ok(json!({"id": r.get::<_, i64>(0)?, "at": r.get::<_, String>(1)?, "topic": r.get::<_, String>(2)?,
                       "qos": r.get::<_, i64>(3)?, "retain": r.get::<_, bool>(4)?, "reason": r.get::<_, String>(5)?,
-                      "bytes": r.get::<_, i64>(6)?, "payload": String::from_utf8_lossy(cut),
-                      "truncated": payload.len() > PREVIEW_BYTES}))
+                      "bytes": bytes, "payload": String::from_utf8_lossy(&cut),
+                      "truncated": bytes > PREVIEW_BYTES as i64}))
         });
         rows.map(|it| it.flatten().collect()).unwrap_or_default()
     }

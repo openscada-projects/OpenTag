@@ -48,7 +48,8 @@ async fn limits(edit: Edit, JsonBody(body): JsonBody) -> Answer {
 
 /// The server's own certificate, the ones it trusts and the ones it has rejected.
 async fn certificates(State(app): State<App>) -> Answer {
-    answer::json(app.view.opcua_certificates().map_err(|why| Problem::new(StatusCode::CONFLICT, why))?)
+    let found = blocking("the read of the certificates", move || app.view.opcua_certificates()).await?;
+    answer::json(found.map_err(|why| Problem::new(StatusCode::CONFLICT, why))?)
 }
 
 impl From<CertFailure> for Problem {

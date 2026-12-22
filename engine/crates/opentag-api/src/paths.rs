@@ -55,14 +55,22 @@ pub(crate) fn is_project_edit(method: &Method, path: &str) -> bool {
         return false;
     }
     let below = |collection: &str| is_at_or_below(path, collection);
-    let ends = |with: &[&str]| with.iter().any(|end| path.ends_with(end));
+    // what follows the collection: an action comes after the id, so a stream may be called `pause`
+    let after = |collection: &str| path[collection.len()..].split('/').skip(1).collect::<Vec<_>>();
     if below("/api/v1/derived") {
-        return !ends(&["/_preview", "/reset-total"]);
+        let after = after("/api/v1/derived");
+        return !(*method == Method::POST && matches!(after[..], ["_preview"] | [_, "reset-total"]));
     }
     if below("/api/v1/streams") {
-        return !ends(&["/pause", "/resume", "/test-publish", "/_preview", "/dead"]);
+        return match after("/api/v1/streams")[..] {
+            ["_preview"] | [_, "pause" | "resume" | "test-publish"] => *method != Method::POST,
+            [_, "dead"] => *method != Method::DELETE,
+            _ => true,
+        };
     }
     if below("/api/v1/devices") {
+        // the id has a `/` in it, written as such or not, and no device has one of these names with a POST
+        let ends = |with: &[&str]| with.iter().any(|end| path.ends_with(end));
         return *method != Method::POST || !ends(&["/test", "/browse", "/field-check", "/read-once"]);
     }
     below("/api/v1/channels")
@@ -103,6 +111,26 @@ mod tests {
             "/api/v1/reload",
         ] {
             assert!(!is_for_operators(&Method::POST, path), "{path}");
+        }
+    }
+
+    #[test]
+    fn an_action_is_no_name_and_a_name_no_action() {
+        for (method, path) in [
+            (Method::DELETE, "/api/v1/streams/pause"),
+            (Method::DELETE, "/api/v1/streams/dead"),
+            (Method::PUT, "/api/v1/streams/test-publish"),
+            (Method::PATCH, "/api/v1/derived/reset-total"),
+            (Method::DELETE, "/api/v1/derived/_preview"),
+        ] {
+            assert!(is_project_edit(&method, path), "{method} {path} changes what has this name");
+        }
+        for (method, path) in [
+            (Method::POST, "/api/v1/streams/pause/pause"),
+            (Method::DELETE, "/api/v1/streams/pause/dead"),
+            (Method::POST, "/api/v1/derived/reset-total/reset-total"),
+        ] {
+            assert!(!is_project_edit(&method, path), "{method} {path} acts on this node");
         }
     }
 

@@ -16,7 +16,7 @@ mod alarms;
 mod audit;
 mod channels;
 mod derived;
-mod devices;
+pub(crate) mod devices;
 mod drivers;
 mod health;
 mod history;

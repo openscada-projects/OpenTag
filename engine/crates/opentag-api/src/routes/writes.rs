@@ -28,6 +28,7 @@ use crate::answer::{self, Answer, Problem};
 use crate::extract::{Caller, JsonBody};
 use crate::params::Params;
 use crate::state::App;
+use crate::work::blocking;
 
 /// These routes see the pipeline and nothing else of the API.
 type Service = Arc<WriteService>;
@@ -87,7 +88,7 @@ fn progress(write: Value) -> Response {
 }
 
 async fn status(State(service): State<Service>) -> Answer {
-    answer::json(service.status())
+    answer::json(blocking("the state of the writes", move || service.status()).await?)
 }
 
 /// `?state=`.
@@ -162,10 +163,10 @@ async fn approve(
 }
 
 async fn cancel(State(service): State<Service>, Path(id): Path<String>, Writer(who): Writer) -> Answer {
-    answer::json(service.cancel(&who, &id)?)
+    answer::json(blocking("the cancellation", move || service.cancel(&who, &id)).await??)
 }
 
-/// The kill switch. It works whatever the body is: a `reason` in it is recorded.
+/// The kill switch. It works whatever the body is: a `reason` in it is recorded. It waits for no other thread.
 async fn off(State(service): State<Service>, Writer(who): Writer, body: Bytes) -> Answer {
     let body: Value = serde_json::from_slice(&body).unwrap_or_default();
     let reason = body["reason"].as_str().filter(|reason| !reason.trim().is_empty());
@@ -177,12 +178,12 @@ async fn open_window(State(service): State<Service>, Writer(who): Writer, body: 
     let (device, reason) = (text(&body, "device")?, text(&body, "reason")?);
     let hours = body.get("hours").and_then(Value::as_f64);
     let hours = hours.ok_or_else(|| wrong("`hours` is required (a number, at most 8)"))?;
-    answer::json(service.open_window(&who, &device, hours, &reason)?)
+    answer::json(blocking("the window", move || service.open_window(&who, &device, hours, &reason)).await??)
 }
 
 async fn close_window(State(service): State<Service>, Writer(who): Writer, body: Bytes) -> Answer {
     let device = text(&JsonBody::parse_or_say(&body)?, "device")?;
-    answer::json(service.close_window(&who, &device)?)
+    answer::json(blocking("the end of the window", move || service.close_window(&who, &device)).await??)
 }
 
 #[cfg(test)]

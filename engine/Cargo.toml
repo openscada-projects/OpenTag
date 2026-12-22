@@ -58,6 +58,8 @@ chrono-tz = "0.10"
 clap = { version = "4", features = ["derive"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }   # MIT, and the two below (MIT OR Apache-2.0): the API's accept loop (D-728); axum brings all three
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 indexmap = { version = "2", features = ["serde"] }
 prometheus = { version = "0.14", default-features = false }
 odbc-api = { version = "30", default-features = false, features = ["odbc_version_3_80"] }   # data logger ODBC destination (feature `odbc`); links libodbc
@@ -71,6 +73,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_path_to_error = "0.1"
 serde_yaml_ng = "0.10"
+socket2 = "0.6"
 thiserror = "2"
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider"] }   # RFC 0006 §6 HTTP sink (D-439): blocking client, MIT OR Apache-2.0, run on a blocking thread; the roots are the OS trust store (rustls-native-certs), not webpki-roots or webpki-root-certs (CDLA-Permissive-2.0 is not in deny.toml)
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "io-util"] }

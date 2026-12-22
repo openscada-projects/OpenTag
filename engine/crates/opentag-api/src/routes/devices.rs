@@ -24,7 +24,7 @@ use crate::state::App;
 use crate::work::off_runtime;
 
 mod groups;
-mod probe;
+pub(crate) mod probe;
 pub(super) mod running;
 mod tags;
 
@@ -153,7 +153,7 @@ async fn read(State(app): State<App>, At { id, part }: At, params: Params, calle
         Part::Values => running::values(&app, &id, &params),
         Part::Plan => running::plan(&app, &id),
         Part::DynamicTags => running::dynamic_tags(&app, &id),
-        Part::Identity => probe::identity(&app, &caller, &id, params.flag("refresh")).await,
+        Part::Identity => probe::identity(app, &caller, id, params.flag("refresh")).await,
         Part::Browse => probe::browse(app, &caller, &id, &params, &[]).await,
         Part::Generate | Part::ReadOnce | Part::FieldCheck => Err(part.refuses()),
     }

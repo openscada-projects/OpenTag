@@ -14,6 +14,7 @@ use crate::answer::{self, Answer, Problem};
 use crate::extract::{not_recorded, Act};
 use crate::state::App;
 use crate::view::{OutboxFailure, OutboxOp};
+use crate::work::blocking;
 
 pub(crate) fn routes() -> Router<App> {
     Router::new()
@@ -25,12 +26,13 @@ pub(crate) fn routes() -> Router<App> {
 }
 
 async fn list(State(app): State<App>) -> Answer {
-    answer::json(app.view.outboxes())
+    answer::json(blocking("the read of the outboxes", move || app.view.outboxes()).await?)
 }
 
 async fn one(State(app): State<App>, Path(agent): Path<String>) -> Answer {
-    let none = || Problem::new(StatusCode::NOT_FOUND, format!("no outbox for the agent {agent:?}"));
-    answer::json(app.view.outbox(&agent).ok_or_else(none)?)
+    let none = Problem::new(StatusCode::NOT_FOUND, format!("no outbox for the agent {agent:?}"));
+    let found = blocking("the read of the outbox", move || app.view.outbox(&agent)).await?;
+    answer::json(found.ok_or(none)?)
 }
 
 impl From<OutboxFailure> for Problem {

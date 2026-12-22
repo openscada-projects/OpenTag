@@ -7344,3 +7344,29 @@ did not arrive as long as it waited: with two streams on one connection and the 
 - the status of a connection showed what followed from a failure ("the connection was lost") in place of its cause;
 - a stop let the whole batch go on. A link gets one second to end, so with a slow service the rest was cut off in the middle and sent twice after a
   reload. It now ends after the message in hand.
+
+### D-728 What clients of the API can take from the pollers has a limit
+
+**Decision.** The API has an accept loop of its own in place of `axum::serve`: at most 512 connections are open, one more waits; a connection that
+does not begin a request, or not finish its head, within 60 seconds is closed; and the system's keepalive finds a live feed whose client has vanished.
+The systemd unit allows 65,536 open files. The loop uses `hyper` (MIT), `hyper-util` (MIT) and `socket2` (MIT OR Apache-2.0), which axum brings anyway.
+
+**Why.** Every connection takes a file descriptor and kept it for ever when nothing came. A systemd service has 1024 of them by default. With 1,100 silent
+connections, for which nobody needs a token, a PLC that had been away for five seconds was not connected to again as long as they stayed open.
+
+**What else clients could take, and cannot any more:**
+- the limit on heavy answers (half the cores) counted the clients that wait, not the work: thirty requests of `/metrics` whose clients left ran at once;
+- a live feed could announce a frame of 16 MiB and hold that memory without sending the end of it. A frame has the 1 MiB of a message now, and the
+  number of live connections counts from the request to open one, not from some time after;
+- `GET /api/v1/devices/{id}/identity` asked the device once for every request that came before the first answer, one after the other, and the poll
+  waited: 300 requests of a viewer stopped a device for 9 seconds. A device is asked once and everybody gets the answer. That a device does not say
+  who it is, is kept for ten seconds;
+- a reload, a field check and a browse read and checked the whole project on a thread that the polls need (against D-656). So did the lists of
+  outboxes, dead letters and certificates with their files;
+- the table behind `api.request_refused` never forgot a client that had two refusals within a second.
+
+**A gap of D-725.** On a standby, a stream called `pause`, `resume`, `dead` or `test-publish` and a derived tag called `reset-total` could be deleted and
+changed: the end of the path was taken for the action. An action is one only after the id and with its own method.
+
+**What stays.** Who holds 512 connections and opens them again as they are closed keeps others from the API, not the PLCs from the engine. The API belongs
+behind a firewall or a reverse proxy.

@@ -18,7 +18,7 @@ use crate::answer::{self, Answer, Problem};
 use crate::params::Params;
 use crate::state::App;
 use crate::view::{HistoryFailure, HistoryRequest};
-use crate::work::off_runtime;
+use crate::work::{blocking, off_runtime};
 
 /// The rows of a page: by default, and at most.
 const ROWS: (usize, usize) = (1_000, 10_000);
@@ -74,8 +74,13 @@ struct Asked {
 /// `?tag=&from=&to=&interval=&agg=&limit=&cursor=&logger=`.
 async fn history(State(app): State<App>, params: Params) -> Answer {
     let asked = asked(&params)?;
-    off_runtime(move || {
+    let engine = app.view.clone();
+    let (source, asked) = off_runtime(move || {
         let source = pick(history_sources(app.reader()?.dir())?, asked.logger.as_deref(), &asked.tag)?;
+        Ok::<_, Problem>((source, asked))
+    })
+    .await?;
+    blocking("the read of the history", move || {
         let no_file = || Problem::new(StatusCode::INTERNAL_SERVER_ERROR, "the SQLite destination has no file");
         let request = HistoryRequest {
             path: source.path.clone().ok_or_else(no_file)?,
@@ -89,7 +94,7 @@ async fn history(State(app): State<App>, params: Params) -> Answer {
             limit: asked.limit,
             cursor: asked.cursor,
         };
-        let mut page = app.view.logger_history(&request)?;
+        let mut page = engine.logger_history(&request)?;
         let time = |t: DateTime<Utc>| json!(t.to_rfc3339_opts(SecondsFormat::Micros, true));
         for (name, value) in [
             ("tag", json!(request.tag)),
@@ -106,7 +111,7 @@ async fn history(State(app): State<App>, params: Params) -> Answer {
         }
         answer::json(page)
     })
-    .await
+    .await?
 }
 
 fn asked(params: &Params) -> Result<Asked, Problem> {

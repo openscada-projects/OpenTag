@@ -1,14 +1,11 @@
 //! What the handlers share, and the router they are put together in.
 
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::sync::Arc;
 
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use axum::{middleware, Router};
-use serde_json::Value;
 
 use opentag_core::config::audit::AuditLog;
 use opentag_core::config::reader::ConfigReader;
@@ -22,6 +19,7 @@ use crate::guard;
 use crate::live::{LiveCfg, LiveHub};
 use crate::refusals::RefusalLog;
 use crate::routes;
+use crate::routes::devices::probe::Identities;
 use crate::view::EngineView;
 
 /// The state of the API: the one `State` of every handler.
@@ -42,9 +40,7 @@ pub(crate) struct AppState {
     pub setup_lock: tokio::sync::Mutex<()>,
     pub live: Arc<LiveHub>,
     pub cors_origins: Vec<String>,
-    /// The answers of connected devices to `identity`, by device id, with when they came: to ask costs a request to the
-    /// device.
-    pub identities: Mutex<HashMap<String, (Instant, Value)>>,
+    pub identities: Identities,
     /// The write pipeline (RFC 0002); `None` when the engine gave none.
     #[cfg(feature = "writes")]
     pub writes: Option<Arc<WriteService>>,
@@ -118,7 +114,7 @@ pub fn router(view: Arc<dyn EngineView>, auth: Auth, options: ApiOptions) -> Rou
         setup_lock: tokio::sync::Mutex::default(),
         live: LiveHub::new(view.clone(), options.live),
         cors_origins: options.cors_origins,
-        identities: Mutex::default(),
+        identities: Identities::default(),
         #[cfg(feature = "writes")]
         writes: options.writes,
         view,

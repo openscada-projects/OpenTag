@@ -13,6 +13,7 @@ use crate::answer::{self, Answer};
 use crate::extract::{Caller, Edit};
 use crate::params::{self, Params};
 use crate::state::App;
+use crate::work::off_runtime;
 
 pub(crate) fn routes() -> Router<App> {
     Router::new()
@@ -34,7 +35,9 @@ async fn report(app: &App, mut report: Value, applied: bool, reload: Option<&Cal
             Err(why) => report["reload_error"] = json!(format!("reload failed, old config kept: {why}")),
         }
     }
-    report["pending_reload"] = json!(app.view.config_status()["pending_reload"] == true);
+    let engine = app.view.clone();
+    let config = off_runtime(move || engine.config_status()).await;
+    report["pending_reload"] = json!(config["pending_reload"] == true);
     if report.get("applied").is_none() {
         report["applied"] = json!(applied);
     }

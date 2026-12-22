@@ -1,12 +1,17 @@
 //! A device as it runs, and what can be asked of it: values, status, plan, identity, a read, a test, a browse, a field
 //! check.
 
-use std::sync::atomic::Ordering;
+use std::future::IntoFuture;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use serde_json::json;
+use async_trait::async_trait;
+use opentag_api::{EngineView, ReadOnceError};
+use opentag_testkit::wait::eventually;
+use serde_json::{json, Value};
+use tokio::sync::Semaphore;
 
-use crate::client::{detail, Api, Dir, ADMIN, OPERATOR, VIEWER};
+use crate::client::{detail, people, Api, Dir, ADMIN, OPERATOR, VIEWER};
 use crate::engine::{api, Engine, DEV};
 
 #[tokio::test]
@@ -92,6 +97,46 @@ async fn the_identity_of_a_connected_device_is_asked_for_once() {
     // a device that does not say: the answer has the reason
     let answer = a.read("/api/v1/devices/Site 001/BOOM/identity").await;
     assert_eq!((&answer["connected"], &answer["error"]), (&json!(true), &json!("the identity request timed out")));
+}
+
+/// A device that takes its time to say who it is, or that does not say.
+struct Asked {
+    times: AtomicUsize,
+    go_on: Semaphore,
+    fails: bool,
+}
+
+#[async_trait]
+impl EngineView for Asked {
+    async fn device_identity(&self, _id: &str) -> Result<Value, ReadOnceError> {
+        self.times.fetch_add(1, Ordering::SeqCst);
+        self.go_on.acquire().await.unwrap().forget();
+        if self.fails {
+            return Err(ReadOnceError::Failed("no answer".into()));
+        }
+        Ok(json!({"connected": true, "identity": {"vendor": "ACME"}}))
+    }
+}
+
+/// Every question takes the time of a poll: what one client has asked is the answer of the others, also when it leaves.
+#[tokio::test]
+async fn who_a_device_is_gets_asked_once_for_everybody() {
+    for fails in [false, true] {
+        let engine = Arc::new(Asked { times: AtomicUsize::new(0), go_on: Semaphore::new(0), fails });
+        let api = Api::bare(engine.clone(), people());
+        let ask = || tokio::spawn(api.get("/api/v1/devices/P/PLC/identity").by(VIEWER).into_future());
+        let first = ask();
+        eventually("the device is asked", 20, || engine.times.load(Ordering::SeqCst) == 1).await;
+        let others: Vec<_> = (0..20).map(|_| ask()).collect();
+        first.abort();
+        assert!(first.await.is_err(), "the first client is gone");
+        engine.go_on.add_permits(100);
+        for other in others {
+            let said = other.await.unwrap().expect(200);
+            assert_eq!((&said["cached"], said.get("error").is_some()), (&json!(true), fails), "{said}");
+        }
+        assert_eq!(engine.times.load(Ordering::SeqCst), 1, "fails: {fails}");
+    }
 }
 
 #[tokio::test]

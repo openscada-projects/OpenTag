@@ -16,7 +16,7 @@ use crate::auth::OPEN_READ_ONLY;
 use crate::extract::Caller;
 use crate::params::Params;
 use crate::state::{App, AppState};
-use crate::work::off_runtime;
+use crate::work::{blocking, off_runtime};
 
 pub(crate) fn routes() -> Router<App> {
     Router::new()
@@ -67,7 +67,8 @@ async fn whoami(State(app): State<App>, caller: Caller) -> Answer {
     if let Some(why) = refused {
         body["config_writable_reason"] = json!(why);
     }
-    body["writes"] = plc_writes(&app, caller.role);
+    // the pipeline says whether the audit log can be written, which an entry on its way to the disk may hold
+    body["writes"] = blocking("the state of the writes", move || plc_writes(&app, caller.role)).await?;
     answer::json(body)
 }
 
