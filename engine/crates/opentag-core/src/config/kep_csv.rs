@@ -30,9 +30,10 @@
 
 use std::collections::HashMap;
 
+use super::drivers::KNOWN_DRIVERS;
 use super::dtype_support::{kep_code_dtype, kep_note_type_name, KepTypeNote};
 use super::kep_arrays::{address_with_dims, element_code, split_array_address, ARRAY_TYPES};
-use super::models::{DType, Scale, ScaleType, Tag, KNOWN_DRIVERS, RESERVED_GROUP};
+use super::models::{DType, Scale, ScaleType, Tag, RESERVED_GROUP};
 
 pub const COLUMNS: [&str; 17] = [
     "Tag Name",

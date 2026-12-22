@@ -18,6 +18,7 @@ use std::path::Path;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value as Json};
 
+use super::drivers::driver_info;
 use super::models::*;
 use super::{default_topic, ids_text};
 use crate::pyfmt::py_repr_str as r;
@@ -28,8 +29,6 @@ pub const MAP_FILE: &str = "devices_map.yaml";
 pub const OVERRIDES_FILE: &str = "overrides.yaml";
 pub const PROJECT_FILE: &str = "project.json"; // project v2 (ADR-0013)
 pub const NODE_FILE: &str = "node.yaml";
-
-const SERIAL_DRIVERS: [&str; 2] = ["ab_df1", "modbus_rtu"];
 
 /// A check the driver crates add to every load: it sees the channels as loaded (overrides applied) and
 /// returns warnings, or an error text that makes the configuration invalid. Core cannot see the drivers, so
@@ -398,7 +397,7 @@ pub fn finalize_project(
         let mut devices: Vec<Device> = Vec::new();
         for device in &ch.devices {
             let mut new = device.clone();
-            if SERIAL_DRIVERS.contains(&new.driver.as_str()) {
+            if driver_info(&new.driver).is_some_and(|d| d.serial().is_some()) {
                 let transport = new.params.get("transport").and_then(Json::as_str).filter(|t| !t.is_empty());
                 if transport.unwrap_or("tcp").trim().to_lowercase() == "unmapped" {
                     if new.enabled {

@@ -3,15 +3,15 @@
 //! `poller.yaml` are interchangeable between the Python and the Rust engine.
 //!
 //! Differences that are deliberate (see docs/rfc/0001-rust-engine.md, "Config"):
-//! - `Device.driver` is a string checked against `KNOWN_DRIVERS` (Python's `DriverName`
-//!   literal): an unknown name is a config error, as in Python. A known driver this build
-//!   does not implement yet loads fine and is reported as "not implemented".
+//! - `Device.driver` is a string checked against the driver table (`config/drivers.rs`): an unknown name is a
+//!   config error. A known driver this build was compiled without loads fine and is reported as "not compiled in".
 //! - Typing is serde's: no pydantic "lax mode" coercion such as `"5"` -> `5`.
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 
+use super::drivers::{driver_info, driver_name_error};
 use crate::pyfmt::{py_repr_list, py_repr_str};
 
 /// Each device's diagnostics live under `<channel>.<device>._System` (OPC UA server, D-046), so
@@ -466,34 +466,6 @@ fn d_30000() -> i64 {
     30_000
 }
 
-/// Drivers the Python reference engine knows (its `DriverName` literal, same order).
-pub const KNOWN_DRIVERS: [&str; 16] = [
-    "modbus_tcp",
-    "ab_logix",
-    "ab_pccc",
-    "s7",
-    "melsec_mc",
-    "opcua_client",
-    "modbus_rtu",
-    "ab_df1",
-    "simulator",
-    "omron_fins",
-    "dnp3",
-    "bacnet_ip",
-    "snmp",
-    "ads",
-    "iec104",
-    "enip",
-];
-
-/// pydantic's message shape for the `DriverName` literal.
-pub fn driver_name_error(value: &str) -> String {
-    use crate::pyfmt::py_repr_str as q;
-    let quoted: Vec<String> = KNOWN_DRIVERS.iter().map(|d| q(d)).collect();
-    let (last, head) = quoted.split_last().expect("non-empty");
-    format!("driver: Input should be {} or {} (got {})", head.join(", "), last, q(value))
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Device {
@@ -624,7 +596,7 @@ impl Device {
 
     /// pydantic's `_unique_tag_names` validator (duplicates, then the reserved `_System` group).
     pub fn validate(&self) -> Result<(), String> {
-        if !KNOWN_DRIVERS.contains(&self.driver.as_str()) {
+        if driver_info(&self.driver).is_none() {
             return Err(format!("{}: {}", self.id, driver_name_error(&self.driver)));
         }
         // dynamic tags (TAG-13, D-650): the ranges. (A derived tag's virtual device has the driver `derived`, which no device of

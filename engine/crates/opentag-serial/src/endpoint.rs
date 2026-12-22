@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use opentag_core::config::drivers::{driver_info, SerialLink};
 use opentag_core::config::Device;
 use opentag_core::pyfmt::py_repr_json;
 use serde_json::Value as Json;
@@ -9,8 +10,14 @@ use serde_json::Value as Json;
 use crate::settings::SerialSettings;
 use crate::{py_str, py_truthy};
 
-/// `params.transport` values, in Python's order.
+/// The `params.transport` values a configuration may hold. `rfc2217` (a Telnet COM-port-control server) is a name no driver
+/// supports yet: the driver table says which ones a driver runs on.
 pub const TRANSPORTS: [&str; 4] = ["tcp", "serial", "rfc2217", "unmapped"];
+
+/// The serial side of the device's driver (the driver table); `None` when it is not a serial driver.
+pub(crate) fn serial_link(device: &Device) -> Option<&'static SerialLink> {
+    driver_info(&device.driver)?.serial()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -18,8 +25,6 @@ pub enum Kind {
     Tcp,
     /// a local serial port; `host` is the device path (`/dev/ttyUSB0`, `COM3`)
     Serial,
-    /// a Telnet COM-port-control server (RFC 2217)
-    Rfc2217,
 }
 
 impl Kind {
@@ -27,7 +32,6 @@ impl Kind {
         match self {
             Kind::Tcp => "tcp",
             Kind::Serial => "serial",
-            Kind::Rfc2217 => "rfc2217",
         }
     }
 
@@ -35,7 +39,6 @@ impl Kind {
         match text {
             "tcp" => Some(Kind::Tcp),
             "serial" => Some(Kind::Serial),
-            "rfc2217" => Some(Kind::Rfc2217),
             _ => None,
         }
     }
@@ -84,9 +87,8 @@ impl fmt::Display for EndpointError {
 
 impl std::error::Error for EndpointError {}
 
-/// The endpoint of a serial-line device, checking `transport` against the kinds the driver
-/// supports. Same checks and messages as Python `endpoint_for`.
-pub fn endpoint_for(device: &Device, allowed: &[Kind]) -> Result<Endpoint, EndpointError> {
+/// The endpoint of a serial-line device, checking `transport` against the ones its driver supports.
+pub fn endpoint_for(device: &Device) -> Result<Endpoint, EndpointError> {
     let params = &device.params;
     let raw = params.get("transport");
     let kind_text = if py_truthy(raw) { py_str(raw.expect("truthy")).trim().to_lowercase() } else { "tcp".to_string() };
@@ -113,16 +115,15 @@ pub fn endpoint_for(device: &Device, allowed: &[Kind]) -> Result<Endpoint, Endpo
             device.id
         )));
     }
-    let kind = Kind::parse(&kind_text).expect("checked against TRANSPORTS");
-    if !allowed.contains(&kind) {
-        let names: Vec<&str> = allowed.iter().map(|k| k.as_str()).collect();
+    let supported = serial_link(device).map_or(&[][..], |s| s.transports);
+    let Some(kind) = Kind::parse(&kind_text).filter(|k| supported.contains(&k.as_str())) else {
         return Err(EndpointError::Invalid(format!(
             "{}: transport {kind_text} is not supported by {} (supported: {})",
             device.id,
             device.driver,
-            names.join(", ")
+            supported.join(", ")
         )));
-    }
+    };
     let settings = SerialSettings::from_params(params).map_err(EndpointError::Invalid)?;
     let host = device.host.trim().to_string();
     if kind == Kind::Serial {
@@ -181,25 +182,31 @@ mod tests {
         d
     }
 
-    const RTU: [Kind; 2] = [Kind::Tcp, Kind::Serial];
+    #[test]
+    fn every_transport_of_the_driver_table_can_be_opened() {
+        for driver in &opentag_core::config::drivers::DRIVERS {
+            for t in driver.serial().map_or(&[][..], |s| s.transports) {
+                assert_eq!(Kind::parse(t).map(Kind::as_str), Some(*t), "{}: {t}", driver.name);
+            }
+        }
+    }
 
     #[test]
     fn tcp_is_the_default_and_hosts_compare_without_case() {
-        let ep = endpoint_for(&dev("GW.example", 4001, json!({})), &RTU).unwrap();
+        let ep = endpoint_for(&dev("GW.example", 4001, json!({}))).unwrap();
         assert_eq!((ep.kind, ep.port), (Kind::Tcp, 4001));
         assert_eq!(ep.describe(), "tcp GW.example:4001");
         assert_eq!(ep.key(), (Kind::Tcp, "gw.example".to_string(), 4001));
-        let ep = endpoint_for(&dev("192.0.2.50", 4001, json!({"transport": ""})), &RTU).unwrap();
+        let ep = endpoint_for(&dev("192.0.2.50", 4001, json!({"transport": ""}))).unwrap();
         assert_eq!(ep.kind, Kind::Tcp);
-        let ep =
-            endpoint_for(&dev(" /dev/ttyUSB0 ", 0, json!({"transport": " Serial ", "baudrate": 9600})), &RTU).unwrap();
+        let ep = endpoint_for(&dev(" /dev/ttyUSB0 ", 0, json!({"transport": " Serial ", "baudrate": 9600}))).unwrap();
         assert_eq!((ep.kind, ep.host.as_str(), ep.port), (Kind::Serial, "/dev/ttyUSB0", 0));
         assert_eq!(ep.describe(), "serial /dev/ttyUSB0 9600 8N1");
     }
 
     #[test]
     fn errors_are_pythons() {
-        let e = |host: &str, port, params| endpoint_for(&dev(host, port, params), &RTU).unwrap_err();
+        let e = |host: &str, port, params| endpoint_for(&dev(host, port, params)).unwrap_err();
         assert_eq!(
             e("COM4", 0, json!({"transport": "unmapped", "com_port": "COM4"})),
             EndpointError::Unmapped(

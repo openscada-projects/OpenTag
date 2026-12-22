@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use opentag_core::config::loader::from_json;
-use opentag_core::config::{DevicesFile, PollerConfig, ProjectV2};
+use opentag_core::config::{DType, DevicesFile, PollerConfig, ProjectV2, KNOWN_DRIVERS};
 use serde_json::Value;
 
 fn repo(path: &str) -> PathBuf {
@@ -135,37 +135,53 @@ fn what_the_rust_models_write_matches_the_frozen_schemas() {
     assert!(drift.is_empty(), "the Rust models and schema/*.json disagree (edit both):\n{}", drift.join("\n"));
 }
 
-/// Every list of dtypes in the schemas is the list the Rust models accept (`DType::ALL`), in the same order: a dtype
-/// added to the code and not to a schema, or the other way round, is a drift (D-470).
-#[test]
-fn every_dtype_enum_in_the_schemas_is_the_models_list() {
-    fn walk(v: &Value, at: &str, found: &mut Vec<(String, Vec<String>)>) {
-        match v {
-            Value::Object(o) => {
-                if let Some(Value::Array(items)) = o.get("enum") {
-                    let names: Vec<String> = items.iter().filter_map(|i| i.as_str().map(str::to_string)).collect();
-                    if names.iter().any(|n| n == "float64") && names.iter().any(|n| n == "uint16") {
-                        found.push((at.to_string(), names));
-                    }
-                }
-                for (k, child) in o {
-                    walk(child, &format!("{at}/{k}"), found);
+/// Every `enum` below `v` that has all of `members`, with where it is.
+fn enums_with(v: &Value, members: &[&str], at: &str, found: &mut Vec<(String, Vec<String>)>) {
+    match v {
+        Value::Object(o) => {
+            if let Some(Value::Array(items)) = o.get("enum") {
+                let names: Vec<String> = items.iter().filter_map(|i| i.as_str().map(str::to_string)).collect();
+                if members.iter().all(|m| names.iter().any(|n| n == m)) {
+                    found.push((at.to_string(), names));
                 }
             }
-            Value::Array(a) => a.iter().enumerate().for_each(|(i, c)| walk(c, &format!("{at}/{i}"), found)),
-            _ => {}
+            for (k, child) in o {
+                enums_with(child, members, &format!("{at}/{k}"), found);
+            }
         }
+        Value::Array(a) => a.iter().enumerate().for_each(|(i, c)| enums_with(c, members, &format!("{at}/{i}"), found)),
+        _ => {}
     }
-    let want: Vec<String> = opentag_core::config::DType::ALL.iter().map(|d| d.as_str().to_string()).collect();
+}
+
+/// Every enum of `files` that has all of `members` is `want`, in the same order. Returns how many there are.
+fn assert_enums(files: &[&str], members: &[&str], want: &[&str]) -> usize {
     let mut seen = 0;
-    for file in ["schema/devices.schema.json", "schema/project.schema.json"] {
+    for file in files {
         let mut found = Vec::new();
-        walk(&read(&repo(file)), file, &mut found);
-        assert!(!found.is_empty(), "{file} has no dtype list");
+        enums_with(&read(&repo(file)), members, file, &mut found);
+        assert!(!found.is_empty(), "{file} has no list with {members:?}");
         for (at, names) in found {
             assert_eq!(names, want, "{at}");
             seen += 1;
         }
     }
+    seen
+}
+
+/// Every list of dtypes in the schemas is the list the Rust models accept (`DType::ALL`), in the same order: a dtype
+/// added to the code and not to a schema, or the other way round, is a drift (D-470).
+#[test]
+fn every_dtype_enum_in_the_schemas_is_the_models_list() {
+    let files = ["schema/devices.schema.json", "schema/project.schema.json"];
+    let seen = assert_enums(&files, &["float64", "uint16"], &DType::ALL.map(|d| d.as_str()));
     assert!(seen >= 3, "{seen}");
+}
+
+/// The same for the drivers: every list of them, in the API contract too, is the driver table (`config/drivers.rs`).
+#[test]
+fn every_driver_enum_in_the_schemas_is_the_driver_table() {
+    let files = ["schema/devices.schema.json", "schema/project.schema.json", "api/openapi.json"];
+    let seen = assert_enums(&files, &["modbus_tcp", "simulator"], &KNOWN_DRIVERS);
+    assert!(seen >= 6, "{seen}");
 }

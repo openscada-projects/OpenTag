@@ -51,8 +51,6 @@ use opentag_serial::{
     SerialSettings,
 };
 
-/// Transports a Modbus RTU line can use (RFC 2217 is not offered, as in Python).
-pub const RTU_TRANSPORTS: [Kind; 2] = [Kind::Tcp, Kind::Serial];
 /// Modbus over serial line V1.02, 2.5.1.1: fixed above 19200 baud.
 pub const MIN_INTER_FRAME_S: f64 = 0.00175;
 
@@ -259,8 +257,7 @@ impl Driver for ModbusRtuDriver {
     /// Open (or join) the line: one attempt, bounded by `device.timeout_ms`.
     async fn connect(&mut self) -> Result<(), DriverError> {
         self.close().await;
-        let endpoint =
-            endpoint_for(&self.device, &RTU_TRANSPORTS).map_err(|e| DriverError::ConnectionLost(e.to_string()))?;
+        let endpoint = endpoint_for(&self.device).map_err(|e| DriverError::ConnectionLost(e.to_string()))?;
         self.endpoint = Some(endpoint.clone());
         let started = Instant::now();
         let (timeout, unit, echo) = (self.timeout(), Slave(self.params.unit_id as u8), self.local_echo);

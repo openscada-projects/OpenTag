@@ -1,0 +1,174 @@
+{
+  "transport": "udp (SNMP v1, v2c, v3)",
+  "supports_identity": true,
+  "supports_browse": true,
+  "address_examples": [
+    "1.3.6.1.2.1.1.3.0",
+    "sysUpTime.0",
+    "ifInOctets.2",
+    "ifHCInOctets.1",
+    "next:ifDescr",
+    "1.3.6.1.4.1.2021.10.1.3.1",
+    "trap.last_oid",
+    "trap.count"
+  ],
+  "params_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": true,
+    "description": "Unknown keys are ignored by the driver; a null value means the default. Secrets are never parameters: name the environment variable that holds them. See docs/drivers/snmp/index.md.",
+    "properties": {
+      "auth_password_env": {
+        "description": "v3: the name of the environment variable that holds the authentication password",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "auth_protocol": {
+        "default": "sha",
+        "description": "v3 authentication protocol",
+        "enum": [
+          "md5",
+          "sha",
+          "sha224",
+          "sha256",
+          "sha384",
+          "sha512"
+        ],
+        "type": "string"
+      },
+      "browse_root": {
+        "description": "where a browse starts, an OID or a name (null: mib-2, 1.3.6.1.2.1)",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "bulk_repetitions": {
+        "default": 10,
+        "description": "GETBULK max-repetitions of a walk",
+        "maximum": 100,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "community_env": {
+        "description": "v1, v2c: the name of the environment variable that holds the community (null: public)",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "context": {
+        "description": "v3 context name (null: the default context)",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "key_extension": {
+        "default": "reeder",
+        "description": "v3: key extension for AES-192 and AES-256 with a short authentication key",
+        "enum": [
+          "reeder",
+          "blumenthal"
+        ],
+        "type": "string"
+      },
+      "max_per_request": {
+        "default": 10,
+        "description": "objects in one GET (fewer from then on when the agent says tooBig)",
+        "maximum": 60,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "max_walk": {
+        "default": 20000,
+        "description": "the most objects one browse reads from the agent",
+        "maximum": 1000000,
+        "minimum": 100,
+        "type": "integer"
+      },
+      "priv_password_env": {
+        "description": "v3: the name of the environment variable that holds the privacy password",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "priv_protocol": {
+        "default": "aes",
+        "description": "v3 privacy protocol (aes is AES-128)",
+        "enum": [
+          "des",
+          "aes",
+          "aes192",
+          "aes256"
+        ],
+        "type": "string"
+      },
+      "security_level": {
+        "default": "authPriv",
+        "description": "v3 security level",
+        "enum": [
+          "noAuthNoPriv",
+          "authNoPriv",
+          "authPriv"
+        ],
+        "type": "string"
+      },
+      "trap_bind": {
+        "description": "address the listener binds (null or auto: the local address used to reach the agent; 0.0.0.0: every interface)",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "trap_community_env": {
+        "description": "the name of the environment variable that holds the community the agent's notifications carry (null: community_env, else public)",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "trap_port": {
+        "default": 1162,
+        "description": "UDP port of the notification listener (1162 needs no privilege; 162 does, see the driver page); 0 = the system chooses, one listener for this device",
+        "maximum": 65535,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "traps": {
+        "default": false,
+        "description": "receive SNMPv1 traps, v2c traps and informs from this agent on the push path (the tags stay polled; a notification brings a value sooner). Version 1 and 2c only. Opens a UDP listener, shared by the devices that name the same address and port",
+        "type": "boolean"
+      },
+      "use_bulk": {
+        "default": true,
+        "description": "walk (browse) with GETBULK on v2c and v3; false: GETNEXT",
+        "type": "boolean"
+      },
+      "username_env": {
+        "description": "v3: the name of the environment variable that holds the user name",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "version": {
+        "default": "2c",
+        "description": "SNMP version",
+        "enum": [
+          "1",
+          "2c",
+          "3"
+        ],
+        "type": [
+          "string",
+          "integer"
+        ]
+      }
+    },
+    "title": "snmp params",
+    "type": "object"
+  }
+}

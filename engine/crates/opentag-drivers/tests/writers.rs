@@ -4,29 +4,18 @@
 //! has one. Run with `--features writes` (without the feature nothing has a writer, which `no_write_in_driver_trait.rs` pins).
 #![cfg(feature = "writes")]
 
-use opentag_core::config::grants::WRITE_DRIVERS;
-use opentag_core::config::Device;
-use opentag_drivers::{compiled_in, create_driver};
-use serde_json::{json, Value as Json};
+mod common;
 
-/// The params a device of `driver` needs to be built at all.
-fn params(driver: &str) -> Json {
-    match driver {
-        "modbus_rtu" | "ab_df1" => json!({"serial_port": "/dev/ttyS0"}),
-        "simulator" => json!({"memory": {"K1": "2026-11-16T10:15:00Z"}}),
-        _ => json!({}),
-    }
-}
+use common::build;
+use opentag_core::config::grants::WRITE_DRIVERS;
+use opentag_drivers::compiled_in;
 
 #[test]
 fn a_driver_has_a_writer_if_and_only_if_it_is_enabled_for_writes() {
     let mut with = Vec::new();
     let mut without = Vec::new();
     for driver in compiled_in() {
-        let mut device = Device::new("SITE/PLC", "SITE", "PLC", driver, "192.0.2.10", 502, vec![]);
-        device.params = params(driver).as_object().unwrap().clone();
-        let mut built = create_driver(&device).unwrap_or_else(|e| panic!("{driver}: {e}"));
-        let has_writer = built.as_writer().is_some();
+        let has_writer = build(driver).as_writer().is_some();
         assert_eq!(
             has_writer,
             WRITE_DRIVERS.contains(&driver),

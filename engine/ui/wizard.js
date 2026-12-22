@@ -117,11 +117,9 @@
 
       // ---------------------------------------------------------------- driver page
       wzDrivers: function () {
-        var cat = this.driverCat || [], by = {}, self = this;
-        cat.forEach(function (d) { by[d.name] = d; });
-        return this.driverNames.map(function (n) {
-          var d = by[n] || {};
-          return { name: n, transport: d.transport || "", browse: !!d.supports_browse, cls: "wz-drv" + (self.devDlg.f.driver === n ? " on" : "") };
+        var picked = this.devDlg.f.driver;
+        return this.driverCat.map(function (d) {
+          return { name: d.name, transport: d.transport, browse: d.supports_browse, cls: "wz-drv" + (picked === d.name ? " on" : "") };
         });
       },
       wzOn: function (d) { return this.devDlg.f.driver === d.name ? "true" : "false"; },

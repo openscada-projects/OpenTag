@@ -1,0 +1,74 @@
+{
+  "transport": "tcp (ISO-on-TCP)",
+  "supports_identity": true,
+  "supports_browse": false,
+  "address_examples": [
+    "DB1,REAL8",
+    "DB100,W04",
+    "DB1,X5.6",
+    "DB1,STRING0.20",
+    "M10.3",
+    "I0.0",
+    "QW4",
+    "T1",
+    "C2"
+  ],
+  "params_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": true,
+    "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/.",
+    "properties": {
+      "byte_order_big": {
+        "default": true,
+        "description": "false = Kepware 'Little Endian': the bytes of 16/32/64-bit values reversed",
+        "type": "boolean"
+      },
+      "link_type": {
+        "description": "connection type of the remote TSAP: 1 or PG, 2 or OP, 3 or PC (null: 3, Kepware's default)",
+        "type": [
+          "integer",
+          "string",
+          "null"
+        ]
+      },
+      "max_gap": {
+        "default": 16,
+        "description": "unused bytes allowed between merged tags",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "max_pdu": {
+        "default": 480,
+        "description": "PDU size requested at connect; blocks are planned for it",
+        "maximum": 960,
+        "minimum": 240,
+        "type": "integer"
+      },
+      "nonnormal_float": {
+        "default": "zero",
+        "description": "NaN, Inf and denormal floats: replace with zero or pass unmodified",
+        "enum": [
+          "zero",
+          "unmodified"
+        ],
+        "type": "string"
+      },
+      "rack": {
+        "default": 0,
+        "description": "CPU rack",
+        "maximum": 7,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "slot": {
+        "default": 1,
+        "description": "CPU slot",
+        "maximum": 31,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "title": "s7 params",
+    "type": "object"
+  }
+}

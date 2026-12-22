@@ -1,0 +1,133 @@
+{
+  "transport": "udp or tcp (FINS)",
+  "supports_identity": true,
+  "supports_browse": false,
+  "address_examples": [
+    "D100",
+    "CIO10.05",
+    "W3",
+    "H5",
+    "E00:00100",
+    "T5",
+    "D200.10H",
+    "D300[4]"
+  ],
+  "params_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": true,
+    "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/omron-fins/index.md.",
+    "properties": {
+      "dest_network": {
+        "default": 0,
+        "description": "DNA",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "dest_node": {
+        "description": "DA1, the CPU's Ethernet unit node (null: last octet of host)",
+        "maximum": 254,
+        "minimum": 1,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "dest_unit": {
+        "default": 0,
+        "description": "DA2 (0 = CPU unit)",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "first_word_low": {
+        "default": true,
+        "description": "32/64-bit values: low word at the lower address",
+        "type": "boolean"
+      },
+      "gateway_count": {
+        "default": 2,
+        "description": "GCT (7 for 8-level networks)",
+        "maximum": 7,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "local_port": {
+        "default": 0,
+        "description": "UDP: local port to bind",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "max_gap": {
+        "default": 8,
+        "description": "unused elements a read may span to merge two tags",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "model": {
+        "default": "CJ1",
+        "description": "address ranges of the CPU family",
+        "enum": [
+          "CS1",
+          "CJ1",
+          "CJ2"
+        ],
+        "type": "string"
+      },
+      "multi_read": {
+        "default": true,
+        "description": "read single-element ranges with one MULTIPLE MEMORY AREA READ",
+        "type": "boolean"
+      },
+      "request_size": {
+        "default": 512,
+        "description": "bytes per read request",
+        "enum": [
+          32,
+          64,
+          128,
+          256,
+          512,
+          1024,
+          1984
+        ],
+        "type": "integer"
+      },
+      "src_network": {
+        "default": 0,
+        "description": "SNA",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "src_node": {
+        "description": "SA1 (null: UDP last octet of the local address; TCP allocated by the unit)",
+        "maximum": 254,
+        "minimum": 1,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "src_unit": {
+        "default": 0,
+        "description": "SA2",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "tc_bcd": {
+        "default": true,
+        "description": "timer/counter present values are BCD",
+        "type": "boolean"
+      },
+      "transport": {
+        "default": "udp",
+        "description": "FINS/TCP runs the node address handshake",
+        "enum": [
+          "udp",
+          "tcp"
+        ],
+        "type": "string"
+      }
+    },
+    "title": "omron_fins params",
+    "type": "object"
+  }
+}

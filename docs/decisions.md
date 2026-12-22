@@ -7129,3 +7129,29 @@ project's `streams` differ from the ones that run, so the web UI shows *Reload n
 **Why.** Only the channels and `node.yaml` were compared: after saving a stream the page said it runs after a reload and offered none; the
 only button was on the Config tab. Found by following the step by step of the streams page. **Not done:** the alarms, log groups and
 derived tags of the project are not compared either, nor is the text of a script file (D-703), which changes the revision but not this flag.
+
+### D-710 The driver table: one row for everything the engine knows about a driver without building it
+
+**Decision.** `DRIVERS` in `opentag-core/src/config/drivers.rs` has a row per driver: how it reaches its device (network, an endpoint a
+parameter may name, a serial line with its transports, nothing), the usual port, arrays, dtypes, the KEPServerEX array spelling, the
+byte order parameters, `nonnormal_float`. Every check outside the driver crates asks the row; none compares a driver's name.
+`KNOWN_DRIVERS` is derived from it. The registry in `opentag-drivers` is one line per driver (name, Cargo feature, folder, type), and its
+tests hold the row, the crate, the Cargo features, the JSON Schemas, the OpenAPI enums and the docs page together. `WRITE_DRIVERS` is
+not a column: it stays the explicit gate that is opened for one driver at a time (D-590).
+
+**Why.** A new driver had to be added to lists in thirteen files of six crates, and only some of the omissions failed a test: a forgotten
+one was a wrong refusal or a missing warning in the field. **What changed for a user:** the refusal of an array on a driver without arrays lists the
+drivers that read them in the order of the table; `GET /api/v1/project/status` lists all fifteen dtypes, five were
+missing; the drivers' own load warnings come in the order of the devices and not driver by driver; two `ab_df1` devices that name the
+same RFC 2217 gateway are no longer compared at load, because neither can run (the transport was not ported).
+
+### D-711 A driver's catalogue entry is in its crate, and the drivers API gives the usual port
+
+**Decision.** `engine/crates/opentag-drivers/catalogue.json` (D-176) is split into `engine/drivers/<name>/catalogue.json`. The entry has what only
+the driver knows (transport in words, identity, browse, `params_schema`, `address_examples`); `name`, `dtypes` and `arrays` come from the driver
+table, so the two cannot disagree. `GET /api/v1/drivers` and `GET /api/v1/drivers/{name}` have a new field, `default_port` (null for a serial driver
+and the simulator), and the web UI takes the list of drivers and the port of a new device from there. `opentag-engine drivers` keeps the key
+`not_implemented`, now always an empty list.
+
+**Why.** The UI had its own list of drivers and its own table of ports, which a new driver had to be added to by hand. The settings form of a
+driver is part of the driver. **Not done:** the UI's address hints (`help.addr_<driver>`) stay in the string table, because they are translated text.

@@ -29,15 +29,12 @@ use opentag_core::driver::{Block, Driver, DriverError, Plan, ReadResult};
 use opentag_core::value::{now_utc, Quality, TagValue};
 use opentag_driver_ab_pccc::status::{is_config_status, pccc_status_text};
 use opentag_driver_ab_pccc::{decode_block, plan_pccc, PcccBlock, PcccParams};
-use opentag_serial::{endpoint_for, new_owner_id, open_stream, Endpoint, Kind, Lease, LinkPool};
+use opentag_serial::{endpoint_for, new_owner_id, open_stream, Endpoint, Lease, LinkPool};
 
 use frame::Df1Message;
 use link::{Df1Link, LinkError};
 use params::Df1Params;
 use request::{as_sequence, pccc_values, typed_read_function, CMD_DIAGNOSTIC, CMD_EXTENDED, FNC_DIAGNOSTIC_STATUS};
-
-/// A DF1 line is a serial port or a serial-over-TCP gateway.
-pub const DF1_TRANSPORTS: [Kind; 2] = [Kind::Tcp, Kind::Serial];
 
 static LINES: LazyLock<LinkPool<Df1Link>> = LazyLock::new(LinkPool::new);
 
@@ -148,8 +145,7 @@ impl Driver for AbDf1Driver {
     /// Open (or join) the line: one attempt, bounded by `device.timeout_ms`.
     async fn connect(&mut self) -> Result<(), DriverError> {
         self.close().await;
-        let endpoint =
-            endpoint_for(&self.device, &DF1_TRANSPORTS).map_err(|e| DriverError::ConnectionLost(e.to_string()))?;
+        let endpoint = endpoint_for(&self.device).map_err(|e| DriverError::ConnectionLost(e.to_string()))?;
         self.endpoint = Some(endpoint.clone());
         let started = Instant::now();
         let (timeout, check, dup) = (self.timeout(), self.params.error_check, self.params.duplicate_detect);

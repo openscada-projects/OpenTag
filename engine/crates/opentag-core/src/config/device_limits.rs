@@ -5,24 +5,8 @@
 
 use serde_json::Value as Json;
 
+use super::drivers::driver_info;
 use super::models::API_DEVICE_NAMES;
-
-/// Drivers that open a network connection to `host:port`: port 0 cannot work for them. The serial drivers (a local
-/// port or a gateway), the simulator and `opcua_client` (its `endpoint` parameter names the port) are not here.
-const NEEDS_PORT: [&str; 12] = [
-    "modbus_tcp",
-    "ab_logix",
-    "ab_pccc",
-    "s7",
-    "melsec_mc",
-    "omron_fins",
-    "dnp3",
-    "bacnet_ip",
-    "snmp",
-    "ads",
-    "iec104",
-    "enip",
-];
 
 const PORT_MAX: i64 = 65_535;
 
@@ -47,7 +31,7 @@ pub fn setting_faults(new: &Json, old: Option<&Json>) -> Vec<(&'static str, Stri
     let driver = new["driver"].as_str().unwrap_or_default();
     if changed(new, old, "port") || changed(new, old, "driver") {
         if let Some(port) = new["port"].as_i64() {
-            let least = i64::from(NEEDS_PORT.contains(&driver));
+            let least = i64::from(driver_info(driver).is_some_and(|d| d.needs_port()));
             if !(least..=PORT_MAX).contains(&port) {
                 out.push(("port", format!("the port must be from {least} to {PORT_MAX} for {driver} (got {port})")));
             }
@@ -80,6 +64,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::config::KNOWN_DRIVERS;
 
     fn fields(new: &Json, old: Option<&Json>) -> Vec<&'static str> {
         setting_faults(new, old).into_iter().map(|(f, _)| f).collect()
@@ -104,11 +89,10 @@ mod tests {
 
     #[test]
     fn port_zero_is_a_fault_only_where_a_connection_needs_it() {
-        for driver in NEEDS_PORT {
-            assert_eq!(fields(&json!({"driver": driver, "port": 0}), None), ["port"], "{driver}");
-        }
-        for driver in ["simulator", "modbus_rtu", "ab_df1", "opcua_client"] {
-            assert!(fields(&json!({"driver": driver, "port": 0}), None).is_empty(), "{driver}");
+        let no_port = ["simulator", "modbus_rtu", "ab_df1", "opcua_client"];
+        for driver in KNOWN_DRIVERS {
+            let zero = fields(&json!({"driver": driver, "port": 0}), None);
+            assert_eq!(zero.is_empty(), no_port.contains(&driver), "{driver}: {zero:?}");
             assert_eq!(fields(&json!({"driver": driver, "port": -1}), None), ["port"], "{driver}");
         }
     }

@@ -1224,9 +1224,6 @@
     // right. It uses only the routes every engine serves: /api/v1/status, /devices/<id>/status and /values, and
     // /system/tags. The route is #/tree/<kind>/<path>: ch/<channel>, dev/<channel>/<device>,
     // tag/<channel>/<device>/<tag>, sys, sys/<path>.
-    var DRIVER_NAMES = ["modbus_tcp", "modbus_rtu", "ab_logix", "ab_pccc", "ab_df1", "s7", "melsec_mc", "omron_fins", "bacnet_ip", "opcua_client", "simulator", "dnp3", "snmp", "ads", "iec104", "enip"];
-    // the well-known TCP port of a driver: a new device starts with it, as KEPServerEX's device wizard does
-    var DEFAULT_PORTS = { modbus_tcp: "502", ab_logix: "44818", ab_pccc: "44818", s7: "102", omron_fins: "9600", bacnet_ip: "47808", opcua_client: "4840", dnp3: "20000", snmp: "161", ads: "48898", iec104: "2404", enip: "44818" };
     // KEPServerEX's data type names, for tag CSV files exported from it
     var KEP_DTYPES = { boolean: "bool", short: "int16", word: "uint16", long: "int32", dword: "uint32", llong: "int64", qword: "uint64", float: "float32", double: "float64", string: "string",
                        char: "int8", byte: "uint8", bcd: "bcd16", lbcd: "bcd32", date: "date" };
@@ -1282,8 +1279,7 @@
         wp: { open: false, items: [], loading: false, error: "", sel: "", busy: false, kill: false, reason: "", note: "" },
         tagDlg: { open: false, mode: "", device: "", name: "", orig: null, f: {}, bulk: "", errors: {}, error: "", busy: false },
         dtypeNames: DTYPES,
-        driverCat: [],
-        driverNames: DRIVER_NAMES, drvInfo: {}, drvLoading: {}, theme: "", paneFilter: "",
+        driverCat: [], drvInfo: {}, drvLoading: {}, theme: "", paneFilter: "",
         marks: [], marksDev: "", anchor: "",                                      // tags picked together in the table (ctrl/shift-click)
         edit: { open: false, dev: "", name: "", col: "", text: "", busy: false },  // the table cell being edited in place
         init: function () {
@@ -2089,11 +2085,7 @@
           var self = this;
           if (this.driversLoaded) return;
           this.driversLoaded = true;
-          call("GET", "/api/v1/drivers").then(function (r) {
-            var names = (r.drivers || []).map(function (d) { return d.name; });
-            if (names.length) self.driverNames = names;
-            self.driverCat = r.drivers || [];
-          }).catch(function () { self.driversLoaded = false; });
+          call("GET", "/api/v1/drivers").then(function (r) { self.driverCat = r.drivers || []; }).catch(function () { self.driversLoaded = false; });
         },
         ensureDriverInfo: function (name) {
           var self = this;
@@ -2105,18 +2097,18 @@
           }).catch(function () { /* an unknown driver: the dialog keeps the raw JSON box */ }).then(function () { delete self.drvLoading[name]; });
         },
         dvInfo: function () { return this.drvInfo[this.devDlg.f.driver] || null; },
+        dvSummary: function (name) { return this.driverCat.filter(function (d) { return d.name === name; })[0] || {}; },
         // a driver with no network endpoint (the simulator: "none (computed values)"): the wizard asks for no host or port
-        dvNoEndpoint: function (name) {
-          var n = name || this.devDlg.f.driver, c = (this.driverCat || []).filter(function (d) { return d.name === n; })[0];
-          return n === "simulator" || !!(c && /^none\b/.test(c.transport || ""));
-        },
+        dvNoEndpoint: function (name) { return /^none\b/.test(this.dvSummary(name || this.devDlg.f.driver).transport || ""); },
+        // the port a new device of the driver starts with, as in KEPServerEX's device wizard; "" when the protocol has no usual one
+        dvPortOf: function (name) { return this.dvNoEndpoint(name) ? "0" : String(this.dvSummary(name).default_port || ""); },
         dvDriverChanged: function () {
           var f = this.devDlg.f, old = this.devDlg.lastDriver, nu = f.driver;
           this.ensureDriverInfo(nu);
           if (this.devDlg.mode === "new" && old !== nu) {
             // the port and host follow the driver while they are still what the previous driver put there; typed values stay
-            var oldPort = String(f.port).trim(), ours = !oldPort || oldPort === (DEFAULT_PORTS[old] || "") || (this.dvNoEndpoint(old) && oldPort === "0");
-            if (ours) f.port = this.dvNoEndpoint(nu) ? "0" : (DEFAULT_PORTS[nu] || "");
+            var oldPort = String(f.port).trim();
+            if (!oldPort || oldPort === this.dvPortOf(old)) f.port = this.dvPortOf(nu);
             if (this.dvNoEndpoint(nu)) f.host = "sim"; else if (this.dvNoEndpoint(old) && String(f.host).trim() === "sim") f.host = "";
           }
           if (this.devDlg.mode === "new" && old !== nu && !this.devDlg.f.paramsTouched) f.params = "";

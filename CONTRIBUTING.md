@@ -189,11 +189,22 @@ impl Driver for MyDriver {
 
 ### 2. Register it
 
-- Add the crate to the workspace (`engine/Cargo.toml`), a feature to `opentag-drivers` and `opentag-engine`, and one entry
-  to `DRIVERS` in `engine/crates/opentag-drivers/src/lib.rs`.
-- Add the name to `KNOWN_DRIVERS` in `engine/crates/opentag-core/src/config/models.rs`, to the `driver` enum of
-  `schema/devices.schema.json` if it lists one, and update the drift tests' expectations if they fail.
-- Document the driver's `params` in `docs/drivers/<name>/index.md` and add it to `mkdocs.yml` and `docs/drivers/index.md`.
+A driver is a crate, a row in the driver table and a line in the registry. Everything the rest of the engine needs to know
+about it is in those three places, so no other code changes. Do them in this order; `cargo test -p opentag-drivers` and
+`cargo test -p opentag-core --test schema_drift` name the step you forgot.
+
+1. **The crate** `engine/drivers/<name>/`, with its `catalogue.json`: the transport in words, `supports_identity`,
+   `supports_browse`, `address_examples`, and the JSON Schema of `Device.params`, from which the web UI builds the settings
+   form. The workspace finds the crate by its folder.
+2. **Its row in the driver table**, `DRIVERS` in `engine/crates/opentag-core/src/config/drivers.rs`: how it reaches a device,
+   the usual port, arrays, dtypes, byte order parameters. A row at the end.
+3. **Its line in the registry**, `driver_crates!` in `engine/crates/opentag-drivers/src/lib.rs`, with the Cargo feature
+   `driver-<name>` in the manifests of `opentag-drivers` and `opentag-engine` (also in both `default` lists).
+4. **The contracts:** the name in every `driver` enum of `schema/devices.schema.json`, `schema/project.schema.json` and
+   `api/openapi.json`.
+5. **An address for the shared tests** in `engine/crates/opentag-drivers/tests/common/mod.rs`: they then check every dtype and
+   array of the row against the driver's own planner.
+6. **The docs:** `docs/drivers/<name>/index.md` with the `params`, a line in `mkdocs.yml` and in `docs/drivers/index.md`.
 
 ### 3. A test server the real client works against
 
@@ -223,8 +234,9 @@ conflicts, and keep every entry when you resolve them:
 
 | File | Typical change |
 |---|---|
-| `engine/crates/opentag-drivers/src/lib.rs` | one entry in `DRIVERS` |
-| `engine/crates/opentag-core/src/config/models.rs` | `KNOWN_DRIVERS`, new optional fields |
+| `engine/crates/opentag-core/src/config/drivers.rs` | one row in `DRIVERS`, a new column |
+| `engine/crates/opentag-drivers/src/lib.rs` | one line in `driver_crates!` |
+| `engine/crates/opentag-core/src/config/models.rs` | new optional fields |
 | `engine/crates/opentag-engine/src/main.rs` | one new subcommand |
 | `engine/crates/opentag-api/src/lib.rs`, `config_api.rs` | one route (and its entry in `api/openapi.json`) |
 | `docs/decisions.md` | new `D-NNN` entries at the end; if two PRs take the same number, the one merged second renumbers |

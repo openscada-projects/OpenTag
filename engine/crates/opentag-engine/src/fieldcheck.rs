@@ -23,7 +23,7 @@ use anyhow::{anyhow, bail, Context as _};
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value as Json};
 
-use opentag_core::config::{load_config, Channel, Device, Tag};
+use opentag_core::config::{driver_info, load_config, Channel, Device, Tag};
 use opentag_core::driver::{BrowseKind, BrowseRequest, DriverFactory};
 use opentag_core::registry::{plan_device, DevicePlan};
 use opentag_core::store::TagStore;
@@ -273,7 +273,7 @@ fn identity_summary(identity: &Map<String, Json>) -> String {
 /// an address that is off by one from a wrong value. `(tag, row, which, address)` per probe.
 fn modbus_probes(device: &Device, tracks: &[Track], rows: &[Json]) -> Vec<(Tag, usize, &'static str, String)> {
     let mut out = Vec::new();
-    if !matches!(device.driver.as_str(), "modbus_tcp" | "modbus_rtu") {
+    if !driver_info(&device.driver).is_some_and(|d| d.modicon_addresses) {
         return out;
     }
     for t in tracks {

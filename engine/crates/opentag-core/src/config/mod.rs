@@ -9,6 +9,7 @@ pub mod derived;
 pub mod derived_edit;
 pub mod device_limits;
 pub mod dnp3_server;
+pub mod drivers;
 pub mod dtype_support;
 pub mod generate;
 pub mod grants;
@@ -41,6 +42,7 @@ pub mod streams;
 pub mod writer;
 pub mod writes;
 
+pub use drivers::{driver_info, driver_name_error, DriverInfo, KNOWN_DRIVERS};
 pub use loader::{is_v2, load_config, ConfigError, LoadedConfig};
 pub use models::*;
 

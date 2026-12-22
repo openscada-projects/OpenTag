@@ -1,41 +1,38 @@
-//! Load-time check of serial lines (#68, the port of Python `check_shared_lines`): devices reached through
+//! Load-time check of serial lines (#68): devices reached through
 //! one port or gateway must agree on how the line is run, because one line has one setting.
 
 use std::collections::HashMap;
 
 use opentag_core::config::{Channel, Device};
 
+use crate::endpoint::serial_link;
 use crate::{endpoint_for, Endpoint, Kind};
 
-/// The serial drivers and the transports each supports (Python `loader.SERIAL_DRIVERS`).
-pub fn transports_of(driver: &str) -> Option<&'static [Kind]> {
-    match driver {
-        "ab_df1" => Some(&[Kind::Tcp, Kind::Serial, Kind::Rfc2217]),
-        "modbus_rtu" => Some(&[Kind::Tcp, Kind::Serial]),
-        _ => None,
-    }
+/// [`check_shared_lines`] for the serial devices of a configuration that will run, as a check of its load. It has no warnings.
+pub fn check_lines(channels: &[Channel]) -> Result<Vec<String>, String> {
+    check_shared_lines(&running_serial_devices(channels)).map(|()| Vec::new())
 }
 
 /// The enabled serial devices that will run: the channel and the device are enabled.
-pub fn running_serial_devices(channels: &[Channel]) -> Vec<&Device> {
+fn running_serial_devices(channels: &[Channel]) -> Vec<&Device> {
     channels
         .iter()
         .filter(|c| c.enabled)
         .flat_map(|c| c.devices.iter())
-        .filter(|d| d.enabled && transports_of(&d.driver).is_some())
+        .filter(|d| d.enabled && serial_link(d).is_some())
         .collect()
 }
 
 type LineKey = (Kind, String, u16);
 
-/// Devices on one line must use the same driver, line settings and (`ab_df1`) frame check. The error names
-/// both devices and the setting. Unmapped or invalid endpoints are skipped: they are reported elsewhere.
-pub fn check_shared_lines(devices: &[&Device]) -> Result<(), String> {
+/// Devices on one line must use the same driver, line settings and `line_params` of the driver table (`ab_df1`: the
+/// frame check). The error names both devices and the setting. Unmapped or invalid endpoints are skipped: they are
+/// reported elsewhere.
+fn check_shared_lines(devices: &[&Device]) -> Result<(), String> {
     let mut order: Vec<LineKey> = Vec::new();
     let mut lines: HashMap<LineKey, Vec<(&Device, Endpoint)>> = HashMap::new();
     for device in devices {
-        let Some(allowed) = transports_of(&device.driver) else { continue };
-        let Ok(endpoint) = endpoint_for(device, allowed) else { continue };
+        let Ok(endpoint) = endpoint_for(device) else { continue };
         let key = endpoint.key();
         if !lines.contains_key(&key) {
             order.push(key.clone());
@@ -49,13 +46,9 @@ pub fn check_shared_lines(devices: &[&Device]) -> Result<(), String> {
         }
         let setting = |device: &Device, endpoint: &Endpoint| -> Vec<(&'static str, String)> {
             let mut out = vec![("driver", device.driver.clone()), ("line settings", endpoint.settings.describe())];
-            if device.driver == "ab_df1" {
-                let check = device
-                    .params
-                    .get("error_check")
-                    .filter(|v| crate::py_truthy(Some(v)))
-                    .map_or_else(|| "crc".to_string(), |v| crate::py_str(v).trim().to_lowercase());
-                out.push(("error_check", check));
+            for (name, default) in serial_link(device).map_or(&[][..], |s| s.line_params) {
+                let set = device.params.get(*name).filter(|v| crate::py_truthy(Some(v)));
+                out.push((name, set.map_or_else(|| default.to_string(), |v| crate::py_str(v).trim().to_lowercase())));
             }
             out
         };

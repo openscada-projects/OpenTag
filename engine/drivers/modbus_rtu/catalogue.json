@@ -1,0 +1,175 @@
+{
+  "transport": "serial, tcp",
+  "supports_identity": true,
+  "supports_browse": false,
+  "address_examples": [
+    "400001",
+    "300010",
+    "000005",
+    "100002",
+    "400001.5",
+    "400001[8]",
+    "400010.10H"
+  ],
+  "params_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": true,
+    "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/.",
+    "properties": {
+      "baudrate": {
+        "default": 19200,
+        "description": "line speed (serial and rfc2217)",
+        "maximum": 4000000,
+        "minimum": 50,
+        "type": "integer"
+      },
+      "byte_order_big": {
+        "default": true,
+        "description": "big-endian bytes in a register (the Modbus standard)",
+        "type": "boolean"
+      },
+      "bytesize": {
+        "default": 8,
+        "description": "data bits",
+        "enum": [
+          5,
+          6,
+          7,
+          8
+        ],
+        "type": "integer"
+      },
+      "close_on_timeout": {
+        "default": true,
+        "description": "close the TCP socket after a timeout",
+        "type": "boolean"
+      },
+      "com_port": {
+        "description": "the KEPServerEX COM port this device used (COM3), for the serial_ports mapping",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "first_dword_low": {
+        "default": true,
+        "description": "the first dword of a 64-bit value is the low dword",
+        "type": "boolean"
+      },
+      "first_word_low": {
+        "default": true,
+        "description": "the first word of a 32-bit value is the low word",
+        "type": "boolean"
+      },
+      "inter_frame_ms": {
+        "description": "silence kept between frames (null: 3.5 characters at the baud rate)",
+        "minimum": 0,
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "local_echo": {
+        "default": false,
+        "description": "drop the echo of our own request (2-wire RS-485 adapters)",
+        "type": "boolean"
+      },
+      "max_coils": {
+        "default": 64,
+        "description": "coils (FC01 bits) per request (capped at the protocol limit of 2000)",
+        "minimum": 1,
+        "type": "integer"
+      },
+      "max_discrete": {
+        "default": 64,
+        "description": "discrete inputs (FC02 bits) per request (capped at the protocol limit of 2000)",
+        "minimum": 1,
+        "type": "integer"
+      },
+      "max_gap": {
+        "default": 4,
+        "description": "unused registers allowed between merged tags",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "max_gap_bits": {
+        "description": "unused bits allowed between merged coil/discrete tags (null: max_gap x 16)",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "max_holding": {
+        "default": 64,
+        "description": "holding registers (FC03) per request (capped at the protocol limit of 125)",
+        "minimum": 1,
+        "type": "integer"
+      },
+      "max_input": {
+        "default": 64,
+        "description": "input registers (FC04) per request (capped at the protocol limit of 125)",
+        "minimum": 1,
+        "type": "integer"
+      },
+      "modicon_bit_order": {
+        "default": false,
+        "description": "bit 0 is the most significant bit of the register",
+        "type": "boolean"
+      },
+      "nonnormal_float": {
+        "default": "zero",
+        "description": "NaN, Inf and denormal floats: replace with zero or pass unmodified",
+        "enum": [
+          "zero",
+          "unmodified"
+        ],
+        "type": "string"
+      },
+      "parity": {
+        "default": "N",
+        "description": "none, even, odd, mark or space (or N, E, O, M, S)",
+        "type": "string"
+      },
+      "stopbits": {
+        "default": 1,
+        "description": "stop bits",
+        "enum": [
+          1,
+          1.5,
+          2
+        ],
+        "type": "number"
+      },
+      "transport": {
+        "default": "tcp",
+        "description": "how the line is reached: tcp = a serial-over-TCP gateway at host:port; serial = a local port (host is the device path); rfc2217 = a COM-port server; unmapped = a KEPServerEX COM port not mapped yet (the device stays disabled)",
+        "enum": [
+          "tcp",
+          "serial",
+          "unmapped"
+        ],
+        "type": "string"
+      },
+      "unit_id": {
+        "default": 0,
+        "description": "Modbus unit (slave) id",
+        "maximum": 255,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "zero_based": {
+        "default": true,
+        "description": "addresses are 0-based (false: the first register is 1)",
+        "type": "boolean"
+      },
+      "zero_based_bit": {
+        "default": true,
+        "description": "bit-in-register numbers start at 0",
+        "type": "boolean"
+      }
+    },
+    "title": "modbus_rtu params",
+    "type": "object"
+  }
+}

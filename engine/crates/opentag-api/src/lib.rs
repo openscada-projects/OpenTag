@@ -263,8 +263,8 @@ pub trait EngineView: Send + Sync + 'static {
     fn device_dtypes(&self, _device_id: &str, _include_system: bool) -> Option<serde_json::Map<String, Value>> {
         None
     }
-    /// `GET /api/v1/drivers`: the catalogue entries of the drivers this engine can poll (name, transport,
-    /// `supports_identity`, `supports_browse`, `params_schema`, `dtypes`, `address_examples`).
+    /// `GET /api/v1/drivers`: the catalogue entries of the drivers this engine can poll (name, transport, `default_port`,
+    /// `supports_identity`, `supports_browse`, `arrays`, `params_schema`, `dtypes`, `address_examples`).
     fn drivers(&self) -> Vec<Value> {
         Vec::new()
     }
@@ -1120,15 +1120,15 @@ async fn v1_status(State(st): St) -> Response {
     .await
 }
 
-/// `GET /api/v1/drivers` (viewer): name, transport and abilities of every driver this engine can poll.
+/// `GET /api/v1/drivers` (viewer): name, transport, usual port and abilities of every driver this engine can poll.
 async fn v1_drivers(State(st): St) -> Response {
     let rows: Vec<Value> = st
         .view
         .drivers()
         .iter()
         .map(|e| {
-            json!({"name": e["name"], "transport": e["transport"],
-                        "supports_identity": e["supports_identity"], "supports_browse": e["supports_browse"]})
+            json!({"name": e["name"], "transport": e["transport"], "default_port": e["default_port"],
+                   "supports_identity": e["supports_identity"], "supports_browse": e["supports_browse"]})
         })
         .collect();
     Json(json!({"drivers": rows})).into_response()

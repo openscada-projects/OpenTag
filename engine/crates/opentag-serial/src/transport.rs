@@ -41,7 +41,6 @@ pub async fn open_stream(endpoint: &Endpoint, timeout: Duration) -> Result<Box<d
                 Ok(Ok(Ok(port))) => Ok(Box::new(port)),
             }
         }
-        Kind::Rfc2217 => Err("RFC 2217 is not supported by the Rust engine yet".into()),
     }
 }
 

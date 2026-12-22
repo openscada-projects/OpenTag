@@ -1,0 +1,60 @@
+{
+  "transport": "none (computed values)",
+  "supports_identity": true,
+  "supports_browse": false,
+  "address_examples": [
+    "RAMP(10000,0,100)",
+    "SINE(60000,-1,1)",
+    "RANDOM(1000,0,10,42)",
+    "SQUARE(2000,0,1)",
+    "CONST(5)",
+    "K1",
+    "TIME",
+    "COUNTER"
+  ],
+  "params_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": true,
+    "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/.",
+    "properties": {
+      "bad_decode_tags": {
+        "description": "tag names whose value cannot be decoded",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "epoch": {
+        "description": "time zero of the waveforms: ms since the Unix epoch, or an ISO 8601 time with a zone (null: the Unix epoch)",
+        "type": [
+          "integer",
+          "string",
+          "null"
+        ]
+      },
+      "fail_connect": {
+        "default": false,
+        "description": "every connect attempt fails",
+        "type": "boolean"
+      },
+      "fail_every_n_reads": {
+        "default": 0,
+        "description": "every Nth read fails (0 = never)",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "latency_ms": {
+        "default": 0,
+        "description": "added delay per read",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "memory": {
+        "description": "memory registers: {\"K1\": value, ...}",
+        "type": "object"
+      }
+    },
+    "title": "simulator params",
+    "type": "object"
+  }
+}

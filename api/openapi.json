@@ -2302,6 +2302,18 @@
             "title": "Arrays",
             "type": "boolean"
           },
+          "default_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The port a new device of this driver starts with; null when the protocol has no usual one (or no port)",
+            "title": "Default Port"
+          },
           "dtypes": {
             "items": {
               "type": "string"
@@ -2399,6 +2411,18 @@
       "DriverSummary": {
         "additionalProperties": true,
         "properties": {
+          "default_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The port a new device of this driver starts with; null when the protocol has no usual one (or no port)",
+            "title": "Default Port"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -14260,7 +14284,7 @@
     },
     "/api/v1/drivers": {
       "get": {
-        "description": "Every implemented driver: name, transport, and whether it reads identity and browses.",
+        "description": "Every implemented driver: name, transport, usual port, and whether it reads identity and browses.",
         "operationId": "list_drivers_api_v1_drivers_get",
         "responses": {
           "200": {

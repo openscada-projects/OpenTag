@@ -17,11 +17,11 @@ use chrono_tz::Tz;
 use serde::Deserialize;
 use serde_json::{Map, Value as Json};
 
+use crate::config::drivers::{driver_info, Link};
 use crate::store::{DeviceWriter, TagLayout, TagStore};
 use crate::value::{iso_utc, Quality, TagValue, Value};
 
 const U32: u64 = 1 << 32;
-const SERIAL_DRIVERS: [&str; 2] = ["modbus_rtu", "ab_df1"];
 const CLIENT_KINDS: [&str; 3] = ["mqtt", "sparkplug", "rest_client"];
 const SERVER_KINDS: [&str; 3] = ["opcua_server", "modbus_server", "opcda_server"];
 const OPC_SERVER_KINDS: [&str; 2] = ["opcua_server", "opcda_server"];
@@ -519,11 +519,8 @@ pub fn stream_tags(st: &StreamState, out: &mut Tags) -> Result<(), String> {
 // --- channels and devices --------------------------------------------------------------------
 
 fn transport(dev: &DeviceState) -> Option<String> {
-    if !SERIAL_DRIVERS.contains(&dev.driver.as_str()) {
-        return None;
-    }
-    let default = if dev.driver == "modbus_rtu" { "tcp" } else { "unmapped" };
-    Some(dev.params.get("transport").and_then(Json::as_str).unwrap_or(default).to_string())
+    let link = driver_info(&dev.driver)?.serial()?;
+    Some(dev.params.get("transport").and_then(Json::as_str).unwrap_or(link.unset_transport).to_string())
 }
 
 fn json_int(v: &Json) -> Option<i64> {
@@ -688,7 +685,7 @@ pub fn device_tags(ch: &ChannelState, dev: &DeviceState, now: DateTime<Utc>, out
     let id = if tr.as_deref() == Some("serial") { dev.host.clone() } else { format!("{}:{}", dev.host, dev.port) };
     put(out, &p, "_DeviceId", s(id));
     put(out, &p, "_Description", s(dev.description.clone().unwrap_or_default()));
-    put(out, &p, "_Simulated", SysValue::Bool(dev.driver == "simulator"));
+    put(out, &p, "_Simulated", SysValue::Bool(driver_info(&dev.driver).is_some_and(|d| d.link == Link::Simulated)));
     put(out, &p, "_ScanMode", s("tag_scan_rate"));
     put(out, &p, "_ScanRateMs", u32_of(dev.scan_ms));
     put(out, &p, "_RequestTimeout", u32_of(dev.timeout_ms));

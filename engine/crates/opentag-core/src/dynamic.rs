@@ -28,6 +28,7 @@ use indexmap::IndexMap;
 use tokio::sync::Notify;
 
 use crate::config::arrays::tag_dims;
+use crate::config::drivers::{driver_info, Link};
 use crate::config::{DType, Device, DynamicTagsCfg, Tag};
 use crate::driver::{Driver, DriverFactory};
 
@@ -123,31 +124,29 @@ pub fn split_spec(rest: &str) -> Result<Spec, SpecError> {
 /// The type a dynamic tag takes when the NodeId has no `@type`, for the drivers whose address says it. `None`: the client
 /// has to add `@type` (an S7 or Logix address does not say whether `DB1.DBD0` is a float or a double word).
 pub fn default_dtype(driver: &str, address: &str) -> Option<DType> {
-    match driver {
-        // the area digit: 0 coil and 1 discrete input are bits, 3 input and 4 holding registers are words; `.n` is a bit of
-        // a register and `.nnnH`/`.nnnL` a string (Modbus address grammar, `drivers/modbus_tcp/src/address.rs`)
-        "modbus_tcp" | "modbus_rtu" => {
-            let text = address.trim();
-            let digits_end = text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
-            let area = text.as_bytes().first().copied()?;
-            if !(5..=6).contains(&digits_end) {
-                return None;
-            }
-            match area {
-                b'0' | b'1' => Some(DType::Bool),
-                b'3' | b'4' => {
-                    let suffix = text[digits_end..].strip_prefix('.');
-                    match suffix {
-                        Some(s) if s.ends_with(['H', 'L', 'h', 'l']) => Some(DType::String),
-                        Some(_) => Some(DType::Bool),
-                        None => Some(DType::Uint16),
-                    }
-                }
-                _ => None,
-            }
-        }
-        // the simulator reads numbers: a float64 holds every one of them
-        "simulator" => Some(DType::Float64),
+    let driver = driver_info(driver)?;
+    if driver.modicon_addresses {
+        modicon_dtype(address.trim())
+    } else {
+        // computed values are numbers: a float64 holds every one of them
+        (driver.link == Link::Simulated).then_some(DType::Float64)
+    }
+}
+
+/// The area digit of a Modicon reference: 0 coil and 1 discrete input are bits, 3 input and 4 holding registers are words;
+/// `.n` is a bit of a register and `.nnnH`/`.nnnL` a string (the grammar is `drivers/modbus_tcp/src/address.rs`).
+fn modicon_dtype(address: &str) -> Option<DType> {
+    let digits_end = address.find(|c: char| !c.is_ascii_digit()).unwrap_or(address.len());
+    if !(5..=6).contains(&digits_end) {
+        return None;
+    }
+    match address.as_bytes()[0] {
+        b'0' | b'1' => Some(DType::Bool),
+        b'3' | b'4' => Some(match address[digits_end..].strip_prefix('.') {
+            Some(s) if s.ends_with(['H', 'L', 'h', 'l']) => DType::String,
+            Some(_) => DType::Bool,
+            None => DType::Uint16,
+        }),
         _ => None,
     }
 }

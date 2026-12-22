@@ -253,7 +253,6 @@ enum Cmd {
         state_dir: PathBuf,
     },
     /// Print, as JSON, which of the drivers the config schema knows this build implements.
-    /// The acceptance harness (tests/helpers/engine.py) skips suites for drivers not ported yet.
     Drivers,
     /// Tag lists as KEPServerEX-compatible CSV files.
     Tags {
@@ -764,20 +763,14 @@ fn cmd_import_kep_into(
     Ok(0)
 }
 
-/// Which of the schema's drivers (`KNOWN_DRIVERS`, in its order) this build can poll:
-/// `implemented` (compiled in), `not_compiled_in` (a crate exists, its Cargo feature is off),
-/// `not_implemented` (no Rust crate yet).
+/// Which drivers (`KNOWN_DRIVERS`, in its order) this build can poll: `implemented` (compiled in) and `not_compiled_in` (the
+/// Cargo feature is off). `not_implemented` is always empty since every driver has a crate; it stays for the scripts that
+/// read it.
 fn drivers_json() -> serde_json::Value {
     let compiled = opentag_drivers::compiled_in();
-    let has_crate = |d: &str| opentag_drivers::DRIVERS.iter().any(|e| e.name == d);
-    let pick = |f: &dyn Fn(&str) -> bool| -> Vec<&str> {
-        opentag_core::config::KNOWN_DRIVERS.iter().copied().filter(|d| f(d)).collect()
-    };
-    serde_json::json!({
-        "implemented": pick(&|d| compiled.contains(&d)),
-        "not_compiled_in": pick(&|d| has_crate(d) && !compiled.contains(&d)),
-        "not_implemented": pick(&|d| !has_crate(d)),
-    })
+    let (implemented, off): (Vec<&str>, Vec<&str>) =
+        opentag_core::config::KNOWN_DRIVERS.iter().partition(|d| compiled.contains(d));
+    serde_json::json!({"implemented": implemented, "not_compiled_in": off, "not_implemented": []})
 }
 
 async fn shutdown_signal() -> &'static str {
@@ -1194,7 +1187,7 @@ mod tests {
             v[k].as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect()
         };
         let implemented = names("implemented");
-        // the JSON lists follow KNOWN_DRIVERS order, `compiled_in` the driver table's: compare as sets
+        // the JSON lists follow KNOWN_DRIVERS order, `compiled_in` the registry's: compare as sets
         let mut expected: Vec<String> = opentag_drivers::compiled_in().iter().map(|s| s.to_string()).collect();
         expected.sort();
         let mut got = implemented.clone();

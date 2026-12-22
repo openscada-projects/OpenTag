@@ -10,13 +10,8 @@
 
 use std::borrow::Cow;
 
+use super::drivers::{driver_info, Arrays, DRIVERS};
 use super::models::Tag;
-
-/// The drivers whose address grammar ends in `[n]` or `[rows][cols]` for an array.
-pub const SUFFIX_DRIVERS: [&str; 5] = ["modbus_tcp", "modbus_rtu", "s7", "melsec_mc", "omron_fins"];
-
-/// The drivers that read an array from the tag's `array` field alone: their addresses have no array suffix.
-pub const FIELD_DRIVERS: [&str; 7] = ["simulator", "ab_logix", "ads", "opcua_client", "ab_pccc", "ab_df1", "bacnet_ip"];
 
 /// The most elements an `array` field may declare. An address suffix is not capped here: the driver's own limits
 /// apply to it, as they always have.
@@ -24,12 +19,17 @@ pub const MAX_ELEMENTS: u64 = 10_000;
 
 /// Whether `driver` reads array tags at all.
 pub fn driver_reads_arrays(driver: &str) -> bool {
-    SUFFIX_DRIVERS.contains(&driver) || FIELD_DRIVERS.contains(&driver)
+    driver_info(driver).is_some_and(|d| d.reads_arrays())
+}
+
+/// Whether the addresses of `driver` end in `[n]` or `[rows][cols]` for an array.
+fn has_suffix(driver: &str) -> bool {
+    driver_info(driver).is_some_and(|d| d.arrays == Arrays::Suffix)
 }
 
 /// The dimensions an address of a suffix driver ends in, `None` when it has none or the driver has no such suffix.
 pub fn address_dims(driver: &str, address: &str) -> Option<Vec<u32>> {
-    if !SUFFIX_DRIVERS.contains(&driver) {
+    if !has_suffix(driver) {
         return None;
     }
     let mut rest = address.trim_end();
@@ -49,25 +49,10 @@ fn dims_text(dims: &[u32]) -> String {
 }
 
 /// Why a driver that reads single values only has no array tag, and what to do instead (D-507). It follows
-/// "reads single values only: " in the refusal, so it has no capital letter and no full stop.
+/// "reads single values only: " in the refusal.
 pub fn single_value_advice(driver: &str) -> &'static str {
-    match driver {
-        "dnp3" => {
-            "a DNP3 point is read by its own index and the protocol has no array of points; make one tag per point \
-             (AI:0, AI:1, ...), or put the tags in a tag group"
-        }
-        "enip" => {
-            "an EtherNet/IP tag is one value at a byte offset of an assembly or an attribute; make one tag per value \
-             (asm:100+0, asm:100+2, ...)"
-        }
-        "iec104" => {
-            "an IEC 60870-5-104 point is one information object with its own address; make one tag per \
-             information object address"
-        }
-        "snmp" => {
-            "an SNMP value is one OID, and a table is columns of different types; make one tag per OID (a table \
-             cell is the column OID plus the row index)"
-        }
+    match driver_info(driver).map(|d| d.arrays) {
+        Some(Arrays::SingleValues(advice)) => advice,
         _ => "make one tag per value",
     }
 }
@@ -78,11 +63,11 @@ pub fn tag_dims(driver: &str, tag: &Tag) -> Result<Option<Vec<u32>>, String> {
     let suffix = address_dims(driver, &tag.address);
     let Some(field) = &tag.array else { return Ok(suffix) };
     if !driver_reads_arrays(driver) {
+        let readers: Vec<&str> = DRIVERS.iter().filter(|d| d.reads_arrays()).map(|d| d.name).collect();
         return Err(format!(
-            "array {field:?}: the {driver} driver reads single values only: {} (drivers that read arrays: {}, {})",
+            "array {field:?}: the {driver} driver reads single values only: {} (drivers that read arrays: {})",
             single_value_advice(driver),
-            SUFFIX_DRIVERS.join(", "),
-            FIELD_DRIVERS.join(", ")
+            readers.join(", ")
         ));
     }
     if field.is_empty() || field.len() > 2 {
@@ -109,7 +94,7 @@ pub fn tag_dims(driver: &str, tag: &Tag) -> Result<Option<Vec<u32>>, String> {
 /// does not carry them. For every other driver, and for a tag without the field, the address as it is.
 pub fn planned_address<'a>(driver: &str, tag: &'a Tag) -> Cow<'a, str> {
     match &tag.array {
-        Some(field) if SUFFIX_DRIVERS.contains(&driver) && address_dims(driver, &tag.address).is_none() => {
+        Some(field) if has_suffix(driver) && address_dims(driver, &tag.address).is_none() => {
             Cow::Owned(format!("{}{}", tag.address.trim_end(), dims_text(field)))
         }
         _ => Cow::Borrowed(&tag.address),
