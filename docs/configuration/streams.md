@@ -230,7 +230,7 @@ only an error of that frame. Because jaq cannot be interrupted, the worker threa
 node restarts; the node allows four of them, and after that no new jq program is built (the preview and a reload say why).
 Fix the program and restart. jaq is not 100 % jq (see its manual for the differences).
 
-**JavaScript.** `"shape": {"kind": "script", "source": "..."}`: one file with one `export default function (frame, ctx)` (the
+**JavaScript.** `"shape": {"kind": "script", "source": "..."}` or `"file": "scripts/<name>.js"`: one script with one `export default function (frame, ctx)` (the
 editor has a Script tab with completion for the API in [`schema/opentag-script.d.ts`](https://github.com/openscada-projects/OpenTag/blob/main/schema/opentag-script.d.ts)).
 
 ```js
@@ -251,9 +251,39 @@ export default function (frame, ctx) {
 - **Sandbox.** It runs in QuickJS on its own thread. No `eval`, `Function`, `fetch`, `require`, `process`, timers or modules; `Date` is the
   frame's time and `Math.random` a seeded generator, so a call is repeatable. A script cannot write to a tag or a device. Limits (node `streams.script`):
   `wall_ms` per call, 16 MiB of heap, `output_max_bytes` and 1000 messages per call. A call over a limit is dropped and counted as a script error
-  and the script is built again (its `ctx.state` is lost); ten failed calls in a row suspend it for a minute.
-- **Not yet:** `persist: true` is accepted but `ctx.state` is lost at a reload or restart; `kind: "script"` with a `file` is refused (use
-  `source`); `ctx.tags` does not reach tags outside the frame.
+  and the script is built again (its `ctx.state` is lost, or goes back to the last good state with `persist: true`); ten failed calls in a row suspend it for a minute.
+- **Not yet:** `ctx.tags` does not reach tags outside the frame.
+
+**Script files.** `"shape": {"kind": "script", "file": "scripts/count.js"}` reads the script from a file of the project (the directory
+that holds `project.json`) instead of `source`; a script has `file` or `source`, not both. The path is `scripts/<name>.js` (sub-directories
+of `scripts/` are fine), relative, with `/`. The load refuses a path with `..`, a root, a drive or a backslash. At run time the file
+is resolved to its real path and must stay inside the project directory: a symbolic link to a file or a directory outside it is refused
+(a link that stays inside is fine), and so is a file that is missing, is not a regular file, is empty, is not UTF-8 or is over 256 KiB.
+A stream whose file cannot be used is listed with the reason (`state: error`) and the other streams run. `opentag-engine check` and
+`GET /api/v1/project/validate` report it before you reload (`script error: stream <id>: the script file scripts/x.js does not exist in the project directory`),
+and also a file that does not compile. The script files are part of the project's **revision**: editing one shows as a pending change, and
+a reload reads the file again and rebuilds the stream, exactly as it does for an inline `source`. Inside the script nothing changes: no file system, no network.
+
+**Keeping `ctx.state` (`persist: true`).** With `"persist": true` in the shape, `ctx.state` survives a reload and a restart of the node:
+
+- **Where.** One file per stream, `<streams.outbox_dir>/script-state/<stream id>.json` (`data/outbox/script-state/` by default):
+  `{"format": 1, "stream": "<id>", "saved_at": "...", "state": {...}}`.
+- **When.** The state is written when it changed, every `derived.persist_interval_s` seconds (1 to 3600, default 10; the totalizers' setting, [derived tags](../spec/derived-tags.md)),
+  and once more at a clean stop (SIGTERM, a service stop) and at a reload, before the new script starts. The write is atomic (a temporary file, `fsync`, rename, `fsync` of the directory).
+  It is read once, when the stream is built. **The recorded risk:** a crash (power loss, `kill -9`) loses the changes of at most one interval; a clean stop loses nothing.
+- **Only data.** The state must be plain JSON: `null`, booleans, finite numbers, strings, arrays and plain objects (a property set to `undefined` is left out, as `JSON.stringify` does).
+  A function, a `bigint`, a `Date`, a `Map`, a typed array, `NaN` or `Infinity`, a cycle or an object nested over 64 levels fails **that call** with a message that names the property
+  (`ctx.state cannot be saved (persist: true): ctx.state.a.b[1] is a function, which JSON cannot hold`); the frame is dropped and counted as a script error, and `ctx.state` goes back to the last state
+  that was good. Without `persist`, the state may hold anything the script wants (and is lost at a reload).
+- **Size.** At most **64 KiB** of JSON (the limit `ctx.state` has always had). A call that leaves more fails with `ctx.state is larger than 64 KiB`, the script is built again from the last good state,
+  and the file is not changed. A state file over the limit is not read (see below). A write that cannot be made (a disk error) is counted and tried again at the next interval.
+- **A file that cannot be read** (not JSON, another `format`, no `state` object, over the limit) is moved to `<stream id>.json.corrupt`, the stream starts with an empty state and the node logs `stream.state_corrupt`
+  with the file name. The stream's counters have `state_saves`, `state_errors` and the last `state_problem`.
+- **A changed script keeps its state.** A script edit, inline or in the file, does not clear the state: a counter should go on when a line of the script is fixed. The script is responsible for what it finds
+  in it: write `ctx.state.v = 2` and migrate when you read an older shape. To start empty, delete the file (stop the node, remove `script-state/<id>.json`) or rename the stream.
+- **A removed stream loses its state.** When the streams are built, the state files of streams that are not in the project, or that do not have `persist: true` any more, are deleted. A **disabled** stream keeps its file.
+  A stream that cannot be built (a missing script file) keeps its file as well.
+- **A standby does not copy it.** The state is per node, like the totals of a totalizer ([D-571](../decisions.md)): a standby that takes over starts from its own file.
 
 ### Delivery
 
