@@ -13,22 +13,16 @@ use std::path::Path;
 /// The bytes go to `.<name>.tmp` beside the file first, so a file has one writer at a time. A writer that was killed leaves
 /// that file behind; the next one overwrites it.
 pub fn replace(path: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
-    write(path, bytes.as_ref(), &fs::OpenOptions::new())
+    write(path, bytes.as_ref(), false)
 }
 
 /// [`replace`] for a file with a secret in it or a copy of the project: only the user the engine runs as can read it, where
 /// files have modes.
 pub fn replace_private(path: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
-    let mut options = fs::OpenOptions::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    write(path, bytes.as_ref(), &options)
+    write(path, bytes.as_ref(), true)
 }
 
-fn write(path: &Path, bytes: &[u8], options: &fs::OpenOptions) -> io::Result<()> {
+fn write(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
     let name = path.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not the path of a file"))?;
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     fs::create_dir_all(dir)?;
@@ -38,7 +32,12 @@ fn write(path: &Path, bytes: &[u8], options: &fs::OpenOptions) -> io::Result<()>
     let tmp = dir.join(hidden);
     let _ = fs::remove_file(&tmp); // what is left of a writer that was killed, with the mode it had
     let written = (|| {
-        let mut file = options.clone().write(true).create(true).truncate(true).open(&tmp)?;
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        if private {
+            owner_only(&mut options);
+        }
+        let mut file = options.open(&tmp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         fs::rename(&tmp, path)
@@ -50,6 +49,14 @@ fn write(path: &Path, bytes: &[u8], options: &fs::OpenOptions) -> io::Result<()>
     sync_dir(dir);
     Ok(())
 }
+
+#[cfg(unix)]
+fn owner_only(options: &mut fs::OpenOptions) {
+    std::os::unix::fs::OpenOptionsExt::mode(options, 0o600);
+}
+
+#[cfg(not(unix))]
+fn owner_only(_: &mut fs::OpenOptions) {}
 
 /// A rename is on the disk only when its folder is. Does nothing where a folder cannot be opened.
 pub fn sync_dir(dir: &Path) {
