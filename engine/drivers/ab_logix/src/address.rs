@@ -1,6 +1,5 @@
-//! Symbolic Logix/Micro800 addresses (Python `parse_logix_address`, `epath_size`): a light
-//! syntax check, the `.n` bit split and the request path size the planner packs with. The
-//! controller's tag list decides existence at run time.
+//! Symbolic Logix/Micro800 addresses: a light syntax check, the `.n` bit split and the request
+//! path size the planner packs with. The controller's tag list decides existence at run time.
 
 use std::sync::LazyLock;
 
@@ -27,8 +26,8 @@ pub struct LogixAddress {
     pub bit: Option<u32>,
 }
 
-/// Validate a symbolic address (`Tag`, `A.B`, `Program:X.Y`, `T[1,2]`, `T.5`). Errors carry
-/// the Python text.
+/// Validate a symbolic address (`Tag`, `A.B`, `Program:X.Y`, `T[1,2]`, `T.5`). The conformance
+/// vectors `ab_logix/plan` pin the error texts.
 pub fn parse_logix_address(address: &str, micro800: bool) -> Result<LogixAddress, String> {
     let text = address.trim();
     if text.is_empty() {
@@ -71,8 +70,8 @@ fn member_size(index: u64) -> usize {
     }
 }
 
-/// Bytes of the symbolic request path including its length byte (Python `epath_size`): one
-/// ANSI symbol segment per part, plus a member segment per array index.
+/// Bytes of the symbolic request path including its length byte: one ANSI symbol segment per
+/// part, plus a member segment per array index.
 pub fn epath_size(read_name: &str) -> usize {
     let mut size = 1;
     for part in read_name.split('.') {
@@ -88,10 +87,10 @@ pub fn epath_size(read_name: &str) -> usize {
 
 // --- PCCC acceptance ---------------------------------------------------------------------------
 //
-// `parse_logix_address` first asks whether the text is a valid PCCC data-table address
-// (Python `ab_pccc.parse_pccc_address`): such an address on a symbolic device gets its own
-// message. Only the yes/no answer matters here, so this is the accepting side of that parser:
-// the same regexes and range checks.
+// `parse_logix_address` first asks whether the text is a valid PCCC data-table address: such an
+// address on a symbolic device gets its own message. Only the yes/no answer matters here, so this
+// is the accepting side of `parse_pccc_address` in `opentag-driver-ab-pccc`: the same regexes and
+// range checks, to be changed together.
 
 static DATA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?P<ft>[NFLB])(?P<fn>\d{1,3}):(?P<el>\d{1,4})(?:/(?P<bit>\d{1,3}))?$").unwrap());

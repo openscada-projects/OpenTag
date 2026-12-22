@@ -1,8 +1,7 @@
-//! The audit log (G7, RFC 0002 §11): one JSON line per accepted change, append-only, fsynced.
-//! Configuration writes use it now; the PLC write audit uses the same file later. Shape of a
-//! line (as the Python engine's): `ts`, `who`, `role`, `via`, `action`, `target`, then
-//! optionally `revision`, `files`, `changes`, `detail`. A refused change is not logged (nothing
-//! changed).
+//! The audit log (G7, RFC 0002 §11): one JSON line per entry, append-only, fsynced. Configuration changes and PLC
+//! writes share the file. Shape of a line: `ts`, `who`, `role`, `via`, `action`, `target`, then optionally `revision`,
+//! `files`, `changes`, `detail`. A configuration change that is refused is not logged (nothing changed); a request to
+//! write to a device is logged whatever becomes of it.
 //!
 //! **Hash chain.** Every line also carries `seq` (1, 2, 3, ...) and `prev`: the SHA-256, in hex, of the
 //! previous line's bytes (without the newline); the first line of a log has the all-zero `prev`. A line

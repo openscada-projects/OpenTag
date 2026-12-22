@@ -1,6 +1,8 @@
-//! `opentag-engine`: the Rust engine binary.
+//! `opentag-engine`: the engine binary. The main commands (`--help` lists them all):
 //!
 //! ```text
+//! opentag-engine init [--config DIR]                       # start a new, empty project
+//! opentag-engine import-kep project.json [--config DIR]    # start one from a KEPServerEX export
 //! opentag-engine check [--config DIR] [--site NAME] [-v]   # block plan + estimated cycle time
 //! opentag-engine read "Site 008/Device1" [--tag FLOW_1]    # one read, print values, no MQTT
 //! opentag-engine identity "Site 008/Device1"               # vendor/model if the device reports it
@@ -14,7 +16,8 @@
 //! Under systemd (`deploy/opentagd.service`, `Type=notify`) `run` reports readiness once the
 //! config is loaded and the API listens, and reload/stop progress (`sdnotify`).
 //!
-//! Reads the same config directory as the Python `opentag` CLI.
+//! `--config` (default `config`) is the directory of a project: `project.json`, and `node.yaml` with the settings of this
+//! node. The configuration files of before the first release are refused (D-424).
 
 mod check;
 mod fieldcheck;
@@ -326,7 +329,7 @@ fn configure_logging(level: &str, instance: Option<&str>) {
         "ERROR" | "CRITICAL" => "error",
         _ => "info",
     };
-    // Library chatter stays at WARN unless DEBUG is asked for (Python logsetup does the same).
+    // Library chatter stays at WARN unless DEBUG is asked for.
     let libs = if lvl == "debug" { "debug" } else { "warn" };
     let filter = format!("{lvl},rumqttc={libs},tokio_modbus={libs},hyper={libs},axum={libs}");
     if let Some(name) = instance {

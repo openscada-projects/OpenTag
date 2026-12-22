@@ -15,7 +15,7 @@ use crate::proto::DataType;
 use crate::CodecError;
 
 /// The datatype a tag is born with: its dtype, Double when the tag is scaled (a scaled value
-/// is always a float, as in the Python engine), the array type when the tag is an array.
+/// is always a float), the array type when the tag is an array.
 pub fn datatype_for(dtype: &str, scaled: bool, array: bool) -> Result<DataType, CodecError> {
     use DataType as D;
     if scaled && matches!(dtype, "bool" | "string" | "date") {

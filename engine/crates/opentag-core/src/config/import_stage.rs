@@ -18,7 +18,7 @@
 //!
 //! Applying a staged import is the three-way merge of [`import_project`](super::import_project) (D-412), whose summary is
 //! the `merge` section of the report; it writes `project.json` and the recorded base. The opentag export format
-//! (`GET /api/v1/project`) is not accepted yet (422).
+//! (`GET /api/v1/project`) is refused (422).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -120,7 +120,8 @@ fn without_key(v: &Json, key: &str) -> Json {
     v
 }
 
-/// What replacing `devices.json` `old` with `new` changes, by channel, device and tag (the report the wizard shows).
+/// What changes when the channels and excluded devices `old` are replaced with `new`, by channel, device and tag (the
+/// report the wizard shows).
 pub fn devices_file_diff(old: &Json, new: &Json) -> Json {
     let by_name = |df: &Json| -> Vec<(String, Json)> {
         df["channels"].as_array().into_iter().flatten().map(|c| (str_of(&c["name"]), c.clone())).collect()
@@ -300,7 +301,7 @@ pub(super) struct Kep {
     pub(super) excluded: Json,
     pub(super) same_address: Json,
     pub(super) filename: String,
-    /// The same import as a project v2 (what a merge into a project works with).
+    /// The same import as a project: the side of the merge that comes from the export.
     pub(super) v2: Option<V2Import>,
 }
 
@@ -372,7 +373,7 @@ impl ConfigWriter {
         self.stage_import_with(raw, filename, who, Prefer::Yours)
     }
 
-    /// [`stage_import`](Self::stage_import) with the side that wins a field conflict .
+    /// [`stage_import`](Self::stage_import) with the side that wins a field conflict.
     pub fn stage_import_with(
         &self,
         raw: &[u8],
@@ -506,7 +507,7 @@ impl ConfigWriter {
         self.import_now_with(audit, actor, raw, filename, if_match, Prefer::Yours)
     }
 
-    /// [`import_now`](Self::import_now) with the side that wins a field conflict (a project v2).
+    /// [`import_now`](Self::import_now) with the side that wins a field conflict.
     pub fn import_now_with(
         &self,
         audit: &AuditLog,
@@ -531,7 +532,7 @@ impl ConfigWriter {
         self.import_dry_run_with(raw, filename, Prefer::Yours)
     }
 
-    /// [`import_dry_run`](Self::import_dry_run) with the side that wins a field conflict (a project v2).
+    /// [`import_dry_run`](Self::import_dry_run) with the side that wins a field conflict.
     pub fn import_dry_run_with(
         &self,
         raw: &[u8],

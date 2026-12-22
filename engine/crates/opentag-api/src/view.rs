@@ -248,12 +248,12 @@ pub trait EngineView: Send + Sync + 'static {
     fn drivers(&self) -> Vec<Value> {
         Vec::new()
     }
-    /// The tags of `device` (a device object as `devices.json` has it) that its driver cannot plan:
+    /// The tags of `device` (a device object as `project.json` has it) that its driver cannot plan:
     /// `(tag name, reason)`, what would be `bad_config` after a reload. Empty = all fine or unknown.
     fn check_device_tags(&self, _device: &Value) -> Vec<(String, String)> {
         Vec::new()
     }
-    /// Why the driver of `device` (a device object as `devices.json` has it) refuses it, `None` when it accepts it or this
+    /// Why the driver of `device` (a device object as `project.json` has it) refuses it, `None` when it accepts it or this
     /// build has no such driver. Device writes answer 422 with it (field `params`).
     fn check_device_config(&self, _device: &Value) -> Option<String> {
         None

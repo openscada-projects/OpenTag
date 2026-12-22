@@ -2,8 +2,9 @@
 //! events and the passing of time into messages, with the pure parts of this crate (select, trigger, frame, shape).
 //!
 //! The task owns every stream's trigger state and reads the store only (`NorthContext`): it cannot touch a device and
-//! has no write path (`no_write_path.rs` of `opentag-north`). Messages go to a [`MessageSink`]; the outbox and the MQTT sink are the
-//! next steps, until then the runtime gives it a counting sink, so a stream shows its numbers but sends nothing.
+//! has no write path (`no_write_path.rs` of `opentag-north`). Messages go to a [`MessageSink`]. The engine's puts each one
+//! into the outbox of its stream's connection (`opentag-engine`, `streams/route.rs`), so what this task does never waits for
+//! a broker, a web service or a database.
 //!
 //! Time comes from a [`Clock`] so the tests drive it with tokio's paused time. A bus lag (`Change::Lagged`) rebuilds
 //! each stream from a snapshot (frames marked `resync`). A stream that cannot be built (a shape that is not available
@@ -37,7 +38,7 @@ pub type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 
 /// Where a stream's messages go.
 pub trait MessageSink: Send + Sync + 'static {
-    /// One message of `stream`, produced at `at`. Must not block: the outbox (next step) only appends.
+    /// One message of `stream`, produced at `at`. Must not block: the stream task waits for it (an outbox only appends).
     fn deliver(&self, stream: &str, at: DateTime<Utc>, message: Message);
 }
 
@@ -60,7 +61,8 @@ impl MessageSink for CollectingSink {
     }
 }
 
-/// The numbers of one stream (RFC 0006 §11.1; exposed as system tags and Prometheus by the runtime step).
+/// The numbers of one stream (RFC 0006 §11.1). `opentag-engine` shows them in `GET /api/v1/streams/_status`, as system tags
+/// and in `/metrics` (`runtime/streams.rs`).
 #[derive(Default)]
 pub struct StreamStats {
     /// Frames a trigger produced (after the quality filter).

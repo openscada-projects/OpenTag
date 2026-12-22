@@ -1,10 +1,10 @@
 //! Drift test for the frozen configuration schemas (`schema/*.json`).
 //!
-//! The schemas used to be generated from the Python models; they are now committed files, edited by
-//! hand together with the Rust models. This test fails when the two disagree: every valid conformance
-//! fixture is loaded by the Rust models and serialized again, and the result is checked against the
-//! committed schema. A key the Rust models write that the schema does not list (the schema forbids
-//! additional properties), or a `required` key the Rust models do not write, is a drift.
+//! The schemas are committed files, edited by hand together with the Rust models (D-157). This test fails
+//! when the two disagree: every valid conformance fixture is loaded by the Rust models and serialized
+//! again, and the result is checked against the committed schema. A key the Rust models write that the
+//! schema does not list (the schema forbids additional properties), or a `required` key the Rust models
+//! do not write, is a drift.
 
 mod common;
 

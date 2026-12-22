@@ -1,8 +1,8 @@
 //! The MELSEC MC write path on the wire (RFC 0002 phase 3, D-592): a real `opentag-engine run` polls a simulated MELSEC PLC
 //! (the MC protocol, 3E binary frame, over TCP) through a counting proxy that parses the 3E frames, and writes go through
 //! the REST routes. The proxy records every request by command, so "zero write commands" is measured on the wire: with any
-//! single layer off, `non_read_frames()` stays empty; with all of them on, exactly the granted commands appear. Built and
-//! run only with `--features writes`; loopback only; nothing here reaches a real PLC.
+//! single layer off, `non_read_frames()` stays empty; with all of them on, exactly the granted commands appear. Loopback
+//! only; nothing here reaches a real PLC. Left out of a build without the feature `writes`, which is on by default (D-420).
 #![cfg(feature = "writes")]
 
 use std::time::{Duration, Instant};

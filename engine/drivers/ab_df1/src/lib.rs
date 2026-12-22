@@ -49,7 +49,7 @@ pub struct AbDf1Driver {
 }
 
 impl AbDf1Driver {
-    /// Errors (bad params) carry the Python `ValueError` text.
+    /// Refuses bad params; the text names the parameter and the value.
     pub fn new(device: &Device) -> Result<Self, String> {
         let params = Df1Params::from_map(&device.params)?;
         let plan_params = PcccParams::from_map(&device.params, "ab_df1")?;

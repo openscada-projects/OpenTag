@@ -1,7 +1,6 @@
-//! The shared config conformance fixtures (`tests/conformance/config/`, ADR-0003), run
-//! against the Rust models: every valid document loads, every invalid one is refused with
-//! the same error the Python models give (`tests/unit/test_config_schema.py` is the Python
-//! side). serde words two errors differently from pydantic; [`serde_words`] maps them.
+//! The config conformance fixtures (`tests/conformance/config/`, ADR-0003), run against the models: every valid
+//! document loads, every invalid one is refused with the error it expects. The fixtures word an unknown key as pydantic
+//! did, and serde words it differently; [`serde_words`] maps it.
 
 use std::path::{Path, PathBuf};
 
@@ -24,7 +23,7 @@ fn load(path: &Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-/// What the Rust engine says about `data` as `document` (the same checks `load_config` runs).
+/// What the engine says about `data` as `document` (the same checks `load_config` runs).
 fn check(document: &str, data: Value) -> Result<(), String> {
     match document {
         "devices" => from_json::<DevicesFile>(data)?.validate(),
@@ -55,7 +54,7 @@ fn check(document: &str, data: Value) -> Result<(), String> {
     }
 }
 
-/// pydantic's wording -> serde's, for the errors where they differ.
+/// The fixtures' wording -> serde's, for the error where they differ.
 fn serde_words(expected: &str) -> &str {
     match expected {
         "Extra inputs are not permitted" => "unknown field",
@@ -103,8 +102,7 @@ fn errors_name_the_field_like_pydantic() {
     assert!(e.starts_with("channels.0.devices.0.port: invalid type"), "{e}");
 }
 
-/// The shared zone fixture (`tests/conformance/timezones/zones.json`, LOG-21): both engines accept
-/// and refuse the same `payload.timezone` names.
+/// The zone fixture (`tests/conformance/timezones/zones.json`, LOG-21): which names `payload.timezone` takes.
 #[test]
 fn timezone_fixture_is_accepted_and_refused_alike() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/conformance/timezones/zones.json");

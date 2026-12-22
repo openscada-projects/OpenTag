@@ -1,7 +1,6 @@
 //! Mitsubishi MELSEC driver: MC protocol 3E frame, binary, over TCP or UDP, with Kepware
-//! "Mitsubishi Ethernet" (Q Series) address semantics. Port of the Python
-//! `src/opentag/drivers/melsec_mc.py` (D-053 to D-057) with a native client instead of
-//! pymcprotocol (D-080).
+//! "Mitsubishi Ethernet" (Q Series) address semantics (D-053 to D-057) and a client written here
+//! (D-080).
 //!
 //! The pure part (address parser, block planner, word decoder, frame builders and reply checks)
 //! needs no socket. The read path is READ-ONLY: `frame.rs` can build exactly two requests, batch
@@ -10,7 +9,7 @@
 //! `write.rs`, compiled only with the `writes` feature: batch write of one or two words (1401/0000,
 //! 1401/0002) or of one bit (1401/0001, 1401/0003), through its own door on the connection.
 //!
-//! I/O contract (docs/phase1_contracts.md section 1): every request is one attempt bounded by
+//! I/O contract (`opentag_core::driver`): every request is one attempt bounded by
 //! `device.timeout_ms`. Connect failure, refused, reset or peer close -> `ConnectionLost`; no
 //! reply -> socket dropped, `Comm`; malformed reply -> socket dropped, `Comm`; an end code that
 //! says the device, range or command is wrong -> `BlockConfig`, any other end code -> `Comm`
@@ -69,7 +68,7 @@ pub struct MelsecMcDriver {
 }
 
 impl MelsecMcDriver {
-    /// Errors (bad params) carry the same text as Python's `ValueError`.
+    /// Refuses bad params; the conformance vectors `melsec_mc/plan` pin the texts.
     pub fn new(device: &Device) -> Result<Self, String> {
         let params = McParams::from_map(&device.params)?;
         let port = u16::try_from(device.port).map_err(|_| format!("melsec_mc: port {} out of range", device.port))?;

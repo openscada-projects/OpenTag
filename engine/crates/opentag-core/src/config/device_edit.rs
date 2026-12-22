@@ -110,8 +110,9 @@ impl ConfigWriter {
         })
     }
 
-    /// `PUT` (`partial` false: the body replaces the device) or `PATCH` (a merge patch). A change of
-    /// name or channel moves the id, so the map and override entries would have to move too: 409 for now.
+    /// `PUT` (`partial` false: the body replaces the device) or `PATCH` (a merge patch). A change of name or channel
+    /// would change the id, which is in the path of every tag that streams, alarms, derived tags and log groups name.
+    /// Moving those is not implemented, so it is refused (409).
     pub fn update_device(
         &self,
         audit: &AuditLog,

@@ -1,4 +1,4 @@
-//! Importing a KEPServerEX export into an existing project v2 (D-412; ADR-0013 steps 2 and 3): the three-way merge of
+//! Importing a KEPServerEX export into an existing project (D-412, ADR-0013): the three-way merge of
 //! [`import_merge`](super::import_merge) wired to the project, its recorded base and the normal write path.
 //!
 //! * **theirs** is the new import as a project (`kep_import::v2_from_import`), **ours** the `project.json` on disk,
@@ -6,13 +6,14 @@
 //! * **Where the base lives, and what is in it.** Next to `project.json`, not inside it: the project file is what the
 //!   operator edits and what the API validates, the base is the importer's own memory. It holds the channels, devices
 //!   and tags of the last import exactly as the importer produced them (hosts, addresses, the stub SubDeviceIds, the
-//!   *names* of the environment variables that carry credentials, never a credential: the importer never reads one)
-//!   and the excluded list. It is written `0600` on Unix, is outside [`config_revision`](super::config_revision) (the
-//!   revision covers `project.json` and `node.yaml`) and is replaced as a whole on every applied import; deleting it
-//!   only makes the next import a "no previous import" one (the project wins everywhere).
-//! * **Streams, derived tags, alarms, log groups, the project's name and title, the node file and every write grant are
-//!   not part of an import and are never read for writing**: the new `project.json` is the old document with `channels`,
-//!   `excluded`, `revision` (+1) and `generated_*` replaced. Devices that did not change keep their text.
+//!   *names* of the environment variables that carry credentials, never a credential: the importer never reads one),
+//!   the log groups and the excluded list. It is written `0600` on Unix, is outside
+//!   [`config_revision`](super::config_revision) and is replaced as a whole on every applied import; deleting it only
+//!   makes the next import a "no previous import" one (the project wins everywhere).
+//! * **Streams, derived tags, alarms, the project's name and title, the node file and every write grant are not part of
+//!   an import and are never read for writing**: the new `project.json` is the old document with `channels`,
+//!   `excluded`, `log_groups` (added or updated, never removed, D-572), `revision` (+1) and `generated_*` replaced.
+//!   Devices and log groups that did not change keep their text.
 //! * **Writing** is the normal one: `If-Match` (428/412), one lock, the new file validated by loading the whole directory
 //!   with it in place, an atomic write that keeps `project.json.bak`, an audit entry (`config.import_kep`); an unaudited
 //!   or half-written import is put back. The base is written after the project and the project is put back when that

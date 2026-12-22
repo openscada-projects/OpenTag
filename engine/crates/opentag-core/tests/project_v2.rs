@@ -1,5 +1,5 @@
-//! Project v2 (`project.json` + `node.yaml`, ADR-0013, #186): the loader takes the project as
-//! written and only runs the finalize steps; v1 files beside it are ignored with a warning.
+//! Loading a project (`project.json` + `node.yaml`, ADR-0013, #186): the loader takes the project as
+//! written and only runs the finalize steps; files of the old layout beside it are ignored with a warning.
 
 use std::path::{Path, PathBuf};
 
@@ -36,7 +36,7 @@ fn a_project_is_read_as_written_and_finalized() {
     let d = dir("load");
     write(&d, PROJECT_FILE, project());
     write(&d, NODE_FILE, "instance: edge-7\nmqtt: {topic_prefix: Acme/plant-1}\n");
-    // v1 files beside it are ignored: this override would disable the pump if it were applied
+    // files of the old layout beside it are ignored: this override would disable the pump if it were applied
     write(&d, "devices.json", json!({"channels": []}));
     write(&d, "overrides.yaml", "devices:\n  Site 001/8 PUMP: {enabled: false}\n");
     write(&d, "poller.yaml", "instance: old\n");
@@ -111,7 +111,7 @@ fn the_revision_of_a_project_covers_project_json_and_node_yaml() {
     assert_ne!(config_revision(&d), a);
 }
 
-/// RFC 0002 step 3: grants are part of the schema, validated at load, and have no effect yet.
+/// RFC 0002: grants are part of the schema and validated at load. Loading one enables nothing by itself.
 #[test]
 fn a_project_with_grants_loads_with_one_warning_per_grant_and_nothing_else_changes() {
     let d = std::env::temp_dir().join(format!("opentag-grants-{}", std::process::id()));
@@ -130,8 +130,8 @@ fn a_project_with_grants_loads_with_one_warning_per_grant_and_nothing_else_chang
     std::fs::write(d.join("node.yaml"), "instance: t\n").unwrap();
     let loaded = opentag_core::config::load_config(&d).expect("a project with grants loads");
     let grant_warnings: Vec<_> = loaded.warnings.iter().filter(|w| w.contains("Plant A/PLC1#SPEED_SP")).collect();
-    // node.yaml says nothing about writes: the interface is not enabled here, and no build has a write path yet
-    // (a build with the `writes` feature has a write path, so only the interface warning is left)
+    // node.yaml says nothing about writes: the interface is not enabled here, and a build without the `writes` feature
+    // says that it ignores the grant
     let expected = if cfg!(feature = "writes") { 1 } else { 2 };
     assert_eq!(grant_warnings.len(), expected, "{:?}", loaded.warnings);
     assert_eq!(grant_warnings.iter().any(|w| w.contains("no write feature")), !cfg!(feature = "writes"));
@@ -161,7 +161,7 @@ fn a_project_with_grants_loads_with_one_warning_per_grant_and_nothing_else_chang
     let _ = std::fs::remove_dir_all(&d);
 }
 
-/// RFC 0006 P1: streams are part of the schema, checked against the node's connections at load, and run nowhere yet.
+/// RFC 0006: streams are part of the schema and checked against the node's connections at load.
 #[test]
 fn streams_are_checked_against_the_nodes_connections_and_limits() {
     let d = std::env::temp_dir().join(format!("opentag-streams-{}", std::process::id()));

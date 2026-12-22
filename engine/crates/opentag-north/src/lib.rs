@@ -1,6 +1,7 @@
-//! opentag engine north side: SubDevice JSON payload (byte-identical to the Python
-//! engine's), SQLite store-and-forward outbox (same file format), MQTT link with LWT and
-//! status topics, the north plugin contract (03 §3.5) and the publisher (the `mqtt` plugin).
+//! What the north interfaces share: the plugin contract ([`plugin`], 03 §3.5), the SQLite store-and-forward outbox
+//! ([`saf`]), the MQTT link with LWT and status topics ([`mqtt`]) and the parts of the read-only servers (Modbus, IEC 104,
+//! DNP3: [`server`], [`server_status`]). The `mqtt` plugin itself is here too: the publisher and its two payloads, SubDevice
+//! JSON and IoT Gateway JSON.
 
 pub mod mqtt;
 pub mod payload;

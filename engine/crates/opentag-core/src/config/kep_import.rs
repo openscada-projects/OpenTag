@@ -1,20 +1,23 @@
-//! KEPServerEX `project.json` importer (the port of the Python `config/kep_import.py`, python-removal step 1).
+//! KEPServerEX `project.json` importer.
 //!
-//! [`import_kep`] reads a raw KEPServerEX JSON export and maps every channel, device and tag onto the
-//! models in [`super::models`]. [`write_outputs`] writes:
+//! [`import_kep`] reads a raw KEPServerEX JSON export and maps every channel, device, tag and log group onto the
+//! models in [`super::models`] and [`super::logger`]. It writes nothing. [`write_outputs_v2`] makes a new project of
+//! the result, in a config directory that has none:
 //!
-//! - `config/devices.json`      overwritten on every import
-//! - `config/devices_map.yaml`  never rewritten: stub entries are appended for new device ids
-//! - `config/overrides.yaml`    template, written only when the file is missing
-//! - `reports/same_address.csv` tags that read the same address, for manual review
-//! - `reports/import_summary.json`
+//! - `config/project.json`         the project
+//! - `config/node.yaml`            empty settings, written only when the file is missing
+//! - `config/.import-base.json`    the import as it was written, the base of the next import's merge (D-412)
+//! - `reports/same_address.csv`    tags that read the same address, for manual review
+//! - `reports/import_summary.json` counts, what was left out and why, and every problem
+//!
+//! An import into a project that exists is a merge and is in [`super::import_project`].
 //!
 //! Nothing site-specific lives here: every value comes from the export. Credentials in the export (OPC UA
 //! user and password) are never copied; OPC UA devices get the *names* of environment variables instead.
 //! **No write grant is ever created** by an import (RFC 0002 §14.2): the models carry none and this module
 //! has no way to build one.
 //!
-//! Mapping notes (the same as the Python importer; docs/import/index.md):
+//! Mapping notes (docs/import/index.md; `tests/conformance/kep_import/` pins the result for the sample export):
 //! - "Attempts Before Timeout" counts the first request, so `retries = attempts - 1`.
 //! - Char, Byte, BCD, LBCD and Date become int8, uint8, bcd16, bcd32 and date where the device's driver reads the type
 //!   ([`super::dtype_support`], D-470). Where it does not: Char -> int16, Byte -> uint16 (widened, reported); BCD, LBCD
@@ -22,7 +25,7 @@
 //!   different number.
 //! - Same-address pairs are counted per (device, address) shared by n tags as n - 1 pairs.
 //! - "Allen-Bradley DF1" devices become `ab_df1` with `transport: unmapped` (host = the COM port name):
-//!   they are skipped until a device with the transport, host and port that reach the COM port is added.
+//!   the engine skips them until `params.transport`, `host` and `port` in the project say how to reach the COM port.
 
 use std::collections::{BTreeMap, HashSet};
 use std::io;
@@ -380,13 +383,13 @@ fn excl(reason: impl Into<String>) -> Exclude {
     Exclude(reason.into())
 }
 
-// --- Python-shaped helpers -----------------------------------------------------------
+// --- lenient reads of an export's values ----------------------------------------------
 
 fn str_or_none(v: Option<&Json>) -> String {
     v.map_or_else(|| "None".to_string(), py_str)
 }
 
-/// `bool(_get(d, key, default))`: a missing or null key gives the default.
+/// A missing or null key gives the default; of the rest, zero and whatever is empty are false.
 fn bool_of(o: &Obj, key: &str, default: bool) -> bool {
     match o.get(key) {
         None | Some(Json::Null) => default,
@@ -394,7 +397,7 @@ fn bool_of(o: &Obj, key: &str, default: bool) -> bool {
     }
 }
 
-/// `_int`: None and booleans give the default; numbers truncate; a numeric string parses.
+/// Null and booleans give the default; numbers truncate; a numeric string parses.
 fn int(v: Option<&Json>, default: Option<i64>) -> Option<i64> {
     match v {
         None | Some(Json::Null) | Some(Json::Bool(_)) => default,
@@ -408,7 +411,7 @@ fn int(v: Option<&Json>, default: Option<i64>) -> Option<i64> {
     }
 }
 
-/// `_get`: the default for a missing or null key.
+/// The default for a missing or null key.
 fn get<'a>(o: &'a Obj, key: &str, default: &'a Json) -> &'a Json {
     match o.get(key) {
         None | Some(Json::Null) => default,
@@ -558,7 +561,8 @@ fn numbered_copy(a: &str, b: &str) -> bool {
     is_digits(tail) && !short.chars().last().is_some_and(|c| c.is_ascii_digit())
 }
 
-/// Is a pair on one address an alias or a suspected addressing error? (Heuristic of the Python importer.)
+/// Is a pair on one address an alias or a suspected addressing error? A guess from the names and types, for a person to
+/// review: nothing is left out of the import because of it.
 pub fn classify_pair(a: &str, b: &str, dtype_a: &str, dtype_b: &str) -> (&'static str, String) {
     if dtype_a != dtype_b {
         return ("suspect", format!("dtype differs ({dtype_a} vs {dtype_b})"));
@@ -814,7 +818,7 @@ fn enum_name(
     }
 }
 
-/// The parts of an URL as Python's `urlsplit` gives them, for the OPC UA endpoint.
+/// The parts of the OPC UA endpoint's URL.
 struct UrlParts {
     scheme: String,
     hostname: String,
@@ -1747,7 +1751,7 @@ fn build_device(
 }
 
 fn same_address_rows(channel_name: &str, device_name: &str, dev: &Obj, included: bool) -> Vec<SameAddressRow> {
-    // insertion-ordered groups, as a Python dict
+    // the groups in the order the export first names each address
     let mut order: Vec<String> = Vec::new();
     let mut by_addr: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     for (name, raw) in tags_of(dev) {
@@ -2068,11 +2072,11 @@ pub fn same_address_csv_text(rows: &[SameAddressRow]) -> String {
     out
 }
 
-// --- project v2 output ----------------------------------------------------------------------
+// --- the import as a project ----------------------------------------------------------------
 
-/// An import in the shape of a project v2: the devices as a v1 load would run them (the stub SubDeviceIds of
-/// `devices_map.yaml` applied), as `project.json` holds them. Streams, write grants and node settings are not part
-/// of an import and are never touched by it.
+/// An import in the shape of a project: the devices with their stub SubDeviceIds, and the log groups, as `project.json`
+/// holds them. Streams, alarms, derived tags, write grants and node settings are not part of an import and are never
+/// touched by it.
 #[derive(Debug, Clone)]
 pub struct V2Import {
     pub project: super::models::ProjectV2,
@@ -2080,9 +2084,9 @@ pub struct V2Import {
     pub stubs: Vec<String>,
 }
 
-/// `result` as a project v2: `publish.sub_device_id` is the stub id the v1 flow writes into `devices_map.yaml`,
-/// default topics and unmapped serial devices stay for the load, tags carry no
-/// `write` block, so an import can never create a grant.
+/// `result` as a project: a device without a `publish.sub_device_id` gets a stub made of its names
+/// ([`stub_sub_device_id`]), to be replaced by the id the consumer knows. Default topics and unmapped serial devices
+/// are left to the load. Tags carry no `write` block, so an import can never create a grant.
 pub fn v2_from_import(result: &ImportResult) -> V2Import {
     let mut stubs = Vec::new();
     let mut channels = result.devices_file.channels.clone();
@@ -2118,8 +2122,9 @@ pub fn project_v2_text(project: &super::models::ProjectV2) -> String {
 }
 
 /// `opentag-engine import-kep` into an **empty** config directory: writes `project.json` (and a `node.yaml` when
-/// there is none) and the review reports. A directory that holds a project or files of the old layout is refused:
-/// re-importing is the merge (`import-kep --into <dir>`, the API; D-412).
+/// there is none), the base of the next import and the review reports. A directory that holds a project, or
+/// `devices.json`, `devices_map.yaml` or `overrides.yaml` of the old layout, is refused: re-importing is the merge
+/// (`import-kep --into <dir>`, the API; D-412).
 pub fn write_outputs_v2(result: &mut ImportResult, config_dir: &Path, reports_dir: &Path) -> io::Result<Vec<PathBuf>> {
     for name in ["project.json", "devices.json", "devices_map.yaml", "overrides.yaml"] {
         if config_dir.join(name).exists() {

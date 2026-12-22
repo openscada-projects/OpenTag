@@ -15,7 +15,7 @@
 //!   The service account may modify `config`, `data` and `logs` but only read the root, where the
 //!   secrets file `opentag.env` lives (`KEY=VALUE` lines, loaded before the engine starts).
 //! - **Layout:** `%ProgramData%\opentag\` is the working directory, so relative paths in
-//!   `poller.yaml` (the outbox `data/saf.sqlite`) land there; the config defaults to its
+//!   `node.yaml` (the outbox `data/saf.sqlite`) land there; the config defaults to its
 //!   `config\` and the log goes to `logs\opentag-engine.log` (JSON lines, a service has no console).
 //! - **Stop and shutdown** become the same clean stop as SIGTERM on Linux: the API stops, the
 //!   poller stops, the outbox is kept and the `offline` status is published.

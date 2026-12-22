@@ -1,4 +1,5 @@
-//! Where a serial line is reached (Python `_serial.Endpoint` / `endpoint_for`).
+//! Where a serial line is reached: `params.transport` with the device's host and port, checked against what its driver
+//! supports.
 
 use std::fmt;
 
@@ -70,9 +71,10 @@ impl Endpoint {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EndpointError {
-    /// `transport: unmapped` (Python `TransportUnmapped`): the COM port is not mapped yet.
+    /// `transport: unmapped`: a project import knows the COM port of the device, but not how to reach it from this host.
+    /// The loader skips such a device with a warning.
     Unmapped(String),
-    /// Anything else wrong with the transport params (Python `ValueError`).
+    /// Anything else wrong with the transport params.
     Invalid(String),
 }
 

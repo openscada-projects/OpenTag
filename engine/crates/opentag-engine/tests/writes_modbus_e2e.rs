@@ -1,7 +1,8 @@
 //! The write path on the wire (RFC 0002 phase 1, step 5): a real `opentag-engine run` polls a Modbus TCP slave through a
 //! counting proxy, and writes go through the REST routes. The proxy counts every request by function code, so
 //! "zero write frames" is measured on the wire: with any single layer off, `non_read_frames()` stays empty; with all of
-//! them on, exactly the granted frames appear. Built and run only with `--features writes`; loopback only.
+//! them on, exactly the granted frames appear. Loopback only. Left out of a build without the
+//! feature `writes`, which is on by default (D-420).
 #![cfg(feature = "writes")]
 
 use std::time::{Duration, Instant};

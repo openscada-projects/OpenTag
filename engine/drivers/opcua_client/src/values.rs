@@ -1,4 +1,4 @@
-//! StatusCode -> quality and Variant -> tag value (Python `status_quality`, `decode_value`).
+//! StatusCode -> quality ([`status_quality`]) and Variant -> tag value ([`decode_value`]).
 //!
 //! An array tag (D-472) reads a node whose value is an array: every element is decoded like a single value of the
 //! tag's dtype, and the node's shape must be the tag's (`[n]`, or `[rows, cols]` with the node's ArrayDimensions).

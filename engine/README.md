@@ -1,128 +1,259 @@
-# OpenTag Rust engine (`engine/`)
+# The OpenTag engine (`engine/`)
 
-The production engine in Rust ([ADR-0002](../docs/adr/0002-rust-engine-python-reference.md)),
-designed in [RFC 0001](../docs/rfc/0001-rust-engine.md). It reads the **same config
-directory** as the Python `opentag` (`poller.yaml`, `devices.json`, `devices_map.yaml`,
-`overrides.yaml`), serves the **same admin API**, publishes **byte-identical** SubDevice JSON
-payloads and uses the **same outbox file format**, so the two engines are interchangeable on
-a node. The Python code in `src/` stays the reference implementation; its simulators and
-acceptance suites are the specification this engine is tested against.
+The engine is the program of OpenTag: one binary, `opentag-engine`, written in Rust. It polls PLCs, meters and controllers,
+keeps the last value of every tag with its quality, and passes the values on: MQTT (JSON or Sparkplug B), servers for SCADA
+clients (OPC UA, Modbus TCP, IEC 60870-5-104, DNP3), a data logger, output streams, alarms. It also serves the HTTP API and
+the web UI, which is compiled in.
 
-Status: first vertical slice (milestone M2). Modbus TCP, MQTT with store-and-forward, the
-admin API and `check`/`read` pass the Python Phase 1 acceptance suite. Every other driver is
-reported as "not implemented yet in the Rust engine" (or "not compiled in" when its crate
-exists but its Cargo feature is off) and its devices are skipped, never polled. Modbus RTU (serial
-line and RTU over TCP) passes the Python RTU simulator suite (`tests/integration/test_rust_engine_rtu.py`). Siemens S7 passes the Python S7 simulator checks (`tests/integration/test_rust_engine_s7.py`). Mitsubishi MELSEC MC 3E passes the Python MC simulator checks (`tests/integration/test_rust_engine_melsec.py`). The engine is **read-only** toward PLCs: the driver trait has no write method.
+This page is for somebody who opens this folder for the first time. How the parts depend on each other, where a new thing
+goes and the rules the code is written by are in the [coding guidelines](../docs/architecture/coding-guidelines.md); the
+design is in [docs/architecture](../docs/architecture/README.md) and [RFC 0001](../docs/rfc/0001-rust-engine.md).
+
+- [Build and run](#build-and-run)
+- [What it reads](#what-it-reads)
+- [Health, API and secrets](#health-api-and-secrets)
+- [PLC writes](#plc-writes)
+- [The crates](#the-crates)
+- [Cargo features](#cargo-features)
+- [Add a driver](#add-a-driver)
+- [Tests](#tests)
+- [Benchmarks](#benchmarks)
 
 ## Build and run
 
+Needed: Rust 1.85 or newer and a C compiler (SQLite and libplctag are compiled from C). Packages per system, Windows and the
+container image: [Build from source](../docs/build.md).
+
 ```bash
 cd engine
-cargo build --release
-./target/release/opentag-engine check  --config ../config -v           # block plan, cycle-time estimate
-./target/release/opentag-engine read   "Plant A/PLC1" --config ../config  # one read, no MQTT
-./target/release/opentag-engine identity "Plant A/PLC1" --config ../config
-./target/release/opentag-engine run    --config ../config [--site NAME]   # poll, publish, serve the API
-./target/release/opentag-engine drivers                                    # drivers this build implements (JSON)
+cargo build --release --locked
+./target/release/opentag-engine check --config ../demo/config -v                 # validate, print the read plan
+./target/release/opentag-engine read "Water Plant/Tank1" --config ../demo/config  # read one device once, no MQTT
+./target/release/opentag-engine run --config ../demo/config                      # poll, publish, serve the API
 ```
 
-`SIGTERM`/`SIGINT` stop cleanly (the link publishes `offline`, the outbox stays on disk);
-`SIGHUP` or `POST /reload` re-reads the config and restarts only the channels that changed.
-`/health/ready` (200 once every polled device has finished one cycle, else 503 with the devices still
-waiting), `/health/live` and `/api/v1/about` are open; `/api/v1/support` and `opentag-engine info` give the
-support summary, safe to paste into a public issue (D-075, D-093). Logs are JSON lines on stdout. Secrets come from the same environment variables as Python
-(`OPENTAG_MQTT_PASSWORD`, `OPENTAG_API_TOKEN`, and the env vars named in `api.tokens`).
-The API applies the same roles as Python: a `viewer` token may only read, an `admin` token may
-also `POST /reload` and `read-once`; with no token the API is read-only and answers only
-requests to `localhost` (D-062).
+`demo/config` has two simulated devices, so nothing else is needed. The web UI is then at <http://127.0.0.1:8080/ui/>.
+Without an MQTT broker the messages wait in the outbox, `data/saf.sqlite` in the working directory.
 
-## Crates
+`--config` (`-c`) is `config` when it is left out. The commands, with all their options in
+`opentag-engine <command> --help`:
 
-| Crate | Contents |
+| Command | What it does |
 |---|---|
-| `opentag-core` | config models + loader (same schema and layering as `src/opentag/config/`), value model, tag store and change-event bus (ADR-0005), health, scheduler, driver trait, registry, channel worker, metrics, Python-compatible formatting |
-| `opentag-drivers` | the driver registry: one static table (`DRIVERS`), one Cargo feature per driver crate, the driver factory |
-| `opentag-serial` | serial lines: line settings, endpoints (`transport`), shared lines, local echo, TCP and local serial streams (tokio-serial) |
-| `drivers/modbus_tcp` (`opentag-driver-modbus-tcp`) | Modbus TCP: address parser, block planner, decoder, tokio-modbus I/O |
-| `drivers/modbus_rtu` (`opentag-driver-modbus-rtu`) | Modbus RTU on a serial line or RTU over TCP: the Modbus TCP planner/decoder, tokio-modbus RTU framing |
-| `drivers/ab_logix` (`opentag-driver-ab-logix`) | Allen-Bradley Logix / Micro800 symbolic tags: native EtherNet/IP + CIP client (read services only), tag-list upload and cache, Multiple Service Packet packing and the Micro800 batching probe |
-| `drivers/melsec_mc` (`opentag-driver-melsec-mc`) | Mitsubishi MELSEC MC protocol, 3E binary frame over TCP or UDP: Kepware Q Series address parser, planner, decoder, native read-only client (batch read in word units, read CPU model); whole-frame reads |
-| `drivers/s7` (`opentag-driver-s7`) | Siemens S7-300/400/1200/1500 over ISO-on-TCP (blocks of one cycle are packed into multi-item read var requests, D-126): Kepware address parser, planner, decoder, native S7comm read subset (COTP connect with rack/slot TSAPs, setup communication, read var, SZL read for identity); blocks split to the negotiated PDU |
-| `drivers/ab_pccc` (`opentag-driver-ab-pccc`) | Allen-Bradley PCCC data tables (SLC 500, MicroLogix, PLC-5): address parser, planner, decoder and STS tables shared by the EtherNet/IP and DF1 drivers; no I/O |
-| `drivers/ab_df1` (`opentag-driver-ab-df1`) | Allen-Bradley DF1 full duplex over a serial line or serial-over-TCP gateway (D-120): DLE framing with BCC or CRC-16, ACK/NAK/ENQ, duplicate detection, PCCC typed logical reads (read commands only) |
-| `drivers/ab_pccc_eip` (`opentag-driver-ab-pccc-eip`) | driver `ab_pccc`: SLC 500 / MicroLogix / PLC-5 over EtherNet/IP through libplctag 2.7.2 (vendored in `vendor/libplctag`, built by `cc`, D-121); one libplctag tag handle per block; reads only |
-| `crates/opentag-plctag-sys` | read-only FFI to libplctag (allow-list of 17 functions, a safe `Tag` wrapper) and the CI test that fails if a write or set function is bound or used (ADR-0008) |
-| `crates/opentag-ab-server` | libplctag's `ab_server` simulator built by cargo for tests (SLC 500, Logix); also holds the `ab_pccc` driver test |
-| `drivers/opcua_client` (`opentag-driver-opcua-client`) | driver `opcua_client` on async-opcua (#46, D-124): polled `Read` of NodeIds in blocks of `max_items`, status-code to quality mapping, user and password from environment variables, fail-closed server certificates; read-only (a test fails if a write service is named) |
-| `drivers/omron_fins` (`opentag-driver-omron-fins`) | Omron CS1/CJ1/CJ2, Rust-first: KEPServerEX address parser (the `omron_fins/addresses` vectors), planner (0101 reads, single elements pooled into 0104), decoder (BCD, word order, strings), FINS/UDP with SID matching and FINS/TCP with the node handshake; reads only |
-| `drivers/snmp` (`opentag-driver-snmp`) | SNMP v1, v2c, v3 manager on `snmp2` (ADR-0019, D-360): numeric and named OID addresses (`snmp/addresses` vectors), GET planner with tooBig halving, value decoding (`snmp/values`), golden replies from net-snmp (`snmp/frames`), browse by walk, credentials from environment variables only; read-only (a test fails if its source names SET); tested against the testkit agent and `snmpd` |
-| `drivers/iec104` (`opentag-driver-iec104`) | IEC 60870-5-104 controlling station over TCP (ADR-0017, D-340): `CA.IOA` addresses, an APCI state machine (k, w, t0 to t3) in `conn.rs` that is the only code writing the socket, the latest value per object, quality and time mapping, browse, KEPServerEX import (unverified); read-only by construction (`tests/read_only.rs`); tests: simulator, `iec104/addresses` and `iec104/frames` vectors, proptest, and a lib60870-C peer (`tests/peer.rs`, CI only, GPL, separate process) |
-| `crates/opentag-iec104` (`opentag-iec104`) | IEC 60870-5-104 codec, no I/O: APCI frames and decoder, ASDU parser for 25 monitor types (SQ, CP24/CP56), and the closed `Request` type (general interrogation, counter interrogation FRZ 0, read: nothing else can be framed) |
-| `drivers/ads` (`opentag-driver-ads`) | Beckhoff ADS / TwinCAT client over AMS/TCP with a native codec (ADR-0020, D-380): symbol, index group and `%M` addresses (`ads/addresses` vectors), Read planner with merging, symbol and data type table upload with version check, value decoding (`ads/values`), request frames as AdsLib builds them (`ads/frames`), browse; read-only (three request types; `tests/read_only.rs`); tested against the testkit device, the pyads test server and ads-rs |
-| `drivers/enip` (`opentag-driver-enip`) | generic EtherNet/IP client, native CIP codec (ADR-0022, D-519): `asm:`, `attr:` and `all:` addresses (`enip/addresses` vectors), one request per object, byte offset, bit and string forms (`enip/values`), request frames from an independent encoder (`enip/frames`); read-only (two CIP services and the session; `tests/read_only.rs`); tested against the testkit device |
-| `drivers/bacnet_ip` (`opentag-driver-bacnet-ip`) | BACnet/IP client over `crates/opentag-bacnet` (codec, no I/O): KEPServerEX and short addresses (`bacnet_ip/addresses` vectors), ReadPropertyMultiple planner, segmented replies, status flags to quality, COV, Who-Is discovery, routers and BBMD foreign-device registration, browse of the object list; reads only |
-| `opentag-north` | north plugin contract (`NorthPlugin`, `NorthContext`), SubDevice JSON payload, SQLite outbox, MQTT link (rumqttc), publisher (the `mqtt` plugin) |
-| `north/sparkplug` (`opentag-north-sparkplug`) | Sparkplug B 3.0 edge node (`node`) and payload codec (#51, `docs/spec/payload-sparkplug.md`): types generated at build time from the vendored `proto/third_party/sparkplug_b.proto` (prost + protox, no `protoc`), topics, datatypes and packed arrays, ADR-0006 quality, birth/data/death payloads, aliases, seq/bdSeq, NCMD/DCMD classification (only Rebirth), STATE |
-| `north/opcua` (`opentag-north-opcua`) | OPC UA server on async-opcua (#50, D-123): the tag store as a read-only, KEPServerEX-style address space (`ns=2;s=<channel>.<device>.<tag>`), security policies, users, fail-closed client certificates, `rejected/` cap; write, call, history-update and node-management services refused |
-| `north/iec104` (`opentag-north-iec104`) | IEC 60870-5-104 server (north, read-only; D-530 to D-533): controlled station with interrogation, spontaneous data with quality and CP56 time tags and a configurable point map; every command is answered with a negative confirmation; depends on no driver crate (`tests/no_write_path.rs`); docs `docs/northbound/iec104-server.md` |
-| `north/dnp3` (`opentag-north-dnp3`) | DNP3 outstation (north, read-only; D-540 to D-545): class 0/1/2/3 reads, static and event objects with a bounded event buffer, confirms, IIN bits; every control and write refused; depends on no driver crate (`tests/no_write_path.rs`); docs `docs/northbound/dnp3-outstation.md` |
-| `opentag-api` | axum admin API: same routes, auth and status codes as `src/opentag/api/server.py` |
-| `opentag-conformance` | test harness for the shared vectors in `tests/conformance` (ADR-0014): vector loader, value codec, structural diff, `run_area`; the adapters for Modbus, scaling and payload are in its `tests/` |
-| `opentag-engine` | the `opentag-engine` binary: `run`, `check`, `read`, `identity`, `drivers` |
+| `check` | Loads the configuration without opening a connection; prints the read plan and the estimated cycle time. `-v` prints every block, `--site NAME` one channel |
+| `run` | Polls, publishes and serves the API until it is stopped. `--site NAME` polls only that channel (repeatable) |
+| `read "<channel>/<device>"` | Reads a device once and prints the values; exit code 3 when a tag is not good. `--tag NAME` prints one tag |
+| `browse`, `identity` | What a device has in it (`--parent`, `--depth`, `--out`); its vendor, model and firmware, if the protocol tells |
+| `field-check` | The first check against a real device, with a report ([field check](../docs/commissioning/field-check.md)) |
+| `init` | Writes an empty project into an empty folder |
+| `import-kep`, `tags import`, `tags export`, `tags generate` | KEPServerEX projects and tag lists ([import](../docs/import/index.md)), tags from a template |
+| `modbus-map generate` | A register map for the Modbus TCP server from the tags of the project |
+| `drivers`, `info` | The drivers of this build (JSON); a summary for a support request, without addresses, host names or secrets |
+| `healthcheck` | Exit code 0 when the API answers (the `HEALTHCHECK` of the container) |
+| `audit-verify` | Checks the hash chain of the audit log |
+| `witness` | The third party of a redundant pair ([redundancy](../docs/configuration/redundancy.md)) |
+| `service` | Windows only: install, uninstall and run as a service |
 
-## Drivers and Cargo features
+`SIGTERM` and `SIGINT` stop `run` cleanly: it says `offline` on MQTT and the outbox stays on disk. `SIGHUP`,
+`POST /reload` and `POST /api/v1/reload` read the configuration again; only the channels that changed are restarted.
+Logs are JSON lines on stdout. Under systemd `run` reports readiness and feeds the watchdog (`deploy/linux`,
+[deployment](../docs/deployment.md)).
 
-Each driver is its own crate in `drivers/<name>`, compiled in by the feature `driver-<name>`
-of `opentag-engine` (`default` = every driver that exists). A build without a driver still
-knows its name: `check` reports `driver '<name>' is not compiled in` and the device is never
-polled. A Modbus-only build: `cargo build -p opentag-engine --no-default-features --features driver-modbus-tcp`.
+## What it reads
 
-### How to add a driver crate
+A configuration is a folder with two files:
 
-1. `drivers/<name>/Cargo.toml`: copy `drivers/modbus_tcp/Cargo.toml`, set `name = "opentag-driver-<name>"`;
-   depend on `opentag-core` and your protocol crate only (licence per ADR-0007). `drivers/*` is already a workspace member.
-2. Implement `opentag_core::driver::Driver` (pure `plan()`, one-attempt `read()`, no write path).
-3. `crates/opentag-drivers/Cargo.toml`: `opentag-driver-<name> = { path = "../../drivers/<name>", optional = true }`,
-   feature `driver-<name> = ["dep:opentag-driver-<name>"]`, and add it to `default`.
-4. `crates/opentag-drivers/src/lib.rs`: one `DriverEntry` in `DRIVERS` (`#[cfg(feature = ...)]` on `create`).
-5. `crates/opentag-engine/Cargo.toml`: `driver-<name> = ["opentag-drivers/driver-<name>"]`, add it to `default`.
-6. Tests: unit tests in `drivers/<name>/tests/`; conformance vectors in `../tests/conformance/<driver>/`, run by adding an adapter to `crates/opentag-conformance/tests/` (`run_area("<area>", |input| ...)`);
-   the simulator in `../tests/helpers/<proto>_sim.py`, driven against the binary by `../tests/integration/`.
-7. `cargo test -p opentag-drivers` (with and without `--no-default-features`) checks the table against the features.
+| File | What is in it |
+|---|---|
+| `project.json` | The project: channels, devices and tags, streams, derived tags, alarms, log groups. The web UI and the API write it |
+| `node.yaml` | This node: MQTT broker, outbox, API, servers, connections of the streams and the logger, redundancy. Without the file the defaults hold |
+
+Unknown keys are errors. A folder in the old layout (`poller.yaml`, `devices.json`, `devices_map.yaml`,
+`overrides.yaml`) is refused with a message that names `init` (D-424). Every key is described in
+[Configuration](../docs/configuration/index.md), the parameters and addresses of a driver on its page in
+[Drivers](../docs/drivers/index.md), the JSON Schemas in [`schema/`](../schema/README.md).
+
+## Health, API and secrets
+
+| Address | Answer |
+|---|---|
+| `/health/live` | 200 while the process answers |
+| `/health/ready` | 200 once the configuration is loaded, the north side is started and every enabled device has finished one cycle (or is demoted); until then 503 with the devices it waits for. It does not go back when a device fails later (D-075) |
+| `/health` | How the node is, in detail |
+| `/metrics` | Prometheus metrics |
+| `/api/v1/...` | The API; its contract is [`api/openapi.json`](../api/openapi.json) |
+| `/ui/` | The web UI |
+
+The first four, `/api/v1/about` and the web UI's own files need no token. A configuration never holds a secret, only the
+**name** of the environment variable that does: `OPENTAG_API_TOKEN` for the API token and `OPENTAG_MQTT_PASSWORD` for
+the broker unless `node.yaml` names others. The first-time setup in the web UI writes them to `opentag.ui.env` next to
+`node.yaml`; a variable that is set already wins. A token has a role: `viewer` reads, `operator` may also acknowledge
+alarms and ask for a write, `admin` may do everything. Without a token the API is read-only and answers only requests to
+`localhost` (D-062). More: [tokens and roles](../docs/web-ui.md#tokens-and-roles).
+
+## PLC writes
+
+The engine reads. A value reaches a PLC in one way only, and that way is closed until somebody opens it on purpose
+([ADR-0008](../docs/adr/0008-read-only-by-default.md), design in [RFC 0002](../docs/rfc/0002-write-safety.md)):
+
+- The write path is the Cargo feature `writes`. It is in every default build and **off at run time** (D-420). A write
+  needs the switch of the node (`writes.enabled`), the switch of the device with its pinned identity, a `write` grant on
+  the tag, a user whose role the grant lists, and a writable audit log. The grant is written by hand in `project.json`:
+  no API route, import or UI screen can make one.
+- It is asked for over the REST API (the web UI uses that too). The drivers that can write are `modbus_tcp`, `modbus_rtu`,
+  `ab_logix` and `melsec_mc`, and `simulator` as the test double; one driver is opened at a time (D-590, `WRITE_DRIVERS` in
+  `crates/opentag-core/src/config/grants.rs`).
+- The `Driver` trait has no write method: a writer is a trait and a module of its own. Every server on the north side
+  refuses writes and commands of its clients, and no crate in `north/` can reach a driver.
+
+Tests hold all of this, among them `crates/opentag-core/tests/no_write_in_driver_trait.rs`, `no_grants_from_code.rs`
+next to it, `crates/opentag-north/tests/no_write_path.rs` and the `tests/read_only.rs` that most drivers have. How to
+switch a write on: [PLC writes](../docs/configuration/writes.md).
+
+## The crates
+
+### `crates/`: the engine and what several parts share
+
+| Crate | What it is |
+|---|---|
+| [`opentag-core`](crates/opentag-core) | The configuration (models, loader, edits, KEPServerEX import), the table of the drivers, the tag store and its change bus (ADR-0005), the `Driver` trait, the worker of a channel (schedule, retries, demotion, scaling), health, metrics, system tags, the write pipeline |
+| [`opentag-drivers`](crates/opentag-drivers) | The registry: one line for each driver crate, each behind a Cargo feature |
+| [`opentag-north`](crates/opentag-north) | What every plugin of the north side needs: the plugin contract, the SQLite outbox, the MQTT link; and the MQTT publisher with its two JSON payloads |
+| [`opentag-api`](crates/opentag-api) | The HTTP API and the files of the web UI. It sees the engine only through the trait `EngineView` |
+| [`opentag-engine`](crates/opentag-engine) | The program: the commands, the runtime that puts the parts together, the redundant pair, the sinks of the streams, the Windows service |
+| [`opentag-serial`](crates/opentag-serial) | Serial lines and what stands in for them (TCP gateways, RFC 2217), and one line shared by several devices; used by `modbus_rtu` and `ab_df1` |
+| [`opentag-bacnet`](crates/opentag-bacnet) | BACnet/IP codec, no I/O (ADR-0016) |
+| [`opentag-dnp3`](crates/opentag-dnp3) | DNP3 codec for a master and an outstation, no I/O (ADR-0015) |
+| [`opentag-iec104`](crates/opentag-iec104) | IEC 60870-5-104 codec for a controlling and a controlled station, no I/O (ADR-0017) |
+| [`opentag-plctag-sys`](crates/opentag-plctag-sys) | The binding to the C library libplctag (`vendor/libplctag`), only its functions that read (D-121) |
+| [`opentag-ab-server`](crates/opentag-ab-server) | Tests only: libplctag's PLC simulator `ab_server`, and the tests that run against it |
+| [`opentag-conformance`](crates/opentag-conformance) | Tests only: loads the shared vectors of [`tests/conformance`](../tests/conformance/README.md) and compares |
+| [`opentag-testkit`](crates/opentag-testkit) | Tests only: simulated devices, a TCP proxy that counts what is on the wire, a small MQTT broker, waiting without a sleep, guards that read the sources |
+
+### `drivers/`: one protocol towards devices each
+
+The package of `drivers/<name>` is `opentag-driver-<name>` with dashes. Every driver has a `catalogue.json` with its
+parameters, from which the web UI makes the form. Addresses, parameters and limits are on the linked pages.
+
+| Crate | Protocol |
+|---|---|
+| [`modbus_tcp`](../docs/drivers/modbus-tcp/index.md) | Modbus TCP. Its planner and decoder serve `modbus_rtu` as well |
+| [`modbus_rtu`](../docs/drivers/modbus-rtu/index.md) | Modbus RTU on a serial line or over TCP |
+| [`ab_logix`](../docs/drivers/ab-logix/index.md) | Allen-Bradley ControlLogix, CompactLogix and Micro800 tags over EtherNet/IP; native CIP client |
+| [`ab_pccc_eip`](../docs/drivers/ab-pccc/index.md) | The driver `ab_pccc`: SLC 500, MicroLogix and PLC-5 over EtherNet/IP, through libplctag (D-121) |
+| [`ab_df1`](../docs/drivers/ab-df1/index.md) | The same controllers over DF1 full duplex on a serial line or a gateway (D-120) |
+| `ab_pccc` | Not a driver: addresses, planner and decoder shared by the two above; no I/O |
+| [`s7`](../docs/drivers/s7/index.md) | Siemens S7-300, 400, 1200 and 1500 over ISO-on-TCP; native S7comm client |
+| [`melsec_mc`](../docs/drivers/melsec-mc/index.md) | Mitsubishi MELSEC, MC protocol 3E frame over TCP or UDP |
+| [`omron_fins`](../docs/drivers/omron-fins/index.md) | Omron CS1, CJ1 and CJ2, FINS over UDP or TCP |
+| [`ads`](../docs/drivers/ads/index.md) | Beckhoff TwinCAT, ADS over TCP: polled or by notification (ADR-0020) |
+| [`enip`](../docs/drivers/enip/index.md) | Any EtherNet/IP device: assemblies and attributes by explicit messages (ADR-0022) |
+| [`opcua_client`](../docs/drivers/opcua-client/index.md) | OPC UA servers: polled or by subscription (D-124, D-461) |
+| [`bacnet_ip`](../docs/drivers/bacnet-ip/index.md) | BACnet/IP over `opentag-bacnet`: polled or change of value |
+| [`dnp3`](../docs/drivers/dnp3/index.md) | DNP3 outstations over TCP, over `opentag-dnp3` |
+| [`iec104`](../docs/drivers/iec104/index.md) | IEC 60870-5-104 stations, over `opentag-iec104` |
+| [`snmp`](../docs/drivers/snmp/index.md) | SNMP v1, v2c and v3 agents (ADR-0019) |
+| [`simulator`](../docs/drivers/simulator/index.md) | Computed values, no network: demos, tests, load (D-071) |
+
+### `north/`: one way for values to leave each
+
+None of them is built with a driver.
+
+| Crate | What it is |
+|---|---|
+| [`opcua`](../docs/northbound/opcua-server/index.md) (`opentag-north-opcua`) | OPC UA server: the tags under KEPServerEX style node ids, alarms as events (D-123) |
+| [`modbus`](../docs/northbound/modbus-server.md) (`opentag-north-modbus`) | Modbus TCP server with a configured register map |
+| [`iec104`](../docs/northbound/iec104-server.md) (`opentag-north-iec104`) | IEC 60870-5-104 controlled station (D-530 to D-533) |
+| [`dnp3`](../docs/northbound/dnp3-outstation.md) (`opentag-north-dnp3`) | DNP3 outstation (D-540 to D-545) |
+| [`sparkplug`](../docs/spec/payload-sparkplug.md) (`opentag-north-sparkplug`) | Sparkplug B 3.0 edge node; its types are made at build time from [`proto/third_party`](../proto/third_party/README.md) |
+| [`streams`](../docs/configuration/streams.md) (`opentag-streams`) | The output streams (RFC 0006: what is taken, when, in which shape) and the [derived tags](../docs/spec/derived-tags.md). It makes the messages and sends none: the sinks (MQTT, HTTP, file, SQL, Kafka, NATS) are in `crates/opentag-engine/src/streams` |
+| [`datalogger`](../docs/configuration/data-logger.md) (`opentag-datalogger`) | Log groups to CSV, SQLite, PostgreSQL or ODBC |
+| [`alarms`](../docs/configuration/alarms.md) (`opentag-alarms`) | The state of every alarm and its history |
+
+### The other folders
+
+| Folder | What it is |
+|---|---|
+| `ui/` | The web UI: plain JavaScript without a build step, compiled into the program. `ui-vendor/` builds its script editor |
+| `vendor/` | libplctag as it is compiled in, and an empty list of root certificates in place of `webpki-roots` (D-602) |
+| `peers/bacnet/` | A workspace of its own: the BACnet driver against a second implementation, tests only (D-301) |
+| `spikes/`, `ui-spike/` | Experiments behind a decision. Not part of the engine |
+
+## Cargo features
+
+Features of `opentag-engine` ([its `Cargo.toml`](crates/opentag-engine/Cargo.toml)):
+
+| Feature | Default | What it compiles in |
+|---|---|---|
+| `driver-<name>`, with dashes: `driver-modbus-tcp`, `driver-s7`, ... | all 16 | One driver. `driver-ab-pccc` is the crate `drivers/ab_pccc_eip` |
+| `writes` | yes | The [write path](#plc-writes), off until it is configured |
+| `logger-odbc` | no | The ODBC destination of the data logger. Needs the headers of unixODBC to build, and the library and a driver to run |
+
+```bash
+cargo build --release --locked -p opentag-engine --no-default-features --features driver-modbus-tcp   # one driver, no writes
+```
+
+A build without a driver still knows its name: `check` says that it is not compiled in, and its devices are not polled.
+
+## Add a driver
+
+The steps are in [CONTRIBUTING.md, "How to add a driver"](../CONTRIBUTING.md#how-to-add-a-driver). For a server, a sink,
+a route or anything else see the table
+["Where to add what"](../docs/architecture/coding-guidelines.md#2-where-to-add-what).
 
 ## Tests
 
-```bash
-cd engine && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
-cargo deny check licenses bans sources            # licence gate (ADR-0007), needs cargo-deny
-```
-
-Benchmarks of the tag store and event bus (numbers in
-[`04-scale-reliability.md`](../docs/architecture/04-scale-reliability.md) §4.1):
+What CI runs for every change of the engine:
 
 ```bash
-cargo bench -p opentag-core --bench store         # Criterion micro-benchmarks
-cargo bench -p opentag-core --bench store_load    # 250k tags, 8 writers, 4 subscribers (one slow), p99
+cargo fmt --all --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo deny check licenses bans sources        # licences (ADR-0007); needs cargo-deny
 ```
 
-Conformance vectors (Modbus plan and decode, scaling, payload; every failing vector is listed with its key and description):
+The write path must also stay out of a build that does not want it, so CI tests these packages by themselves, without the
+feature `writes`, and builds an engine with one driver:
 
 ```bash
-cargo test -p opentag-conformance
+cargo test --locked -p opentag-core -p opentag-api -p opentag-driver-simulator -p opentag-driver-modbus-tcp \
+  -p opentag-driver-modbus-rtu -p opentag-driver-melsec-mc -p opentag-driver-ab-logix
+cargo build --locked -p opentag-engine --no-default-features --features driver-simulator
 ```
 
-Conformance against the Python reference (from the repository root, after `cargo build`):
+`cargo test` needs no network and no other program: the devices are simulated in the test process or beside it. The
+parsers, planners and decoders are also held to the shared [conformance vectors](../tests/conformance/README.md), which
+are the contract for exact results and error texts (`cargo test -p opentag-conformance`, and the `vectors.rs` or
+`conformance.rs` of a crate). The web UI has browser tests against a real engine in `tests/ui`
+([`run_all.sh`](../tests/ui/run_all.sh)).
+
+**Tests that need a server** are `#[ignore]`d. Run them by name with `-- --ignored`:
+
+| Needs | Tests | Where it is found |
+|---|---|---|
+| Mosquitto | `-p opentag-engine --test mqtt_outbox_e2e`, `sparkplug_outbox_e2e`, `redundancy_mqtt_e2e` | `mosquitto` on the `PATH`, or `OPENTAG_TEST_MOSQUITTO` |
+| PostgreSQL | `-p opentag-datalogger --test postgres`; `-p opentag-engine --test logger_pg_e2e`, `streams_pg_e2e` | the installed server programs, or `OPENTAG_TEST_PG_*` |
+| PostgreSQL and psqlodbc | `-p opentag-datalogger --features odbc --test odbc_pg` | the same |
+| SQL Server | `-p opentag-engine --test streams_mssql_e2e` | `OPENTAG_TEST_MSSQL_*` |
+| MySQL or MariaDB | `-p opentag-engine --test streams_mysql_e2e` | `OPENTAG_TEST_MYSQL_*`; with TLS `tests/scada/mariadb-tls-server.sh` |
+| opendnp3 | `-p opentag-driver-dnp3 --test opendnp3_peer`; `-p opentag-north-dnp3 --test opendnp3_master` | built by the `build.sh` next to the test; `OPENTAG_DNP3_PEER`, `OPENTAG_DNP3_MASTER` |
+
+**Tests against somebody else's implementation** that is not on the machine say so on stderr and pass. This holds for
+Kafka and NATS (`streams_kafka_e2e`, `streams_nats_e2e`), lib60870 (IEC 104), pyads and ads-client (ADS), pycomm3
+(Logix), open62541 and Milo (OPC UA) and net-snmp. A passing run is therefore no proof that they ran: `--nocapture`
+shows it, and in CI a variable (`OPENTAG_REQUIRE_...`, `OPENTAG_TEST_REQUIRE_BROKERS`) makes a missing one a failure.
+The first lines of each test file say what it needs. Which workflow runs what: [docs/ci.md](../docs/ci.md).
+
+## Benchmarks
+
+Measurements, not checks; the results are in [Scale and reliability](../docs/architecture/04-scale-reliability.md),
+section 4.1.
 
 ```bash
-.venv/bin/pytest tests/unit/test_payload_golden.py tests/integration/test_rust_engine_cli.py \
-                 tests/integration/test_rust_engine_outbox.py tests/integration/test_rust_engine_api.py \
-                 tests/integration/test_engine_harness.py tests/integration/test_rust_engine_rtu.py
-OPENTAG_ENGINE=rust .venv/bin/pytest -m acceptance -ra     # every acceptance suite, Rust engine
+cargo bench -p opentag-core --bench store          # tag store and change bus, single operations (Criterion)
+cargo bench -p opentag-core --bench store_load     # 250,000 tags, 8 writers, 4 subscribers, one of them slow
+cargo test --release -p opentag-north-opcua --test bench -- --ignored --nocapture     # OPC UA server under load
+cargo test --release -p opentag-north-opcua --test scale -- --ignored --nocapture     # OPC UA server with 100,000 tags
 ```
 
-`OPENTAG_ENGINE_BIN` points the tests at a specific binary (default: `target/release`, then
-`target/debug`, with a warning that it may be stale). With `OPENTAG_ENGINE=rust`, a suite whose
-drivers (`@pytest.mark.drivers(...)`) this build does not implement is skipped as "driver not
-ported", and the run ends with a "Rust port gap" table (also written to the GitHub job summary
-by the `acceptance-rust` CI job, D-069). The payload golden file in `crates/opentag-north/tests/golden/` is generated
-by the Python engine (`python -m tests.helpers.payload_golden`).
+`OPENTAG_BENCH_SECONDS` sets how long `store_load` runs per scenario (10 by default).

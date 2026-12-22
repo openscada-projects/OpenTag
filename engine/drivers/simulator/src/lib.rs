@@ -1,5 +1,5 @@
-//! Simulator driver: computed values for demos, the UI, desktop tests and benchmarks (#124,
-//! the Rust port of #12; docs/driver_params.md, "simulator", decision D-071).
+//! Simulator driver: computed values for demos, the UI, desktop tests and benchmarks (#12, #124;
+//! docs/driver_params.md, "simulator", decision D-071).
 //!
 //! No socket and no protocol library. `connect()` succeeds unless `params.fail_connect`, and
 //! `read()` computes each tag's value from its address and the injected clock, so a run is
@@ -70,7 +70,7 @@ impl fmt::Display for Num {
     }
 }
 
-/// `a < b` the way Python compares an int with a float.
+/// `a < b`: two integers exactly, everything else as `f64`.
 fn lt(a: Num, b: Num) -> bool {
     match (a, b) {
         (Num::Int(x), Num::Int(y)) => x < y,

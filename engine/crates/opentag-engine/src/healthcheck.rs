@@ -1,4 +1,4 @@
-//! `opentag-engine healthcheck`: the container's HEALTHCHECK without curl or Python. One HTTP/1.0
+//! `opentag-engine healthcheck`: the container's HEALTHCHECK, without curl in the image. One HTTP/1.0
 //! GET of `$OPENTAG_HEALTH_URL` (default `http://127.0.0.1:8080/health/live`) with short
 //! timeouts; exit status 0 for a 200, else 1 with the reason on stderr.
 

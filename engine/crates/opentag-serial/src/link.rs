@@ -1,4 +1,4 @@
-//! Shared lines (Python `_serial.LinkPool` / `SharedLink` / `Lease`, D-033).
+//! Shared lines (D-033).
 //!
 //! Several devices on one physical line (unit ids on RS-485, stations behind a bridge, several
 //! KEPServer devices on one COM port) must share one connection: a local serial port opens
@@ -8,9 +8,9 @@
 //! closes it. A lease is valid for the connection it joined: after a drop, the next one opened
 //! on the line is a new generation and old leases report "not connected".
 //!
-//! The pool is per process (Python: per event loop); the engine runs one tokio runtime.
-//! Holding the line's lock ([`Lease::io`]) is the per-line I/O lock: it also serialises devices
-//! of different channels that point (by mistake) at the same line.
+//! Each serial driver has one pool for the whole process. Holding the line's lock ([`Lease::io`])
+//! is the per-line I/O lock: it also serialises devices of different channels that point (by
+//! mistake) at the same line.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;

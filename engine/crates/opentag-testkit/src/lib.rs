@@ -1,6 +1,11 @@
-//! Test tools for the write path (RFC 0002 §12, design note §8). They exist so that "no write frame left the engine"
-//! is **measured on the wire**, not inferred: put a [`CountingProxy`] between the engine and a simulator and read how
-//! many requests of each function code went through. Loopback only; nothing here can reach a PLC.
+//! Test tools: a simulated device for each protocol that needs one, a proxy, an MQTT broker and guards over the sources. A
+//! dev-dependency only. Loopback only; nothing here can reach a PLC.
+//!
+//! - [`CountingProxy`] is there so that "no write frame left the engine" is **measured on the wire**, not inferred (RFC 0002
+//!   §12): put it between the engine and a simulator and read how many requests of each function code went through.
+//! - [`FakeBroker`] is a minimal MQTT broker whose acknowledgements the test controls.
+//! - [`guard`] reads the sources: it fails when a crate names what is forbidden there (ADR-0008).
+//! - [`wait`] waits for a condition instead of a fixed time.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 

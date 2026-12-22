@@ -111,7 +111,7 @@ pub fn parse_reply(frame: &[u8], sid: u8, command: u16) -> Result<Reply, String>
 }
 
 /// The driver error class of a masked end code (protocol notes §4): true = the block can never
-/// be read (BlockConfigError), false = CommError.
+/// be read (`DriverError::BlockConfig`), false = `DriverError::Comm`.
 pub fn end_code_is_config(end: u16) -> bool {
     matches!(end, 0x0401 | 0x0402 | 0x1001..=0x1004 | 0x1101..=0x1104 | 0x1109 | 0x110B | 0x110C | 0x2001..=0x21FF | 0x2301..=0x2303)
 }

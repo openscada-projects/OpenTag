@@ -276,7 +276,7 @@ pub struct AdsDriver {
 }
 
 impl AdsDriver {
-    /// Errors (bad params) are refused when the device is planned, like Python's ValueError.
+    /// Refuses bad params, so the device is refused when it is planned.
     pub fn new(device: &Device) -> Result<Self, String> {
         Ok(Self {
             params: AdsParams::from_device(device)?,

@@ -1,8 +1,8 @@
-//! The Rust engine against the shared conformance vectors (ADR-0014, #40): Modbus planning and
-//! decoding, tag scaling and the SubDevice JSON payload. Each adapter turns one vector's
-//! `input` into a result shaped like `expected`; `run_area` compares and reports every
-//! failing vector with its key and description. A driver port adds its areas here (or in its
-//! own test file) the same way.
+//! The engine against the shared conformance vectors (ADR-0014, #40): planning and decoding of the
+//! Modbus, Logix, MELSEC and S7 drivers, tag scaling, the MQTT payloads, device time zones and reason
+//! codes. Each adapter turns one vector's `input` into a result shaped like `expected`; `run_area`
+//! compares and reports every failing vector with its key and description. The other areas are read
+//! by the other test files here and by the tests of the crate they are about.
 
 use chrono::{DateTime, Utc};
 use serde_json::{json, Map, Value as Json};
@@ -139,7 +139,7 @@ fn payload() {
             ts(&input["now"])?,
         )?;
         let text = String::from_utf8(encode(&built)).map_err(|e| e.to_string())?;
-        // Same input, same bytes; FirmVersion follows each engine's own release number.
+        // the vector's release number stands in for this build's: the version is no part of what is compared
         let py_version = input["firm_version"].as_str().ok_or("no firm_version")?;
         let text =
             text.replace(&format!("\"FirmVersion\":\"{FIRM_VERSION}\""), &format!("\"FirmVersion\":\"{py_version}\""));

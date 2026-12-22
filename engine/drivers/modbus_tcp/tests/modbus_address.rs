@@ -49,7 +49,7 @@ fn params_accepts_a_plain_map_and_ignores_unknown_keys() {
     let p = params(json!({"zero_based": false, "unit_id": 3, "something_else": 1}));
     assert_eq!(parse_address("400045", DType::Float32, &p).unwrap().address, 45);
     assert_eq!(parse_address("400045", DType::Float32, &params(json!({}))).unwrap().address, 44);
-    // hand-written YAML may say 0/1 for booleans; null means "default"
+    // a project file edited by hand may say 0/1 for booleans; null means "default"
     let p = params(json!({"zero_based": 0, "max_holding": null}));
     assert!(!p.zero_based);
     assert_eq!(p.max_holding, 64);

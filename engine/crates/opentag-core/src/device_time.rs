@@ -2,8 +2,8 @@
 //! device's local timestamp into the UTC `source_ts` (ADR-0006: timestamps are UTC internally).
 //!
 //! The setting is an IANA zone name (`Europe/Berlin`) or a fixed offset (`+05:30`, `-0800`,
-//! `+02`; at most +-14:00). Absent means the device reports UTC. No driver uses it yet; the
-//! first driver that reports local timestamps converts with [`DeviceZone::local_to_utc`].
+//! `+02`; at most +-14:00). Absent means the device reports UTC. A driver whose device reports
+//! local timestamps (s7, ads) converts them with [`DeviceZone::local_to_utc`].
 //!
 //! Around a DST change a local time can be missing or twice there:
 //! - in the **gap** (clocks jump forward) the time does not exist; it is read with the offset

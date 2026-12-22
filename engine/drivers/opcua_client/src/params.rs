@@ -26,7 +26,8 @@ pub struct OpcUaParams {
     pub password_env: Option<String>,
     pub certificate: Option<String>,
     pub private_key: Option<String>,
-    /// client certificate store (own/, trusted/, rejected/); defaults to a folder under the temp directory
+    /// client certificate store (own/, trusted/, rejected/); defaults to a folder of the user's own state directory
+    /// (`pki::default_dir`, D-658)
     pub pki_dir: Option<String>,
     /// accept a server certificate that is not in `trusted/` (off: fail closed)
     pub trust_server_certs: bool,

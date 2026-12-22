@@ -1,7 +1,7 @@
 //! One log line format (LOG-R3, LOG-R6, LOG-R7, #133): every stdout line is one JSON object with
 //! `timestamp` (ISO-8601 UTC, `Z`), `level` (`debug`, `info`, `warning`, `error`), `event` and
-//! `instance`, then the event's own fields: the same keys and spelling as the Python engine, so
-//! the `jq` filters of `docs/deployment.md` work on both.
+//! `instance`, then the event's own fields. The keys and the spelling of the levels are what the
+//! `jq` filters of `docs/deployment.md` and of the sites select on.
 //!
 //! - **Reason codes.** A `warning` or `error` carries `reason` from the closed lists of
 //!   `opentag_core::reasons`. A call site that names none gets the default for its event; one that
@@ -42,7 +42,7 @@ const STATE_CHANGES: [&str; 8] = [
     "sparkplug.session_lost",
 ];
 
-/// The instance named on every line (`poller.yaml` `instance`), set once the config is loaded.
+/// The instance named on every line (`instance` of `node.yaml`), set once the config is loaded.
 static INSTANCE: OnceLock<String> = OnceLock::new();
 
 pub fn set_instance(name: &str) {

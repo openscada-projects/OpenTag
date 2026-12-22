@@ -25,8 +25,8 @@ pub const PROJECT_FILE: &str = "project.json";
 /// The settings of the node that runs it.
 pub const NODE_FILE: &str = "node.yaml";
 
-/// A check the driver crates add to every load: it sees the channels as loaded (overrides applied) and
-/// returns warnings, or an error text that makes the configuration invalid. Core cannot see the drivers, so
+/// A check the driver crates add to every load: it sees the channels as the engine runs them (group settings folded in)
+/// and returns warnings, or an error text that makes the configuration invalid. Core cannot see the drivers, so
 /// `opentag-drivers` registers its checks at start-up (`register_load_checks`).
 pub type LoadCheck = fn(&[Channel]) -> Result<Vec<String>, String>;
 
@@ -55,17 +55,17 @@ pub struct LoadedConfig {
     pub channels: Vec<Channel>,
     pub excluded: Vec<ExcludedDevice>,
     pub warnings: Vec<String>,
-    /// Project v2 `name` (system tag `_ProjectName`); `None` = the config directory's name.
+    /// The project's `name` (system tag `_ProjectName`); `None` = the config directory's name.
     pub project_name: Option<String>,
-    /// Project v2 `title` (system tag `_ProjectTitle`).
+    /// The project's `title` (system tag `_ProjectTitle`).
     pub project_title: String,
-    /// Project v2 derived tags (docs/spec/derived-tags.md); empty for a v1 config.
+    /// Derived tags (docs/spec/derived-tags.md).
     pub derived: Vec<super::derived::DerivedSpec>,
-    /// Project v2 alarm definitions (docs/spec/alarms.md); empty for a v1 config.
+    /// Alarm definitions (docs/spec/alarms.md).
     pub alarms: Vec<super::alarms::AlarmSpec>,
-    /// Project v2 data logger groups (docs/spec/data-logger.md); empty for a v1 config.
+    /// Data logger groups (docs/spec/data-logger.md).
     pub log_groups: Vec<super::logger::LogGroup>,
-    /// Project v2 output streams (RFC 0006); empty for a v1 config.
+    /// Output streams (RFC 0006).
     pub streams: Vec<super::streams::StreamSpec>,
 }
 
@@ -84,10 +84,9 @@ impl LoadedConfig {
 
 #[derive(Debug)]
 pub enum ConfigError {
-    /// `devices.json` is missing (Python: FileNotFoundError).
+    /// The directory has no `project.json`: it is empty, or it holds the files of the old layout (D-424).
     NotFound(String),
-    /// Unreadable file, bad JSON/YAML, or a value the schema rejects (Python: ValueError /
-    /// pydantic ValidationError).
+    /// An unreadable file, bad JSON or YAML, or a value the schema or a rule of the project refuses.
     Invalid(String),
 }
 
@@ -146,7 +145,7 @@ fn model<T: DeserializeOwned>(what: &Path, value: Json) -> Result<T, ConfigError
     from_json(value).map_err(|e| invalid(format!("{}: {e}", what.display())))
 }
 
-/// Deserialize with the failing field's location in front, as pydantic reports it
+/// Deserialize with the failing field's location in front
 /// (`channels.0.devices.0.port: invalid type: ...`), so the message names what to fix.
 pub fn from_json<T: DeserializeOwned>(value: Json) -> Result<T, String> {
     serde_path_to_error::deserialize(value).map_err(|e| {
@@ -160,7 +159,7 @@ pub fn from_json<T: DeserializeOwned>(value: Json) -> Result<T, String> {
     })
 }
 
-/// pydantic's `loc` spelling: dotted, list indexes as plain numbers (`tags.1.dtype`).
+/// A location in a document: dotted, list indexes as plain numbers (`tags.1.dtype`).
 fn py_path(path: &serde_path_to_error::Path) -> String {
     use serde_path_to_error::Segment;
     let parts: Vec<String> = path
@@ -175,11 +174,11 @@ fn py_path(path: &serde_path_to_error::Path) -> String {
     parts.join(".")
 }
 
-/// YAML 1.1 spellings PyYAML reads as booleans; serde_yaml_ng (YAML 1.2) reads them as strings.
+/// Words people write for a boolean that serde_yaml_ng (YAML 1.2) reads as strings (`true` and `false` when quoted).
 const YAML11_BOOLS: [&str; 10] = ["yes", "no", "on", "off", "y", "n", "true", "false", "t", "f"];
 
-/// Turn serde's `invalid type: string "yes", expected a boolean` into an explicit message
-/// (ADR-0002, D-032: same files as Python, so say what to change instead of a type error).
+/// Turn serde's `invalid type: string "yes", expected a boolean` into a message that says what to change (D-032):
+/// people write `yes` and `on` because other YAML tools take them.
 fn explain_yaml11_bool(msg: String) -> String {
     const HEAD: &str = "invalid type: string \"";
     if let Some(rest) = msg.strip_prefix(HEAD) {
@@ -195,7 +194,7 @@ fn explain_yaml11_bool(msg: String) -> String {
     msg
 }
 
-/// Cross-file rules of `sparkplug` (#51, Python `_sparkplug_checks`). Errors only while enabled.
+/// The rules of `sparkplug` that need the project's devices (#51). Errors only while enabled.
 fn sparkplug_checks(poller: &PollerConfig, channels: &[Channel]) -> Result<Vec<String>, String> {
     use crate::pyfmt::py_repr_str as r;
     let cfg = &poller.sparkplug;
@@ -295,7 +294,8 @@ pub fn is_v2(config_dir: &Path) -> bool {
     config_dir.join(PROJECT_FILE).exists()
 }
 
-/// The files of the v1 layout, which this version no longer reads.
+/// The files of the old layout, which are not read (D-424): a directory with only these is refused, beside a project
+/// each one is a warning.
 const LEGACY_FILES: [&str; 4] = ["poller.yaml", "devices.json", "devices_map.yaml", "overrides.yaml"];
 
 /// Load the config directory: a project v2 (`project.json` + `node.yaml`). A directory with the files of the old
@@ -384,9 +384,10 @@ fn load_from(
     finalize_project(&project()?, node, warnings)
 }
 
-/// The load-time steps a project v2 shares with v1: unmapped serial devices disabled, default
-/// topics, SubDeviceId and duplicate warnings. `project` is not changed. The serial endpoint
-/// check (host, port and transport of each serial device) happens where the driver is built.
+/// Make a parsed project ready to run: group settings folded into the tags, the naming rules, the checks between
+/// sections and against the node's settings, unmapped serial devices disabled, default topics, the warnings about
+/// SubDeviceIds and shared topics, and the driver crates' checks. `project` is not changed. The serial endpoint check
+/// (host, port and transport of each serial device) happens where the driver is built.
 pub fn finalize_project(
     project: &ProjectV2,
     node: PollerConfig,
@@ -404,7 +405,7 @@ pub fn finalize_project(
     let mut problems = underscore_names(&project.channels);
     problems.extend(name_rule_problems(&project.channels));
     if !problems.is_empty() {
-        // warnings in v1, errors in a project v2 (system-tags spec 3.2, PRJ-13)
+        // errors, not warnings: system tags and paths rely on the names (system-tags spec 3.2, PRJ-13)
         let mut shown = problems.iter().take(LIST_LIMIT).cloned().collect::<Vec<_>>().join("; ");
         if problems.len() > LIST_LIMIT {
             shown.push_str(&format!("; ... (+{} more)", problems.len() - LIST_LIMIT));
@@ -420,7 +421,7 @@ pub fn finalize_project(
         super::grants::grant_warnings(&project.channels, &node.writes, cfg!(feature = "writes"))
             .map_err(|e| invalid(format!("{PROJECT_FILE}: {e}")))?,
     );
-    // RFC 0006: streams are validated against the node's connections and limits; no build runs them yet
+    // RFC 0006: streams are validated against the node's connections and limits
     warnings.extend(
         super::streams::check_streams(&project.streams, &node).map_err(|e| invalid(format!("{PROJECT_FILE}: {e}")))?,
     );

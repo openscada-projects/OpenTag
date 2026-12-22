@@ -1,7 +1,7 @@
-//! ADR-0008, amended by D-115: RFC 0002 §10 says a write is a separate `Writer` capability compiled only with the
-//! `writes` feature, "not a method every driver inherits". The `Driver` trait has no method that could write, and
-//! the capability exists only in `src/writes.rs` and `src/writes/`, behind `#[cfg(feature = "writes")]`. A build without the feature
-//! has no `Writer`, no pipeline and no write route (the other crates' guard tests check theirs).
+//! ADR-0008, amended by D-115 and D-420: RFC 0002 §10 says a write is a separate `Writer` capability compiled only with
+//! the `writes` feature, "not a method every driver inherits". The `Driver` trait has no method that could write, and
+//! the capability exists only in `src/writes.rs` and `src/writes/`, behind `#[cfg(feature = "writes")]`. A build
+//! without the feature has no `Writer`, no pipeline and no write route (the other crates' guard tests check theirs).
 
 use opentag_testkit::guard::{self, file, Source};
 
@@ -26,8 +26,8 @@ fn the_driver_trait_has_no_write_method() {
     }
 }
 
-/// The write capability lives in `src/writes.rs` and `src/writes/` only. Anywhere else a mention of `Writer` or of the feature must be
-/// a `cfg` line (the one accessor on `Driver`, the worker's `write`, the loader's warning switch).
+/// The write capability lives in `src/writes.rs` and `src/writes/` only. Anywhere else a mention of `Writer` or of the
+/// feature must be a `cfg` line (the one accessor on `Driver`, the worker's `write`, the loader's warning switch).
 #[test]
 fn the_writer_capability_exists_only_in_the_writes_module() {
     let mut files = sources();

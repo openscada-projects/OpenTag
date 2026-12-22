@@ -1,4 +1,4 @@
-//! Kepware "Mitsubishi Ethernet" (Q Series) address parser (Python `parse_address`, D-054).
+//! Kepware "Mitsubishi Ethernet" (Q Series) address parser (D-054).
 //!
 //! ```text
 //! D0000002          word device, 1/2/4 words by dtype (16/32/64-bit)
@@ -56,8 +56,9 @@ const fn narrow(name: &'static str, base: u32, last: u128, code: u8) -> DeviceSp
     DeviceSpec { name, kind: Kind::Word, base, last, code, bit_access: false, strings: false, wide: false }
 }
 
-/// Kepware "Mitsubishi Ethernet" Q Series Address Descriptions (ranges and radix), in the
-/// Python table's order; device codes from the MELSEC communication protocol reference.
+/// Kepware "Mitsubishi Ethernet" Q Series Address Descriptions (ranges and radix); device codes
+/// from the MELSEC communication protocol reference. The "supported devices" error text lists the
+/// names in this order, and the conformance vectors `melsec_mc/plan` pin that text.
 pub static DEVICES: [DeviceSpec; 26] = [
     bit("X", 16, 0x3FFF, 0x9C),
     bit("DX", 16, 0x3FFF, 0xA2),
@@ -149,7 +150,8 @@ impl McAddress {
     }
 
     /// Identity of the data read (ignores the spelling): equal keys are read and decoded once.
-    /// The order is Python's tuple order, so planning is identical.
+    /// The planner sorts with it, so the field order decides the order of blocks and items, which the
+    /// conformance vectors `melsec_mc/plan` pin.
     pub fn key(&self) -> AddrKey {
         (
             self.device,
@@ -217,8 +219,8 @@ fn parse_int(text: &str, base: u32) -> u128 {
     u128::from_str_radix(text, base).unwrap_or(u128::MAX)
 }
 
-/// Parse a Kepware Mitsubishi (Q Series) address for a tag of `dtype`. The error is Python's
-/// `ValueError` text.
+/// Parse a Kepware Mitsubishi (Q Series) address for a tag of `dtype`. The conformance vectors
+/// `melsec_mc/plan` pin the error texts.
 pub fn parse_address(address: &str, dtype: DType) -> Result<McAddress, String> {
     let bad = |reason: &str| format!("melsec address {} ({}): {reason}", py_repr_str(address), dtype.as_str());
 

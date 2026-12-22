@@ -5,7 +5,8 @@
 //! the driver table (`opentag-core/src/config/drivers.rs`); the tests of this crate hold the two and the driver itself
 //! together. A device whose driver is not in this build is reported as "not compiled in" and skipped, never polled.
 //!
-//! Read-only by construction: the `Driver` trait has no write.
+//! The `Driver` trait has no method that writes. A driver that can write says so with `Driver::as_writer`, which exists only
+//! with the feature `writes` (RFC 0002); `tests/writers.rs` holds the drivers that have one to the list `WRITE_DRIVERS`.
 
 use std::sync::{Arc, OnceLock};
 

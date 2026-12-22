@@ -1,5 +1,5 @@
-//! SubDevice JSON payload (Python `opentag.north.payload`), byte-for-byte identical to the
-//! Python engine's for the same input (golden tests: `tests/payload_golden.rs`).
+//! SubDevice JSON payload. The bytes are the contract (D-017): `tests/golden/payload_cases.json`
+//! (`tests/payload_golden.rs`) and the vectors in `tests/conformance/payload/` pin them.
 //!
 //! ```json
 //! {"SubDeviceId":"...","FirmVersion":"opentag-0.1.0","Env":"prod","isSecure":false,
@@ -9,8 +9,9 @@
 //! - Key order is fixed; `BadTags` only when `bad_tags_field` is on and the list is not empty.
 //! - `Data` holds only `good` tags, in the device's tag order; the rest are listed, sorted,
 //!   in `BadTags`. `DataValid` is true only if every enabled tag is good.
-//! - Floats are rounded to `float_decimals` decimal places with Python's `round()`; `-0.0`
-//!   becomes `0.0`; NaN/Inf makes the tag bad. Floats are written with Python's `repr()`.
+//! - Floats are rounded to `float_decimals` decimal places, a tie to the even digit; `-0.0`
+//!   becomes `0.0`; NaN/Inf makes the tag bad. A float is written as its shortest text, always
+//!   with a `.` or an exponent (`5.0`, `1e+16`), so it never reads as an integer.
 //! - `DateTime` is the newest `source_ts` among the tags in `Data`, in `timezone`, as
 //!   `%Y-%m-%d %H:%M:%S`; with no good tag it is the current time.
 //! - A missing SubDeviceId is JSON `null`.
@@ -132,7 +133,7 @@ pub fn system_entries(device: &Device, system: &Snapshot, statistics: &Snapshot)
     out
 }
 
-/// Append a value as Python's `json.dumps` writes it.
+/// Append a value as JSON. A float is written by `opentag_core::pyfmt::py_float_repr`: the pinned text.
 pub fn write_value(out: &mut String, v: &Value) {
     match v {
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
@@ -153,7 +154,7 @@ pub fn write_value(out: &mut String, v: &Value) {
     }
 }
 
-/// Compact UTF-8 JSON, key order kept: `json.dumps(p, separators=(",", ":"), ensure_ascii=False)`.
+/// Compact UTF-8 JSON: no blanks, the key order of the struct, text outside ASCII written as it is.
 pub fn encode(p: &Payload) -> Vec<u8> {
     let mut out = String::with_capacity(64 + p.data.len() * 24);
     out.push_str("{\"SubDeviceId\":");

@@ -1,6 +1,6 @@
-//! Where a stream's messages go (RFC 0006 §10): each message is put into the outbox of the stream's connection and
-//! the connection's MQTT link sends it, so a broker that is away costs nothing but disk. The sink only appends: it
-//! never waits on the network, so a slow broker cannot slow a stream's trigger.
+//! Where a stream's messages go (RFC 0006 §10): each message is put into the outbox of the stream's connection, and
+//! the connection's MQTT link or its drain ([`super::out`]) sends it, so a broker or service that is away costs nothing
+//! but disk. The sink only appends: it never waits on the network, so a slow service cannot slow a stream's trigger.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

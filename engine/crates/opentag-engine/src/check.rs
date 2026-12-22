@@ -1,5 +1,4 @@
 //! `check`: validate config, print the block plan and estimated cycle time per site.
-//! Same output as Python's `opentag check` (src/opentag/core/check.py), line for line.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -311,7 +310,7 @@ pub fn run_check(
     i32::from(!outboxes.errors.is_empty() || !scripts.is_empty())
 }
 
-/// `GET /api/v1/project/validate`: the `check` numbers as JSON (Python `plan_report`/`check_report`).
+/// `GET /api/v1/project/validate`: the `check` numbers as JSON.
 /// A config that does not load answers `{"ok": false, "error", "errors"}`.
 pub fn check_report(config_dir: &Path, site: Option<&str>, verbose: bool, factory: &DriverFactory) -> Value {
     let loaded = match load_config(config_dir) {

@@ -294,8 +294,8 @@ async fn field_check_runs_for_a_device_of_the_project() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `config_status` as the Python `PendingTracker`: a change of bytes without a change of content is
-/// not pending; a new channel is `added`; a file that does not load is pending and `disk_valid: false`.
+/// `config_status`: a change of bytes without a change of content is not pending; a new channel is `added`; a file that
+/// does not load is pending and `disk_valid: false`.
 #[tokio::test(flavor = "multi_thread")]
 async fn config_status_tells_what_a_reload_would_change() {
     let dir = std::env::temp_dir().join(format!("opentag-pending-{}", std::process::id()));

@@ -1,5 +1,5 @@
 //! KEPServerEX IoT Gateway JSON, the "standard template" (`publish.format: iotgw_json`, #36,
-//! D-072, #170; spec `docs/spec/payload-iotgw-json.md`), byte for byte what the Python engine writes:
+//! D-072, #170; spec `docs/spec/payload-iotgw-json.md`). `tests/conformance/payload/iotgw/` pins the bytes:
 //!
 //! ```json
 //! {"timestamp":1794824101500,"values":[{"id":"Plant A.PLC1.FLOW_1","v":12.5,"q":true,"t":1794824101250}]}

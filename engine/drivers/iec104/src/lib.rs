@@ -11,8 +11,8 @@
 //! `gi_interval_s`, and a counter interrogation every `counter_interval_s` when a tag reads a counter).
 //!
 //! Errors: TCP failures, a t1 that expires, a sequence error, STOPDT from the station and a closed connection ->
-//! ConnectionLost; an interrogation nobody answers -> ConnectionLost at connect, CommError later; every common
-//! address refused -> BlockConfigError; one common address refused -> its tags are `bad_config`; an object the station
+//! ConnectionLost; an interrogation nobody answers -> ConnectionLost at connect, Comm later; every common
+//! address refused -> BlockConfig; one common address refused -> its tags are `bad_config`; an object the station
 //! never reports after a complete interrogation -> `bad_config`; an object of another kind than the address says ->
 //! `bad_decode`.
 

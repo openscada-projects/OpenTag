@@ -1,5 +1,5 @@
-//! The address space of one device (Python `_add_device`): channel and device folders, one folder
-//! per tag group, a variable per enabled tag. Pure: the server turns the plan into nodes.
+//! The address space of one device: its folder, one folder per tag group, a variable per enabled
+//! tag. Pure: the server turns the plan into nodes, under the folder of the channel.
 
 use std::collections::HashSet;
 

@@ -1,9 +1,8 @@
-//! opentag engine core: configuration (same files and schema as the Python engine),
-//! value model, tag store and change-event bus, health, scheduler, driver trait and the
-//! channel worker.
+//! opentag engine core: configuration (`project.json` and `node.yaml`), value model, tag store and change-event bus,
+//! health, scheduler, driver trait, channel worker and the write path.
 //!
-//! See `docs/rfc/0001-rust-engine.md` for the architecture and `docs/decisions.md` for
-//! every behaviour rule this crate ports from the Python reference implementation.
+//! See `docs/architecture/` for the design and `docs/decisions.md` for the reason behind each behaviour rule. What goes
+//! on the wire and into the payloads is pinned by the vectors in `tests/conformance/`.
 
 pub mod config;
 pub mod decode;
@@ -30,6 +29,5 @@ pub mod worker;
 #[cfg(feature = "writes")]
 pub mod writes;
 
-/// Payload `FirmVersion`: `opentag-<version>`, identical to the Python engine's for the
-/// same release.
+/// `opentag-<version>`: the `FirmVersion` of the payloads, and the version `/health` and a config export show.
 pub const FIRM_VERSION: &str = concat!("opentag-", env!("CARGO_PKG_VERSION"));

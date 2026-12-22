@@ -9,18 +9,18 @@ members = [
     "crates/opentag-serial",
     "crates/opentag-bacnet",          # BACnet/IP codec, no I/O, read services only (ADR-0016)
     "crates/opentag-dnp3",            # DNP3 codec, no I/O (ADR-0015)
-    "crates/opentag-iec104",          # IEC 60870-5-104 codec, no I/O, read-only controlling station (ADR-0017)
+    "crates/opentag-iec104",          # IEC 60870-5-104 codec, no I/O, for the client and the read-only server (ADR-0017)
     "crates/opentag-plctag-sys",      # vendored libplctag, read-only FFI (ADR-0018)
     "crates/opentag-ab-server",       # libplctag ab_server simulator, test tool only
     "crates/opentag-conformance",     # shared conformance-vector harness (#40, ADR-0014)
-    "crates/opentag-testkit",         # test tools: a Modbus slave and a counting TCP proxy (RFC 0002, dev-dependency only)
-    "drivers/*",                      # one crate per driver (#67): see README "How to add a driver crate"
+    "crates/opentag-testkit",         # test tools: simulated devices, a small MQTT broker, a counting TCP proxy (dev-dependency only)
+    "drivers/*",                      # one crate per driver (#67): see CONTRIBUTING.md "How to add a driver"
     "north/*",                        # one crate per north protocol (Sparkplug B: #51)
     "vendor/webpki-roots-empty",      # an empty trust-anchor list under the name webpki-roots (D-602), see [patch.crates-io]
 ]
 
 [workspace.package]
-version = "1.1.0"          # FirmVersion in the payload is "opentag-<version>", same as the Python engine
+version = "1.1.0"          # FirmVersion in the payload is "opentag-<version>"
 edition = "2021"
 rust-version = "1.85"
 license = "Apache-2.0"

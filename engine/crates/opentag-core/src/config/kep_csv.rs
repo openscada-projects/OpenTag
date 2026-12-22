@@ -1,4 +1,4 @@
-//! KEPServerEX-compatible tag CSV import and export (the port of the Python `config/kep_csv.py`, FR-2, FR-9).
+//! KEPServerEX-compatible tag CSV import and export (FR-2, FR-9).
 //!
 //! KEPServerEX users keep a device's tag list as a CSV file (Tag Management, "Export CSV" / "Import CSV").
 //! [`parse_kep_csv`] and [`render_kep_csv`] read and write that file so tags can be edited in a spreadsheet and
@@ -308,8 +308,8 @@ fn row_to_tag(
     Ok(tag)
 }
 
-/// CSV records with the 1-based number of the first physical line of each (Python `csv.reader` rules: quoted
-/// fields may hold line breaks, `""` is a quote, `\r\n`, `\n` and `\r` end a record).
+/// CSV records with the 1-based number of the first physical line of each. Quoted fields may hold line breaks, `""` is
+/// a quote, `\r\n`, `\n` and `\r` end a record.
 type Records = Vec<(usize, Vec<String>)>;
 
 fn records(text: &str) -> Result<Records, (usize, String)> {
@@ -377,7 +377,7 @@ fn records(text: &str) -> Result<Records, (usize, String)> {
             }
             other => {
                 if after_quote {
-                    // text after a closing quote: Python's reader keeps it as part of the field
+                    // text after a closing quote is kept as part of the field, not refused
                     after_quote = false;
                 }
                 field.push(other);
@@ -385,7 +385,7 @@ fn records(text: &str) -> Result<Records, (usize, String)> {
             }
         }
     }
-    // an unterminated quote runs to the end of the data (Python's non-strict reader does the same)
+    // an unterminated quote runs to the end of the data
     if in_quotes || started || !field.is_empty() || !fields.is_empty() {
         fields.push(field);
         out.push((start_line, fields));

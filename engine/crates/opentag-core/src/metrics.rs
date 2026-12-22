@@ -1,5 +1,5 @@
-//! Prometheus metrics: the same names, labels and buckets as `src/opentag/metrics.py`,
-//! in the classic text exposition format (`text/plain; version=0.0.4`).
+//! Prometheus metrics in the classic text exposition format (`text/plain; version=0.0.4`). Dashboards and alert rules
+//! are written against the names, labels and buckets: renaming one breaks them.
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, RwLock};

@@ -4,7 +4,8 @@
  * Content-Security-Policy (no inline script, no eval). Expressions in index.html therefore stay
  * simple: property access, comparisons and calls of the component methods defined here.
  * The API token is kept in this tab's sessionStorage and sent as `Authorization: Bearer`.
- * opentag is read-only towards PLCs: nothing here can write a PLC value.
+ * A PLC value is written only through /api/v1/writes (RFC 0002), and that is offered only when the node says that writes
+ * are built in and switched on. Everything else here reads the PLC side.
  */
 (function () {
   "use strict";
@@ -1818,7 +1819,7 @@
           var d = this.selDeviceId();
           return d ? this.channelOf(d) : "";
         },
-        // why an item is off: the reason the config cannot be changed, or that devices and tags come later
+        // why an item is off: the reason the config cannot be changed, or what has to be selected first
         writeBlocked: function (key) {
           if (!this.canEdit()) return this.editBlockedText();
           if (key === "delete" && !this.canDeleteHere()) return tr("ws.pick_deletable");
@@ -3422,7 +3423,7 @@
         },
         showTable: function () { return (this.sel.kind === "device" || this.sel.kind === "tag") && this.tagTable().length > 0; },
         tableMeta: function () { return !!this.cfg[this.sel.id]; },
-        // the read-only tag table of the selected device: the configuration joined with the live values
+        // the tag table of the selected device: the configuration joined with the live values
         tagTable: function () {
           var s = this.sel;
           if (s.kind !== "device" && s.kind !== "tag") return [];
@@ -3724,8 +3725,8 @@
       });
     });
 
-    // ------------------------------------------------------------ check
-    // ---- the script editor (D-200): the page around the editor document. Step 1 is a scratch editor: nothing is stored yet.
+    // ---- the script editor (D-200): the page around the editor document. A scratch page: nothing is stored here. The script of a
+    // stream is edited on the stream's own page.
     Alpine.data("scriptView", function () {
       return Object.assign({}, helpers, {
         ready: false, problems: [], source: SCRIPT_TEMPLATE, status: "", _onMessage: null,
@@ -3750,8 +3751,8 @@
       });
     });
 
-    // ---- the Streams page (RFC 0006): the list, and one form per stream. The write permission is the admin role: the
-    // stream routes have their own rule (they are not the v1 file writers that `config_writable` describes).
+    // ---- the Streams page (RFC 0006): the list, and one form per stream. The write permission is the admin role, as
+    // `streams_writable` of /api/v1/whoami says.
     Alpine.data("streamsView", function () {
       return Object.assign({}, helpers, {
         list: [], revision: "", loaded: false, error: "", askDelete: "", busy: false,
@@ -3790,7 +3791,7 @@
           var p = b.presets || {};
           return b.id === "_default" && (p.iotgw_json || 0) > 0 ? tr("streams.builtin_mix", { subdevice: p.subdevice_json || 0, iotgw: p.iotgw_json || 0 }) : "";
         },
-        // ---- the status of one stream (messages are counted, not delivered, in this build: the sink counts)
+        // ---- the status of one stream: its state, its counters and what its sink did not deliver
         runOf: function (s) { return this.runById[s.id] || null; },
         runState: function (s) { var r = this.runOf(s); return r ? tr("streams.run_" + r.state) : tr("streams.run_unknown"); },
         runClass: function (s) { var r = this.runOf(s); return !r ? "muted" : r.state === "running" ? "ok" : r.state === "error" ? "error" : "muted"; },
@@ -3913,7 +3914,7 @@
               if (found.trigger && found.trigger.kind === "any_of") self.keep.trigger = found.trigger;
               if (found.shape && (found.shape.kind === "preset" || found.shape.file)) self.keep.shape = found.shape;
               self.tab = found.shape && (found.shape.kind === "jq" || found.shape.kind === "fields") ? found.shape.kind : found.shape && found.shape.kind === "script" && !found.shape.file ? "script" : "template";
-              // a stream that already has a jq or JavaScript shape keeps its tab (its text stays editable); nobody can pick one for a new shape
+              // the tab the stream was opened with; empty for a template
               self.origKind = self.tab === "template" ? "" : self.tab;
             }
             self.loaded = true;
@@ -4221,7 +4222,7 @@
         },
         stepClass: function (n) { return this.step > n ? "done" : ""; },
         kindText: function () { return tr(this.isMerge() ? "import.kind_merge" : (this.report && this.report.kind === "kepserver" ? "import.kind_kepserver" : "import.kind_export")); },
-        // into a project v2 the import is a three-way merge (D-412): the report has a `merge` section
+        // the import is a three-way merge (D-412): the report has a `merge` section
         isMerge: function () { return !!(this.report && this.report.format === "project_v2" && this.report.merge); },
         merge: function () { return (this.report && this.report.merge) || {}; },
         mergeSummary: function () { return this.merge().summary || {}; },

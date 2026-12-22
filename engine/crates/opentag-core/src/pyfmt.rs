@@ -1,9 +1,13 @@
-//! Python-compatible text formatting.
+//! Text with the exact bytes Python's `repr()`, `round()` and `json.dumps()` write.
 //!
-//! The Rust engine must produce the same bytes as the Python reference engine wherever
-//! output is compared: the SubDevice JSON payload (`json.dumps` of floats uses
-//! `float.__repr__`, rounding uses `round(x, n)`), `opentag check` output and config
-//! warnings (`{name!r}`). This module holds those few rules in one place.
+//! The formats come from the engine this one replaced (ADR-0018) and are a contract now: consumers of the SubDevice
+//! payload parse these bytes, and tests pin them:
+//! - numbers and strings of the payload ([`py_float_repr`], [`py_round`], [`write_json_str`]): the golden file
+//!   `opentag-north/tests/golden/payload_cases.json` and the vectors in `tests/conformance/payload/`;
+//! - names and values quoted in messages ([`py_repr_str`], [`py_repr_json`]): the expected plans, import problems and
+//!   configuration errors in `tests/conformance/`.
+//!
+//! Rust's own `{:?}` writes other bytes (`1e-5` for `1e-05`, `"a"` for `'a'`), so it is no replacement.
 
 use serde_json::Value as Json;
 
@@ -245,13 +249,13 @@ pub fn write_json_opt_str(out: &mut String, s: Option<&str>) {
     }
 }
 
-/// Python `f"{x:.0f}"` / `f"{x:>w.0f}"` rounding (exact, ties to even) — Rust's `{:.0}`
-/// behaves the same; kept as a named helper so `check` output stays obviously Python's.
+/// `x` with `decimals` decimals, rounded from the exact binary value with ties to even (`2.5` gives `2`): the numbers
+/// in the output of `check` and `field-check`.
 pub fn py_fixed(x: f64, decimals: usize) -> String {
     format!("{:.*}", decimals, x)
 }
 
-/// Python `f"{x:.0%}"`.
+/// `x` as a whole percentage (`0.42` gives `42%`), rounded as [`py_fixed`] does.
 pub fn py_percent0(x: f64) -> String {
     format!("{:.0}%", x * 100.0)
 }

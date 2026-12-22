@@ -1,5 +1,4 @@
-//! Channel worker fault rules, ported from tests/unit/test_channel_worker.py with a
-//! scriptable fake driver (no sockets). Real time with short timings, like the Python tests.
+//! Channel worker fault rules, with a scriptable fake driver (no sockets). Real time with short timings.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};

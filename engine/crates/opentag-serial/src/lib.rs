@@ -1,11 +1,9 @@
-//! Serial lines for the serial PLC drivers (Modbus RTU, later Allen-Bradley DF1), the Rust
-//! counterpart of Python `src/opentag/drivers/_serial.py` (docs/decisions.md D-033):
+//! Serial lines for the serial PLC drivers (`modbus_rtu` and `ab_df1`; docs/decisions.md D-033):
 //!
-//! - [`SerialSettings`]: baud rate, data bits, parity, stop bits from `Device.params`, with the
-//!   Python validation messages and character times;
+//! - [`SerialSettings`]: baud rate, data bits, parity, stop bits from `Device.params`, and the time
+//!   of one character on the wire;
 //! - [`Endpoint`] / [`endpoint_for`]: where a line is reached (`params.transport`: `tcp` = raw
-//!   TCP to a serial-over-TCP gateway, `serial` = a local port named in `Device.host`, `rfc2217`,
-//!   `unmapped`);
+//!   TCP to a serial-over-TCP gateway, `serial` = a local port named in `Device.host`);
 //! - [`LinkPool`]: every device on one physical line shares one open connection (a local port
 //!   opens once, many gateways accept one TCP client); an error drops it for all of them;
 //! - [`open_stream`]: opens a TCP or local serial byte stream for an endpoint.

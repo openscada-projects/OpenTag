@@ -1,5 +1,5 @@
-//! The KEPServerEX importer (`opentag-core::config::kep_import`): the golden output of the Python importer for
-//! the sample export, and the cases the heuristics and the device mappings turn on.
+//! The KEPServerEX importer (`opentag-core::config::kep_import`): the pinned result for the sample export
+//! (`tests/conformance/kep_import/`), and the cases the heuristics and the device mappings turn on.
 
 mod common;
 
@@ -315,7 +315,7 @@ fn a_file_that_is_not_an_export_is_refused() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-// --- the v2 output (RFC 0006 / ADR-0013: an import in the shape of a project v2) ---------------------------------
+// --- the files an import writes: a project (ADR-0013) ------------------------------------------------------------
 
 #[test]
 fn the_project_output_loads_and_names_its_stubs() {

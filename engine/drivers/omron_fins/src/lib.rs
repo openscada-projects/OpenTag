@@ -1,14 +1,13 @@
-//! Omron FINS driver for CS1/CJ1/CJ2 CPUs over FINS/UDP and FINS/TCP, written Rust-first
-//! (ADR-0002 §4) from docs/protocols/omron-fins.md and accepted against the Python-harness
-//! simulator (tests/helpers/fins_sim.py). KEPServerEX "Omron FINS Ethernet" address syntax.
+//! Omron FINS driver for CS1/CJ1/CJ2 CPUs over FINS/UDP and FINS/TCP (D-091), written from
+//! docs/protocols/omron-fins.md. KEPServerEX "Omron FINS Ethernet" address syntax.
 //!
 //! Read-only (ADR-0008): only MEMORY AREA READ (0101), MULTIPLE MEMORY AREA READ (0104) and
 //! CPU UNIT DATA READ (0501) can be framed (`wire::Command`), and every frame is checked again
 //! before it is sent.
 //!
-//! Errors: end codes per the protocol notes §4 (`wire::end_code_is_config`) -> BlockConfigError
-//! or CommError; no reply within `timeout_ms` -> CommError (a late reply is dropped by its
-//! SID); a socket error -> ConnectionLost. A 0104 refused with 0401/0402 switches the device to
+//! Errors: end codes per the protocol notes §4 (`wire::end_code_is_config`) -> `BlockConfig`
+//! or `Comm`; no reply within `timeout_ms` -> `Comm` (a late reply is dropped by its
+//! SID); a socket error -> `ConnectionLost`. A 0104 refused with 0401/0402 switches the device to
 //! 0101 reads (counted in `wire_requests()` from then on); a 0104 refused with a configuration
 //! end code is re-read range by range, so only the ranges the CPU rejects become `bad_config`.
 
@@ -127,7 +126,7 @@ enum Failure {
 }
 
 impl FinsDriver {
-    /// Errors (bad params) are refused when the device is planned, like Python's ValueError.
+    /// Refuses bad params, so the device is refused when it is planned.
     pub fn new(device: &Device) -> Result<Self, String> {
         Ok(Self {
             params: FinsParams::from_device(device)?,

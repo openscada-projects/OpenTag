@@ -1,6 +1,6 @@
 //! Shared rig of the integration tests: the plugin on a listener the test bound, a tag store the test writes to,
-//! and clients of the async-opcua client stack (the server stack is the same crate family, so the independent
-//! check is `tests/scada/asyncua_smoke.py`, which runs the asyncua client against the same server).
+//! and clients of the async-opcua client stack. The server stack is the same crate family, so the independent checks
+//! are `milo_client.rs` and `open62541_client.rs`, which run clients that share no code with it.
 #![allow(dead_code)]
 
 pub mod dynamic_rig;

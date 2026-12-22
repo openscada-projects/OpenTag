@@ -1,4 +1,4 @@
-//! Tag values as OPC UA variants and status codes (Python `variant_type`, `coerce`, `status_code`).
+//! Tag values as OPC UA variants and status codes.
 
 use chrono::{DateTime as ChronoDateTime, Utc};
 use opcua::types::{Array, DataTypeId, DataValue, DateTime, StatusCode, Variant, VariantTypeId};

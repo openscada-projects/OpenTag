@@ -1,13 +1,13 @@
 //! Modbus TCP driver, following Kepware "Modbus TCP/IP Ethernet" semantics.
 //!
 //! The pure part (address parser, block planner, register decoder) needs no socket. The
-//! I/O part uses tokio-modbus with one TCP connection per device. The driver only reads:
-//! FC01/02/03/04 and FC43/14. The write path (RFC 0002) is in [`write`], behind the feature `writes`.
+//! I/O part uses tokio-modbus with one TCP connection per device. The read path sends only
+//! FC01/02/03/04 and FC43/14. The write path (RFC 0002) is in `write.rs`, behind the feature `writes`.
 //!
-//! I/O contract (docs/phase1_contracts.md §1): every call makes one attempt bounded by
-//! `device.timeout_ms`. Timeout -> close the socket when `close_on_timeout`, then
-//! `CommError`. Socket gone -> `ConnectionLost`. Exceptions 01/02/03 -> `BlockConfigError`;
-//! other exception codes -> `CommError`. Retries, backoff and scaling belong to the worker.
+//! I/O contract (`opentag_core::driver`): every call makes one attempt bounded by
+//! `device.timeout_ms`. Timeout -> close the socket when `close_on_timeout`, then `Comm`.
+//! Socket gone -> `ConnectionLost`. Exceptions 01/02/03 -> `BlockConfig`; other exception
+//! codes -> `Comm`. Retries, backoff and scaling belong to the worker.
 
 pub mod address;
 pub mod decode;
@@ -132,7 +132,7 @@ enum Data {
 }
 
 impl ModbusTcpDriver {
-    /// Errors (bad params) carry the same text as Python's ValueError.
+    /// Refuses bad params; the conformance vectors `modbus/plan` pin the texts.
     pub fn new(device: &Device) -> Result<Self, String> {
         Ok(Self { params: ModbusParams::from_map(&device.params)?, device: device.clone(), ctx: None })
     }

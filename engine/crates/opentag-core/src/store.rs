@@ -13,14 +13,14 @@
 //!   under the device lock. The lock is a `std::sync::Mutex`, so it cannot be held across an
 //!   `.await` in a spawned task (the guard is not `Send`).
 //!
-//! Cache rules (Python `opentag.core.cache.ValueCache`, contract §2)
+//! Value rules
 //! - A good value replaces value, quality and `source_ts`.
 //! - Any other quality keeps the last value and the last good `source_ts`; only the quality
 //!   changes. A tag never read good has value `None` and `source_ts` `None` (stale).
 //! - `version` bumps on every update and register, and on an expire that changed something.
 //! - `server_ts` ([ADR-0006]) is set by the store to its clock on every write it accepts
-//!   (good, bad, or expired to stale). It is not part of the Python model, so it is not in
-//!   the admin API's JSON.
+//!   (good, bad, or expired to stale). The OPC UA server sends it as the server
+//!   timestamp; the tag values of the admin API do not have it ([`TagValue::to_api_json`]).
 //!
 //! Events
 //! - After each accepted write the writer publishes `Arc<ChangeBatch>` on a bounded
@@ -140,7 +140,7 @@ impl TagLayout {
     }
 }
 
-/// A copy of one device's values (Python `ValueCache.snapshot()`), in tag order.
+/// A copy of one device's values, in tag order.
 #[derive(Debug, Clone)]
 pub struct Snapshot {
     layout: Arc<TagLayout>,
@@ -832,7 +832,7 @@ impl Drop for ChangeReceiver {
 
 #[cfg(test)]
 mod tests {
-    //! The Python `tests/unit/test_cache.py` cases, plus the store's own rules.
+    //! The value rules first, then the rules of the store, its writers and the bus.
 
     use super::*;
     use crate::config::{DType, Tag};
@@ -873,7 +873,7 @@ mod tests {
         assert!(w.update(vals.iter().map(|(k, v)| (*k, v))));
     }
 
-    /// Compare the Python fields only (value, quality, source_ts).
+    /// Compare value, quality and source_ts; server_ts is the store's clock.
     #[track_caller]
     fn same(got: Option<TagValue>, want: TagValue) {
         let got = got.expect("tag exists");
@@ -969,8 +969,8 @@ mod tests {
 
     #[test]
     fn unknown_names_are_ignored_unknown_device_reads_are_lenient() {
-        // Python raises KeyError on a write to an unknown device; here a write needs the
-        // device's writer, so it cannot be addressed at all.
+        // a write to an unknown device needs no case: it takes the device's writer, which only
+        // `register` gives out
         let c = store();
         let w = c.register(&dev(&["A"], &[]));
         upd(&w, &[("NOPE", good(int(1), t0()))]);
@@ -1105,7 +1105,7 @@ mod tests {
         assert_eq!(c.get("S/D", "A").unwrap(), TagValue::bad(Quality::Stale, None));
     }
 
-    // --- store rules beyond the Python cache -----------------------------------------
+    // --- writers, versions and the bus -----------------------------------------------
 
     #[test]
     fn only_the_newest_writer_writes() {

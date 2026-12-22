@@ -1,7 +1,7 @@
-//! Publisher: when to send what (Python `opentag.north.publisher`), as the `mqtt` north
-//! plugin (03 §3.5). It reads the tag store and wakes on the change-event bus (ADR-0005):
-//! a batch for a device wakes that device's on_change loop; `Lagged` wakes every device
-//! loop, which then resynchronises from its snapshot, as on every wake-up.
+//! Publisher: when to send what, as the `mqtt` north plugin (03 §3.5). It reads the tag store
+//! and wakes on the change-event bus (ADR-0005): a batch for a device wakes that device's
+//! on_change loop; `Lagged` wakes every device loop, which then resynchronises from its
+//! snapshot, as on every wake-up.
 //!
 //! Data messages (topic `device.publish.topic`, not retained):
 //! - `interval`: the full snapshot every `interval_ms`; the first one interval after start;
@@ -100,7 +100,8 @@ pub fn changed(device: &Device, old: &Snapshot, new: &Snapshot, decimals: i64) -
     false
 }
 
-/// Python `==` between published values (1 == 1.0, True == 1).
+/// Equal as published values: numbers and bools by their number (1 is 1.0, true is 1), so a tag that changes only its
+/// type sends nothing.
 fn py_eq(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::List(x), Value::List(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| py_eq(p, q)),

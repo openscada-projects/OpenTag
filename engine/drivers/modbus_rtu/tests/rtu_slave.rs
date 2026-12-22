@@ -1,8 +1,7 @@
 //! modbus_rtu against a small RTU-over-TCP slave written here: its own frame parser, bitwise
 //! CRC and reply encoder, independent of tokio-modbus, with fault switches (mute, exception,
-//! corrupted CRC) and a record of every function code and request time on the wire. The
-//! Python simulator suite (tests/integration/test_rust_engine_rtu.py) is the acceptance test;
-//! this one keeps the fault paths and line sharing in `cargo test` (also on Windows).
+//! corrupted CRC) and a record of every function code and request time on the wire. It covers
+//! the fault paths and line sharing, on Windows too.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};

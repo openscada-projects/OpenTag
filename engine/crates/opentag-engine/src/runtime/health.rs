@@ -1,4 +1,4 @@
-//! `/health` and `/ready`: how the node is, and whether it has read every device once (D-075).
+//! `/health` and `/health/ready`: how the node is, and whether it has read every device once (D-075).
 
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::OnceLock;

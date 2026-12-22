@@ -23,8 +23,8 @@
 //! multi-service batching that is tested are `ab_server`'s. What the front says (the names, element types and
 //! dimensions of the four tags) is metadata, the same four tags the server was started with.
 //!
-//! The values are seeded with libplctag's write calls, declared here in a test of the simulator crate only: the engine
-//! crates cannot write (`opentag-plctag-sys` declares no write function and its test scans the engine sources).
+//! The values are seeded with libplctag's write calls, declared here in a test of the simulator crate only. The engine
+//! crates cannot do that: `opentag-plctag-sys` declares no write function and its test scans the engine sources.
 
 use std::ffi::CString;
 use std::os::raw::{c_char, c_int};

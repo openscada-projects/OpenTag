@@ -1,6 +1,6 @@
 //! Loader for the shared conformance vectors (`tests/conformance`, ADR-0014) plus the value
-//! codec and comparison every area needs. Nothing here knows an area: a driver port adds an
-//! adapter (`input` JSON -> result JSON in the shape of `expected`) and calls [`run_area`].
+//! codec and comparison every area needs. Nothing here knows an area: a test adds an adapter
+//! (`input` JSON -> result JSON in the shape of `expected`) and calls [`run_area`].
 //!
 //! Format and rules: `tests/conformance/README.md`. Failures are collected and reported
 //! once, each with its key, description and the paths that differ.
@@ -129,7 +129,8 @@ pub fn decode_value(v: &Json) -> Result<Option<Value>, String> {
     }))
 }
 
-/// Python `repr(float)` text back to a double: `nan`, `inf`, `-inf`, `-0.0`, `1e+16`.
+/// The float text of the vectors (the notation of `opentag_core::pyfmt::py_float_repr`) back to a double: `nan`, `inf`,
+/// `-inf`, `-0.0`, `1e+16`.
 fn parse_py_float(s: &str) -> Option<f64> {
     match s {
         "nan" => Some(f64::NAN),

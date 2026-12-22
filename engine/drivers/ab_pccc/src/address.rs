@@ -1,4 +1,5 @@
-//! PCCC data-table addresses (Python `parse_pccc_address`, `check_dtype`).
+//! PCCC data-table addresses (`N7:0`, `B3:1/4`, `T4:2.ACC`) and the dtypes each file type can be read as. The
+//! conformance vectors `ab_pccc/plan` pin the grammar and the error texts.
 
 use std::sync::LazyLock;
 

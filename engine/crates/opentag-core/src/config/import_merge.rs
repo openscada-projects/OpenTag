@@ -1,4 +1,4 @@
-//! The three-way merge of a KEPServerEX import into an existing project v2 (ADR-0013, step 2 of the v2 import).
+//! The three-way merge of a KEPServerEX import into an existing project (ADR-0013).
 //!
 //! * **base**: the previous import, as it was written (`config/.import-base.json`; `None` for the first import into a
 //!   project that was not made by one);

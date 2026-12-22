@@ -1,10 +1,9 @@
-//! The Sparkplug column of ADR-0006 (`tests/conformance/quality/map.json`, Python
-//! `opentag.core.quality.to_sparkplug`): every metric carries its opentag quality as the
-//! `Quality` property (an Int32 with the OPC DA quality code Ignition reads), and the qualities
-//! whose value must not be used are sent as null.
+//! The Sparkplug column of ADR-0006: every metric carries its opentag quality as the `Quality`
+//! property (an Int32 with the OPC DA quality code Ignition reads), and the qualities whose value
+//! must not be used are sent as null.
 //!
-//! The Rust core has no shared quality module yet; when it gets one, this becomes a re-export.
-//! `tests/vectors.rs` checks this module against the shared vectors.
+//! The table of all columns is `tests/conformance/quality/map.json`; `tests/vectors.rs` checks this
+//! module against it.
 
 use opentag_core::value::Quality;
 

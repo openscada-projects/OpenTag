@@ -1,4 +1,4 @@
-//! ChannelWorker: polls every device of one channel (Python `opentag.core.channel_worker`).
+//! ChannelWorker: polls every device of one channel.
 //!
 //! Concurrency
 //! - One worker per channel. Each polled device runs its own rate-group loop (a tokio
@@ -12,9 +12,10 @@
 //! - The worker is the single writer of its devices in the tag store (ADR-0005): each
 //!   device registers once and keeps the `DeviceWriter` it gets; the poll loop and the
 //!   stale housekeeping both write through it. Every cycle is one store write (one
-//!   `ChangeBatch` on the bus); north plugins subscribe to the bus instead of `on_cycle`.
+//!   `ChangeBatch` on the bus). Whoever wants values subscribes to the bus; `on_cycle` only
+//!   tells the engine that a device finished a cycle (system tags, readiness).
 //!
-//! Faults (same rules as Python; health rules are in `health.rs`)
+//! Faults (health rules are in `health.rs`)
 //! - CommError / safety-net timeout: retry up to `device.retries`, then the block's tags are
 //!   `bad_comm` (last value kept). A safety-net timeout also closes the connection. Before
 //!   a retry, if the driver reports its connection closed (close_on_timeout), the worker
@@ -180,7 +181,7 @@ pub struct PushStatus {
     pub queue_capacity: usize,
 }
 
-/// Python `device_status()`: health status plus cycle_ms, last_error, connected.
+/// The status of a device: its health, plus what the last cycles and the connection say.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeviceStatus {
     pub state: State,

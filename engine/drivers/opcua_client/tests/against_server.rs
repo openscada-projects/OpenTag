@@ -170,7 +170,7 @@ async fn reads_values_statuses_and_a_missing_node() {
     assert_eq!(v["pv"].value, Some(Value::Float(12.5)));
     assert_eq!(v["pv"].quality, Quality::Good);
     assert!(v["pv"].source_ts.is_some());
-    assert_eq!(v["pv_int"].value, Some(Value::Int(13))); // 12.5 rounds like Python's round()
+    assert_eq!(v["pv_int"].value, Some(Value::Int(13))); // 12.5: a half rounds away from zero
     assert_eq!(v["count"].value, Some(Value::Int(7)));
     assert_eq!(v["flag"].value, Some(Value::Bool(true)));
     assert_eq!(v["name"].value, Some(Value::Str("pump".into())));

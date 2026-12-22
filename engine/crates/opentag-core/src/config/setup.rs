@@ -24,8 +24,8 @@ const MAX_TOKEN_LEN: usize = 256;
 /// The password variable written when `node.yaml` names none.
 const DEFAULT_PASSWORD_ENV: &str = "OPENTAG_MQTT_PASSWORD";
 
-/// The `KEY=VALUE` lines of an environment file, this module's own and the one the Windows service reads: `#` comments, blank lines, an optional `export `, and one pair of
-/// single or double quotes. Malformed lines are skipped.
+/// The `KEY=VALUE` lines of an environment file, this module's own and the one the Windows service reads: `#` comments,
+/// blank lines, an optional `export `, and one pair of single or double quotes. Malformed lines are skipped.
 pub fn parse_env(text: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for line in text.trim_start_matches('\u{feff}').lines() {

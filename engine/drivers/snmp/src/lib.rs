@@ -218,7 +218,7 @@ fn refused(status: u32) -> DecodeError {
 }
 
 impl SnmpDriver {
-    /// Errors (bad params) are refused when the device is planned, like Python's ValueError.
+    /// Refuses bad params, so the device is refused when it is planned.
     pub fn new(device: &Device) -> Result<Self, String> {
         Self::with_env(device, Arc::new(|n| std::env::var(n).ok()))
     }

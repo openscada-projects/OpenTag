@@ -1,6 +1,6 @@
 //! The `omron_fins/addresses` conformance vectors (tests/conformance/omron_fins/, format 1),
-//! generated from the FINS simulator's own parser: every vector must give the same area code,
-//! word address, bit, kind, dims, string length/order, BCD flag and words, or the same error class.
+//! frozen data (D-159): every vector must give the same area code, word address, bit, kind, dims,
+//! string length/order, BCD flag and words, or the same error class.
 
 use std::path::Path;
 

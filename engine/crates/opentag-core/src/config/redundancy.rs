@@ -15,10 +15,10 @@ pub enum PairPriority {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WitnessKind {
-    /// The broker both nodes use (RFC 0003 §5). Phase R2.
+    /// The broker both nodes use (RFC 0003 §5).
     #[default]
     Mqtt,
-    /// `opentag-engine witness` on a third machine. Phase R2.
+    /// `opentag-engine witness` on a third machine.
     Host,
     /// The peer heartbeat only: a split gives two actives that heal by epoch. Needs `i_accept_split_brain`.
     None,

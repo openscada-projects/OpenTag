@@ -1,11 +1,13 @@
-//! Configuration models: the SAME schema as `src/opentag/config/models.py` (pydantic,
-//! `extra="forbid"`), so `devices.json`, `devices_map.yaml`, `overrides.yaml` and
-//! `poller.yaml` are interchangeable between the Python and the Rust engine.
+//! Configuration models: [`ProjectV2`] is `project.json`, [`PollerConfig`] is `node.yaml`.
 //!
-//! Differences that are deliberate (see docs/rfc/0001-rust-engine.md, "Config"):
+//! The committed schemas in `schema/` say the same (ADR-0003). They are edited by hand together with these models, and
+//! `tests/schema_drift.rs` fails when the two disagree. The fixtures in `tests/conformance/config/` pin what loads,
+//! what is refused and what the refusal says.
+//!
+//! - An unknown key of a model is an error (`deny_unknown_fields`), so a misspelt setting is not ignored.
+//! - Types are strict: `"5"` is not `5`.
 //! - `Device.driver` is a string checked against the driver table (`config/drivers.rs`): an unknown name is a
 //!   config error. A known driver this build was compiled without loads fine and is reported as "not compiled in".
-//! - Typing is serde's: no pydantic "lax mode" coercion such as `"5"` -> `5`.
 
 use std::fmt;
 
@@ -17,21 +19,20 @@ use super::drivers::{driver_info, driver_name_error};
 use crate::pyfmt::{py_repr_list, py_repr_str};
 
 /// Each device's diagnostics live under `<channel>.<device>._System` (OPC UA server, D-046), so
-/// no tag or tag group may use that name (compared without case). Python `RESERVED_GROUP`.
+/// no tag or tag group may use that name (compared without case).
 pub const RESERVED_GROUP: &str = "_System";
-/// System-tag folders (docs/spec/system-tags.md 3.2): Python `RESERVED_CHANNEL_NAMES`,
-/// `RESERVED_DEVICE_NAMES`, `RESERVED_TAG_GROUPS`. Compared without case.
+/// The system-tag folders (docs/spec/system-tags.md 3.2) a channel, a device and a tag group may not be named after.
+/// Compared without case.
 pub const RESERVED_CHANNEL_NAMES: [&str; 1] = ["_System"];
 pub const RESERVED_DEVICE_NAMES: [&str; 2] = ["_System", "_Statistics"];
 pub const RESERVED_TAG_GROUPS: [&str; 2] = ["_System", "_Statistics"];
 
-/// The reserved word `name` equals without regard to case (Python `reserved_word`).
+/// The reserved word `name` equals without regard to case.
 pub fn reserved_word(name: &str, reserved: &[&'static str]) -> Option<&'static str> {
     reserved.iter().copied().find(|w| w.eq_ignore_ascii_case(name))
 }
 
-/// Names with a segment starting with `_` (the warning of spec 3.2), in file order. Python
-/// `underscore_names`.
+/// Names with a segment starting with `_`, reserved for system tags (spec 3.2), in file order. The load refuses them.
 pub fn underscore_names(channels: &[Channel]) -> Vec<String> {
     let mut out = Vec::new();
     for ch in channels {
@@ -65,17 +66,17 @@ pub fn underscore_names(channels: &[Channel]) -> Vec<String> {
     out
 }
 
-/// Device names the REST paths use as sub-resources. Python `API_DEVICE_NAMES`.
+/// Device names the REST paths use as sub-resources (`/devices/{id}/tags`).
 pub const API_DEVICE_NAMES: [&str; 9] =
     ["tags", "values", "plan", "identity", "status", "read-once", "browse", "tags:generate", "dynamic-tags"];
 
-/// Rule violations of one name (PRJ-13). Python `_name_faults`.
+/// Rule violations of one name (PRJ-13).
 pub(super) fn name_faults(name: &str, what: &str, dotted: bool) -> Vec<String> {
     if name.is_empty() {
         return vec![format!("{what} name is empty")];
     }
     let mut out = Vec::new();
-    // Python `str.strip()` trims Unicode whitespace, as `str::trim` does.
+    // `str::trim` takes off Unicode whitespace too, such as a no-break space
     if name != name.trim() {
         out.push(format!("{what} name {} has leading or trailing whitespace", py_repr_str(name)));
     }
@@ -92,8 +93,7 @@ pub(super) fn name_faults(name: &str, what: &str, dotted: bool) -> Vec<String> {
     out
 }
 
-/// Names that break the naming rules other than the `_` one (PRJ-13), in file order, with the
-/// same texts as Python `name_rule_problems` (the `loc` is Python's and is not kept here).
+/// Names that break the naming rules other than the `_` one (PRJ-13), in file order.
 pub fn name_rule_problems(channels: &[Channel]) -> Vec<String> {
     let mut out = Vec::new();
     for ch in channels {
@@ -131,7 +131,7 @@ pub fn name_rule_problems(channels: &[Channel]) -> Vec<String> {
     out
 }
 
-/// An IANA zone name the payload can use. Python `is_known_zone`.
+/// An IANA zone name the payload can use (`tests/conformance/timezones/zones.json` pins which).
 pub fn is_known_zone(name: &str) -> bool {
     name.parse::<chrono_tz::Tz>().is_ok()
 }
@@ -309,7 +309,8 @@ impl Default for Scale {
 }
 
 impl Scale {
-    /// Same arithmetic as `Scale.apply` in Python. Errors where Python raises ValueError.
+    /// Raw value to engineering units. The order of the steps decides the last digits of the result, which the vectors
+    /// in `tests/conformance/scaling/` pin. `Err`: the scale has no raw span to map from.
     pub fn apply(&self, raw: f64) -> Result<f64, String> {
         let span = self.raw_hi - self.raw_lo;
         if span == 0.0 {
@@ -347,7 +348,7 @@ pub struct Tag {
     pub enabled: bool,
     #[serde(default)]
     pub description: Option<String>,
-    /// The write grant (project v2 only, RFC 0002 §4): absent = read-only.
+    /// The write grant (RFC 0002 §4): absent = read-only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub write: Option<Box<super::grants::TagWrite>>,
     /// Array shape (D-471): `[n]` or `[rows, cols]` elements of `dtype`; absent = a single value, or the shape an
@@ -525,10 +526,10 @@ pub struct Device {
     pub groups: Vec<TagGroup>,
     #[serde(default)]
     pub source: Map<String, Json>,
-    /// The device's write switch and pinned identity (project v2 only, RFC 0002 §4).
+    /// The device's write switch and pinned identity (RFC 0002 §4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub writes: Option<super::grants::DeviceWrites>,
-    /// Dynamic tags (TAG-13, D-650; project v2 only): an OPC UA client may read an address of this device that is not a
+    /// Dynamic tags (TAG-13, D-650): an OPC UA client may read an address of this device that is not a
     /// configured tag. Left out of the file while it is not set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dynamic_tags: Option<DynamicTagsCfg>,
@@ -620,7 +621,8 @@ impl Device {
         }
     }
 
-    /// pydantic's `_unique_tag_names` validator (duplicates, then the reserved `_System` group).
+    /// The rules that need nothing but the device: its driver, `device_timezone`, `dynamic_tags`, unique tag names,
+    /// array shapes, reserved names and its tag groups.
     pub fn validate(&self) -> Result<(), String> {
         if driver_info(&self.driver).is_none() {
             return Err(format!("{}: {}", self.id, driver_name_error(&self.driver)));
@@ -678,7 +680,7 @@ impl Device {
         super::groups::validate_groups(self)
     }
 
-    /// `max(tag.scan_ms or device.scan_ms, device.min_scan_ms)` (Python `or`: 0 means unset).
+    /// How often `tag` is read: its own `scan_ms`, else the device's (0 is "not set"), never faster than `min_scan_ms`.
     pub fn effective_rate_ms(&self, tag: &Tag) -> i64 {
         let rate = match tag.scan_ms {
             Some(v) if v != 0 => v,
@@ -721,7 +723,8 @@ fn d_version() -> i64 {
     1
 }
 
-/// Schema of `config/devices.json`.
+/// The `channels` and `excluded` part of a project on its own: what the KEPServerEX importer makes, what a staged
+/// import keeps, and the shape a change to a project is checked with (`schema/devices.schema.json`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DevicesFile {
@@ -739,7 +742,7 @@ pub struct DevicesFile {
 impl DevicesFile {
     pub fn validate(&self) -> Result<(), String> {
         validate_channels(&self.channels)?;
-        // dynamic tags are a project v2 setting, as the write switch is
+        // dynamic tags are switched on in a project; the `devices_dynamic_tags` fixture pins the refusal
         for dev in self.channels.iter().flat_map(|c| &c.devices) {
             if dev.dynamic_tags.is_some() {
                 return Err(format!("{}: dynamic_tags is a project v2 setting (devices.json cannot hold it)", dev.id));
@@ -753,8 +756,8 @@ fn d_v2() -> i64 {
     2
 }
 
-/// Schema of `config/project.json`, the project v2 (ADR-0013, #186): channels, devices and tags
-/// with everything v1 layers on at load time already applied. `revision` counts saved versions.
+/// Schema of `project.json` (ADR-0013, #186): channels, devices and tags, and the streams, alarms, derived tags and log
+/// groups that use them. `revision` counts saved versions.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectV2 {
@@ -828,7 +831,7 @@ fn validate_channels(channels: &[Channel]) -> Result<(), String> {
     }
 }
 
-// --- poller.yaml ------------------------------------------------------------------
+// --- node.yaml --------------------------------------------------------------------
 
 fn d_localhost() -> String {
     "localhost".into()
@@ -852,7 +855,7 @@ pub const MQTT_MAX_INFLIGHT_RANGE: std::ops::RangeInclusive<i64> = 1..=1024;
 fn d_max_inflight() -> i64 {
     DEFAULT_MQTT_MAX_INFLIGHT
 }
-/// `poller.yaml` `mqtt.topic_prefix` default.
+/// Default of `mqtt.topic_prefix`.
 pub const DEFAULT_TOPIC_PREFIX: &str = "opentag";
 fn d_topic_prefix() -> String {
     DEFAULT_TOPIC_PREFIX.into()
@@ -891,7 +894,8 @@ pub struct MqttCfg {
 }
 
 impl MqttCfg {
-    /// pydantic's `_check_topic_prefix` validator, same messages.
+    /// `max_inflight` in its range, and a `topic_prefix` a client may publish below: no empty level, no wildcard, no
+    /// `$`.
     pub fn validate(&self) -> Result<(), String> {
         if !MQTT_MAX_INFLIGHT_RANGE.contains(&self.max_inflight) {
             return Err(format!(
@@ -1090,12 +1094,12 @@ pub struct ApiCfg {
     pub token_env: String,
     #[serde(default)]
     pub tokens: Vec<ApiToken>,
-    /// Config-change audit log (JSON lines). The Rust engine has no config API yet, so it
-    /// accepts the setting and does not write the file.
+    /// The audit log (JSON lines) of configuration changes and of PLC writes ([`super::audit`]). A change that cannot
+    /// be recorded in it is not made.
     #[serde(default = "d_audit_log")]
     pub audit_log: String,
-    /// Other web origins allowed to call the API (desktop app). Accepted for parity; the Rust
-    /// engine sends no CORS headers yet.
+    /// Web origins besides the API's own whose pages may open the live WebSocket feed (D-067). No CORS header is sent,
+    /// so such a page cannot read the answers of the other routes.
     #[serde(default)]
     pub cors_origins: Vec<String>,
     /// Largest request body the project import routes accept, in bytes (every other route keeps 1 MiB).
@@ -1109,8 +1113,8 @@ fn d_import_max() -> i64 {
 }
 
 impl ApiCfg {
-    /// pydantic's `min_length=1` on `ApiToken` fields and the `_unique_token_names` validator,
-    /// same messages.
+    /// The import limit in its range, and tokens with a name and a variable. Names are unique because the audit log
+    /// tells who made a change by them.
     pub fn validate(&self) -> Result<(), String> {
         if !(1024 * 1024..=1024 * 1024 * 1024).contains(&self.max_import_bytes) {
             return Err(format!(
@@ -1160,7 +1164,7 @@ pub struct PayloadCfg {
 }
 
 impl PayloadCfg {
-    /// Python's `PayloadCfg._known_zone` validator, same message.
+    /// The time zone must be one the engine knows.
     pub fn validate(&self) -> Result<(), String> {
         if !is_known_zone(&self.timezone) {
             return Err(format!("payload.timezone {} is not a known IANA time zone name", py_repr_str(&self.timezone)));
@@ -1210,7 +1214,7 @@ fn d_outage_hours() -> f64 {
     24.0
 }
 
-/// Python `OpcUaServerPolicy`.
+/// The security policies and modes the OPC UA server can offer, as `opcua_server.security_policies` names them.
 pub const OPCUA_SERVER_POLICIES: [&str; 7] = [
     "None",
     "Basic256Sha256_Sign",
@@ -1267,7 +1271,7 @@ fn d_ua_session_timeout() -> i64 {
     60
 }
 
-/// One OPC UA user (Python `OpcUaUserCfg`): both names are environment variables.
+/// One OPC UA user: both fields are names of environment variables, never the user name or the password.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OpcUaUserCfg {
@@ -1275,8 +1279,7 @@ pub struct OpcUaUserCfg {
     pub password_env: String,
 }
 
-/// `poller.yaml` `opcua_server` (Python `OpcUaServerCfg`, D-046, D-088). The Rust engine serves it
-/// with `opentag-north-opcua` (#50, D-123); the same file loads in both engines.
+/// `opcua_server` of `node.yaml` (D-046, D-088), served by `opentag-north-opcua` (#50, D-123).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OpcUaServerCfg {
@@ -1363,7 +1366,8 @@ fn non_empty(v: &Option<String>) -> bool {
 }
 
 impl OpcUaServerCfg {
-    /// Python's `Literal` check and `_check` validator, same order and messages.
+    /// The first thing that is wrong. The `poller_opcua_server_*` fixtures in `tests/conformance/config/invalid/` pin
+    /// the texts.
     pub fn validate(&self) -> Result<(), String> {
         for (i, p) in self.security_policies.iter().enumerate() {
             if !OPCUA_SERVER_POLICIES.contains(&p.as_str()) {
@@ -1459,8 +1463,7 @@ impl OpcUaServerCfg {
         Ok(())
     }
 
-    /// Host part of `endpoint` (`opc.tcp://host:port/path`), without brackets (Python
-    /// `endpoint_host`).
+    /// Host part of `endpoint` (`opc.tcp://host:port/path`), without the brackets of an IPv6 address.
     pub fn endpoint_host(&self) -> String {
         let rest = self.endpoint.strip_prefix("opc.tcp://").unwrap_or(&self.endpoint);
         let rest = rest.split('/').next().unwrap_or("");
@@ -1475,7 +1478,7 @@ impl OpcUaServerCfg {
     }
 }
 
-/// `localhost` or a loopback IP (all of 127/8, ::1): Python `_is_loopback_host`.
+/// `localhost` or a loopback IP (all of 127/8, ::1).
 fn is_loopback_host(host: &str) -> bool {
     host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
@@ -1491,8 +1494,7 @@ fn d_stats() -> f64 {
 }
 // --- sparkplug (#51) ---------------------------------------------------------------------------
 
-/// Sparkplug ids are non-empty UTF-8 without `+`, `/`, `#` (spec 4.1.1) or NUL (Python
-/// `_sparkplug_id_error`).
+/// Sparkplug ids are non-empty UTF-8 without `+`, `/`, `#` (spec 4.1.1) or NUL.
 pub fn sparkplug_id_error(what: &str, ident: &str) -> Option<String> {
     if ident.is_empty() {
         return Some(format!("sparkplug: {what} must not be empty"));
@@ -1521,8 +1523,8 @@ fn d_sp_replay_rate() -> i64 {
 /// The most `sparkplug.replay_rate` may be.
 pub const SPARKPLUG_REPLAY_RATE_MAX: i64 = 100_000;
 
-/// `poller.yaml` `sparkplug` (Python `SparkplugCfg`): the Sparkplug B 3.0 edge node (#51),
-/// served by `engine/north/sparkplug` on its own connection to the `mqtt` broker.
+/// `sparkplug` of `node.yaml`: the Sparkplug B 3.0 edge node (#51), served by `engine/north/sparkplug` on its own
+/// connection to the `mqtt` broker.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SparkplugCfg {

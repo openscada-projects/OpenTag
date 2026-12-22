@@ -2,8 +2,8 @@
 //! frames on a TCP socket, as a serial gateway in transparent mode carries them) through a counting proxy that parses
 //! the RTU frames, and writes go through the REST routes. The proxy counts every request by function code, so "zero
 //! write frames" is measured on the wire: with any single layer off, `non_read_frames()` stays empty; with all of them
-//! on, exactly the granted frames appear, each with the device's own unit id. Built and run only with
-//! `--features writes`; loopback only; nothing here reaches a real device.
+//! on, exactly the granted frames appear, each with the device's own unit id. Loopback only; nothing
+//! here reaches a real device. Left out of a build without the feature `writes`, which is on by default (D-420).
 #![cfg(feature = "writes")]
 
 use std::time::{Duration, Instant};

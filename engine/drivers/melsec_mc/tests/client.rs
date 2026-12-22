@@ -1,7 +1,7 @@
 //! The driver against an in-process MC 3E server: whole-frame reads (a reply split across TCP
 //! segments), end-code mapping, a mute PLC, a PLC that goes away, UDP, and what the server
-//! ever receives. The full simulator suite (`tests/helpers/mc_sim.py`) runs against the binary
-//! in `tests/integration/test_rust_engine_melsec.py`.
+//! ever receives. Writes have their own tests: `mc_write.rs` here, and `writes_melsec_e2e.rs` of
+//! `opentag-engine` against `McSim` of `opentag-testkit`.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

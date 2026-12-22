@@ -152,8 +152,8 @@ pub fn plan_blocks(parsed: &[(String, McAddress)], p: &McParams) -> (Vec<McBlock
     (blocks, invalid)
 }
 
-/// Pure planning of a device's tags (Python `MelsecMcDriver.plan`): disabled tags are skipped,
-/// addresses that do not parse go to `invalid` with their `ValueError` text.
+/// Pure planning of a device's tags: disabled tags are skipped, addresses that do not parse go to
+/// `invalid` with the parser's text.
 pub fn plan_tags<'a>(p: &McParams, tags: impl IntoIterator<Item = &'a Tag>) -> Plan {
     let mut parsed: Vec<(String, McAddress)> = Vec::new();
     let mut invalid: BTreeMap<String, String> = BTreeMap::new();

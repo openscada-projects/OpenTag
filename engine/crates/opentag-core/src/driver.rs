@@ -1,19 +1,22 @@
-//! Driver interface (Python `opentag.drivers.base`).
+//! Driver interface.
 //!
 //! Every protocol lives behind [`Driver`]. The core only sees `plan()` and `read()`.
 //! `plan()` is pure (no I/O) so `check` and unit tests can build block plans without a
-//! socket. The engine is READ-ONLY: the trait has no write method at all, so a driver
-//! cannot be asked to write to a PLC.
+//! socket. The trait has no method that writes a value to a device. A driver that can write
+//! says so with `Driver::as_writer`, a separate capability that takes only frames the write
+//! pipeline approved and exists only in a build with the `writes` feature (RFC 0002 section 10).
 //!
-//! Error classes are the Python ones:
-//! - [`DriverError::Comm`] (Python `CommError`): one attempt failed (timeout, transient
-//!   device error). The worker retries.
-//! - [`DriverError::ConnectionLost`] (`ConnectionLost(CommError)`): the connection is gone.
-//!   The worker closes the driver and reconnects with backoff.
+//! Errors, and what the worker does with each (in brackets the name in `last_error`, see
+//! [`DriverError::class_name`]):
+//! - [`DriverError::Comm`] (`CommError`): one attempt failed (timeout, transient device
+//!   error). The worker retries.
+//! - [`DriverError::ConnectionLost`] (`ConnectionLost`): the connection is gone. The worker
+//!   closes the driver and reconnects with backoff.
 //! - [`DriverError::BlockConfig`] (`BlockConfigError`): the device permanently rejects
 //!   the block. Tags -> `bad_config`, block skipped until reload.
-//! - [`DriverError::NotImplemented`]: the driver I/O does not exist (device not polled).
-//! - [`DriverError::Other`]: anything else (counted as `error`, retried).
+//! - [`DriverError::NotImplemented`] (`NotImplementedError`): the driver I/O does not exist (device
+//!   not polled).
+//! - [`DriverError::Other`] (`Exception`): anything else (counted as `error`, retried).
 //!
 //! Values between scans (D-460): a driver may also deliver values when the device sends them, through
 //! the [`PushSink`] it gets in [`Driver::subscribe`]. Subscribing is a read-side service; the sink only takes
@@ -83,8 +86,9 @@ pub enum DriverError {
 }
 
 impl DriverError {
-    /// The Python exception class name, for `last_error` texts identical to Python's
-    /// `f"{type(exc).__name__}: {exc}"`.
+    /// The name of the error's class in front of its text in `last_error` (`CommError: timed out`). The reason code of
+    /// an error is found from it ([`crate::reasons::classify`]), and `tests/conformance/reasons/classify.json` pins the
+    /// names, so a rename changes the codes that alerts look for.
     pub fn class_name(&self) -> &'static str {
         match self {
             DriverError::Comm(_) => "CommError",
@@ -313,7 +317,7 @@ pub trait Driver: Send {
         false
     }
 
-    /// True if `connected()` is meaningful (Python: the class overrides `connected`). The
+    /// True if `connected()` is meaningful: a driver that overrides `connected()` overrides this too. The
     /// worker then reopens a closed connection before the first attempt of a block.
     fn reports_connection(&self) -> bool {
         false

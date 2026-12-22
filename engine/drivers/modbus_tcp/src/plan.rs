@@ -1,7 +1,7 @@
-//! Block planner (Python `plan_blocks`): greedy over items sorted by their key; an item
-//! joins the open block when it has the same FC, starts at most `max_gap_for(fc)` after
-//! the block end, and the merged span stays within `max_span(fc)`. Tags at the same
-//! address are one wire item served to every name. Output is independent of input order.
+//! Block planner: greedy over items sorted by their key; an item joins the open block when it
+//! has the same FC, starts at most `max_gap_for(fc)` after the block end, and the merged span
+//! stays within `max_span(fc)`. Tags at the same address are one wire item served to every
+//! name. Output is independent of input order.
 
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};

@@ -1,6 +1,6 @@
 //! S7comm over ISO-on-TCP: the frames the driver builds and parses (TPKT, COTP, S7 PDUs).
 //!
-//! The engine is READ-ONLY. The only S7 requests this module can build are setup communication
+//! The driver is READ-ONLY. The only S7 requests this module can build are setup communication
 //! (job 0xF0), read var (job 0x04) and the SZL read (USERDATA group 4 subfunction 1, with its
 //! follow-up). `check_read_only` refuses every other PDU before it reaches a socket.
 //!

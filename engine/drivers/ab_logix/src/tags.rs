@@ -1,7 +1,7 @@
 //! The controller's tag list: Symbol Object records, UDT templates, the existence check
-//! (Python `resolve_read_name`) and the batching-probe candidates (`probe_names`).
+//! ([`resolve_read_name`]) and the batching-probe candidates ([`probe_names`]).
 //!
-//! Pure parsing and lookups; the requests that fetch the data are in `client.rs`.
+//! Pure parsing and lookups; the requests that fetch the data are in `upload.rs`.
 
 use std::collections::HashMap;
 

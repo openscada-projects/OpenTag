@@ -206,7 +206,8 @@ pub fn plan_blocks(
     (blocks, invalid)
 }
 
-/// Pure planning of a device's tags (Python `S7Driver.plan`).
+/// Pure planning of a device's tags: disabled tags are skipped, addresses that do not parse or fit
+/// no request go to `invalid` with the reason.
 pub fn plan_tags<'a>(p: &S7Params, negotiated: &SharedPdu, tags: impl IntoIterator<Item = &'a Tag>) -> Plan {
     let mut parsed: Vec<(String, S7Address)> = Vec::new();
     let mut invalid: BTreeMap<String, String> = BTreeMap::new();

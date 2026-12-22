@@ -1,8 +1,9 @@
-//! Write grants (RFC 0002 §4, phase 1 design note §3): the `write` block of a tag and the `writes` block of
-//! a device in a project v2, and the node's `writes` section. This is **schema and validation only**: a build
-//! has no write path yet, and a project that carries grants loads the same everywhere (the load adds one
-//! warning per grant, see [`grant_warnings`]). A v1 project (`devices.json`) cannot hold a grant
-//! ([`reject_grants`]), so grants cannot appear through an import or through the v1 config API (§14.2).
+//! Write grants (RFC 0002 §4, `docs/plan/writes-phase1-design.md` §3): the `write` block of a tag and the `writes`
+//! block of a device in a project, and the node's `writes` section. This is **schema and validation only**; the write
+//! path is `crate::writes`. It is in every build, so a project that carries grants loads the same without the `writes`
+//! feature (the load then adds one warning per grant, see [`grant_warnings`]). A grant is only ever written into
+//! `project.json` by a person on the node: an import never makes one, and the API refuses a change that adds, changes
+//! or drops one, except by deleting the tag or the device that has it (§14.2).
 //!
 //! Rules that need the driver or the node are checked where both are known (`finalize_project`):
 //! the interfaces of a grant against the node's `writes.interfaces`.
@@ -18,7 +19,8 @@ use super::models::{Channel, DType, Device, ScaleType, Tag};
 pub const WRITE_DRIVERS: &[&str] = &["modbus_tcp", "modbus_rtu", "ab_logix", "melsec_mc", "simulator"];
 /// Roles a tag may list (RFC 0005 does not exist yet: `admin` stands in for `engineer`, D-116).
 pub const WRITE_ROLES: &[&str] = &["operator", "admin"];
-/// Interfaces a write may arrive through (RFC 0002 §9). Phase 1 serves `rest` only.
+/// Interfaces a grant may name (RFC 0002 §9). Only `rest` takes writes: the other names are accepted and nothing serves
+/// them.
 pub const WRITE_INTERFACES: &[&str] = &["rest", "opcua_server", "modbus_server", "dnp3", "iec104", "sparkplug"];
 /// The interfaces that can hold a request for confirmation.
 const CONFIRMING_INTERFACES: &[&str] = &["rest"];
@@ -86,7 +88,7 @@ pub struct DeviceWrites {
     pub identity: Option<Json>,
 }
 
-/// The `writes` section of `node.yaml` / `poller.yaml`: per node, never part of the project.
+/// The `writes` section of `node.yaml`: per node, never part of the project.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WritesCfg {
@@ -442,7 +444,7 @@ fn device_problem(dev: &Device, writes: &DeviceWrites) -> Result<(), String> {
     Ok(())
 }
 
-/// The rules of a project v2: every grant, every device block.
+/// The rules for the grants of a project: every tag's grant, every device's block.
 pub fn validate_grants(channels: &[Channel]) -> Result<(), String> {
     for ch in channels {
         for dev in &ch.devices {

@@ -1,4 +1,4 @@
-//! MQTT link to the broker (Python `opentag.north.mqtt`), on rumqttc.
+//! MQTT link to the broker, on rumqttc.
 //!
 //! `publish()` only appends to the SQLite outbox and wakes the drainer: it never waits on
 //! the network. `run()` is the connect loop:

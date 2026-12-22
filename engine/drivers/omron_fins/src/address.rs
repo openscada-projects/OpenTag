@@ -1,6 +1,6 @@
 //! KEPServerEX Omron FINS address parser (CS1/CJ1/CJ2), docs/protocols/omron-fins.md §3 and §5.
-//! Same grammar, limits and error categories as the simulator's own parser, which the
-//! `omron_fins/addresses` conformance vectors were generated from.
+//! The conformance vectors `omron_fins/addresses` pin the grammar, the limits and the error
+//! categories.
 
 use std::sync::LazyLock;
 

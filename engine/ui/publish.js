@@ -1,7 +1,6 @@
 /* opentag web UI: the publishing settings of a device in the Edit device dialog (`publish` in project.json: SubDeviceId, topic, env,
  * mode, interval, heartbeat, deadband, message format, system tags). A mixin of the project tree page (`treeView` in app.js), in its
- * own file so the page file stays readable. In a project v2 these settings live in project.json (the old devices_map.yaml and
- * overrides.yaml are not read), so this is where they are edited. The dialog keeps them as text fields (`pub_*` of the form),
+ * own file so the page file stays readable. The dialog keeps the settings as text fields (`pub_*` of the form),
  * turns them into the `publish` object of the device, and into a merge patch against what the device has now: a field left empty
  * takes the default, which removes the key from the file when it was set. The page refuses what is not a number or is below the publisher's floor; the server checks the rest, and its message names the field.
  */

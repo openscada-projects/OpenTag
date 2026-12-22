@@ -1,7 +1,6 @@
-//! Discipline of the web UI bundle (`engine/ui/`), ported from the Python engine's `tests/unit/test_ui.py`
-//! (which only checks the old copy): every visible string comes from `i18n/en.json`, every key the code uses
-//! is in the table and none is left over, and nothing in the bundle offers to write to a PLC (ADR-0008, amended by D-115: RFC 0002 allows
-//! writes only as a separate `writes` feature, which does not exist yet; until it does the UI offers none).
+//! Discipline of the web UI bundle (`engine/ui/`): every visible string comes from `i18n/en.json`, every key the code uses
+//! is in the table and none is left over, and the words of a PLC write stay in one place, the `writes.` keys, which the
+//! UI shows only when the node says that writes are built in and on (ADR-0008 as amended by D-115 and D-420, RFC 0002).
 
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -230,14 +229,12 @@ fn no_loop_variable_hides_the_translation_helpers() {
     }
 }
 
-/// Until the `writes` feature ships (RFC 0002 §10, phase 1) the bundle has no write wording at all. When
-/// the feature is built, its strings live under one `writes.` key prefix in `en.json`, are shown only when
-/// the engine says writes are on, and this test then skips exactly those keys and still scans the rest.
-/// That is the whole change it will need; it does not need to change before.
+/// The wording of the write feature lives under one key prefix of `en.json`, `writes.`, and is shown only when the engine
+/// says writes are on. This test skips exactly those keys and scans the rest: a write offered anywhere else, past the
+/// preview and the confirmation, would have to put its words there.
 #[test]
 fn the_ui_never_offers_a_plc_write() {
-    // en.json without the `writes.` strings: those are the write feature's own wording (RFC 0002, D-190) and are
-    // shown only when the engine reports writes built and on; everything else must stay free of write wording.
+    // en.json without the `writes.` strings (RFC 0002, D-190); everything else must stay free of write wording
     let rest: BTreeMap<String, String> = table().into_iter().filter(|(k, _)| !k.starts_with("writes.")).collect();
     let all = format!(
         "{}{}{}{}{}{}{}{}{}{}{}{:?}",

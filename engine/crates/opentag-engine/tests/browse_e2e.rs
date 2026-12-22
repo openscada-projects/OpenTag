@@ -1,4 +1,4 @@
-//! Browse and tag generation end to end (API-29, DEV-12, TAG-09): a real `opentag-engine run` on a v1 config, a small
+//! Browse and tag generation end to end (API-29, DEV-12, TAG-09): a real `opentag-engine run`, a small
 //! ControlLogix simulator behind a counting proxy, and the REST routes over plain HTTP. The proxy counts every CIP
 //! service: browsing and generating put no write frame on the wire. A Modbus device says why it cannot browse (without
 //! trying to connect), and a device that is not saved yet can be browsed by the wizard's route.

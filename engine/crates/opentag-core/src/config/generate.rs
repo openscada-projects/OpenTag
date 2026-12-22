@@ -153,7 +153,7 @@ fn name_of(pattern: &str, n: i64) -> Result<String, String> {
     Ok(out)
 }
 
-/// The tags a template makes, as the tag objects of `devices.json`.
+/// The tags a template makes, as the tag objects of `project.json`.
 pub fn generate(template: &Json) -> Result<Vec<Json>, String> {
     let t: Template = serde_json::from_value(template.clone()).map_err(|e| {
         let text = e.to_string();

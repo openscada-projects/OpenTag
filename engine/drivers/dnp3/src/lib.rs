@@ -19,7 +19,7 @@
 //! sent. Everything on the wire is still READ, CONFIRM and ENABLE_UNSOLICITED.
 //!
 //! Errors: TCP failures and a closed connection -> ConnectionLost; no response within `timeout_ms` or a response
-//! that cannot be decoded -> CommError (the second request in a row without a reply also closes the connection, so
+//! that cannot be decoded -> Comm (the second request in a row without a reply also closes the connection, so
 //! that a dead but open one is replaced); a tag whose point the outstation never reports -> `bad_config`.
 
 pub mod address;

@@ -1,5 +1,9 @@
-//! The write path (RFC 0002 phase 1, D-115). Compiled only with the `writes` cargo feature, which is not in
-//! `default` and not in the release build: a build without it has no `Writer`, no pipeline and no route.
+//! The write path (RFC 0002, D-115). Compiled only with the `writes` cargo feature, which is in the default features of
+//! `opentag-engine` and so in every release build (D-420). A build without it has no `Writer`, no pipeline and no
+//! route.
+//!
+//! Compiled in is not switched on: a write needs the node (`writes.enabled` and the interface in `node.yaml`), the
+//! device (its switch and pinned identity) and the tag (its grant) to allow it, and none of them does by default.
 //!
 //! - [`Writer`] is a capability a driver may have, separate from `Driver` (RFC 0002 §10). The only way to get a
 //!   [`WriteFrame`] is the pipeline in [`service`], so a driver cannot be asked to write a value nobody approved.
@@ -149,8 +153,8 @@ impl Code {
         }
     }
 
-    /// The HTTP status of a refusal (design note §7): 403 role, layer or standby, 404 unknown device or tag,
-    /// 409 state, 422 validation, 429 rate limit, 503 audit unavailable.
+    /// The HTTP status of a refusal (`docs/plan/writes-phase1-design.md` §7): 403 role, layer or standby, 404 unknown
+    /// device or tag, 409 state, 422 validation, 429 rate limit, 503 audit unavailable.
     pub fn http_status(self) -> u16 {
         use Code::*;
         match self {
@@ -263,7 +267,7 @@ pub trait Writer: Send {
     async fn write(&mut self, frame: &WriteFrame) -> WriteOutcome;
 }
 
-/// What the pipeline needs from the engine around it (implemented by the poller, and by tests).
+/// What the pipeline needs from the engine around it (implemented by the engine, and by tests).
 #[async_trait]
 pub trait WriteHost: Send + Sync + 'static {
     /// The running config of a device, grants included.

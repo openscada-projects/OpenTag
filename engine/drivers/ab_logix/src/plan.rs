@@ -1,5 +1,5 @@
-//! Planning (Python `AbLogixDriver.plan`, `LogixBlock`): distinct names grouped into reads of
-//! at most `max_batch` names, and an estimate of the CIP round trips each read costs.
+//! Planning: distinct names grouped into reads of at most `max_batch` names, and an estimate of
+//! the CIP round trips each read costs.
 //!
 //! An array tag (D-472) is one read of its name with the element count of its shape: `Recipe` with `array: [8]` reads
 //! eight elements from the first, `Recipe[4]` with `array: [4]` the four from element 4 (the index in a Logix address
@@ -93,7 +93,7 @@ impl LogixBlock {
         out
     }
 
-    /// Estimated CIP round trips (Python `wire_requests`).
+    /// Estimated CIP round trips of this block, for the request budget.
     pub fn estimate_wire_requests(&self) -> usize {
         let conn = self.connection_size;
         if self.micro800 || self.reads.len() == 1 {

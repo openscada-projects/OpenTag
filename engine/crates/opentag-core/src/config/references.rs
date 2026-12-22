@@ -1,12 +1,12 @@
 //! What of a project names a tag, and what a rename or a delete of that tag, or of a group of tags, does to it
-//! (D-482 for groups, D-512 for a single tag; the module was the middle of `group_edit` before).
+//! (D-482 for groups, D-512 for a single tag).
 //!
 //! The things that name a tag by its path `Channel/Device/Tag.Name` are an alarm's `tag`, the inputs of a derived tag,
 //! the columns of a wide log group, the fields of a stream's snapshot row (`shape.fields[].tag`), the `select` lists of
-//! streams and log groups (a literal path, a `group:` entry, or a pattern), the tags of the conditions of a log group (its `condition` trigger and its `run` window), and, inside the
-//! devices themselves, the interlocks of a write grant. The rule for all of them is the one
-//! the group routes always had: **a reference either follows the change or the change is refused with the list, and is
-//! never left dangling silently.**
+//! streams and log groups (a literal path, a `group:` entry, or a pattern), the tags of the conditions of a log group
+//! (its `condition` trigger and its `run` window), and, inside the devices themselves, the interlocks of a write grant.
+//! One rule holds for all of them: **a reference either follows the change or the change is refused with the list, and
+//! is never left dangling silently.**
 //!
 //! * a rename rewrites what names the tag literally (an alarm's `tag`, an input, a column, a field, a literal `select`
 //!   entry);

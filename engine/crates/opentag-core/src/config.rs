@@ -52,23 +52,23 @@ pub use models::*;
 
 use unicode_normalization::UnicodeNormalization;
 
-/// Config schema contract version (Python `opentag.config.schema.SCHEMA_VERSION`; ADR-0003).
+/// Version of the configuration schema (ADR-0003), `config_schema_version` in a support bundle.
 pub const SCHEMA_VERSION: u32 = 1;
 
 /// The files of a project (ADR-0013): the revision covers these.
 pub const V2_FILES: [&str; 2] = ["project.json", "node.yaml"];
 
-/// Python `ConfigStore.revision()`: the first 16 hex digits of SHA-256 over every config file
-/// (`name NUL (0x01 bytes | 0x00) NUL`, a missing file as 0x00), so both engines report the
-/// same revision for the same directory.
+/// The revision of a config directory, what `If-Match` of a change is compared with: the first 16 hex digits of SHA-256
+/// over [`V2_FILES`] (`name NUL (0x01 bytes | 0x00) NUL` each, a missing file as 0x00), then the [`script_files`].
 pub fn config_revision(dir: &std::path::Path) -> String {
     // read and hashed again only when a file changed (D-655)
     let Ok(rev) = cache::revisions().get_or::<std::convert::Infallible>(dir, || Ok(hash_config_files(dir)));
     rev
 }
 
-/// The script files of a project (`scripts/**/*.js`, relative names with `/`, sorted): a stream's `shape.file` reads one, so the
-/// revision covers them (a change to one is a pending change like an edit of `project.json`). At most 1000, 8 levels deep.
+/// The script files of a project (`scripts/**/*.js`, relative names with `/`, sorted): a stream's `shape.file` reads
+/// one, so the revision covers them (a change to one is a pending change like an edit of `project.json`). At most 1000,
+/// 8 levels deep.
 pub fn script_files(dir: &std::path::Path) -> Vec<String> {
     fn walk(base: &std::path::Path, rel: &str, depth: usize, out: &mut Vec<String>) {
         let Ok(rd) = std::fs::read_dir(base.join(rel)) else { return };
@@ -123,7 +123,8 @@ fn hash_config_files(dir: &std::path::Path) -> String {
 }
 
 /// MQTT-safe topic level: lowercase ASCII, runs of anything but `[a-z0-9._-]` -> `_`
-/// (Python `slug()`: NFKD, drop non-ASCII, lowercase, collapse, strip `_`). Never empty.
+/// (NFKD, drop non-ASCII, lowercase, collapse, strip `_`). Never empty. Topics are made of it, so another rule would
+/// move the topics that consumers subscribe to.
 pub fn slug(s: &str) -> String {
     let ascii: String = s.nfkd().filter(char::is_ascii).collect::<String>().to_ascii_lowercase();
     let mut out = String::with_capacity(ascii.len());
@@ -145,7 +146,7 @@ pub fn slug(s: &str) -> String {
     }
 }
 
-/// `<prefix>/<slug(channel)>/<slug(device)>/data`; `prefix` is poller.yaml `mqtt.topic_prefix`
+/// `<prefix>/<slug(channel)>/<slug(device)>/data`; `prefix` is `mqtt.topic_prefix` of `node.yaml`
 /// (default `opentag`, D-028), used verbatim.
 pub fn default_topic(device: &Device, prefix: &str) -> String {
     format!("{prefix}/{}/{}/data", slug(&device.channel), slug(&device.name))

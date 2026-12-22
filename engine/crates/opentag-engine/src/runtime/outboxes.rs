@@ -26,7 +26,8 @@ pub(super) fn open(agent: &str, path: &Path, max_bytes: i64, options: SafOptions
     Arc::new(Mutex::new(StoreAndForward::open_or_degraded(path, max_bytes, options)))
 }
 
-/// What the engine says about an outbox file at start (SAF-03): the problems `opentag check` also reports, as events.
+/// What the engine says about an outbox file at start (SAF-03): the problems `opentag-engine check` also reports,
+/// as events.
 /// Nothing here stops the node; an unusable path shows again as `saf.open_failed` when it is opened.
 pub(super) fn report_location(agent: &str, path: &Path) {
     let report = check_location(agent, path);

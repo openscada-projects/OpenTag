@@ -265,7 +265,6 @@ impl FrameDecoder {
     }
 }
 
-/// Lowercase hex without separators (`8b3d`).
 /// A DF1 application message: `DST SRC CMD STS TNS(2, little-endian)` and the rest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Df1Message {

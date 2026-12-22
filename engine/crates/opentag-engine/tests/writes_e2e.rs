@@ -1,6 +1,6 @@
-//! The write path against a **real** `opentag-engine run` (RFC 0002 phase 1): a copy of `quickstart/config-sim` turned
-//! into a project v2 with write grants, an admin, two operators and a viewer, driven over HTTP. Simulator devices
-//! only; nothing here can reach a PLC. Built and run only with `--features writes`.
+//! The write path against a **real** `opentag-engine run` (RFC 0002 phase 1): the project of `quickstart/config-sim`
+//! with write grants, an admin, two operators and a viewer, driven over HTTP. Simulator devices only; nothing here can
+//! reach a PLC. Left out of a build without the feature `writes`, which is on by default (D-420).
 #![cfg(feature = "writes")]
 
 use std::path::Path;
@@ -18,7 +18,7 @@ fn quickstart_project() -> Value {
     serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
 }
 
-/// The quickstart simulator project as a v2 project with grants on two tags.
+/// The quickstart simulator project, with grants on three tags when `grants`.
 fn project(grants: bool) -> Value {
     let mut v = quickstart_project();
     for ch in v["channels"].as_array_mut().unwrap() {

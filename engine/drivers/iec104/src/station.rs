@@ -2,8 +2,8 @@
 //! of every information object, which interrogations were answered, and counters. Pure over the clock (time is
 //! passed in); the connection task applies every ASDU that arrives.
 //!
-//! The scan sees the latest report of an object, so changes between two reads are coalesced (the driver contract
-//! has no event stream yet).
+//! The scan sees the latest report of an object, so changes between two reads are coalesced: this driver does not use
+//! the push path of the driver contract (`Driver::subscribe`, D-460).
 
 use std::collections::{BTreeMap, BTreeSet};
 

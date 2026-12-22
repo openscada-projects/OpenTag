@@ -1,4 +1,4 @@
-//! Block planning (Python `plan_pccc`): merge PCCC addresses into file blocks, one read each.
+//! Block planning: merge PCCC addresses into file blocks, one read each.
 //! Shared by the EtherNet/IP and DF1 drivers.
 
 use std::any::Any;
