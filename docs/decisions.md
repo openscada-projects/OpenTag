@@ -7250,3 +7250,11 @@ on answering the standby that copies its project. The buffer of a datagram holds
 is an answer to a node that has gone (both documented for `WSARecvFrom`), so one stray datagram or a restarted node stopped the witness:
 the next failure of the active node had nobody to decide it. An active node that ran out of open files once gave its project to no
 standby any more until it was restarted.
+
+### D-721 The raw value sent to a scaled uint64 tag is the one that was checked, at 2^63 too
+
+**Decision.** The write path makes the value it sends with `opentag_core::decode::integer`, the function the drivers read with, instead of a table of
+ranges and a choice between the signed and the unsigned form of its own.
+
+**Why.** That choice was wrong for one number: a raw value of exactly 9223372036854775808 passed the checks and 9223372036854775807 was sent. Every
+other value was sent as it was checked.
