@@ -6,7 +6,7 @@
 //! The id of a node is the address that reads it (`MAIN.stPump.rSpeed`, `GVL.arr[2]`), so a later request for the
 //! children of a node names it and the browse dialog marks a tag the device already has.
 
-use opencap_core::driver::{BrowseNode, BrowseRequest, BrowseResult, BrowseSink, DriverError, BROWSE_MAX_DEPTH};
+use opentag_core::driver::{BrowseNode, BrowseRequest, BrowseResult, BrowseSink, DriverError, BROWSE_MAX_DEPTH};
 
 use crate::address::{parse_ads_address, Target};
 use crate::symbols::{adst, Kind, Place, SymbolTable};

@@ -38,7 +38,7 @@ in clear text, and v3 has a user and two passphrases.
    reply byte for byte); net-snmp's `snmpd` as the independent peer, started from the test with a temporary
    configuration (v1, v2c, v3 at every level, wrong credentials, walks compared with `snmpwalk`); golden
    replies captured from `snmpd` as conformance vectors. The peer tests skip with a message where `snmpd` is
-   missing unless `OPENCAP_REQUIRE_SNMPD` is set, which the CI workflow sets.
+   missing unless `OPENTAG_REQUIRE_SNMPD` is set, which the CI workflow sets.
 
 ## Consequences
 - The engine gains the `snmp2` dependency tree (asn1-rs, nom, RustCrypto) and a feature `driver-snmp`

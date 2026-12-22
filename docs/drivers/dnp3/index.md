@@ -172,11 +172,11 @@ polls succeed: freshness is counted from the last successful read.
 ## Browse and generate tags
 
 Browse lists the points of the last integrity poll in one folder per type, with a data type taken from the
-reported variation. `opencap-engine browse <device>` does the same from the command line.
+reported variation. `opentag-engine browse <device>` does the same from the command line.
 
 ## Diagnostics
 
-`opencap-engine identity <device>` (and the device's identity in the UI and API) shows the addresses, the
+`opentag-engine identity <device>` (and the device's identity in the UI and API) shows the addresses, the
 last internal indications and counters: integrity polls, events, unsolicited responses, event buffer
 overflows, restarts and rejected device times; also `update_mode`, `unsolicited_enabled`, `integrity_pending` and
 `event_polls`. Log events: `dnp3.event_buffer_overflow`, `dnp3.device_restart`,
@@ -184,7 +184,7 @@ overflows, restarts and rejected device times; also `update_mode`, `unsolicited_
 
 ## Importing from KEPServerEX
 
-`opencap-engine import-kep` maps devices of the "DNP Client Ethernet" (and older "DNP Master Ethernet")
+`opentag-engine import-kep` maps devices of the "DNP Client Ethernet" (and older "DNP Master Ethernet")
 driver: destination host and port, master (client) and outstation (server) addresses and the integrity poll
 interval. Tag addresses are kept. The property names are matched by their ending and were **not verified
 against a real export**: check every DNP3 device before go-live. Serial and UDP DNP3 devices are listed as
@@ -204,9 +204,9 @@ excluded.
 
 ## Test coverage
 
-- `engine/crates/opencap-dnp3`: frames and responses from the IEEE 1815 layouts, truncated and random input.
+- `engine/crates/opentag-dnp3`: frames and responses from the IEEE 1815 layouts, truncated and random input.
 - `engine/drivers/dnp3/tests/outstation.rs`: the driver against the simulated outstation of
-  `opencap-testkit`, with faults (silence, bad CRC, hang-up, unknown object, overflow, restart).
+  `opentag-testkit`, with faults (silence, bad CRC, hang-up, unknown object, overflow, restart).
 - `engine/drivers/dnp3/tests/push.rs`: `update_mode: subscribe` under the channel worker against the simulated
   outstation (timing against a 60 s scan, several events of a point in order with their times, unsolicited
   responses and their confirms, a collision with a request, a lost confirm, restart, overflow, a lost outstation).

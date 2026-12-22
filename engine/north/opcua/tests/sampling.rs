@@ -15,7 +15,7 @@ use opcua::types::{
 };
 
 use common::*;
-use opencap_core::value::Value;
+use opentag_core::value::Value;
 
 const SAMPLING_MS: f64 = 500.0;
 type Seen = Arc<Mutex<Vec<(Instant, u16)>>>;

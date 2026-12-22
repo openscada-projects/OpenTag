@@ -17,9 +17,9 @@ paths, mainly for legacy and DDE-style clients, with an optional scan-rate overr
 
 ## OpenTag today
 - **Model:** `Tag(name, address, dtype, scan_ms, scale, enabled, description)` and `Scale(type, raw_lo,
-  raw_hi, eng_lo, eng_hi, clamp_lo, clamp_hi, negate, units)` in `src/opencap/config/models.py`; tag
+  raw_hi, eng_lo, eng_hi, clamp_lo, clamp_hi, negate, units)` in `src/opentag/config/models.py`; tag
   names are unique per device; groups are kept as dot-joined names (`Group.Sub.TAG`), flattened by the
-  importer (`_iter_tags` in `src/opencap/config/kep_import.py`, README "How KEPServerEX settings map").
+  importer (`_iter_tags` in `src/opentag/config/kep_import.py`, README "How KEPServerEX settings map").
 - **Types:** `bool`, `int16`…`uint64`, `float32`, `float64`, `string`, 1-D arrays through the address
   syntax (since D-471 also a tag's `array` field, one or two dimensions; Logix, ADS and the OPC UA client read
   arrays from it since D-472); Char → `int16`, Byte → `uint16` (warning); BCD, LBCD and Date imported disabled; Default takes
@@ -60,7 +60,7 @@ paths, mainly for legacy and DDE-style clients, with an optional scan-rate overr
   - Addresses are documented per driver in the README "Addresses and data types" and
     `docs/driver_params.md`.
   - A tag whose address does not plan is refused by the API (422 with the field) and shown as
-    `bad_config` by `opencap check` without any network traffic.
+    `bad_config` by `opentag check` without any network traffic.
 - **Acceptance:** address and planner unit tests per driver (`test_modbus_address.py`,
   `test_pccc_address.py`, `test_logix_plan.py`); planner conformance vectors (#3, #5) for Rust.
 
@@ -74,7 +74,7 @@ paths, mainly for legacy and DDE-style clients, with an optional scan-rate overr
   - Every `DType` decodes identically in both engines; the payload golden file covers all of them.
   - The importer reports each widened or unsupported type in `reports/import_summary.json`.
 - **Acceptance:** `tests/unit/test_modbus_decode.py`, `tests/unit/test_kep_import.py`, Rust payload
-  golden test (`engine/crates/opencap-north/tests/payload_golden.rs`).
+  golden test (`engine/crates/opentag-north/tests/payload_golden.rs`).
 
 ### TAG-04 BCD, LBCD, Date and 8-bit types (manual p. 97)
 - **What:** Packed BCD in two or four bytes, an 8-byte OLE date, and signed/unsigned 8-bit integers.
@@ -100,7 +100,7 @@ paths, mainly for legacy and DDE-style clients, with an optional scan-rate overr
 - **Requirements:**
   - No driver has a write method (ADR-0004); `modbus_tcp`, `modbus_rtu`, `ab_logix`, `ab_pccc` and
     `ab_df1` refuse write services before they reach the wire (NFR-10).
-  - `opencap import-kep` imports Read/Write tags as ordinary (read-only) tags; the CSV importer (#10)
+  - `opentag import-kep` imports Read/Write tags as ordinary (read-only) tags; the CSV importer (#10)
     does the same with a warning.
 - **Acceptance:** read-only guard tests per driver; Rust read-only test (#77).
 
@@ -139,12 +139,12 @@ paths, mainly for legacy and DDE-style clients, with an optional scan-rate overr
   counter, optional grouping and renumbering.
 - **Decision:** Adapt — a pure generator function behind the CLI and the config API; the UI dialog is
   plan 14. Every generated address is checked by the driver's `plan()` before anything is saved.
-- **Status:** Done (D-240: `config::generate`, `opencap-engine tags generate` (preview) and `POST /devices/{id}/tags:generate`; the dialog is UI-10)
+- **Status:** Done (D-240: `config::generate`, `opentag-engine tags generate` (preview) and `POST /devices/{id}/tags:generate`; the dialog is UI-10)
 - **Requirements:**
   - `generate_tags(template) -> (tags, invalid)` where the template has `name` (prefix + `{n}` counter
     with a start value), `address` parts (`text`, `range{from,to,step,base}`, `sequence[...]`), `dtype`,
     `scan_ms`, optional `group`; `step: auto` advances by the type's size in the driver's address units.
-  - `opencap tags generate <device-id> template.yaml [--preview]` prints the tags and the invalid ones;
+  - `opentag tags generate <device-id> template.yaml [--preview]` prints the tags and the invalid ones;
     `POST /api/v1/devices/{id}/tags:generate?dry_run=true` returns the same preview; with
     `dry_run=false` it adds the valid tags (audited).
 - **Acceptance:** conformance vectors for the generator (ranges in each base, auto step for 32/64-bit
@@ -197,7 +197,7 @@ paths, mainly for legacy and DDE-style clients, with an optional scan-rate overr
     `opcua_dynamic_refused_total{reason}`).
 - **Acceptance:** OPC UA client test against the Modbus simulator: create, read, release; limit
   enforced; nothing reaches the wire when disabled. Met by `engine/north/opcua/tests/dynamic.rs` (client stack, Milo, open62541),
-  `opencap-core/tests/worker.rs` and `opencap-engine/tests/dynamic_tags_e2e.rs` (Modbus slave behind a counting proxy).
+  `opentag-core/tests/worker.rs` and `opentag-engine/tests/dynamic_tags_e2e.rs` (Modbus slave behind a counting proxy).
 
 ### TAG-14 Tag groups in the browse tree (manual p. 104–105)
 - **What:** Groups nest from the device level down to organise tags (for example one group per
@@ -232,9 +232,9 @@ paths, mainly for legacy and DDE-style clients, with an optional scan-rate overr
   selections (rewritten, or the rename is refused with the list). A tag with a write grant refuses the rename. Validation
   at load and in `check`, the tree and its group menu in the web UI, the KEPServerEX importer and the three-way merge keep
   group objects, and the OPC UA server gives a group folder its description.
-- **Acceptance:** API unit tests for rename and delete; UI smoke test of the tree. As built: `opencap-core`
+- **Acceptance:** API unit tests for rename and delete; UI smoke test of the tree. As built: `opentag-core`
   `tests/group_edit.rs`, `tests/import_merge_groups.rs`, `tests/kep_import.rs`, the `project_group_*` conformance
-  fixtures, `opencap-api` `tests/tag_groups.rs`, `opencap-engine` `tests/group_edit_e2e.rs`, `opencap-north-opcua`
+  fixtures, `opentag-api` `tests/tag_groups.rs`, `opentag-engine` `tests/group_edit_e2e.rs`, `opentag-north-opcua`
   `tests/tag_groups.rs`, `tests/ui/tag_groups.js`.
 
 ### TAG-16 Alias map (manual p. 105–107)
@@ -245,7 +245,7 @@ paths, mainly for legacy and DDE-style clients, with an optional scan-rate overr
   report them. The rate override is not offered (it serves DDE-style clients, ADR-0009).
 - **Status:** Not started
 - **Requirements:**
-  - `opencap import-kep` lists user-defined alias entries (name, target path) in
+  - `opentag import-kep` lists user-defined alias entries (name, target path) in
     `reports/import_summary.json`.
   - If adopted later: `aliases: {<name>: "<Channel>.<Device>[.<Group>]"}` in the project; the OPC UA
     server exposes each alias as an extra folder referencing the same nodes (no copies, no second

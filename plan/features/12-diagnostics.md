@@ -23,12 +23,12 @@ event messages are catalogued in plan 15.
   outbox, device counts by state), Prometheus `/metrics` (`poll_requests_total{device,result}`,
   `poll_cycle_seconds`, `poll_overrun_total`, `device_state`, `mqtt_published_total`,
   `saf_queue_messages`, `saf_dropped_total`), `GET /devices/{id}` (block plan, `bad_config` tags,
-  state, cycle time, last error). `opencap check` prints block plans and cycle estimates.
-  `opencap identity` reads the device identity.
+  state, cycle time, last error). `opentag check` prints block plans and cycle estimates.
+  `opentag identity` reads the device identity.
 - **Web UI** (#63): dashboard (state, last good, errors, cycle time, MQTT link, outbox), device page
   (live values with quality, identity, block plan), audit log page with filters
   (`GET /api/v1/audit?action=&who=&target=`).
-- **Logs:** structured JSON lines on stdout (`src/opencap/logsetup.py`; Rust uses `tracing` with the
+- **Logs:** structured JSON lines on stdout (`src/opentag/logsetup.py`; Rust uses `tracing` with the
   same event names, RFC 0001 §2.9), rotated by journald or Docker (D-030). There are stable event
   names (`device.offline`, `device.demoted`, `device.resumed`, `config_reloaded`, `reload_failed`,
   `mqtt_disconnected`, `saf_dropped_oldest`, …), a `device.stats` summary every 5 min (D-023), and
@@ -50,7 +50,7 @@ event messages are catalogued in plan 15.
 - **Status:** Done
 - **Requirements:**
   - `/health`, `/metrics`, `GET /api/v1/status`, `GET /api/v1/devices/{id}/status|plan|identity`
-    and `opencap check` give each device's state, cycle time, errors, last error and block plan
+    and `opentag check` give each device's state, cycle time, errors, last error and block plan
     (NFR-13).
   - `/health` and `/metrics` stay open, and the rest needs a token (D-040).
 - **Acceptance:** `tests/unit/test_api.py`, `tests/unit/test_config_api.py` and

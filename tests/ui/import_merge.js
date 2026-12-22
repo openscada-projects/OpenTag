@@ -1,5 +1,5 @@
 // Browser test of the KEPServerEX import into a project v2 (the three-way merge, D-412), against a real engine:
-//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/import_merge.js <opencap-engine binary> [screenshot-dir]
+//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/import_merge.js <opentag-engine binary> [screenshot-dir]
 // A project made by an import, then edited by "the operator" (a confirmed SubDeviceId, a changed address, an own tag, an own device, an
 // alarm); a second export in which KEPServerEX changed, added, dropped and renamed devices. File > Import KEPServerEX project... shows the
 // merge before anything is written (added, changed, removed, kept, conflicts, probable renames), applies it, and the same file again
@@ -42,7 +42,7 @@ function secondExport() {
 }
 
 async function main() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencap-ui-import-merge-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opentag-ui-import-merge-"));
   const cfg = path.join(dir, "cfg");
   fs.copyFileSync(sample, path.join(dir, "export-1.json"));
   fs.writeFileSync(path.join(dir, "export-2.json"), JSON.stringify(secondExport()));

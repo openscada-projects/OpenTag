@@ -4,7 +4,7 @@
 [workspace]
 
 [package]
-name = "opencap-js-spike"
+name = "opentag-js-spike"
 version = "0.0.0"
 edition = "2021"
 publish = false

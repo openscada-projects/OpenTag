@@ -1,6 +1,6 @@
 //! A server with dynamic tags (TAG-13, D-650) for the client tests: the engine's registry, a planner for Modbus-looking
 //! addresses and a stand-in for the channel worker (it registers the slot of the dynamic tags and writes a value for each key,
-//! as the worker does; the real one is tested in `opencap-core/tests/worker.rs`).
+//! as the worker does; the real one is tested in `opentag-core/tests/worker.rs`).
 #![allow(dead_code)]
 
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -9,13 +9,13 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 
-use opencap_core::config::arrays::tag_dims;
-use opencap_core::config::{DType, Device, DynamicTagsCfg, Tag};
-use opencap_core::driver::{Block, BlockRef, Driver, DriverFactory, Plan, ReadResult};
-use opencap_core::dynamic::{slot_name, DynamicTags};
-use opencap_core::store::{TagLayout, TagStore};
-use opencap_core::value::{now_utc, TagValue, Value};
-use opencap_north_opcua::dynamic::Gate;
+use opentag_core::config::arrays::tag_dims;
+use opentag_core::config::{DType, Device, DynamicTagsCfg, Tag};
+use opentag_core::driver::{Block, BlockRef, Driver, DriverFactory, Plan, ReadResult};
+use opentag_core::dynamic::{slot_name, DynamicTags};
+use opentag_core::store::{TagLayout, TagStore};
+use opentag_core::value::{now_utc, TagValue, Value};
+use opentag_north_opcua::dynamic::Gate;
 
 use super::{rig_with, Rig};
 
@@ -152,7 +152,7 @@ pub async fn ctx_with(
     anonymous_dynamic: bool,
     answer: bool,
     gate: Option<Gate>,
-    edit: impl FnOnce(&mut opencap_core::config::OpcUaServerCfg),
+    edit: impl FnOnce(&mut opentag_core::config::OpcUaServerCfg),
 ) -> Ctx {
     let devices = vec![dyn_device("PLC", plc), dyn_device("OFF", None)];
     let reg = DynamicTags::new(factory());

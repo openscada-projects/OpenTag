@@ -39,7 +39,7 @@ Out (each a later RFC): more than two nodes, N+1 groups; hot-hot polling; shared
 
 | Term | Meaning |
 |---|---|
-| node | one `opencap-engine` with its own `node.yaml`, outboxes, alarm store and logger positions |
+| node | one `opentag-engine` with its own `node.yaml`, outboxes, alarm store and logger positions |
 | pair | two nodes with the same `pair.id` and the same project |
 | role | `active`, `standby`, or `isolated` (§4) |
 | epoch | a 64-bit counter, +1 at every change of the active node |
@@ -58,7 +58,7 @@ redundancy:
   priority: primary                # primary | secondary
   peer: 192.0.2.12:4850            # the other node's redundancy port
   listen: 0.0.0.0:4850
-  secret_env: OPENCAP_PAIR_SECRET  # HMAC key for every peer message; the name of an environment variable
+  secret_env: OPENTAG_PAIR_SECRET  # HMAC key for every peer message; the name of an environment variable
   heartbeat_ms: 1000
   takeover_ms: 6000                # silence of the peer before this node considers taking over
   witness:
@@ -67,7 +67,7 @@ redundancy:
   give_back: manual                # manual | auto (§7)
 ```
 
-`opencap check` validates the pair: the same `pair`, different `priority`, `takeover_ms >= 3 * heartbeat_ms`,
+`opentag check` validates the pair: the same `pair`, different `priority`, `takeover_ms >= 3 * heartbeat_ms`,
 `takeover_ms + witness timeout + start-up of the polling <= 15 s`, a secret that is set.
 
 ## 4. Roles and the state machine
@@ -114,7 +114,7 @@ two nodes can only guess.
 | Kind | How | Needs | Split-brain protection |
 |---|---|---|---|
 | `mqtt` (default) | a retained message on `<prefix>/_pair/<pair>/lease` with `{holder, epoch, expires}`; each node's will clears nothing (a will would let a *live but disconnected* active look dead); renewal every `lease_ms` | the broker both nodes already use for north | only as good as the broker: MQTT has no compare-and-set, so a claim is *write, wait 2 x RTT, read back*; two nodes that claim in the same instant both read back the later writer. Documented as "best effort, no stronger than the broker" |
-| `host` | `opencap-engine witness` on a third machine: a tiny TCP service holding the lease in memory (epoch persisted in a file), answering `claim`, `renew`, `read`. It is the single arbiter, so claims are atomic | one more machine (a Raspberry Pi is enough) | strong: one arbiter, epoch only grows |
+| `host` | `opentag-engine witness` on a third machine: a tiny TCP service holding the lease in memory (epoch persisted in a file), answering `claim`, `renew`, `read`. It is the single arbiter, so claims are atomic | one more machine (a Raspberry Pi is enough) | strong: one arbiter, epoch only grows |
 | `none` | peer heartbeat only | nothing | none: a network split gives two actives. Allowed only with `i_accept_split_brain: true`, for sites with a dedicated direct cable between the nodes |
 
 A node that cannot reach the witness (broker down) and can still hear the peer **keeps its role**: the heartbeat is
@@ -202,7 +202,7 @@ Every status and event message carries `pair`, `node`, `epoch`, so a consumer ca
 
 ## 11. Tests (acceptance)
 
-Each test uses real processes, the simulators and the testkit's TCP proxy (`opencap-testkit/src/proxy.rs`, which can cut
+Each test uses real processes, the simulators and the testkit's TCP proxy (`opentag-testkit/src/proxy.rs`, which can cut
 and delay a link) and checks time with the monotonic clock.
 
 | Id | Scenario | Pass |
@@ -239,7 +239,7 @@ R-10 is the test that matters; the others each pin one case of §10.
 | Phase | Content | Done when |
 |---|---|---|
 | R1 | `redundancy:` config and `check`; peer link (heartbeat, HMAC); roles; gating of polling, publishing, logger, streams, alarms and writes by role; `/api/v1/redundancy`, health, metrics | R-01, R-07, R-12 with `witness: none`, and a split that heals (the higher epoch wins) |
-| R2 | the witness: broker lease and `opencap-engine witness`; claim, fencing, `isolated`; give-back and switchover | R-02, R-03, R-04 to R-06, R-09, R-10 |
+| R2 | the witness: broker lease and `opentag-engine witness`; claim, fencing, `isolated`; give-back and switchover | R-02, R-03, R-04 to R-06, R-09, R-10 |
 | R3 | project synchronisation and the standby's read-only config API | R-08 |
 | R4 | OPC UA `ServiceLevel` and `ServerUriArray`; Sparkplug and MQTT role behaviour; the UI banner | R-11 |
 | R5 | alarm state replication | an alarm acknowledged on the active is still acknowledged after takeover |
@@ -268,7 +268,7 @@ including how a split heals (§4: the higher epoch wins, the primary on a tie).
   recommendation, `redundancy_split_demotions_total` to make near misses visible.
 - **Takeover slower than 15 s** on a PLC that holds sessions (Micro800). Mitigation: close connections on demotion;
   measure in the field check; the PLC's session timeout is documented per driver.
-- **Config drift** between the nodes' `node.yaml`. Mitigation: `opencap check --peer` compares the node-independent
+- **Config drift** between the nodes' `node.yaml`. Mitigation: `opentag check --peer` compares the node-independent
   parts of both sides and reports differences (listen ports, device paths, outbox paths).
 - **Complexity** reaching into every north module. Mitigation: one `RoleGate` the supervisor and the poller consult,
   so a module asks "may I run?" and nothing else (the same shape as the write gates of RFC 0002).

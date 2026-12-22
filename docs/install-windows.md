@@ -4,7 +4,7 @@
 *The web UI is the same on Windows. The service starts the engine; open <http://127.0.0.1:8080/ui/> after installing. (Screenshots of the MSI itself are not included: it is built and tested on Windows in CI.)*
 
 
-The engine runs on Windows (x64) as a service named `opencap-engine`: it starts with the machine, needs no
+The engine runs on Windows (x64) as a service named `opentag-engine`: it starts with the machine, needs no
 logged-on user, restarts after a failure and stops cleanly when Windows stops it. CI installs it on the current
 `windows-latest` runner; no other Windows version has been tested, and the oldest supported one is still to be
 confirmed by the owner (plan RT-03). The installer is **not code signed yet**, so SmartScreen may warn: check
@@ -12,11 +12,11 @@ the download against `SHA256SUMS` first.
 
 ## Installer (MSI)
 
-Download `opencap-engine-X.Y.Z-windows-x86_64.msi` from the release page and run it, or install silently
+Download `opentag-engine-X.Y.Z-windows-x86_64.msi` from the release page and run it, or install silently
 from an elevated prompt:
 
 ```bat
-msiexec /i opencap-engine-X.Y.Z-windows-x86_64.msi /qn /l*v install.log
+msiexec /i opentag-engine-X.Y.Z-windows-x86_64.msi /qn /l*v install.log
 ```
 
 The wizard offers one optional feature, **Windows Firewall rules**, which is off by default (the API listens on
@@ -26,75 +26,75 @@ The wizard offers one optional feature, **Windows Firewall rules**, which is off
 |---|---|
 | `ADDLOCAL=ALL` | also add inbound firewall rules for TCP 8080 (API and web UI) and 4840 (OPC UA server), from the local subnet |
 | `SERVICE_ACCOUNT=DOMAIN\user` `SERVICE_PASSWORD=...` | run the service as another account (default `NT AUTHORITY\LocalService`; a managed service account needs no password) |
-| `INSTALLFOLDER=D:\OpenCap` | the program folder (default `C:\Program Files\OpenCap`) |
-| `REMOVEDATA=1` (uninstall only) | also delete `C:\ProgramData\opencap` |
+| `INSTALLFOLDER=D:\OpenTag` | the program folder (default `C:\Program Files\OpenTag`) |
+| `REMOVEDATA=1` (uninstall only) | also delete `C:\ProgramData\opentag` |
 
 What the installer does:
 
-- copies `opencap-engine.exe` to `C:\Program Files\OpenCap`;
+- copies `opentag-engine.exe` to `C:\Program Files\OpenTag`;
 - registers the service: **automatic start**, **restart 5 s after each of the first three failures**, runs as
   `NT AUTHORITY\LocalService`, and starts it (a configuration that does not load makes the install fail);
-- creates `C:\ProgramData\opencap` with `config`, `data` and `logs`, and a starter project (an empty one with the
+- creates `C:\ProgramData\opentag` with `config`, `data` and `logs`, and a starter project (an empty one with the
   API on `127.0.0.1:8080`) if there is none;
-- registers the Event Log source `opencap-engine` (Application log);
+- registers the Event Log source `opentag-engine` (Application log);
 - adds **Start menu > OpenTag > OpenTag Web UI**, which opens `http://127.0.0.1:8080/`.
 
 Open the web UI, add a channel and devices, or copy a project (for example from `example-config` in the zip)
-into `C:\ProgramData\opencap\config`. Config changes apply on `POST /reload` or after a service restart.
+into `C:\ProgramData\opentag\config`. Config changes apply on `POST /reload` or after a service restart.
 
 **Upgrade:** run the newer MSI over the old one (silently or not). It stops the service, replaces the program and
 starts it again; `config`, `data` (the store-and-forward outbox) and `logs` are never touched. A newer version
 cannot be replaced by an older one: uninstall first.
 
-**Uninstall:** Settings > Apps, or `msiexec /x opencap-engine-X.Y.Z-windows-x86_64.msi /qn`. The service,
-the program, the Start menu entry, the firewall rules and the event source go; **`C:\ProgramData\opencap` stays**
+**Uninstall:** Settings > Apps, or `msiexec /x opentag-engine-X.Y.Z-windows-x86_64.msi /qn`. The service,
+the program, the Start menu entry, the firewall rules and the event source go; **`C:\ProgramData\opentag` stays**
 (your project, outbox and logs) unless you add `REMOVEDATA=1`.
 
 ## Portable zip
 
-`opencap-engine-X.Y.Z-windows-x86_64.zip` holds `opencap-engine.exe`, the licence, `example-config\`, a README and
+`opentag-engine-X.Y.Z-windows-x86_64.zip` holds `opentag-engine.exe`, the licence, `example-config\`, a README and
 two scripts. Extract it to a permanent folder (the service keeps using that copy), then from an elevated prompt:
 
 ```bat
 install-service.cmd                  rem register (LocalService, automatic start) and start
 install-service.cmd --account NetworkService
-uninstall-service.cmd                rem stop and remove; C:\ProgramData\opencap stays
+uninstall-service.cmd                rem stop and remove; C:\ProgramData\opentag stays
 ```
 
-Without a service: `opencap-engine.exe run --config example-config` in a terminal (Ctrl+C stops it).
+Without a service: `opentag-engine.exe run --config example-config` in a terminal (Ctrl+C stops it).
 
 ## Where things are
 
 | What | Where |
 |---|---|
-| Program | `C:\Program Files\OpenCap\opencap-engine.exe` |
-| Project (`project.json`) and `node.yaml` | `C:\ProgramData\opencap\config` |
-| Outbox, alarm store | `C:\ProgramData\opencap\data` |
-| Log (JSON lines; rotate or trim it yourself) | `C:\ProgramData\opencap\logs\opencap-engine.log` |
-| Secrets (`KEY=VALUE` lines) | `C:\ProgramData\opencap\opencap.env` |
-| Windows events | Event Viewer > Windows Logs > Application, source `opencap-engine` |
+| Program | `C:\Program Files\OpenTag\opentag-engine.exe` |
+| Project (`project.json`) and `node.yaml` | `C:\ProgramData\opentag\config` |
+| Outbox, alarm store | `C:\ProgramData\opentag\data` |
+| Log (JSON lines; rotate or trim it yourself) | `C:\ProgramData\opentag\logs\opentag-engine.log` |
+| Secrets (`KEY=VALUE` lines) | `C:\ProgramData\opentag\opentag.env` |
+| Windows events | Event Viewer > Windows Logs > Application, source `opentag-engine` |
 
-**Permissions (RT-05).** `C:\ProgramData\opencap` and its three folders do not inherit from ProgramData:
+**Permissions (RT-05).** `C:\ProgramData\opentag` and its three folders do not inherit from ProgramData:
 only Administrators, SYSTEM and the service account have access, ordinary users none. The service account may
 change `config`, `data` and `logs` (the API rewrites the project files, keeping `.bak` copies) but can only
-read the root, where `opencap.env` lives. Create that file as an administrator for secrets such as
-`OPENCAP_API_TOKEN=...` or `OPENCAP_MQTT_PASSWORD=...`; it is read when the service starts. Back up
+read the root, where `opentag.env` lives. Create that file as an administrator for secrets such as
+`OPENTAG_API_TOKEN=...` or `OPENTAG_MQTT_PASSWORD=...`; it is read when the service starts. Back up
 `config` (and `data`, with the service stopped).
 
 ## Running the service
 
 ```bat
-opencap-engine.exe service status        rem RUNNING; exit code 0 running, 3 not running, 4 not installed
-opencap-engine.exe service stop
-opencap-engine.exe service start
+opentag-engine.exe service status        rem RUNNING; exit code 0 running, 3 not running, 4 not installed
+opentag-engine.exe service stop
+opentag-engine.exe service start
 ```
 
-`Start-Service opencap-engine`, `sc.exe` and `services.msc` work as well; **Recovery** there shows the restart
+`Start-Service opentag-engine`, `sc.exe` and `services.msc` work as well; **Recovery** there shows the restart
 actions. Windows has no SIGHUP: reload with `POST /reload` or restart the service.
 
-To change the account later: `sc.exe config opencap-engine obj= "DOMAIN\user" password= "..."`, and give that
+To change the account later: `sc.exe config opentag-engine obj= "DOMAIN\user" password= "..."`, and give that
 account the same access as LocalService on the ProgramData folders (`icacls`), or reinstall with
-`SERVICE_ACCOUNT`. A config folder outside `C:\ProgramData\opencap` must be readable by the service account.
+`SERVICE_ACCOUNT`. A config folder outside `C:\ProgramData\opentag` must be readable by the service account.
 
 ## What CI checks
 

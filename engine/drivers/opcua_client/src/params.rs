@@ -6,8 +6,8 @@ use serde_json::{Map, Value as Json};
 use opcua::crypto::SecurityPolicy;
 use opcua::types::MessageSecurityMode;
 
-use opencap_core::config::Device;
-use opencap_core::pyfmt::py_repr_json;
+use opentag_core::config::Device;
+use opentag_core::pyfmt::py_repr_json;
 
 pub const SECRET_KEYS: [(&str, &str); 5] = [
     ("username", "username_env"),
@@ -192,7 +192,7 @@ impl OpcUaParams {
             private_key,
             pki_dir: string(raw, "pki_dir")?,
             trust_server_certs: trust,
-            application_uri: string(raw, "application_uri")?.unwrap_or_else(|| "urn:opencap:client".into()),
+            application_uri: string(raw, "application_uri")?.unwrap_or_else(|| "urn:opentag:client".into()),
             max_items: int(raw, "max_items", 100, 1)? as usize,
             session_timeout_ms: int(raw, "session_timeout_ms", 60_000, 1000)? as u32,
             channel_lifetime_ms: opt_int(raw, "channel_lifetime_ms", 1000)?.map(clamp_u32),

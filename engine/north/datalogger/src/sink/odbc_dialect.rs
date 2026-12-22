@@ -8,7 +8,7 @@
 
 use std::borrow::Cow;
 
-use opencap_core::config::logger::{OdbcDialect, OdbcTextEncoding, STATE_TABLE};
+use opentag_core::config::logger::{OdbcDialect, OdbcTextEncoding, STATE_TABLE};
 
 use crate::record::{ColType, Record};
 
@@ -372,13 +372,13 @@ mod tests {
         let Create::IfMissing(sql) = create_state(D::Postgres) else { panic!() };
         assert_eq!(
             sql,
-            r#"CREATE TABLE IF NOT EXISTS "opencap_logger_state" ("writer" text PRIMARY KEY, "last_id" bigint NOT NULL)"#
+            r#"CREATE TABLE IF NOT EXISTS "opentag_logger_state" ("writer" text PRIMARY KEY, "last_id" bigint NOT NULL)"#
         );
         let Create::IfMissing(sql) = create_state(D::Sqlserver) else { panic!() };
         assert!(sql.contains("nvarchar(190) PRIMARY KEY"), "{sql}");
         let Create::Probe { create, .. } = create_state(D::Oracle) else { panic!() };
         assert!(create.contains("varchar2(190) PRIMARY KEY") && create.contains("number(19) NOT NULL"), "{create}");
-        assert_eq!(select_state(D::Mysql), "SELECT `last_id` FROM `opencap_logger_state` WHERE `writer` = ?");
+        assert_eq!(select_state(D::Mysql), "SELECT `last_id` FROM `opentag_logger_state` WHERE `writer` = ?");
     }
 
     #[test]

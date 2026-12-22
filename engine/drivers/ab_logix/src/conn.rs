@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use opencap_core::value::Value;
+use opentag_core::value::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
@@ -213,7 +213,7 @@ impl Conn {
     pub async fn send_connected(&mut self, request: &[u8]) -> Result<CipReply, NetError> {
         // last line of defence: no builder makes these, but nothing may ever carry one
         if cip::WRITE_SERVICES.contains(&request[0]) {
-            return Err(NetError::Protocol(format!("opencap is read-only: CIP service {:#04x} refused", request[0])));
+            return Err(NetError::Protocol(format!("opentag is read-only: CIP service {:#04x} refused", request[0])));
         }
         self.send_connected_unchecked(request).await
     }

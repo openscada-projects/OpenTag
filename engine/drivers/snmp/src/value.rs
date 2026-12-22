@@ -11,7 +11,7 @@
 //! - an Opaque that holds a float or a double (net-snmp's `9f78` and `9f79` forms) is that number.
 
 use chrono::{DateTime, Utc};
-use opencap_core::value::{Quality, TagValue, Value};
+use opentag_core::value::{Quality, TagValue, Value};
 
 use crate::names;
 

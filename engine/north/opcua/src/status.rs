@@ -9,8 +9,8 @@ use std::sync::{Arc, LazyLock, Mutex};
 use prometheus::{IntCounter, IntCounterVec, IntGauge, Opts};
 use serde_json::{json, Value as Json};
 
-use opencap_core::config::OpcUaServerCfg;
-use opencap_core::metrics::METRICS;
+use opentag_core::config::OpcUaServerCfg;
+use opentag_core::metrics::METRICS;
 
 struct Gauges {
     sessions: IntGauge,

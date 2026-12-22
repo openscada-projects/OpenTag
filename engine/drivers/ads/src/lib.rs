@@ -37,13 +37,13 @@ use async_trait::async_trait;
 use serde_json::{Map, Value as Json};
 use tracing::{debug, info};
 
-use opencap_core::config::arrays::{element_count, tag_dims};
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{
+use opentag_core::config::arrays::{element_count, tag_dims};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{
     Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, PushSink, ReadResult, SubscribeRequest,
     Subscribed,
 };
-use opencap_core::value::{now_utc, Quality, TagValue};
+use opentag_core::value::{now_utc, Quality, TagValue};
 
 pub use address::{parse_ads_address, AddressError, AdsAddress, Reason};
 pub use params::AdsParams;
@@ -238,11 +238,11 @@ enum Asked {
 /// What a tag reads from the bytes of its place: the one decoder of a polled Read and of a notification's sample
 /// (D-497), so a value has the same type, scaling input and quality whichever way it arrived.
 pub(crate) fn slice_value(
-    zone: &opencap_core::device_time::DeviceZone,
+    zone: &opentag_core::device_time::DeviceZone,
     s: &plan::Slice,
     bytes: &[u8],
     base: Option<u32>,
-) -> Result<opencap_core::value::Value, value::Rejected> {
+) -> Result<opentag_core::value::Value, value::Rejected> {
     let end = s.at + s.len;
     let raw = match bytes.get(s.at..end) {
         None => Err(value::Rejected { quality: Quality::BadDecode, reason: "the device sent fewer bytes".into() }),

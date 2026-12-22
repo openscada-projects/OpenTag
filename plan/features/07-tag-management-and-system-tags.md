@@ -17,10 +17,10 @@ Store-and-forward tags are in plan 11; diagnostics capture and the event log are
 
 ## OpenTag today
 - **CSV:** none yet. KEPServerEX-compatible tag CSV import/export is issue #10 (M1): `read_kep_csv` /
-  `write_kep_csv` in `src/opencap/config/kep_csv.py`, `opencap tags export|import`.
+  `write_kep_csv` in `src/opentag/config/kep_csv.py`, `opentag tags export|import`.
 - **Health and counters exist, as API and metrics, not as tags:** device state `ok|offline|demoted`,
   `last_good`, `errors`, `cycle_ms`, `last_error`, `connected` (`GET /api/v1/devices/{id}/status`,
-  `src/opencap/core/health.py`, `channel_worker.py`); `/health`; Prometheus `poll_requests_total
+  `src/opentag/core/health.py`, `channel_worker.py`); `/health`; Prometheus `poll_requests_total
   {device,result}`, `poll_cycle_seconds`, `poll_overrun_total`, `device_state`, `saf_queue_messages`,
   `mqtt_published_total`; MQTT status topics per device (README). Rust has the same metrics and health
   (#64).
@@ -40,7 +40,7 @@ Store-and-forward tags are in plan 11; diagnostics capture and the event log are
 - **Decision:** Adopt — same header and spellings as KEPServerEX so files move both ways (#10).
 - **Status:** Planned (#10)
 - **Requirements:**
-  - `opencap tags export <device-id> out.csv [--group <path>] [--delimiter ,|;]` writes the KEPServerEX
+  - `opentag tags export <device-id> out.csv [--group <path>] [--delimiter ,|;]` writes the KEPServerEX
     header (`Tag Name`, `Address`, `Data Type`, `Respect Data Type`, `Client Access`, `Scan Rate`,
     `Scaling`, `Raw Low`, `Raw High`, `Scaled Low`, `Scaled High`, `Scaled Data Type`, `Clamp Low`,
     `Clamp High`, `Eng Units`, `Description`, `Negate Value`) from the loaded config, overrides applied.
@@ -57,7 +57,7 @@ Store-and-forward tags are in plan 11; diagnostics capture and the event log are
   disabled, Default → device default, Read/Write → read only with a warning, ADR-0008).
 - **Status:** Planned (#10)
 - **Requirements:**
-  - `opencap tags import in.csv --driver <name> --out tags.json` (#10) reports every failed row with
+  - `opentag tags import in.csv --driver <name> --out tags.json` (#10) reports every failed row with
     its line number and exits non-zero if any row failed; comma and semicolon are detected from the
     header row.
   - Every imported address is checked by the driver's `plan()`; invalid rows are reported, not dropped
@@ -170,7 +170,7 @@ Store-and-forward tags are in plan 11; diagnostics capture and the event log are
 - **Decision:** Out of scope — every north interface is read-only (ADR-0008); OpenTag's own settings
   change only through the authenticated, audited API, and any write path needs RFC 0002 write safety
   (#19). Equivalents today: `PATCH /api/v1/devices/{id}` (enabled, host, timeouts, demotion, params),
-  `POST /api/v1/devices/{id}/read-once` (demand poll), `opencap browse` (#11, tag generation).
+  `POST /api/v1/devices/{id}/read-once` (demand poll), `opentag browse` (#11, tag generation).
 - **Status:** Out of scope
 
 ### SYS-10 Property tags (manual p. 109, 130–131)

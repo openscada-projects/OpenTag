@@ -1,7 +1,7 @@
 {
  "format": 1,
  "area": "ads/addresses",
- "description": "ADS tag addresses that read, with the canonical text opencap writes back.",
+ "description": "ADS tag addresses that read, with the canonical text opentag writes back.",
  "generated_by": "written by hand from Beckhoff's ADS documentation (index groups 0x4020 %M, 0xF020 %I, 0xF030 %Q; IEC 61131-3 names are not case sensitive) and TwinCAT's symbol path syntax",
  "vectors": [
  {"id":"symbol","description":"a program variable","input":{"address":"MAIN.nCounter"},"expected":{"kind":"symbol","text":"MAIN.nCounter","bit":null}},

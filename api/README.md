@@ -3,7 +3,7 @@
 `openapi.json` is the committed OpenAPI 3.1 contract of the admin + configuration API
 (ADR-0002: both engines served it; ADR-0010: the UI uses only `/api/v1`). It is **frozen**: a file edited by hand
 together with the routes (it was generated from the Python FastAPI app until the Python engine was removed, D-157).
-The Rust test `engine/crates/opencap-api/tests/openapi_drift.rs` fails when a route the engine serves is not in it, and
+The Rust test `engine/crates/opentag-api/tests/openapi_drift.rs` fails when a route the engine serves is not in it, and
 when a documented path is neither served nor listed in its `NOT_YET` list (the routes the engine does not serve yet).
 
 The running server does not serve this document.
@@ -19,7 +19,7 @@ The running server does not serve this document.
   `POST /reload`) are aliases of the `/api/v1` runtime routes, marked `deprecated`; they stay for at least
   one release after the first tagged release and are then removed in the first non-additive change.
 - **Open routes** (no token): `/health`, `/health/ready`, `/health/live`, `/metrics`, `/api/v1/auth-info`, `/api/v1/about`.
-- **WebSocket:** `GET /api/v1/ws` is the live-values feed (protocol `opencap.v1`, D-067). OpenAPI cannot describe
+- **WebSocket:** `GET /api/v1/ws` is the live-values feed (protocol `opentag.v1`, D-067). OpenAPI cannot describe
   WebSocket messages, so the operation documents the upgrade (101 and the refusals) and its `x-websocket` block
   points to the message schemas (`Ws*` in `components.schemas`). The same additive rules apply to the messages:
   new message types and fields may appear, clients ignore what they do not know.

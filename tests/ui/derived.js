@@ -1,6 +1,6 @@
 // Browser test of the Derived Tags branch of the Configuration window (docs/spec/derived-tags.md), against a real engine
 // with simulator devices only:
-//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/derived.js <opencap-engine binary> [screenshot-dir]
+//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/derived.js <opentag-engine binary> [screenshot-dir]
 // Fails on any assertion, console error or Content-Security-Policy violation. No PLC, no broker, no real data.
 "use strict";
 let playwright;
@@ -46,7 +46,7 @@ function project() {
 const holder = { page: null, dir: "" };
 
 async function main() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencap-ui-derived-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opentag-ui-derived-"));
   holder.dir = dir;
   fs.mkdirSync(path.join(dir, "cfg"));
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));

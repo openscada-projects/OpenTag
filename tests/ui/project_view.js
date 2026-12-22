@@ -1,5 +1,5 @@
 // Browser test of the Project tab's day-to-day behaviour, against a real engine with simulator devices only:
-//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/project_view.js <opencap-engine binary> [screenshot-dir]
+//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/project_view.js <opentag-engine binary> [screenshot-dir]
 // Regressions found by hand: the Project tab stopped following the URL after a visit to Alarms, Quick Client, Data Logger or
 // OPC UA Server (every view kept its listener in a field Alpine put on the shared outer scope); the first save of a new alarm
 // begun on the Current tab was refused (no revision); the wizard kept the previous driver's port, asked the simulator for a
@@ -24,7 +24,7 @@ function project() {
 }
 
 async function main() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencap-ui-project-view-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opentag-ui-project-view-"));
   fs.mkdirSync(path.join(dir, "cfg"));
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   const port = await w.freePort();

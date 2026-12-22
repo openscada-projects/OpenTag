@@ -1,7 +1,7 @@
 {
  "format": 1,
  "area": "iec104/frames",
- "description": "Every monitor type with and without SQ and every quality bit, bytes laid out by hand from IEC 60870-5-101/104 (a Python script with struct, not opencap's codec).",
+ "description": "Every monitor type with and without SQ and every quality bit, bytes laid out by hand from IEC 60870-5-101/104 (a Python script with struct, not opentag's codec).",
  "vectors": [
   {"id":"m-sp-na-1","description":"M_SP_NA_1, two objects","input":{"asdu":"010203002f00e8030001e9030000"},"expected":{"type":1,"cause":3,"negative":false,"ca":47,"objects":[{"ioa":1000,"kind":"single","on":true,"quality":[]},{"ioa":1001,"kind":"single","on":false,"quality":[]}]}},
   {"id":"m-sp-na-1-sq","description":"M_SP_NA_1, SQ = 1: one address, three elements","input":{"asdu":"0183140001000a0000010001"},"expected":{"type":1,"cause":20,"negative":false,"ca":1,"objects":[{"ioa":10,"kind":"single","on":true,"quality":[]},{"ioa":11,"kind":"single","on":false,"quality":[]},{"ioa":12,"kind":"single","on":true,"quality":[]}]}},

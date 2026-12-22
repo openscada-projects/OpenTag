@@ -1,9 +1,9 @@
 // Browser test of the browse, auto-generate, generate-many and address-help dialogs (D-241), against a live engine.
 //
-//   node tests/ui/browse_dialogs.js <opencap-engine> <logix_browse_sim> [screenshot-dir]
+//   node tests/ui/browse_dialogs.js <opentag-engine> <logix_browse_sim> [screenshot-dir]
 //
-// `opencap-engine` is the built engine binary (engine/target/debug/opencap-engine) and `logix_browse_sim` the testkit's
-// ControlLogix simulator (`cargo build -p opencap-testkit --examples`, then engine/target/debug/examples/logix_browse_sim).
+// `opentag-engine` is the built engine binary (engine/target/debug/opentag-engine) and `logix_browse_sim` the testkit's
+// ControlLogix simulator (`cargo build -p opentag-testkit --examples`, then engine/target/debug/examples/logix_browse_sim).
 // The script starts, on loopback ports and in a temporary directory: the simulator, a second engine that serves a
 // simulator device over its OPC UA server, and the engine under test with an `ab_logix` device, an `opcua_client`
 // device and a `modbus_tcp` device. It drives a real Chromium through every dialog, checks what the engine saved, that

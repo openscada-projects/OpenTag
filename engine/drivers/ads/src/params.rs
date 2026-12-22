@@ -5,8 +5,8 @@
 
 use serde_json::{Map, Value as Json};
 
-use opencap_core::config::Device;
-use opencap_core::pyfmt::py_repr_json;
+use opentag_core::config::Device;
+use opentag_core::pyfmt::py_repr_json;
 
 use crate::codec::NetId;
 
@@ -34,7 +34,7 @@ pub struct AdsParams {
     /// Elements of an array that a browse lists.
     pub max_array: usize,
     /// Whose clock the PLC's DT and DATE values are in (`device_timezone`, DEV-13); UTC when it is not set.
-    pub zone: opencap_core::device_time::DeviceZone,
+    pub zone: opentag_core::device_time::DeviceZone,
     /// `update_mode: subscribe` (D-497): the PLC reports changes by device notifications between scans.
     pub subscribe: bool,
     /// A notification's cycle time: how often the PLC looks at the variable, in milliseconds.
@@ -90,9 +90,9 @@ impl AdsParams {
             symbol_check_s: int(p, "symbol_check_s", 0, 86_400)?.unwrap_or(30) as u64,
             max_upload_bytes: int(p, "max_upload_bytes", 65_536, 268_435_456)?.unwrap_or(16 * 1024 * 1024) as usize,
             max_array: int(p, "max_array", 1, 100_000)?.unwrap_or(1000) as usize,
-            zone: opencap_core::device_time::check_param(p.get("device_timezone"))
+            zone: opentag_core::device_time::check_param(p.get("device_timezone"))
                 .map_err(|e| format!("ads param device_timezone {e}"))?
-                .unwrap_or(opencap_core::device_time::DeviceZone::Utc),
+                .unwrap_or(opentag_core::device_time::DeviceZone::Utc),
             subscribe: match get(p, "update_mode") {
                 None => false,
                 Some(Json::String(s)) if s.eq_ignore_ascii_case("poll") => false,

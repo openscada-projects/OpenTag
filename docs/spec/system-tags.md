@@ -135,9 +135,9 @@ counters are `uint64` and never wrap. `float64` values are not rounded except wh
 
 | Tag | dtype | Unit | Update | Value | KEPServerEX |
 |---|---|---|---|---|---|
-| `_ProductName` | string | | config | `"opencap"` | same name |
+| `_ProductName` | string | | config | `"opentag"` | same name |
 | `_ProductVersion` | string | | config | package version, e.g. `"1.0.1"` | same name |
-| `_Version` | string | | config | `"opencap-" + _ProductVersion`, the SubDevice JSON `FirmVersion` | — |
+| `_Version` | string | | config | `"opentag-" + _ProductVersion`, the SubDevice JSON `FirmVersion` | — |
 | `_Engine` | string | | config | `"python"` or `"rust"` | — |
 | `_Instance` | string | | config | `node.yaml` `instance` | — |
 | `_ProjectName` | string | | config | the project document's `name` (#37) | same name |
@@ -378,12 +378,12 @@ channel, like `errors` in `GET …/status`.
 
 ## 9. Device state behaviour
 
-The health state machine is `opencap.core.health.DeviceHealth` / `opencap_core::health`
+The health state machine is `opentag.core.health.DeviceHealth` / `opentag_core::health`
 (unchanged). The system-tag values are functions of its fields plus two new status fields that
 both workers maintain:
 
 - `error_since`: the UTC time of the cycle that took `consecutive_failures` from 0 to 1; cleared
-  by a good cycle. A neutral cycle (defined in `src/opencap/core/health.py`) changes nothing.
+  by a good cycle. A neutral cycle (defined in `src/opentag/core/health.py`) changes nothing.
 - `last_connect_failed`: set by each connect attempt (true on failure, false on success); false
   before the first attempt and after a reload.
 
@@ -470,7 +470,7 @@ Two kinds of vector:
 - `snapshot`: an engine state (node, north agents, channels with device config, status and
   counters, at a fixed `now` and zone) → the expected `{path: {dtype, value}}` for the listed
   paths, plus paths that must be `absent`. Both engines implement the pure function
-  *state → system tags* (`opencap.core.system_tags.evaluate`) and run every snapshot vector against it.
+  *state → system tags* (`opentag.core.system_tags.evaluate`) and run every snapshot vector against it.
 - `device_sequence`: a device config and a list of timed events (`connect_ok`,
   `connect_failed`, `cycle_good`, `cycle_failed`, `cycle_neutral`, `tick`) with the expected
   device `_System` tags after given steps. Both engines feed the events into their

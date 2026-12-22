@@ -7,9 +7,9 @@
 
 use std::sync::Arc;
 
-use opencap_core::config::logger::{DestinationCfg, OdbcDialect, OdbcTextEncoding};
-use opencap_datalogger::sink::{self, Entry, Env, Retention, SinkError};
-use opencap_datalogger::{Cell, ColType, Column, Record};
+use opentag_core::config::logger::{DestinationCfg, OdbcDialect, OdbcTextEncoding};
+use opentag_datalogger::sink::{self, Entry, Env, Retention, SinkError};
+use opentag_datalogger::{Cell, ColType, Column, Record};
 
 mod clock;
 use clock::{control, t0, ManualClock, HOUR};
@@ -20,13 +20,13 @@ const DRIVER: &str = "PostgreSQL Unicode";
 
 /// An `odbc.ini` for this run only: unixODBC reads the file named by `ODBCINI`, which is set before the first connection.
 fn data_source(pg: &Pg) {
-    let dir = std::env::temp_dir().join(format!("opencap-odbc-pg-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("opentag-odbc-pg-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let ini = dir.join("odbc.ini");
     std::fs::write(
         &ini,
         format!(
-            "[opencap_pg]\nDriver = {DRIVER}\nServername = {}\nPort = {}\nDatabase = {}\nSSLMode = disable\n",
+            "[opentag_pg]\nDriver = {DRIVER}\nServername = {}\nPort = {}\nDatabase = {}\nSSLMode = disable\n",
             pg.host, pg.port, pg.database
         ),
     )
@@ -45,7 +45,7 @@ fn login(pg: &Pg) -> Env {
 
 fn by_dsn(pg: &Pg, batch_rows: i64) -> (DestinationCfg, Env) {
     let cfg = DestinationCfg::Odbc {
-        dsn: Some("opencap_pg".into()),
+        dsn: Some("opentag_pg".into()),
         connection_string_env: None,
         user_env: Some("T_USER".into()),
         password_env: pg.password.as_ref().map(|_| "T_PASSWORD".into()),
@@ -96,7 +96,7 @@ async fn typed_rows_once_in_order_refused_rows_and_a_stopped_server() {
     for t in ["logger_sink", "logger_checked", "public.logger_schema"] {
         server.query(&format!("DROP TABLE IF EXISTS {t}"));
     }
-    server.query("DROP TABLE IF EXISTS opencap_logger_state");
+    server.query("DROP TABLE IF EXISTS opentag_logger_state");
     let (cfg, env) = by_dsn(&server, 500);
     let mut s = sink::open(&cfg, env);
 
@@ -135,7 +135,7 @@ async fn typed_rows_once_in_order_refused_rows_and_a_stopped_server() {
     );
     assert_eq!(server.query("SELECT name FROM logger_sink WHERE value IS NULL AND count IS NULL"), ["it's \"x\"; --"]);
     assert_eq!(server.query("SELECT count(*) FROM logger_sink WHERE name = 'many'"), ["2500"]);
-    assert_eq!(server.query("SELECT writer, last_id FROM opencap_logger_state"), ["w|3"]);
+    assert_eq!(server.query("SELECT writer, last_id FROM opentag_logger_state"), ["w|3"]);
     s.write("w", &[entry(4, "public.logger_schema", "s")]).await.unwrap();
     assert_eq!(server.query("SELECT count(*) FROM public.logger_schema"), ["1"]);
 
@@ -148,7 +148,7 @@ async fn typed_rows_once_in_order_refused_rows_and_a_stopped_server() {
     let e = s.write("w", &batch).await.unwrap_err();
     assert!(matches!(e, SinkError::Rejected(_)), "{e:?}");
     assert_eq!(server.query("SELECT count(*) FROM logger_checked"), ["0"]);
-    assert_eq!(server.query("SELECT last_id FROM opencap_logger_state"), ["4"]);
+    assert_eq!(server.query("SELECT last_id FROM opentag_logger_state"), ["4"]);
     s.write("w", &batch[..1]).await.unwrap();
 
     // a refused row in the middle of an array fails the whole firing and the position does not move (this driver fails the
@@ -165,7 +165,7 @@ async fn typed_rows_once_in_order_refused_rows_and_a_stopped_server() {
     let e = s.write("w", &[middle]).await.unwrap_err();
     assert!(matches!(e, SinkError::Rejected(_)), "{e:?}");
     assert_eq!(server.query("SELECT count(*) FROM logger_checked"), ["1"]);
-    assert_eq!(server.query("SELECT last_id FROM opencap_logger_state"), ["5"]);
+    assert_eq!(server.query("SELECT last_id FROM opentag_logger_state"), ["5"]);
 
     // text that is not ASCII arrives whole, a surrogate pair included (UTF-8, the default here: psqlodbc converts wide text
     // with the C library's locale, which a Rust process never sets)
@@ -184,7 +184,7 @@ async fn typed_rows_once_in_order_refused_rows_and_a_stopped_server() {
     for n in names {
         assert_eq!(server.query(&format!("SELECT count(*) FROM logger_checked WHERE name = '{n}'")), ["1"], "{n}");
     }
-    assert_eq!(server.query("SELECT last_id FROM opencap_logger_state"), ["6"]);
+    assert_eq!(server.query("SELECT last_id FROM opentag_logger_state"), ["6"]);
 
     // a missing table that may not be created waits for the table
     let mut missing = entry(7, "logger_nowhere", "a");
@@ -203,7 +203,7 @@ async fn typed_rows_once_in_order_refused_rows_and_a_stopped_server() {
         server.query("SELECT name FROM logger_checked WHERE name IN ('late', 'ok') ORDER BY name"),
         ["late", "ok"]
     );
-    assert_eq!(server.query("SELECT last_id FROM opencap_logger_state"), ["7"]);
+    assert_eq!(server.query("SELECT last_id FROM opentag_logger_state"), ["7"]);
 
     // a variable that is not set is "unavailable": the rows wait, and the message names the variable
     let (cfg, _) = by_dsn(&server, 500);
@@ -249,7 +249,7 @@ async fn a_connection_string_from_the_environment_and_one_row_a_statement(server
     other.write("two", &[entry(1, "logger_cs", "b")]).await.unwrap();
     assert_eq!(server.query("SELECT count(*) FROM logger_cs"), ["8"]);
     assert_eq!(
-        server.query("SELECT writer, last_id FROM opencap_logger_state ORDER BY writer"),
+        server.query("SELECT writer, last_id FROM opentag_logger_state ORDER BY writer"),
         ["one|1", "two|1", "w|7"]
     );
 }

@@ -1,7 +1,7 @@
 //! Allen-Bradley PCCC data tables (SLC 500, MicroLogix, PLC-5): address parser, block
 //! planner and value decoder, ported from Python `drivers/ab_pccc.py` and checked by the
 //! shared vectors in `tests/conformance/ab_pccc`. The transports are separate crates
-//! (`opencap-driver-ab-df1` for serial DF1). Read-only (ADR-0008): nothing here builds a write.
+//! (`opentag-driver-ab-df1` for serial DF1). Read-only (ADR-0008): nothing here builds a write.
 
 pub mod address;
 pub mod decode;

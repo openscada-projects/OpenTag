@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use opencap_core::pyfmt::py_repr_str;
+use opentag_core::pyfmt::py_repr_str;
 
 use crate::cip::{atomic_size, status_description};
 

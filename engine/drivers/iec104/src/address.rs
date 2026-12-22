@@ -15,8 +15,8 @@
 
 use std::fmt;
 
-use opencap_core::config::DType;
-use opencap_iec104::asdu::{self, Family};
+use opentag_core::config::DType;
+use opentag_iec104::asdu::{self, Family};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Flag {

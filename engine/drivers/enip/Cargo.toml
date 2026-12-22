@@ -1,6 +1,6 @@
 [package]
-name = "opencap-driver-enip"
-description = "opencap engine driver (read-only): generic EtherNet/IP CIP explicit messaging (assembly instances, Get_Attribute_Single, Get_Attributes_All) for non-Logix devices, native Rust codec"
+name = "opentag-driver-enip"
+description = "opentag engine driver (read-only): generic EtherNet/IP CIP explicit messaging (assembly instances, Get_Attribute_Single, Get_Attributes_All) for non-Logix devices, native Rust codec"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,7 +10,7 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
-opencap-core.workspace = true
+opentag-core.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 serde_json.workspace = true
@@ -18,7 +18,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-opencap-testkit = { path = "../../crates/opencap-testkit" }
+opentag-testkit = { path = "../../crates/opentag-testkit" }
 
 [lints]
 workspace = true

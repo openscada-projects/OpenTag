@@ -1,9 +1,9 @@
 # overrides.yaml: hand fixes applied on top of devices.json when the config is loaded.
-# `opencap import-kep` writes this template only when the file is missing and never
+# `opentag import-kep` writes this template only when the file is missing and never
 # touches an existing one, so fixes survive a re-import.
 #
 # Unknown channel names, device ids or tag names are reported as warnings by
-# `opencap check`; they are never fatal.
+# `opentag check`; they are never fatal.
 
 # Per channel (= KEPServer channel = site):
 #   "SITE NAME": {enabled: false}

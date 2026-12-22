@@ -6,7 +6,7 @@
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 
-use opencap_core::driver::Block;
+use opentag_core::driver::Block;
 
 use super::address::{AddrKey, ModbusAddress};
 use super::params::{protocol_max, ModbusParams};
@@ -70,7 +70,7 @@ pub fn plan_blocks(
                 name.clone(),
                 format!(
                     "modbus address {} ({}): needs {} {unit} in one request, more than the limit {limit} ({param}={}, protocol max {})",
-                    opencap_core::pyfmt::py_repr_str(&a.text),
+                    opentag_core::pyfmt::py_repr_str(&a.text),
                     a.dtype,
                     a.count,
                     p.limit_value(a.fc),

@@ -1,20 +1,20 @@
 [package]
-name = "opencap-desktop"
+name = "opentag-desktop"
 version = "1.0.1"
-description = "opencap desktop: connection profiles and the engine's web UI in a native window (ADR-0010)"
+description = "opentag desktop: connection profiles and the engine's web UI in a native window (ADR-0010)"
 edition = "2021"
 rust-version = "1.85"
 license = "Apache-2.0"
 repository = "https://github.com/openscada-projects/OpenTag"
-authors = ["opencap contributors"]
+authors = ["opentag contributors"]
 publish = false
 
 [lib]
-name = "opencap_desktop"
+name = "opentag_desktop"
 path = "src/lib.rs"
 
 [[bin]]
-name = "opencap-desktop"
+name = "opentag-desktop"
 path = "src/main.rs"
 
 [build-dependencies]

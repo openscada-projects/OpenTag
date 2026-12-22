@@ -4,15 +4,15 @@ Two simulated devices (a water tank and a pump, 12 tags, no PLC needed) polled b
 OpenTag poller and published to an MQTT broker, with the admin API and web UI running.
 
 ```bash
-# opencap-engine from a release archive, or: cargo build --release --manifest-path engine/Cargo.toml -p opencap-engine
+# opentag-engine from a release archive, or: cargo build --release --manifest-path engine/Cargo.toml -p opentag-engine
 PATH="$PWD/engine/target/release:$PATH" demo/run_demo.sh        # also needs mosquitto: apt install mosquitto
 ```
 
-The script starts a throwaway broker on `127.0.0.1:1883` if none is running, then `opencap-engine run`.
-Each device publishes one SubDevice JSON every 2 s to `opencap/water_plant/<device>/data`:
+The script starts a throwaway broker on `127.0.0.1:1883` if none is running, then `opentag-engine run`.
+Each device publishes one SubDevice JSON every 2 s to `opentag/water_plant/<device>/data`:
 
 ```json
-{"SubDeviceId": "DEMO_TANK_1", "FirmVersion": "opencap-1.0.1", "Env": "demo", "isSecure": false,
+{"SubDeviceId": "DEMO_TANK_1", "FirmVersion": "opentag-1.0.1", "Env": "demo", "isSecure": false,
  "DataValid": true, "Data": {"Level_pct": 56.0474, "Temp_C": 25.9989, "Inflow_lps": 2,
  "HighLevel": false, "Setpoint_pct": 70.0, "Heartbeat": 10, "SampleTime": "2026-11-26T19:27:59.630Z"},
  "DateTime": "2026-11-27 00:57:59"}
@@ -22,12 +22,12 @@ Each device publishes one SubDevice JSON every 2 s to `opencap/water_plant/<devi
 
 | What | How |
 |---|---|
-| Messages | `mosquitto_sub -h 127.0.0.1 -t 'opencap/#' -v` |
+| Messages | `mosquitto_sub -h 127.0.0.1 -t 'opentag/#' -v` |
 | Health | `curl -s localhost:8080/health` (status, MQTT link, queue depth, device states) |
 | Devices (needs the token) | `curl -s -H "Authorization: Bearer demo-token" localhost:8080/api/v1/devices` |
 | Web UI | `http://127.0.0.1:8080/ui/` (paste the token `demo-token`) |
-| Config check, no network | `opencap-engine check --config demo/config` |
-| One read, no MQTT | `opencap-engine read "Water Plant/Tank1" --config demo/config` |
+| Config check, no network | `opentag-engine check --config demo/config` |
+| One read, no MQTT | `opentag-engine read "Water Plant/Tank1" --config demo/config` |
 
 Without the token the API answers `401`; `/health` and `/metrics` stay open by design.
 

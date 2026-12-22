@@ -11,12 +11,12 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use opencap_core::config::iec104_server::Iec104ServerCfg;
-use opencap_core::health::{HealthStatus, State};
-use opencap_core::store::TagStore;
-use opencap_core::value::Value;
-use opencap_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
-use opencap_north_iec104::{Iec104North, Iec104Status};
+use opentag_core::config::iec104_server::Iec104ServerCfg;
+use opentag_core::health::{HealthStatus, State};
+use opentag_core::store::TagStore;
+use opentag_core::value::Value;
+use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north_iec104::{Iec104North, Iec104Status};
 use rig::*;
 
 /// Wait until `f` holds: the server updates its status after it has answered, so a read right after a reply may be early.

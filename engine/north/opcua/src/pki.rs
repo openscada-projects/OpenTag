@@ -30,7 +30,7 @@ mod tests {
 
     #[test]
     fn the_oldest_files_go_first_and_a_missing_folder_is_fine() {
-        let dir = std::env::temp_dir().join(format!("opencap-rejected-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("opentag-rejected-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(prune_rejected(&dir, 3), 0);
         std::fs::create_dir_all(&dir).unwrap();

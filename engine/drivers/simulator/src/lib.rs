@@ -22,10 +22,10 @@ use chrono::{DateTime, Utc};
 use regex::Regex;
 use serde_json::{Map, Value as Json};
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{Block, BlockRef, Driver, DriverError, Plan, ReadResult};
-use opencap_core::pyfmt::{py_float_repr, py_repr_str};
-use opencap_core::value::{iso_utc, now_utc, Quality, TagValue, Value};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{Block, BlockRef, Driver, DriverError, Plan, ReadResult};
+use opentag_core::pyfmt::{py_float_repr, py_repr_str};
+use opentag_core::value::{iso_utc, now_utc, Quality, TagValue, Value};
 
 const GOLDEN_GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
 const RAMP_EPSILON: f64 = 1e-9;
@@ -185,7 +185,7 @@ fn check_value_for_dtype(value: &Lit, dtype: DType, what: &str) -> Result<(), St
             }
         }
         DType::Date => {
-            let ok = matches!(value, Lit::Str(s) if opencap_core::dtypes::parse_date(s).is_some());
+            let ok = matches!(value, Lit::Str(s) if opentag_core::dtypes::parse_date(s).is_some());
             if !ok {
                 return Err(format!(
                     "{what} {value} is not an ISO 8601 date and time such as \"2026-11-16T10:15:00Z\" (tag is date)"
@@ -593,8 +593,8 @@ fn waveform(addr: &SimAddress, dtype: DType, elapsed_ms: i128) -> Value {
 fn static_value(addr: &SimAddress, dtype: DType) -> Value {
     match (addr.value.as_ref(), dtype) {
         // the planner checked that it is a date; it is stored in the one form every consumer reads
-        (Some(Lit::Str(s)), DType::Date) => match opencap_core::dtypes::parse_date(s) {
-            Some(t) => opencap_core::dtypes::date_value(t),
+        (Some(Lit::Str(s)), DType::Date) => match opentag_core::dtypes::parse_date(s) {
+            Some(t) => opentag_core::dtypes::date_value(t),
             None => Value::Str(s.clone()),
         },
         (Some(Lit::Str(s)), _) => Value::Str(s.clone()),
@@ -634,7 +634,7 @@ pub fn compute_array(
     epoch_ms: i64,
     reads: u64,
 ) -> Value {
-    let n = opencap_core::config::arrays::element_count(dims);
+    let n = opentag_core::config::arrays::element_count(dims);
     let period = match addr.args.first() {
         Some(Num::Int(p)) => *p,
         _ => 0,
@@ -690,7 +690,7 @@ pub fn plan_tags(tags: &[&Tag], params: &SimParams) -> Plan {
     let mut shapes = HashMap::new();
     let mut invalid = BTreeMap::new();
     for tag in tags.iter().filter(|t| t.enabled) {
-        let dims = match opencap_core::config::arrays::tag_dims("simulator", tag) {
+        let dims = match opentag_core::config::arrays::tag_dims("simulator", tag) {
             Ok(dims) => dims,
             Err(e) => {
                 invalid.insert(tag.name.clone(), e);
@@ -785,7 +785,7 @@ impl Driver for SimulatorDriver {
     }
 
     #[cfg(feature = "writes")]
-    fn as_writer(&mut self) -> Option<&mut dyn opencap_core::writes::Writer> {
+    fn as_writer(&mut self) -> Option<&mut dyn opentag_core::writes::Writer> {
         Some(self)
     }
 
@@ -794,7 +794,7 @@ impl Driver for SimulatorDriver {
             return Map::new();
         }
         let mut m = Map::new();
-        m.insert("vendor".into(), "opencap".into());
+        m.insert("vendor".into(), "opentag".into());
         m.insert("model".into(), "simulator".into());
         m.insert("simulated".into(), true.into());
         m
@@ -858,9 +858,9 @@ impl Driver for SimulatorDriver {
 /// next read gives it back. It sends nothing anywhere.
 #[cfg(feature = "writes")]
 #[async_trait]
-impl opencap_core::writes::Writer for SimulatorDriver {
-    async fn write(&mut self, frame: &opencap_core::writes::WriteFrame) -> opencap_core::writes::WriteOutcome {
-        use opencap_core::writes::WriteOutcome;
+impl opentag_core::writes::Writer for SimulatorDriver {
+    async fn write(&mut self, frame: &opentag_core::writes::WriteFrame) -> opentag_core::writes::WriteOutcome {
+        use opentag_core::writes::WriteOutcome;
         if !self.connected {
             return WriteOutcome::NotSent { reason: "not connected".into() };
         }

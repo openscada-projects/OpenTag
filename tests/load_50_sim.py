@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """The 50-device simulator load run: 50 simulator devices of 20 tags (200 ms scan), optionally N derived tags on top;
-runs an opencap-engine binary for 5 s warm-up + 20 s and prints its CPU seconds (user+system, from /proc) and RSS.
-  python3 tests/load_50_sim.py <opencap-engine> [derived_count]
+runs an opentag-engine binary for 5 s warm-up + 20 s and prints its CPU seconds (user+system, from /proc) and RSS.
+  python3 tests/load_50_sim.py <opentag-engine> [derived_count]
 Simulator devices only; the MQTT broker address is closed (publishes wait in the outbox), no PLC."""
 import json, os, socket, subprocess, sys, tempfile, time, urllib.request
 
 engine, extra = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 0
-d = tempfile.mkdtemp(prefix="opencap-load-")
+d = tempfile.mkdtemp(prefix="opentag-load-")
 os.makedirs(d + "/cfg")
 devices = []
 for i in range(50):

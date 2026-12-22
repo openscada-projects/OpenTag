@@ -14,27 +14,27 @@
 //!   `time.time() * 1e6`. The driver's reading of a LINT as a `date` must give the same instant (to the millisecond).
 //! * What is NOT here: pycomm3 reading a 2-D tag from a server. It opens a connection with a List Identity, an unconnected
 //!   Get Attributes All on the Identity object and a Program Name read first, which the simulator does not answer, and
-//!   whatever order the simulator keeps is opencap's own: the clients would only agree with each other about the
+//!   whatever order the simulator keeps is opentag's own: the clients would only agree with each other about the
 //!   request, which the path test above already pins byte for byte.
 //!
-//! Without Python and pycomm3 the tests print that they are skipped and pass, unless `OPENCAP_REQUIRE_LOGIX_PEER` is set
-//! (`.github/workflows/logix-peer.yml` installs pycomm3 and sets it). `OPENCAP_LOGIX_PYTHON` names the interpreter.
+//! Without Python and pycomm3 the tests print that they are skipped and pass, unless `OPENTAG_REQUIRE_LOGIX_PEER` is set
+//! (`.github/workflows/logix-peer.yml` installs pycomm3 and sets it). `OPENTAG_LOGIX_PYTHON` names the interpreter.
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use opencap_core::config::DType;
-use opencap_core::value::Value;
-use opencap_driver_ab_logix::cip::symbolic_path;
-use opencap_driver_ab_logix::coerce_value;
+use opentag_core::config::DType;
+use opentag_core::value::Value;
+use opentag_driver_ab_logix::cip::symbolic_path;
+use opentag_driver_ab_logix::coerce_value;
 use serde_json::Value as Json;
 
 fn required() -> bool {
-    std::env::var_os("OPENCAP_REQUIRE_LOGIX_PEER").is_some()
+    std::env::var_os("OPENTAG_REQUIRE_LOGIX_PEER").is_some()
 }
 
 fn python() -> Option<String> {
-    let mut candidates: Vec<String> = std::env::var("OPENCAP_LOGIX_PYTHON").into_iter().collect();
+    let mut candidates: Vec<String> = std::env::var("OPENTAG_LOGIX_PYTHON").into_iter().collect();
     candidates.extend(["python3".to_string(), "python".to_string()]);
     let found = candidates.into_iter().find(|p| {
         Command::new(p)
@@ -45,7 +45,7 @@ fn python() -> Option<String> {
             .is_ok_and(|s| s.success())
     });
     if found.is_none() {
-        assert!(!required(), "OPENCAP_REQUIRE_LOGIX_PEER is set but Python with pycomm3 is not available");
+        assert!(!required(), "OPENTAG_REQUIRE_LOGIX_PEER is set but Python with pycomm3 is not available");
         eprintln!("skipped: no Python with pycomm3 (pip install pycomm3==1.2.14)");
     }
     found

@@ -1,5 +1,5 @@
 //! RFC 0006 §16 spike: one script workload, two engines. `--features boa` or `--features quickjs`.
-//! Usage: opencap-js-spike all | w1 | w2 | w3 | ctx | features | globals | limits | child <test>
+//! Usage: opentag-js-spike all | w1 | w2 | w3 | ctx | features | globals | limits | child <test>
 
 use std::time::{Duration, Instant};
 

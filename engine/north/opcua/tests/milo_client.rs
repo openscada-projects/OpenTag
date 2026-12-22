@@ -6,11 +6,11 @@
 //! policy `None` and with `Basic256Sha256` `SignAndEncrypt` (a trusted client certificate and a user name), browses
 //! with continuation points, translates browse paths, reads, subscribes and tries to write. Each scenario prints one
 //! JSON line; this test judges it and prints one report, `milo-report: {...}`, which the CI job also writes to the file
-//! named by `OPENCAP_MILO_REPORT`.
+//! named by `OPENTAG_MILO_REPORT`.
 //!
-//! Where the pieces are: `OPENCAP_MILO_CLIENT` (the jar, else the Maven build directory of `tests/scada/milo-client`)
-//! and `OPENCAP_JAVA` (else `java` on the path). Without them the test prints that it is skipped and passes, unless
-//! `OPENCAP_REQUIRE_OPCUA_PEER` is set: `.github/workflows/opcua-clients.yml` builds the client and sets it, so the
+//! Where the pieces are: `OPENTAG_MILO_CLIENT` (the jar, else the Maven build directory of `tests/scada/milo-client`)
+//! and `OPENTAG_JAVA` (else `java` on the path). Without them the test prints that it is skipped and passes, unless
+//! `OPENTAG_REQUIRE_OPCUA_PEER` is set: `.github/workflows/opcua-clients.yml` builds the client and sets it, so the
 //! peer is never silently missing in CI.
 
 mod common;
@@ -24,7 +24,7 @@ use opcua::client::ClientBuilder;
 use serde_json::{json, Value as Json};
 
 use common::*;
-use opencap_core::value::Value;
+use opentag_core::value::Value;
 
 const USER: &str = "scada";
 const PASSWORD: &str = "s3cret-for-milo";
@@ -39,8 +39,8 @@ struct Milo {
 }
 
 fn milo() -> Option<Milo> {
-    let java = std::env::var("OPENCAP_JAVA").unwrap_or_else(|_| "java".into());
-    let jar = std::env::var_os("OPENCAP_MILO_CLIENT").map(PathBuf::from).unwrap_or_else(|| {
+    let java = std::env::var("OPENTAG_JAVA").unwrap_or_else(|_| "java".into());
+    let jar = std::env::var_os("OPENTAG_MILO_CLIENT").map(PathBuf::from).unwrap_or_else(|| {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../../tests/scada/milo-client/target/scada-l1-milo-client.jar")
     });
@@ -49,8 +49,8 @@ fn milo() -> Option<Milo> {
         return Some(Milo { java, jar });
     }
     assert!(
-        std::env::var_os("OPENCAP_REQUIRE_OPCUA_PEER").is_none(),
-        "OPENCAP_REQUIRE_OPCUA_PEER is set and the Milo client is not usable (java: {java} runs: {runs}; jar: {}; \
+        std::env::var_os("OPENTAG_REQUIRE_OPCUA_PEER").is_none(),
+        "OPENTAG_REQUIRE_OPCUA_PEER is set and the Milo client is not usable (java: {java} runs: {runs}; jar: {}; \
          build it with mvn -B -q -f tests/scada/milo-client/pom.xml package)",
         jar.display()
     );
@@ -59,7 +59,7 @@ fn milo() -> Option<Milo> {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("opencap-milo-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("opentag-milo-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -142,7 +142,7 @@ async fn run(m: &Milo, port: u16, scenario: &str, login: &Login<'_>, extra: &[(&
 
 /// A text file with one entry a line, the way the client reads its lists; returns its path.
 fn list_file(tag: &str, lines: &[&str]) -> String {
-    let path = std::env::temp_dir().join(format!("opencap-milo-{}-{tag}.txt", std::process::id()));
+    let path = std::env::temp_dir().join(format!("opentag-milo-{}-{tag}.txt", std::process::id()));
     std::fs::write(&path, lines.join("\n")).unwrap();
     path.to_string_lossy().into_owned()
 }
@@ -163,8 +163,8 @@ fn env_users(name: &str) -> Option<String> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn milo_connects_browses_reads_subscribes_and_is_refused_writes() {
     let Some(m) = milo() else { return };
-    const URI: &str = "urn:opencap:test:milo";
-    let (cpki, stranger) = (client_pki("client", URI), client_pki("stranger", "urn:opencap:test:stranger"));
+    const URI: &str = "urn:opentag:test:milo";
+    let (cpki, stranger) = (client_pki("client", URI), client_pki("stranger", "urn:opentag:test:stranger"));
     let spki = scratch("server");
     // the client certificate is trusted by copying it in, as an administrator does
     let der = std::fs::read(cpki.join("own/cert.der")).unwrap();
@@ -223,7 +223,7 @@ async fn milo_connects_browses_reads_subscribes_and_is_refused_writes() {
     assert!(ok(3, "username"), "the user logs in on the secure endpoint: {attempts:?}");
     assert!(!ok(1, "bad_password") && !ok(3, "bad_password"), "a wrong password is refused: {attempts:?}");
     report["connect"] = json!(attempts);
-    let r = run(&m, port, "connect", &Login::Secure(&stranger, "urn:opencap:test:stranger"), &[]).await;
+    let r = run(&m, port, "connect", &Login::Secure(&stranger, "urn:opentag:test:stranger"), &[]).await;
     let attempts = r["attempts"].as_array().unwrap();
     let ok = |mode: i64, token: &str| {
         attempts.iter().find(|a| a["mode"] == mode && a["token"] == token).unwrap_or_else(|| panic!("{attempts:?}"))
@@ -309,7 +309,7 @@ async fn milo_connects_browses_reads_subscribes_and_is_refused_writes() {
     }
 
     println!("milo-report: {report}");
-    if let Some(path) = std::env::var_os("OPENCAP_MILO_REPORT") {
+    if let Some(path) = std::env::var_os("OPENTAG_MILO_REPORT") {
         std::fs::write(path, serde_json::to_string_pretty(&report).unwrap()).unwrap();
     }
     rig.stop().await;
@@ -434,7 +434,7 @@ fn is_type(event: &Json, suffix: &str) -> bool {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn milo_gets_an_alarm_that_went_active_before_it_connected_by_condition_refresh_and_the_changes_after() {
     let Some(m) = milo() else { return };
-    const URI: &str = "urn:opencap:test:milo-events";
+    const URI: &str = "urn:opentag:test:milo-events";
     let cpki = client_pki("events-client", URI);
     let spki = scratch("events-server");
     let der = std::fs::read(cpki.join("own/cert.der")).unwrap();

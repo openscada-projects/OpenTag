@@ -22,7 +22,7 @@ use std::borrow::Cow;
 use std::fmt;
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use opencap_core::config::streams::ContentType;
+use opentag_core::config::streams::ContentType;
 use serde_json::{json, Map, Value as Json};
 
 use crate::units;

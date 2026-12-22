@@ -22,7 +22,7 @@
 | `private_key` | str \| null | null | — (its key; a self-signed pair is generated at both paths when both files are missing) |
 | `private_key_password_env` | str \| null | null | — (**not implemented yet**: the driver ignores it, so an encrypted private key is not read) |
 | `server_certificate` | str \| null | null | — (**not implemented yet**: the driver ignores it and takes the server's certificate from GetEndpoints; trust it with `pki_dir/trusted`) |
-| `pki_dir` | str \| null | null | — (the client's certificate store: `trusted/`, `rejected/`; null = `opencap/opcua-client-pki` in the user's state directory: `$XDG_STATE_HOME` or `~/.local/state` on Linux, `%LOCALAPPDATA%` on Windows, kept across restarts; it must belong to the user running the engine and not be writable by others, or the connection is refused (D-658). Give a folder of your own in production) |
+| `pki_dir` | str \| null | null | — (the client's certificate store: `trusted/`, `rejected/`; null = `opentag/opcua-client-pki` in the user's state directory: `$XDG_STATE_HOME` or `~/.local/state` on Linux, `%LOCALAPPDATA%` on Windows, kept across restarts; it must belong to the user running the engine and not be writable by others, or the connection is refused (D-658). Give a folder of your own in production) |
 | `trust_server_certs` | bool | false | — (accept a server certificate that is not in `trusted/`; off = fail closed, see **Secure sessions**) |
 | `application_uri` | str | "urn:OpenTag:client" | — (must match the client certificate's URI) |
 | `max_items` | int | 100 | — (monitored items per CreateMonitoredItems, nodes per Read, tags per block) |
@@ -39,7 +39,7 @@ mode `None`, `Sign` or `SignAndEncrypt`.
 
 **Browse and tag generation.** The Browse service lists the server's Objects and Variables (hierarchical references, one
 folder at a time) and each variable's built-in DataType; the web UI (device > **Browse tags**),
-`opencap-engine browse "<channel>/<device>"` and `GET /api/v1/devices/{id}/browse` show it, and the chosen variables become
+`opentag-engine browse "<channel>/<device>"` and `GET /api/v1/devices/{id}/browse` show it, and the chosen variables become
 tags whose address is the NodeId (D-240). Array variables and types other than booleans, integers, floats and strings are
 listed but not selectable (an array variable is added by hand as an array tag, below).
 
@@ -106,9 +106,9 @@ What to expect:
   subscription, a keep-alive is overdue or a notification is missing (a gap in the sequence numbers), the driver connects
   again and creates the subscriptions again; the server then reports every item's current value. Nothing has to be done
   by hand. The first reconnect is tried at once, later ones at the scan rate with the usual backoff.
-- **`opencap-engine check`** shows which tags will be subscribed (`subscribed: N tags delivered by subscription, M
+- **`opentag-engine check`** shows which tags will be subscribed (`subscribed: N tags delivered by subscription, M
   polled`, and `[1000ms subscribed] UA monitor 100 nodes` with `-v`) without connecting. A subscribed block counts no
-  request per scan. `opencap-engine read` reads the nodes once with the Read service.
+  request per scan. `opentag-engine read` reads the nodes once with the Read service.
 - **`/metrics`:** `push_updates_total{device}` counts the values received by notification,
   `push_overflow_total{device}` those dropped because the engine could not keep up (the newest value of each tag is
   never dropped), `push_subscribed_tags{device}` the tags being delivered by subscription now.
@@ -149,7 +149,7 @@ All of it is simulation, none of it a real PLC or a commercial server (nothing h
   server revises, a missing node refused with `BadNodeIdUnknown`, more items than the server's subscription holds
   (`BadTooManyMonitoredItems`, polled; or split by `max_items_per_subscription`), a killed and restarted server, keep-alives
   without changes, and one secured session (`Basic256Sha256`, SignAndEncrypt, user name and password) with a wrong password.
-  The tests are skipped where the server is not built; the CI job sets `OPENCAP_REQUIRE_OPCUA_PEER` so it cannot go missing.
+  The tests are skipped where the server is not built; the CI job sets `OPENTAG_REQUIRE_OPCUA_PEER` so it cannot go missing.
 
 Not tested: a deadband (the driver has none), Sign-only or the Aes policies against open62541, a server that revises the
 queue size, TransferSubscriptions, certificates issued by a CA, X.509 user tokens, and any product of a PLC maker.

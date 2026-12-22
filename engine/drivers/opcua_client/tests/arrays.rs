@@ -1,4 +1,4 @@
-//! Array tags and dates (D-470, D-472) read from our own OPC UA server (`opencap-north-opcua`) both ways: by a polled
+//! Array tags and dates (D-470, D-472) read from our own OPC UA server (`opentag-north-opcua`) both ways: by a polled
 //! Read and through a monitored item's notifications (`update_mode: subscribe`, D-461). The two paths share one
 //! decoder, and this proves it from the outside: every tag has the same value, quality and source time whichever way
 //! it arrived, for arrays of one and two dimensions, a date, an array of dates, and the tags whose shape is not the
@@ -12,19 +12,19 @@ use chrono::{DateTime, Utc};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use opencap_core::config::{DType, Device, OpcUaServerCfg, Tag};
-use opencap_core::driver::{Driver, SubscribeGroup, SubscribeRequest};
-use opencap_core::health::{HealthStatus, State};
-use opencap_core::push::PushQueue;
-use opencap_core::store::{DeviceWriter, TagStore};
-use opencap_core::value::{mono, now_utc, Quality, TagValue, Value};
-use opencap_driver_opcua_client::OpcUaClientDriver;
-use opencap_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
-use opencap_north_opcua::OpcUaNorth;
+use opentag_core::config::{DType, Device, OpcUaServerCfg, Tag};
+use opentag_core::driver::{Driver, SubscribeGroup, SubscribeRequest};
+use opentag_core::health::{HealthStatus, State};
+use opentag_core::push::PushQueue;
+use opentag_core::store::{DeviceWriter, TagStore};
+use opentag_core::value::{mono, now_utc, Quality, TagValue, Value};
+use opentag_driver_opcua_client::OpcUaClientDriver;
+use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north_opcua::OpcUaNorth;
 
 fn scratch(tag: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!(
-        "opencap-uaarr-{tag}-{}-{}",
+        "opentag-uaarr-{tag}-{}-{}",
         std::process::id(),
         now_utc().timestamp_nanos_opt().unwrap_or(0)
     ));
@@ -82,7 +82,7 @@ impl Server {
         let writer = store.register(&dev);
         let mut cfg = OpcUaServerCfg {
             enabled: true,
-            endpoint: format!("opc.tcp://127.0.0.1:{port}/opencap"),
+            endpoint: format!("opc.tcp://127.0.0.1:{port}/opentag"),
             anonymous: true,
             pki_dir: Some(scratch("server").to_string_lossy().to_string()),
             ..OpcUaServerCfg::default()
@@ -130,7 +130,7 @@ fn device(port: u16, name: &str, subscribe: bool) -> Device {
         Device::new(&format!("S/{name}"), "S", name, "opcua_client", "127.0.0.1", i64::from(port), client_tags());
     d.timeout_ms = 3000;
     d.scan_ms = 100;
-    d.params.insert("endpoint".into(), json!(format!("opc.tcp://127.0.0.1:{port}/opencap")));
+    d.params.insert("endpoint".into(), json!(format!("opc.tcp://127.0.0.1:{port}/opentag")));
     d.params.insert("pki_dir".into(), json!(scratch("client").to_string_lossy()));
     if subscribe {
         d.params.insert("update_mode".into(), json!("subscribe"));

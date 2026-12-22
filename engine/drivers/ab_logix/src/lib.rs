@@ -1,5 +1,5 @@
 //! Allen-Bradley ControlLogix / CompactLogix / Micro800 driver, symbolic tags over native
-//! CIP (EtherNet/IP). Port of the Python `src/opencap/drivers/ab_logix.py` (D-008, D-024,
+//! CIP (EtherNet/IP). Port of the Python `src/opentag/drivers/ab_logix.py` (D-008, D-024,
 //! D-025) with its own client instead of pycomm3 (D-076).
 //!
 //! The pure part (address check, planner, decoder, tag-list lookups, CIP codec) needs no
@@ -30,10 +30,10 @@ use async_trait::async_trait;
 use serde_json::{json, Map, Value as Json};
 use tracing::{debug, info, warn};
 
-use opencap_core::config::{Device, Tag};
-use opencap_core::driver::{Block, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult};
-use opencap_core::pyfmt::py_repr_str;
-use opencap_core::value::{now_utc, Quality, TagValue, Value};
+use opentag_core::config::{Device, Tag};
+use opentag_core::driver::{Block, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult};
+use opentag_core::pyfmt::py_repr_str;
+use opentag_core::value::{now_utc, Quality, TagValue, Value};
 
 pub use address::{epath_size, parse_logix_address, LogixAddress};
 pub use decode::{coerce_value, decode_block, DecodeError};
@@ -479,7 +479,7 @@ impl Driver for AbLogixDriver {
     }
 
     #[cfg(feature = "writes")]
-    fn as_writer(&mut self) -> Option<&mut dyn opencap_core::writes::Writer> {
+    fn as_writer(&mut self) -> Option<&mut dyn opentag_core::writes::Writer> {
         Some(self)
     }
 

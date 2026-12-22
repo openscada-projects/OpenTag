@@ -19,9 +19,9 @@
 use std::time::Instant;
 
 use async_trait::async_trait;
-use opencap_core::config::{DType, Tag};
-use opencap_core::value::Value;
-use opencap_core::writes::{WriteFrame, WriteOutcome, Writer};
+use opentag_core::config::{DType, Tag};
+use opentag_core::value::Value;
+use opentag_core::writes::{WriteFrame, WriteOutcome, Writer};
 use tracing::debug;
 
 use crate::address::{device_spec, parse_address, Kind, McAddress};

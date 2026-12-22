@@ -7,7 +7,7 @@ Pre-releases (`1.1.0-rc.1`) are marked as such and are not `:latest`.
 
 ## Unreleased
 
-- **First-login setup page:** a fresh node asks for the admin token and the MQTT broker in the browser; they are kept in `opencap.ui.env` next to `node.yaml`.
+- **First-login setup page:** a fresh node asks for the admin token and the MQTT broker in the browser; they are kept in `opentag.ui.env` next to `node.yaml`.
 - **Web UI fixes:** the Project tab, the wizard, alarm saving and several display bugs.
 - **Documentation:** a [Features](features.md) page, a [Build from source](build.md) page, and the docs no longer talk about a "project v2": there is one project format, `project.json` plus `node.yaml`.
 
@@ -24,7 +24,7 @@ the desktop installers now all say 1.0.1.
 - Data types `bcd16`, `bcd32`, `date`, `int8`, `uint8` and one- and two-dimensional arrays, also in the KEPServerEX importer.
 - Tag groups with an `enabled` switch and their own scan rate. Renaming a tag takes its references along; deleting a tag,
   device or channel that something still names is now refused.
-- `opencap-engine field-check`: a read-only first check of a driver against a real device, with Markdown and JSON reports.
+- `opentag-engine field-check`: a read-only first check of a driver against a real device, with Markdown and JSON reports.
 
 ## 0.1.0
 

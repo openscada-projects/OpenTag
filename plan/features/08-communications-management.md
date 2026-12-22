@@ -14,7 +14,7 @@ that worked, hangs up when no client needs the channel, restricts client writes 
 applies setting changes at the next disconnect (manual p. 139–143).
 
 ## OpenTag today
-- Nothing for modems: no `modem` transport in `src/opencap/drivers/_serial.py` (transports are `tcp`,
+- Nothing for modems: no `modem` transport in `src/opentag/drivers/_serial.py` (transports are `tcp`,
   `serial`, `rfc2217`, `unmapped`, D-033), no phonebook, no dialler, and no mention of modems in
   `docs/architecture/01-requirements.md` (FR-1…FR-13 or "Out of scope").
 - Remote serial PLCs are reached through serial-over-TCP gateways on the site network, which sites
@@ -36,7 +36,7 @@ applies setting changes at the next disconnect (manual p. 139–143).
   instead of Windows TAPI, so it runs on Linux and Windows alike (FR-13).
 - **Status:** Not started
 - **Requirements:**
-  - `opencap import-kep` detects channels whose physical medium is a modem and reports them in
+  - `opentag import-kep` detects channels whose physical medium is a modem and reports them in
     `reports/import_summary.json`, leaving their devices disabled with a clear reason (useful even if
     modems are never supported).
   - If adopted: `params.transport: modem` with `modem: {port, init, connect_timeout_s: 60,

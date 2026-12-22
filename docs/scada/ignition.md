@@ -7,7 +7,7 @@
 
 1. Enable the OpenTag OPC UA server as on the [index page](index.md#connection-settings-that-apply-to-every-opc-ua-client).
 2. In the Ignition gateway web page, under **Config > OPC Client > OPC Connections**, create an **OPC UA** connection.
-   Set the endpoint URL to `opc.tcp://<opencap host>:4840/opencap`, the security policy to `Basic256Sha256`, the message
+   Set the endpoint URL to `opc.tcp://<opentag host>:4840/opentag`, the security policy to `Basic256Sha256`, the message
    security mode to `SignAndEncrypt`, and the user name and password you set in OpenTag.
 3. The connection stays *Faulted* until both sides trust each other's certificates: in Ignition's OPC Client security
    page trust the quarantined OpenTag certificate; in OpenTag trust the gateway's certificate under **Trusted Clients**.

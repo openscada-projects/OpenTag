@@ -1,4 +1,4 @@
-// Spike server: serves the page and the built bundles with the engine's exact CSP (engine/crates/opencap-api/src/ui.rs),
+// Spike server: serves the page and the built bundles with the engine's exact CSP (engine/crates/opentag-api/src/ui.rs),
 // and mocks POST /api/v1/streams/{id}/preview with node's vm (the real endpoint is the engine's, RFC 0003).
 // CSP_EXTRA lets a run relax one directive, e.g. CSP_EXTRA="style-src 'self' 'unsafe-inline'" replaces style-src.
 const http = require("http"), fs = require("fs"), path = require("path"), vm = require("vm");

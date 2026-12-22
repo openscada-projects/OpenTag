@@ -5,8 +5,9 @@ message per device to an MQTT broker, and can serve the same values to SCADA cli
 messages while the broker is unreachable, so an outage loses no data. It is one program with a built-in web UI, and it is
 designed as an open alternative to KEPServerEX.
 
-> **Formerly opencap.** The program, packages, services, paths and settings keep their `opencap` names (`opencap-engine`,
-> `opencapd`, `/etc/opencap`, `OPENCAP_*`), so existing installations and scripts carry on unchanged.
+> **Formerly opencap.** Every name changed with the project: the binary is `opentag-engine`, the service `opentagd`, the
+> paths `/etc/opentag` and `/var/lib/opentag`, the settings `OPENTAG_*`. Upgrading an opencap installation: see
+> [Upgrading from opencap](https://openscada-projects.github.io/OpenTag/install/#upgrading-from-opencap).
 
 **Documentation: <https://openscada-projects.github.io/OpenTag/>** · [Features](https://openscada-projects.github.io/OpenTag/features/) · [Build from source](https://openscada-projects.github.io/OpenTag/build/)
 
@@ -15,14 +16,14 @@ designed as an open alternative to KEPServerEX.
 
 ## Features
 
-- **One program, no runtime:** a single `opencap-engine` binary for Linux and Windows, a container image and a desktop app.
+- **One program, no runtime:** a single `opentag-engine` binary for Linux and Windows, a container image and a desktop app.
 - **Many protocols:** Modbus, Allen-Bradley, Siemens S7, Mitsubishi, Omron FINS, DNP3, BACnet/IP, SNMP, IEC 60870-5-104, Beckhoff ADS and OPC UA (table below).
 - **MQTT with store-and-forward:** QoS 1 through a local SQLite outbox; messages are deleted only after the broker acknowledges
   them. Retained status topics and a last-will message. Sparkplug B and an IoT Gateway JSON format as options. Each
-  outbox has a disk reserve, degraded mode, a size estimate in `opencap check`, and pause, resume and purge for an admin.
+  outbox has a disk reserve, degraded mode, a size estimate in `opentag check`, and pause, resume and purge for an admin.
 - **OPC UA server** for SCADA and HMI clients, with KEPServerEX-style NodeIds (off by default, read-only), session, subscription and item limits, a trusted-clients list and an OPC UA Server settings page.
 - **Modbus TCP server, IEC 60870-5-104 server and DNP3 outstation** for SCADA masters (off by default, read-only: every command or control is refused), with [connection recipes per SCADA product](docs/scada/index.md) (written from vendor documentation, not yet run against the products).
-- **Checked before it runs:** `opencap-engine check` validates the configuration and prints each device's read plan and
+- **Checked before it runs:** `opentag-engine check` validates the configuration and prints each device's read plan and
   estimated cycle time before anything goes on the wire.
 - **Web UI and API:** a Configuration window (project tree, properties, live values, Quick Client, diagnostics, event log), with
   add, edit and delete of channels, devices and tags, an audit log, health endpoints and Prometheus metrics.
@@ -71,13 +72,13 @@ The [user guide](https://openscada-projects.github.io/OpenTag/user-guide/) shows
 ## Install and quick start
 
 Download the Linux archive from the [releases page](https://github.com/openscada-projects/OpenTag/releases) (a Windows MSI that installs the service, a Windows zip,
-desktop installers and the container image `ghcr.io/openscada-projects/opencap` are there too), and install an MQTT broker
+desktop installers and the container image `ghcr.io/openscada-projects/opentag` are there too), and install an MQTT broker
 (for a test: `sudo apt install mosquitto mosquitto-clients`).
 
 ```bash
-tar xzf opencap-engine-*-linux-x86_64.tar.gz && cd opencap-engine-*-linux-x86_64
-./opencap-engine check --config example-config -v        # validate; prints the read plan
-OPENCAP_API_TOKEN=<secret> ./opencap-engine run --config example-config
+tar xzf opentag-engine-*-linux-x86_64.tar.gz && cd opentag-engine-*-linux-x86_64
+./opentag-engine check --config example-config -v        # validate; prints the read plan
+OPENTAG_API_TOKEN=<secret> ./opentag-engine run --config example-config
 ```
 
 No PLC is needed: the example config uses two simulated devices. In another terminal:
@@ -89,11 +90,11 @@ curl localhost:8080/health/ready            # 200 once every device has finished
 
 Open <http://127.0.0.1:8080/ui/> and log in with the token.
 
-<img src="docs/assets/guide/t-check.png" width="640" alt="opencap-engine check output">
+<img src="docs/assets/guide/t-check.png" width="640" alt="opentag-engine check output">
 
 <img src="docs/assets/guide/t-mqtt.png" width="640" alt="A data message on MQTT">
- To connect a real PLC, copy `quickstart/config-modbus` (or run `opencap-engine init`), edit `project.json` or use the web UI,
-and try it with `./opencap-engine read "<channel>/<device>" --config <dir>` before `run`. The
+ To connect a real PLC, copy `quickstart/config-modbus` (or run `opentag-engine init`), edit `project.json` or use the web UI,
+and try it with `./opentag-engine read "<channel>/<device>" --config <dir>` before `run`. The
 [user guide](https://openscada-projects.github.io/OpenTag/user-guide/) walks through it; running as a service (systemd,
 Windows service, Docker) is in [Install and run](https://openscada-projects.github.io/OpenTag/install/).
 
@@ -101,7 +102,7 @@ Windows service, Docker) is in [Install and run](https://openscada-projects.gith
 
 The engine is Rust (edition 2021, Rust 1.85 or newer) in `engine/`. Every dependency, including libplctag, is vendored or
 fetched by Cargo, so a plain `cargo build` is enough once a Rust toolchain and a C compiler are installed. The result is one
-binary, `opencap-engine`, with the web UI built in.
+binary, `opentag-engine`, with the web UI built in.
 
 ### Ubuntu (or Debian)
 
@@ -115,22 +116,22 @@ source "$HOME/.cargo/env"
 ```bash
 git clone https://github.com/openscada-projects/OpenTag && cd OpenTag/engine
 cargo build --release --locked
-./target/release/opencap-engine drivers                              # the drivers this build has
-./target/release/opencap-engine run --config ../demo/config          # two simulated devices
+./target/release/opentag-engine drivers                              # the drivers this build has
+./target/release/opentag-engine run --config ../demo/config          # two simulated devices
 ```
 
 #### Set the token, open the UI and connect MQTT (Ubuntu)
 
 **1. Set the API token.** The token is the admin password of the web UI and the API. The quickest way: start the engine
 without a token, open <http://127.0.0.1:8080/ui/> and the **First-time setup** page sets the token and the MQTT broker for you
-(they are kept in `opencap.ui.env` next to `node.yaml`; [details](https://openscada-projects.github.io/OpenTag/web-ui/#first-login-set-the-token-and-the-mqtt-broker-in-the-ui)).
+(they are kept in `opentag.ui.env` next to `node.yaml`; [details](https://openscada-projects.github.io/OpenTag/web-ui/#first-login-set-the-token-and-the-mqtt-broker-in-the-ui)).
 Or choose a secret yourself and give it to the engine
-in the environment variable `OPENCAP_API_TOKEN` when you start it (stop the engine from the step above with Ctrl+C first):
+in the environment variable `OPENTAG_API_TOKEN` when you start it (stop the engine from the step above with Ctrl+C first):
 
 ```bash
-export OPENCAP_API_TOKEN="$(openssl rand -hex 24)"      # or any secret you choose
-echo "$OPENCAP_API_TOKEN"                                # copy it, you paste it into the login page
-./target/release/opencap-engine run --config ../demo/config
+export OPENTAG_API_TOKEN="$(openssl rand -hex 24)"      # or any secret you choose
+echo "$OPENTAG_API_TOKEN"                                # copy it, you paste it into the login page
+./target/release/opentag-engine run --config ../demo/config
 ```
 
 Without a token the UI is read-only and answers only on `localhost`. The token is never written to a config file. For several
@@ -149,12 +150,12 @@ link** on the Dashboard turns to *connected*. For a local test broker (`sudo apt
 mqtt:
   host: 127.0.0.1          # your broker's address
   port: 1883
-  client_id: opencap-demo
-  username: opencap        # only if the broker needs a login
+  client_id: opentag-demo
+  username: opentag        # only if the broker needs a login
 ```
 
-Put the broker password in the environment variable `OPENCAP_MQTT_PASSWORD`, never in the file, then restart the engine (or
-choose **Reload** in the UI, or `curl -X POST -H "Authorization: Bearer $OPENCAP_API_TOKEN" localhost:8080/reload`). Check the
+Put the broker password in the environment variable `OPENTAG_MQTT_PASSWORD`, never in the file, then restart the engine (or
+choose **Reload** in the UI, or `curl -X POST -H "Authorization: Bearer $OPENTAG_API_TOKEN" localhost:8080/reload`). Check the
 data with `mosquitto_sub -h 127.0.0.1 -t '#' -v`. In the UI, **Output streams** can send selected tags to further MQTT brokers
 (and to HTTP and files) once those connections are defined in `node.yaml`
 ([Output streams](https://openscada-projects.github.io/OpenTag/configuration/streams/)).
@@ -169,39 +170,39 @@ load the file into its environment (below), or systemd does it for the service.
 already has a configuration). Edit the `mqtt:` block of the new `node.yaml` as in step 3 above.
 
 ```bash
-./target/release/opencap-engine init --config ~/opencap-config --instance plant-1
+./target/release/opentag-engine init --config ~/opentag-config --instance plant-1
 ```
 
 **2. Write the secrets once**, in a file outside the repository that only you can read:
 
 ```bash
-install -m 0600 ../deploy/opencap.env.example ~/opencap-config/opencap.env      # a template with the names the engine knows
-echo "OPENCAP_API_TOKEN=$(openssl rand -hex 24)" >> ~/opencap-config/opencap.env
-nano ~/opencap-config/opencap.env                                                # set OPENCAP_MQTT_PASSWORD=...; delete the empty OPENCAP_API_TOKEN= line
+install -m 0600 ../deploy/opentag.env.example ~/opentag-config/opentag.env      # a template with the names the engine knows
+echo "OPENTAG_API_TOKEN=$(openssl rand -hex 24)" >> ~/opentag-config/opentag.env
+nano ~/opentag-config/opentag.env                                                # set OPENTAG_MQTT_PASSWORD=...; delete the empty OPENTAG_API_TOKEN= line
 ```
 
 The file holds one `KEY=value` per line, no `export`, no quotes, and is never committed (`node.yaml` stores only the
-*names* of these variables). Keep your token from this file: `grep OPENCAP_API_TOKEN ~/opencap-config/opencap.env`.
+*names* of these variables). Keep your token from this file: `grep OPENTAG_API_TOKEN ~/opentag-config/opentag.env`.
 
 **3. Run with the file loaded** (`set -a` exports every variable the file defines):
 
 ```bash
-set -a; . ~/opencap-config/opencap.env; set +a
-./target/release/opencap-engine run --config ~/opencap-config
+set -a; . ~/opentag-config/opentag.env; set +a
+./target/release/opentag-engine run --config ~/opentag-config
 ```
 
-**4. For a service that starts on boot** (systemd), install the binary, copy the config to `/etc/opencap` and the secrets to
-`/etc/opencap/opencap.env`; the unit `deploy/opencapd.service` reads that file with `EnvironmentFile=`:
+**4. For a service that starts on boot** (systemd), install the binary, copy the config to `/etc/opentag` and the secrets to
+`/etc/opentag/opentag.env`; the unit `deploy/opentagd.service` reads that file with `EnvironmentFile=`:
 
 ```bash
-sudo install -m 0755 target/release/opencap-engine /usr/local/bin/opencap-engine
-sudo useradd --system --home /var/lib/opencap --shell /usr/sbin/nologin opencap
-sudo install -d -m 1775 -o root -g opencap /etc/opencap          # sticky: the UI may replace its config files, never opencap.env
-sudo install -m 0640 -o opencap -g opencap ~/opencap-config/node.yaml ~/opencap-config/project.json /etc/opencap/
-sudo install -m 0640 -o root -g opencap ~/opencap-config/opencap.env /etc/opencap/opencap.env
-sudo cp ../deploy/opencapd.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now opencapd
-journalctl -u opencapd -f -o cat                    # logs; after editing opencap.env use: sudo systemctl restart opencapd
+sudo install -m 0755 target/release/opentag-engine /usr/local/bin/opentag-engine
+sudo useradd --system --home /var/lib/opentag --shell /usr/sbin/nologin opentag
+sudo install -d -m 1775 -o root -g opentag /etc/opentag          # sticky: the UI may replace its config files, never opentag.env
+sudo install -m 0640 -o opentag -g opentag ~/opentag-config/node.yaml ~/opentag-config/project.json /etc/opentag/
+sudo install -m 0640 -o root -g opentag ~/opentag-config/opentag.env /etc/opentag/opentag.env
+sudo cp ../deploy/opentagd.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now opentagd
+journalctl -u opentagd -f -o cat                    # logs; after editing opentag.env use: sudo systemctl restart opentagd
 ```
 
 More in [Install and run](https://openscada-projects.github.io/OpenTag/install/).
@@ -218,20 +219,20 @@ More in [Install and run](https://openscada-projects.github.io/OpenTag/install/)
 git clone https://github.com/openscada-projects/OpenTag
 cd OpenTag\engine
 cargo build --release --locked
-.\target\release\opencap-engine.exe drivers
-.\target\release\opencap-engine.exe run --config ..\demo\config
+.\target\release\opentag-engine.exe drivers
+.\target\release\opentag-engine.exe run --config ..\demo\config
 ```
 
 ### Both systems
 
-- The binary is `engine/target/release/opencap-engine` (`opencap-engine.exe` on Windows). Open <http://127.0.0.1:8080/ui/> once
+- The binary is `engine/target/release/opentag-engine` (`opentag-engine.exe` on Windows). Open <http://127.0.0.1:8080/ui/> once
   it runs; see [Install and quick start](#install-and-quick-start) for the token, `check` and MQTT.
 - A first build takes several minutes. Run the tests with `cargo test --locked` (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 - A smaller engine with fewer drivers: `cargo build --release --locked --no-default-features --features driver-modbus-tcp`.
 - The desktop app in `desktop/` (Tauri) is built separately and needs more packages; on Ubuntu:
   `sudo apt install libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev file`.
   See [desktop/README.md](desktop/README.md).
-- A container image is built with `docker build -t opencap .` from the repository root.
+- A container image is built with `docker build -t opentag .` from the repository root.
 
 ## Guides
 
@@ -247,7 +248,7 @@ From the team behind [OpenEMST](https://openemst.com/open-source/):
 Planned, in no fixed order (the full page, with every driver and feature, is the
 [roadmap](https://openscada-projects.github.io/OpenTag/roadmap/); the engineering version is [ROADMAP.md](ROADMAP.md)):
 
-- **Drivers:** field checks of the built drivers first (with `opencap-engine field-check`, [how](docs/commissioning/field-check.md)); an OPC DA client on Windows.
+- **Drivers:** field checks of the built drivers first (with `opentag-engine field-check`, [how](docs/commissioning/field-check.md)); an OPC DA client on Windows.
 - **Configuration:** edit the device map and overrides in the web UI.
 - **Servers for SCADA:** an OPC DA bridge on Windows (designed in [RFC 0004](docs/rfc/0004-opc-da-bridge.md), not built); a run of the connection recipes against each real SCADA product.
 - **Data features:** more KEPServerEX import coverage (Advanced Tags, alarms, IoT Gateway agents); a reset action for totalizers.

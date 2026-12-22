@@ -6,7 +6,7 @@ drivers out, or to run on a platform without a release file.
 
 The engine is Rust (edition 2021, Rust **1.85** or newer) in `engine/`. Every dependency, including libplctag, is
 vendored or fetched by Cargo, so a plain `cargo build` is enough once a Rust toolchain and a C compiler are installed.
-The result is one binary, `opencap-engine`, with the web UI built in. A first build takes several minutes.
+The result is one binary, `opentag-engine`, with the web UI built in. A first build takes several minutes.
 
 ## Ubuntu or Debian
 
@@ -18,8 +18,8 @@ source "$HOME/.cargo/env"
 
 git clone https://github.com/openscada-projects/OpenTag && cd OpenTag/engine
 cargo build --release --locked
-./target/release/opencap-engine drivers                          # the drivers this build has
-./target/release/opencap-engine run --config ../demo/config      # two simulated devices
+./target/release/opentag-engine drivers                          # the drivers this build has
+./target/release/opentag-engine run --config ../demo/config      # two simulated devices
 ```
 
 Open <http://127.0.0.1:8080/ui/>. Without a token the UI is read-only and answers only on localhost; the **First-time
@@ -37,8 +37,8 @@ setup** page sets the token and the MQTT broker ([Web UI guide](web-ui.md#first-
 git clone https://github.com/openscada-projects/OpenTag
 cd OpenTag\engine
 cargo build --release --locked
-.\target\release\opencap-engine.exe drivers
-.\target\release\opencap-engine.exe run --config ..\demo\config
+.\target\release\opentag-engine.exe drivers
+.\target\release\opentag-engine.exe run --config ..\demo\config
 ```
 
 ## Choose what goes in the build
@@ -55,16 +55,16 @@ time until configured, see [PLC writes](configuration/writes.md)).
 
 Feature names are `driver-<name>` with dashes: `driver-modbus-tcp`, `driver-modbus-rtu`, `driver-ab-logix`, `driver-ab-pccc`,
 `driver-ab-df1`, `driver-s7`, `driver-melsec-mc`, `driver-omron-fins`, `driver-dnp3`, `driver-bacnet-ip`, `driver-snmp`,
-`driver-iec104`, `driver-ads`, `driver-opcua-client` and `driver-simulator`. `opencap-engine drivers` and
-`opencap-engine info` show what a build contains.
+`driver-iec104`, `driver-ads`, `driver-opcua-client` and `driver-simulator`. `opentag-engine drivers` and
+`opentag-engine info` show what a build contains.
 
 ## Container image
 
 ```bash
-docker build -t opencap .      # from the repository root
-docker run -d --name opencap --restart unless-stopped \
-  -v "$PWD/config:/opencap/config:ro" -v opencap-data:/opencap/data \
-  --env-file opencap.env -p 127.0.0.1:8080:8080 opencap
+docker build -t opentag .      # from the repository root
+docker run -d --name opentag --restart unless-stopped \
+  -v "$PWD/config:/opentag/config:ro" -v opentag-data:/opentag/data \
+  --env-file opentag.env -p 127.0.0.1:8080:8080 opentag
 ```
 
 A smaller image: `--build-arg FEATURES="--no-default-features --features driver-modbus-tcp"`. More in

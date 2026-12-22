@@ -1,6 +1,6 @@
-// Test peer only: an opendnp3 3.1.2 (Apache-2.0) MASTER that the opencap DNP3 outstation's tests drive over stdin. Built
+// Test peer only: an opendnp3 3.1.2 (Apache-2.0) MASTER that the opentag DNP3 outstation's tests drive over stdin. Built
 // by build.sh next to this file from the same pinned sources as the outstation peer of the driver's tests
-// (drivers/dnp3/tests/opendnp3_peer); never part of opencap.
+// (drivers/dnp3/tests/opendnp3_peer); never part of opentag.
 //
 //   dnp3-master <port> <outstation address> <master address> [defaults|quiet]
 //

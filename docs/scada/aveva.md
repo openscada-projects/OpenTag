@@ -9,7 +9,7 @@ are closed protocols (ADR-0009 §5). The supported route is AVEVA's **OI Gateway
 to OpenTag as an **OPC UA client** and presents the values to InTouch as a topic:
 
 1. Install the OI Gateway of a version that has the OPC UA client connection (check your version).
-2. Configure an OPC UA connection to `opc.tcp://<opencap host>:4840/opencap` with `Basic256Sha256` Sign & Encrypt and a
+2. Configure an OPC UA connection to `opc.tcp://<opentag host>:4840/opentag` with `Basic256Sha256` Sign & Encrypt and a
    user ([index](index.md#connection-settings-that-apply-to-every-opc-ua-client)).
 3. In InTouch, repoint the tags' access names from the old SuiteLink topic to the OI Gateway topic. Item names follow the
    OPC UA browse path: that is the one-time repointing work.

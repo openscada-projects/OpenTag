@@ -1,5 +1,5 @@
 //! Browse of an OPC UA server (DEV-12, API-29): the Browse service over hierarchical references, and one Read of
-//! each variable's DataType and ValueRank per level so a node says what opencap can read it as. Read and list
+//! each variable's DataType and ValueRank per level so a node says what opentag can read it as. Read and list
 //! services only (ADR-0008, `tests/read_only.rs`).
 
 use std::time::Duration;
@@ -10,14 +10,14 @@ use opcua::types::{
     ObjectId, ReadValueId, ReferenceTypeId, TimestampsToReturn, Variant,
 };
 
-use opencap_core::driver::{
+use opentag_core::driver::{
     BrowseKind, BrowseNode, BrowseRequest, BrowseResult, BrowseSink, DriverError, BROWSE_MAX_DEPTH,
 };
 
 /// Variables whose DataType is read in one request.
 const READ_CHUNK: usize = 400;
 
-/// The dtype of a built-in data type (namespace 0 numeric id). `None` = opencap cannot read it as a tag.
+/// The dtype of a built-in data type (namespace 0 numeric id). `None` = opentag cannot read it as a tag.
 pub fn dtype_of_data_type(id: &NodeId) -> Option<&'static str> {
     if id.namespace != 0 {
         return None;
@@ -165,7 +165,7 @@ async fn walk(
             if array {
                 n.note = Some("an array: add it by hand as an array tag".into());
             } else if dtype.is_none() {
-                n.note = Some("its data type is not one opencap reads (bool, integers, floats, string)".into());
+                n.note = Some("its data type is not one opentag reads (bool, integers, floats, string)".into());
             }
             n
         } else {

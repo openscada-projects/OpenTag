@@ -3,15 +3,15 @@
   "data": {
     "opcua_server": {
       "enabled": true,
-      "endpoint": "opc.tcp://0.0.0.0:4840/opencap",
-      "advertised_endpoint": "opc.tcp://opencap.example:4840/opencap",
+      "endpoint": "opc.tcp://0.0.0.0:4840/opentag",
+      "advertised_endpoint": "opc.tcp://opentag.example:4840/opentag",
       "namespace_uri": "KEPServerEX",
       "kepserverex_namespace_index": true,
       "security_policies": ["Basic256Sha256_SignAndEncrypt", "Aes256_Sha256_RsaPss_SignAndEncrypt"],
       "pki_dir": "pki",
       "users": [
-        {"username_env": "OPENCAP_UA_USER_SCADA", "password_env": "OPENCAP_UA_PASSWORD_SCADA"},
-        {"username_env": "OPENCAP_UA_USER_HISTORIAN", "password_env": "OPENCAP_UA_PASSWORD_HISTORIAN"}
+        {"username_env": "OPENTAG_UA_USER_SCADA", "password_env": "OPENTAG_UA_PASSWORD_SCADA"},
+        {"username_env": "OPENTAG_UA_USER_HISTORIAN", "password_env": "OPENTAG_UA_PASSWORD_HISTORIAN"}
       ],
       "x509_users": true,
       "max_sessions": 20,

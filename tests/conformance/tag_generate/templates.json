@@ -1,5 +1,5 @@
 {
-  "description": "Multiple tag generation (TAG-09, D-240): a template in, the tag objects out (name, address, dtype). `error` = the text the generator must contain in its refusal. Hand-checked; read by opencap-core/tests/tag_generate_vectors.rs.",
+  "description": "Multiple tag generation (TAG-09, D-240): a template in, the tag objects out (name, address, dtype). `error` = the text the generator must contain in its refusal. Hand-checked; read by opentag-core/tests/tag_generate_vectors.rs.",
   "vectors": [
     {"name": "decimal range, counter from 1",
      "template": {"name": "Reg{n}", "address": [{"range": {"from": 100, "to": 102}}], "dtype": "int16"},

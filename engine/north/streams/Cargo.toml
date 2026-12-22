@@ -1,5 +1,5 @@
 [package]
-name = "opencap-streams"
+name = "opentag-streams"
 description = "Output streams (RFC 0006): select, trigger and frame, pure logic first; no I/O, no driver crate, no write path"
 version.workspace = true
 edition.workspace = true
@@ -9,11 +9,11 @@ repository.workspace = true
 authors.workspace = true
 publish.workspace = true
 
-# RFC 0006 section 9.5: this crate must never depend, directly or not, on a driver crate, `opencap-plctag-sys` or the
+# RFC 0006 section 9.5: this crate must never depend, directly or not, on a driver crate, `opentag-plctag-sys` or the
 # `writes` feature. `tests/no_write_path.rs` walks `cargo metadata` and fails otherwise.
 [dependencies]
-opencap-core.workspace = true
-opencap-north.workspace = true
+opentag-core.workspace = true
+opentag-north.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

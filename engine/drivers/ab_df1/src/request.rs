@@ -1,6 +1,6 @@
 //! PCCC messages carried by DF1: the protected typed logical read and its reply values. Pure.
 
-use opencap_driver_ab_pccc::PcccBlock;
+use opentag_driver_ab_pccc::PcccBlock;
 
 pub const CMD_DIAGNOSTIC: u8 = 0x06;
 pub const CMD_EXTENDED: u8 = 0x0F;
@@ -65,4 +65,4 @@ pub fn typed_read_function(block: &PcccBlock, read_fnc: u8) -> Result<Vec<u8>, S
     Ok(out)
 }
 
-pub use opencap_driver_ab_pccc::values::{as_sequence, pccc_values};
+pub use opentag_driver_ab_pccc::values::{as_sequence, pccc_values};

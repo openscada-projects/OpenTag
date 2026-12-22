@@ -1,5 +1,5 @@
 // Browser test of the OPC UA Server page (docs/northbound/opcua-server/index.md), against a real engine with a simulator device only:
-//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/opcua_server.js <opencap-engine binary> [screenshot-dir]
+//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/opcua_server.js <opentag-engine binary> [screenshot-dir]
 // The server running with its limits and counters, the limits form (the page's refusal, the engine's refusal, a change that is
 // in node.yaml and applies at the next reload), the security settings (read only, a policy None warning), Trusted Clients (the
 // server's own certificate, a rejected client certificate that is trusted, rejected again and deleted), a viewer who is offered
@@ -33,7 +33,7 @@ function clientCert(dir, name) {
 }
 
 async function main() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencap-ui-opcua-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opentag-ui-opcua-"));
   fs.mkdirSync(path.join(dir, "cfg"));
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   const port = await w.freePort();
@@ -44,7 +44,7 @@ async function main() {
   fs.copyFileSync(client, path.join(pki, "rejected", "ui-test-client.der"));
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
     `instance: ui-opcua\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-opcua}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADMIN}\n    - {name: vera, role: viewer, token_env: UI_VIEWER}\n` +
-    `opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:${uaPort}/opencap\n  anonymous: true\n  security_policies: [None, Basic256Sha256_SignAndEncrypt]\n  pki_dir: '${pki}'\n  max_sessions: 7\n`);
+    `opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:${uaPort}/opentag\n  anonymous: true\n  security_policies: [None, Basic256Sha256_SignAndEncrypt]\n  pki_dir: '${pki}'\n  max_sessions: 7\n`);
   w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, env: Object.assign({}, process.env, { UI_ADMIN: ADMIN, UI_VIEWER: VIEWER }) }, "engine");
   const base = `http://127.0.0.1:${port}`;
   const api = async (method, p, token, body) => (await http(port, method, p, token || ADMIN, body)).json;
@@ -68,7 +68,7 @@ async function main() {
       await page.goto(base + "/ui/#/opcua");
       await page.waitForSelector("#ua-counters tr[data-id=sessions]");
       check((await page.innerText("#ua-running")).includes("Running"), "the server is shown running");
-      check((await page.innerText("#ua-endpoint")).includes(`:${uaPort}/opencap`), "with its endpoint");
+      check((await page.innerText("#ua-endpoint")).includes(`:${uaPort}/opentag`), "with its endpoint");
       check((await page.locator("#ua-counters tr[data-id=sessions] .ua-max").innerText()).trim() === (pseudo ? "12" : "7"), "the session limit is the configured one");
       check((await page.locator("#ua-counters tr[data-id=items] .ua-max").innerText()).trim() === "100000", "and the item limit the default");
       check((await page.inputValue("#ua-limits input[name=max_sessions]")) === (pseudo ? "12" : "7"), "the form shows the limits");

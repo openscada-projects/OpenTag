@@ -7,10 +7,10 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{Block, Driver, DriverError, Plan};
-use opencap_core::value::Value;
-use opencap_driver_s7::S7Driver;
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{Block, Driver, DriverError, Plan};
+use opentag_core::value::Value;
+use opentag_driver_s7::S7Driver;
 
 struct Plc {
     max_pdu: usize,

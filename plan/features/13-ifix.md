@@ -26,7 +26,7 @@ asks for them, so that blocks read only once at start (outputs, alarm values) ge
 - The OPC UA server is in flight (#61 → takeover #74). Hardening with KEPServerEX-compatible NodeIds
   `ns=<idx>;s=Channel.Device.Tag` and an optional namespace index 2 is #28, and the L1 client suite
   is #29. Per-SCADA recipes (`docs/scada/<product>.md`) are #17.
-- Tag model (`src/opencap/config/models.py`): bit tags through driver address syntax (Modbus
+- Tag model (`src/opentag/config/models.py`): bit tags through driver address syntax (Modbus
   `4xxxxx.b`, PCCC bit addresses, Logix `Tag.n`; program-scoped Logix names keep their full
   `Program:X.Y` path), 1-D arrays, and linear/square-root `scale` with raw and engineering ranges,
   clamps, negate and units. BCD/LBCD tags are imported disabled, because there is no decoder yet
@@ -88,7 +88,7 @@ asks for them, so that blocks read only once at start (outputs, alarm values) ge
   by #17.
 - **Status:** Not started
 - **Requirements:**
-  - `opencap scada ifix-convert <pdb.csv> [--config DIR]` reads an iFIX Database Manager CSV
+  - `opentag scada ifix-convert <pdb.csv> [--config DIR]` reads an iFIX Database Manager CSV
     export. It rewrites blocks whose driver is `IGS` to the iFIX OPC UA driver and its address
     syntax, and corrects letter case against OpenTag's tag list.
   - It writes a report of blocks whose address matches no OpenTag tag, bit or array forms it

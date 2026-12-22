@@ -22,7 +22,7 @@ pub fn ensure_keypair(cert: &str, key: &str, application_uri: &str) -> Result<()
         (false, false) => {
             let app = ApplicationDescription {
                 application_uri: UAString::from(application_uri),
-                application_name: "opencap".into(),
+                application_name: "opentag".into(),
                 ..Default::default()
             };
             let data = X509Data::from(app);
@@ -52,7 +52,7 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("opencap-ua-keys-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("opentag-ua-keys-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }
@@ -62,7 +62,7 @@ mod tests {
         let d = scratch("gen");
         let (c, k) = (d.join("client/cert.der"), d.join("client/key.pem"));
         let (cs, ks) = (c.to_str().unwrap(), k.to_str().unwrap());
-        ensure_keypair(cs, ks, "urn:opencap:test").unwrap();
+        ensure_keypair(cs, ks, "urn:opentag:test").unwrap();
         let (der, pem) = (std::fs::read(&c).unwrap(), std::fs::read(&k).unwrap());
         assert!(!der.is_empty() && pem.starts_with(b"-----BEGIN"));
         // the stack can read what was made
@@ -73,7 +73,7 @@ mod tests {
             assert_eq!(std::fs::metadata(&k).unwrap().permissions().mode() & 0o777, 0o600);
         }
         // a second call changes nothing
-        ensure_keypair(cs, ks, "urn:opencap:test").unwrap();
+        ensure_keypair(cs, ks, "urn:opentag:test").unwrap();
         assert_eq!((std::fs::read(&c).unwrap(), std::fs::read(&k).unwrap()), (der, pem));
         let _ = std::fs::remove_dir_all(&d);
     }

@@ -1,8 +1,8 @@
 //! The register map: which tag sits at which address of which table, and how a tag value becomes 16-bit words.
 
-use opencap_core::config::modbus_server::{ModbusMapEntry, ModbusTable, ModbusType, WordOrder};
-use opencap_core::config::Device;
-use opencap_core::value::{Quality, TagValue, Value};
+use opentag_core::config::modbus_server::{ModbusMapEntry, ModbusTable, ModbusType, WordOrder};
+use opentag_core::config::Device;
+use opentag_core::value::{Quality, TagValue, Value};
 
 /// One mapped tag, resolved against the project: `device` is the tag store's device id.
 #[derive(Debug, Clone, PartialEq)]

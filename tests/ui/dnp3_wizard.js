@@ -1,7 +1,7 @@
 // Browser test of the DNP3 driver in the New Device wizard and the browse and address-help dialogs, against a live engine
 // and the testkit's DNP3 outstation.
 //
-//   node tests/ui/dnp3_wizard.js <opencap-engine> <dnp3_outstation_sim> [screenshot-dir]
+//   node tests/ui/dnp3_wizard.js <opentag-engine> <dnp3_outstation_sim> [screenshot-dir]
 //
 // It chooses dnp3 in the wizard (usual port 20000, the link addresses as form fields), browses the unsaved outstation for
 // tags, tests the connection (and a wrong outstation address), finishes, reads the values after a reload, auto-generates the

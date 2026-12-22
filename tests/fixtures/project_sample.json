@@ -1,6 +1,6 @@
 ﻿{
   "project": {
-    "common.ALLTYPES_DESCRIPTION": "synthetic sample for opencap tests",
+    "common.ALLTYPES_DESCRIPTION": "synthetic sample for opentag tests",
     "servermain.PROJECT_TITLE": "sample",
     "channels": [
       {

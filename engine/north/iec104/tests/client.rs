@@ -1,4 +1,4 @@
-//! The IEC 104 server read by opencap's own IEC 104 client driver (`opencap-driver-iec104`), which has its own decoder, its
+//! The IEC 104 server read by opentag's own IEC 104 client driver (`opentag-driver-iec104`), which has its own decoder, its
 //! own APCI state machine and its own station model: STARTDT, general and counter interrogation, a station the server
 //! does not have, spontaneous changes with quality and time, a counter. The driver is a dev-dependency only: this crate
 //! depends on no driver (`tests/no_write_path.rs`).
@@ -10,10 +10,10 @@ mod rig;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::Driver;
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_driver_iec104::Iec104Driver;
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::Driver;
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_driver_iec104::Iec104Driver;
 use serde_json::json;
 
 use rig::*;

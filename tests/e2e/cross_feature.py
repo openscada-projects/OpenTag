@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Cross-feature end-to-end run of a real `opencap-engine run` (repeatable, no PLC, no network).
+"""Cross-feature end-to-end run of a real `opentag-engine run` (repeatable, no PLC, no network).
 
-    python3 tests/e2e/cross_feature.py [--engine engine/target/debug/opencap-engine] [--only NAME ...]
+    python3 tests/e2e/cross_feature.py [--engine engine/target/debug/opentag-engine] [--only NAME ...]
 
 Needs: the engine binary, `mosquitto` and `mosquitto_sub` (apt install mosquitto mosquitto-clients). Optional:
 `faketime` (clock jumps) and root with `mount -t tmpfs` (a full disk); a scenario that lacks its tool says SKIP and
@@ -43,7 +43,7 @@ import urllib.error
 import urllib.request
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-ENGINE = os.environ.get("OPENCAP_ENGINE", os.path.join(ROOT, "engine", "target", "debug", "opencap-engine"))
+ENGINE = os.environ.get("OPENTAG_ENGINE", os.path.join(ROOT, "engine", "target", "debug", "opentag-engine"))
 TOKENS = {"ada": "t-ada", "olga": "t-olga", "vera": "t-vera"}
 
 
@@ -131,7 +131,7 @@ class Broker:
 
 class Node:
     def __init__(self, name, project, broker=None, extra_node="", faketime_file=None, work=None, saf_extra=""):
-        self.dir = work or tempfile.mkdtemp(prefix="opencap-e2e-%s-" % name)
+        self.dir = work or tempfile.mkdtemp(prefix="opentag-e2e-%s-" % name)
         self.name = name
         self.faketime_file = faketime_file
         os.makedirs(os.path.join(self.dir, "cfg"), exist_ok=True)
@@ -574,15 +574,15 @@ def scenario_clock(work):
 def scenario_opcua(work):
     """Engine A serves its tags over OPC UA; engine B reads them with the repo's own OPC UA client driver."""
     port_ua = free_port()
-    a_extra = ("opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:%d/opencap\n  anonymous: true\n"
+    a_extra = ("opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:%d/opentag\n  anonymous: true\n"
                "  security_policies: [None, Basic256Sha256_SignAndEncrypt]\n  pki_dir: %s\n  max_sessions: 4\n" % (port_ua, os.path.join(work, "pki")))
     a = Node("uaA", sim_project(), extra_node=a_extra, work=os.path.join(work, "a"))
 
     def client_project(policy="None", mode="None", cert=False):
-        params = {"endpoint": "opc.tcp://127.0.0.1:%d/opencap" % port_ua, "security_policy": policy, "message_mode": mode}
+        params = {"endpoint": "opc.tcp://127.0.0.1:%d/opentag" % port_ua, "security_policy": policy, "message_mode": mode}
         if cert:
             params.update(certificate=os.path.join(work, "client", "cert.der"), private_key=os.path.join(work, "client", "key.pem"),
-                          application_uri="urn:opencap:client", trust_server_certs=True,
+                          application_uri="urn:opentag:client", trust_server_certs=True,
                           pki_dir=os.path.join(work, "client", "pki"))
         return {
             "version": 2, "revision": 1, "name": "ua-client",
@@ -720,7 +720,7 @@ def main():
     a = ap.parse_args()
     ENGINE = os.path.abspath(a.engine)
     if not os.path.exists(ENGINE):
-        print("no engine binary at %s (cargo build -p opencap-engine)" % ENGINE)
+        print("no engine binary at %s (cargo build -p opentag-engine)" % ENGINE)
         return 2
     if not shutil.which("mosquitto") or not shutil.which("mosquitto_sub"):
         print("mosquitto and mosquitto_sub are needed (apt install mosquitto mosquitto-clients)")
@@ -729,7 +729,7 @@ def main():
     for name, fn in SCENARIOS.items():
         if a.only and name not in a.only:
             continue
-        work = tempfile.mkdtemp(prefix="opencap-e2e-work-")
+        work = tempfile.mkdtemp(prefix="opentag-e2e-work-")
         t = time.time()
         print("== %s" % name)
         try:

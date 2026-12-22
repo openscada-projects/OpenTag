@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use opencap_driver_omron_fins::{parse_fins_address, Kind};
+use opentag_driver_omron_fins::{parse_fins_address, Kind};
 use serde_json::{json, Value as Json};
 
 fn vectors(file: &str) -> Vec<Json> {

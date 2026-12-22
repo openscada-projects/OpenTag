@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use opencap_driver_enip::codec::{self, command, service, Request, HEADER_LEN};
+use opentag_driver_enip::codec::{self, command, service, Request, HEADER_LEN};
 
 fn sources() -> Vec<(String, String)> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");

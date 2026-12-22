@@ -1062,7 +1062,7 @@
         "type": "object"
       },
       "ConfigProjectImport": {
-        "description": "A KEPServerEX project.json, or an opencap export (`GET /api/v1/project`). Sent as the raw body.",
+        "description": "A KEPServerEX project.json, or an opentag export (`GET /api/v1/project`). Sent as the raw body.",
         "type": "object"
       },
       "ConfigPublishCfg": {
@@ -1850,7 +1850,7 @@
             "type": "string"
           },
           "dtype": {
-            "description": "The dtype opencap reads it as; absent = not readable (see `note`).",
+            "description": "The dtype opentag reads it as; absent = not readable (see `note`).",
             "type": "string"
           },
           "has_children": {
@@ -1936,7 +1936,7 @@
             "type": "string"
           },
           "report": {
-            "description": "The JSON report (`report: opencap-field-check`, `format: 1`, `result`, `steps`, `timing`, `tags`).",
+            "description": "The JSON report (`report: opentag-field-check`, `format: 1`, `result`, `steps`, `timing`, `tags`).",
             "type": "object"
           }
         },
@@ -2629,7 +2629,7 @@
       },
       "ImportReport": {
         "additionalProperties": true,
-        "description": "A dry run, a staged import (#33) or an applied import (KEPServerEX `project.json` or an\nopencap export).",
+        "description": "A dry run, a staged import (#33) or an applied import (KEPServerEX `project.json` or an\nopentag export).",
         "properties": {
           "applied": {
             "title": "Applied",
@@ -2922,8 +2922,8 @@
             "title": "Format",
             "type": "string"
           },
-          "opencap": {
-            "title": "Opencap",
+          "opentag": {
+            "title": "OpenTag",
             "type": "string"
           },
           "revision": {
@@ -2939,7 +2939,7 @@
           "revision",
           "format",
           "version",
-          "opencap",
+          "opentag",
           "exported_at",
           "files"
         ],
@@ -7992,8 +7992,8 @@
     }
   },
   "info": {
-    "description": "Admin and configuration API of opencap (contract: api/README.md).",
-    "title": "opencap",
+    "description": "Admin and configuration API of opentag (contract: api/README.md).",
+    "title": "opentag",
     "version": "2.1.0"
   },
   "openapi": "3.1.0",
@@ -12014,7 +12014,7 @@
     },
     "/api/v1/devices/{device_id}/field-check": {
       "post": {
-        "description": "Admin. Runs the first-contact check of `opencap-engine field-check` against the device: config, connect, identity, read cycles with timing, the expected values you supply, reconnect and a browse probe. Reads only: it never uses the write path. It opens its own connection to the device, so a PLC that allows one connection may refuse it while the engine polls the device; the report says so. The answer is the report with addresses, serial numbers and credentials replaced (`redact_names` also replaces the channel, device and tag names), the same report as Markdown and the progress lines. The request waits for the check: at most 100 cycles.",
+        "description": "Admin. Runs the first-contact check of `opentag-engine field-check` against the device: config, connect, identity, read cycles with timing, the expected values you supply, reconnect and a browse probe. Reads only: it never uses the write path. It opens its own connection to the device, so a PLC that allows one connection may refuse it while the engine polls the device; the report says so. The answer is the report with addresses, serial numbers and credentials replaced (`redact_names` also replaces the channel, device and tag names), the same report as Markdown and the progress lines. The request waits for the check: at most 100 cycles.",
         "operationId": "field_check_device_api_v1_devices__device_id__field_check_post",
         "parameters": [
           {
@@ -14204,7 +14204,7 @@
     },
     "/api/v1/project/import": {
       "post": {
-        "description": "A KEPServerEX project.json or an opencap export (GET /api/v1/project). Dry run by default;\n`stage=true` keeps the result in the config directory for an hour (see `imports.py`).\n\nInto a **project v2** (project.json) the import is a three-way merge (D-228): base = the last import (`config/.import-base.json`), theirs = this export, ours = the project. Your edits win a field conflict (`prefer=yours`, the default; `prefer=import` takes the export's value); what the export dropped goes only when you never edited it and no derived tag, alarm, stream or log group uses it; what you added, the streams, derived tags, alarms, log groups and every write grant are never touched. The report then has `format: project_v2` and a `merge` object (summary, conflicts, probable renames, notes, errors); `devices_json` is the diff of `project.json`. Applying writes project.json (a new revision, `.bak`, audit `config.import_kep`) and records the base.",
+        "description": "A KEPServerEX project.json or an opentag export (GET /api/v1/project). Dry run by default;\n`stage=true` keeps the result in the config directory for an hour (see `imports.py`).\n\nInto a **project v2** (project.json) the import is a three-way merge (D-228): base = the last import (`config/.import-base.json`), theirs = this export, ours = the project. Your edits win a field conflict (`prefer=yours`, the default; `prefer=import` takes the export's value); what the export dropped goes only when you never edited it and no derived tag, alarm, stream or log group uses it; what you added, the streams, derived tags, alarms, log groups and every write grant are never touched. The report then has `format: project_v2` and a `merge` object (summary, conflicts, probable renames, notes, errors); `devices_json` is the diff of `project.json`. Applying writes project.json (a new revision, `.bak`, audit `config.import_kep`) and records the base.",
         "operationId": "project_import_api_v1_project_import_post",
         "parameters": [
           {
@@ -15044,7 +15044,7 @@
     },
     "/api/v1/project/validate": {
       "get": {
-        "description": "`opencap check` as JSON: validation, block plan and cycle estimates of the files.",
+        "description": "`opentag check` as JSON: validation, block plan and cycle estimates of the files.",
         "operationId": "project_validate_api_v1_project_validate_get",
         "parameters": [
           {
@@ -15234,7 +15234,7 @@
         ]
       },
       "post": {
-        "description": "First-login setup: sets the admin token (named default, role admin) and the MQTT broker settings while no token exists. Needs a Host of localhost, the header X-Opencap-Client: ui and a JSON body of at most 16 KiB. The secrets are written to opencap.ui.env (mode 0600) next to node.yaml, never to node.yaml. 409 once a token exists.",
+        "description": "First-login setup: sets the admin token (named default, role admin) and the MQTT broker settings while no token exists. Needs a Host of localhost, the header X-OpenTag-Client: ui and a JSON body of at most 16 KiB. The secrets are written to opentag.ui.env (mode 0600) next to node.yaml, never to node.yaml. 409 once a token exists.",
         "operationId": "post_setup_api_v1_setup_post",
         "requestBody": {
           "content": {
@@ -15375,7 +15375,7 @@
     },
     "/api/v1/support": {
       "get": {
-        "description": "Support information (viewer): safe to paste into a public issue, as `opencap info`.",
+        "description": "Support information (viewer): safe to paste into a public issue, as `opentag info`.",
         "operationId": "support_summary_api_v1_support_get",
         "responses": {
           "200": {
@@ -15561,11 +15561,11 @@
     },
     "/api/v1/ws": {
       "get": {
-        "description": "WebSocket upgrade: the Quick Client feed (#31). Authenticated in the handshake with the REST API's tokens: `Authorization: Bearer <token>`, or for browsers the subprotocol `opencap.bearer.<base64url(token)>` offered next to `opencap.v1`; the server selects `opencap.v1`. A browser `Origin` must be the API's own origin or listed in `api.cors_origins`. The client sends `WsSubscribe`; the server answers `WsSubscribed`, then a `snapshot` of each device and conflated `changes` (at most one message per device per `conflate_ms`), `unavailable` for a device that is not polled, `error` for a message it cannot use. A client that falls behind gets fresh snapshots instead of a backlog.",
+        "description": "WebSocket upgrade: the Quick Client feed (#31). Authenticated in the handshake with the REST API's tokens: `Authorization: Bearer <token>`, or for browsers the subprotocol `opentag.bearer.<base64url(token)>` offered next to `opentag.v1`; the server selects `opentag.v1`. A browser `Origin` must be the API's own origin or listed in `api.cors_origins`. The client sends `WsSubscribe`; the server answers `WsSubscribed`, then a `snapshot` of each device and conflated `changes` (at most one message per device per `conflate_ms`), `unavailable` for a device that is not polled, `error` for a message it cannot use. A client that falls behind gets fresh snapshots instead of a backlog.",
         "operationId": "live_values_ws",
         "parameters": [
           {
-            "description": "`opencap.v1`, optionally `opencap.bearer.<base64url(token)>`",
+            "description": "`opentag.v1`, optionally `opentag.bearer.<base64url(token)>`",
             "in": "header",
             "name": "Sec-WebSocket-Protocol",
             "required": false,
@@ -15576,7 +15576,7 @@
         ],
         "responses": {
           "101": {
-            "description": "Switching Protocols: a WebSocket speaking `opencap.v1` (JSON text frames)"
+            "description": "Switching Protocols: a WebSocket speaking `opentag.v1` (JSON text frames)"
           },
           "400": {
             "content": {
@@ -15586,7 +15586,7 @@
                 }
               }
             },
-            "description": "subprotocols offered without `opencap.v1`"
+            "description": "subprotocols offered without `opentag.v1`"
           },
           "401": {
             "content": {
@@ -15648,7 +15648,7 @@
               }
             ]
           },
-          "subprotocol": "opencap.v1"
+          "subprotocol": "opentag.v1"
         }
       }
     },
@@ -18302,7 +18302,7 @@
       "post": {
         "operationId": "ack_alarm_api_v1_alarms__key__ack_post",
         "summary": "Acknowledge Alarm",
-        "description": "Acknowledge one condition. Operator or admin. Audited as `alarm.ack` before it is applied; stored in opencap only, never written to a device.",
+        "description": "Acknowledge one condition. Operator or admin. Audited as `alarm.ack` before it is applied; stored in opentag only, never written to a device.",
         "parameters": [
           {
             "in": "path",

@@ -150,12 +150,12 @@ The ones you are most likely to need:
     that gets no answer ends it, the connection is made again and the device's tags are `bad_comm` until it
     is. A device that dies silently keeps its `COV` tags good until that renewal or check fails (at most
     half `cov_lifetime`, or `cov_poll` if that is shorter and not 0).
-- `opencap-engine check` shows the requests without touching the network; `opencap-engine identity` reads
+- `opentag-engine check` shows the requests without touching the network; `opentag-engine identity` reads
   the vendor, model, firmware and APDU limits of the device.
 
 ## Browsing and generating tags
 
-**Browse tags** (and **Auto-generate tags**) in the web UI, or `opencap-engine browse BMS/AHU1`, read the
+**Browse tags** (and **Auto-generate tags**) in the web UI, or `opentag-engine browse BMS/AHU1`, read the
 device's object list and show a folder per object type with one tag per object: the name is the object's
 `Object_Name`, the address `AI:1`, and the description the object's description with its unit
 (`Supply air temperature [°C]`). Other objects (trend logs, schedules, ...) are counted in a note, not

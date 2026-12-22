@@ -1,7 +1,7 @@
-//! ADR-0008: nothing in `opencap-north-iec104` can reach a PLC. A master that sends a command, a set point, a clock
+//! ADR-0008: nothing in `opentag-north-iec104` can reach a PLC. A master that sends a command, a set point, a clock
 //! synchronisation or a reset gets a negative confirmation (`tests/frames.rs`), and the crate has no way to do more: it
-//! depends, directly or not, on no driver crate, not on `opencap-plctag-sys`, not on the serial crate, and not on the
-//! `writes` feature of `opencap-core`; its sources name the tag store's reader and never its writer, and the driver
+//! depends, directly or not, on no driver crate, not on `opentag-plctag-sys`, not on the serial crate, and not on the
+//! `writes` feature of `opentag-core`; its sources name the tag store's reader and never its writer, and the driver
 //! trait not at all. The client driver is a dev-dependency: it reads this server in `tests/client.rs` and is not part of
 //! a build.
 
@@ -37,7 +37,7 @@ fn no_driver_serial_or_ffi_crate_in_the_dependency_tree() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|p| p["name"] == "opencap-north-iec104")
+        .find(|p| p["name"] == "opentag-north-iec104")
         .expect("the crate is in the workspace");
     let mut seen: HashSet<&str> = HashSet::new();
     let mut stack = vec![root["id"].as_str().unwrap()];
@@ -54,17 +54,17 @@ fn no_driver_serial_or_ffi_crate_in_the_dependency_tree() {
         }
     }
     let forbidden = |n: &str| {
-        n.starts_with("opencap-driver-")
-            || n == "opencap-drivers"
-            || n == "opencap-plctag-sys"
-            || n == "opencap-serial"
-            || n == "opencap-ab-server"
+        n.starts_with("opentag-driver-")
+            || n == "opentag-drivers"
+            || n == "opentag-plctag-sys"
+            || n == "opentag-serial"
+            || n == "opentag-ab-server"
     };
     let found: Vec<&str> = seen.iter().map(|id| names[id]).filter(|n| forbidden(n)).collect();
-    assert!(found.is_empty(), "opencap-north-iec104 must not depend on {found:?}");
-    // sanity: the walk reached opencap-core and the codec
-    assert!(seen.iter().any(|id| names[id] == "opencap-core"));
-    assert!(seen.iter().any(|id| names[id] == "opencap-iec104"));
+    assert!(found.is_empty(), "opentag-north-iec104 must not depend on {found:?}");
+    // sanity: the walk reached opentag-core and the codec
+    assert!(seen.iter().any(|id| names[id] == "opentag-core"));
+    assert!(seen.iter().any(|id| names[id] == "opentag-iec104"));
 }
 
 #[test]
@@ -81,17 +81,17 @@ fn the_manifest_names_no_driver_in_dependencies_and_never_the_writes_feature() {
         .take_while(|l| !l.trim_start().starts_with('['))
         .collect();
     assert!(deps.len() > 5, "the [dependencies] section was not found");
-    assert!(!deps.iter().any(|l| l.contains("opencap-driver")), "a driver crate in [dependencies]: {deps:?}");
+    assert!(!deps.iter().any(|l| l.contains("opentag-driver")), "a driver crate in [dependencies]: {deps:?}");
     // the one driver the tests may use, as a dev-dependency
     let dev: Vec<&&str> = code
         .iter()
         .skip_while(|l| l.trim() != "[dev-dependencies]")
         .skip(1)
         .take_while(|l| !l.trim_start().starts_with('['))
-        .filter(|l| l.contains("opencap-driver"))
+        .filter(|l| l.contains("opentag-driver"))
         .collect();
     assert_eq!(dev.len(), 1);
-    assert!(dev[0].starts_with("opencap-driver-iec104 "), "{dev:?}");
+    assert!(dev[0].starts_with("opentag-driver-iec104 "), "{dev:?}");
 }
 
 /// Code only: comments and string contents blanked, test modules dropped.
@@ -145,11 +145,11 @@ fn the_sources_read_the_store_and_never_write_it_or_name_a_driver() {
             ".register(",
             ".unregister(",
             "expire_indexed",
-            "opencap_core::driver",
-            "opencap_core::write",
-            "opencap_driver",
-            "opencap_plctag",
-            "opencap_serial",
+            "opentag_core::driver",
+            "opentag_core::write",
+            "opentag_driver",
+            "opentag_plctag",
+            "opentag_serial",
             "WriteService",
             "writes",
         ] {

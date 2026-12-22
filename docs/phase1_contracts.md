@@ -9,16 +9,16 @@ saying so in your report.
 General rules: all timestamps are tz-aware **UTC** internally (IST only in the payload).
 Every async component stops cleanly when its task is cancelled. Tests bind only to
 **ephemeral ports** (port 0 or a free-port helper), because several test runs may happen at
-once on the same machine. Metrics come only from `opencap.metrics`.
+once on the same machine. Metrics come only from `opentag.metrics`.
 
 ## Shared types (already in the tree)
-- `opencap.core.cache.TagValue(value, quality, source_ts: datetime | None)`
-- `opencap.drivers.base`: `Block`, `Plan`, `Driver`, `DecodeError`, and the exceptions:
+- `opentag.core.cache.TagValue(value, quality, source_ts: datetime | None)`
+- `opentag.drivers.base`: `Block`, `Plan`, `Driver`, `DecodeError`, and the exceptions:
   - `CommError`: one attempt failed (timeout, transient device error). The worker retries.
   - `ConnectionLost(CommError)`: the connection is gone. The worker closes, then reconnects with backoff.
   - `BlockConfigError`: the device permanently rejects the block. Tags → `bad_config`, block skipped until reload.
-- `opencap.core.registry`: `Registry`, `DevicePlan`, `RateGroupPlan`, `plan_device()`
-- `opencap.metrics`: `POLL_REQUESTS{device,result}` (result ∈ ok, timeout, conn_error,
+- `opentag.core.registry`: `Registry`, `DevicePlan`, `RateGroupPlan`, `plan_device()`
+- `opentag.metrics`: `POLL_REQUESTS{device,result}` (result ∈ ok, timeout, conn_error,
   bad_config, error), `POLL_CYCLE{device}`, `POLL_OVERRUN{device}`, `DEVICE_STATE{device}`
   (codes in `DEVICE_STATE_CODES`), `MQTT_PUBLISHED`, `SAF_QUEUE`, `SAF_DROPPED`.
 
@@ -82,7 +82,7 @@ probe read; scaling applied to good numeric values (`Tag.scale`); a scaling erro
 # payload.py
 def build_payload(device: Device, values: dict[str, TagValue], cfg: PayloadCfg, *, is_secure: bool) -> dict
 def encode(payload: dict) -> bytes
-def status_topic(device: Device, prefix: str = "opencap") -> str   # "<prefix>/<slug(channel)>/<slug(device)>/status"
+def status_topic(device: Device, prefix: str = "opentag") -> str   # "<prefix>/<slug(channel)>/<slug(device)>/status"
 
 # saf.py
 class StoreAndForward:                     # SQLite WAL outbox

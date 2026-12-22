@@ -39,7 +39,7 @@ Never written: `X`, `Y`, `DX`, `DY`, `SB`, `SM`, `F`, `V`, the contacts and coil
 the registers `SD`, `SW`, `TN`, `SN`, `CN`; a bit inside a word (`D100.5`: the MC protocol has no masked write, so it would be a
 read-modify-write); word access to a bit device (`M16` as `uint16`); 64-bit types, strings, arrays and BCD.
 
-Pin the identity on `cpu_type` (and `cpu_code`) from `opencap-engine identity`: they come from the PLC (read CPU model). `plc_type`,
+Pin the identity on `cpu_type` (and `cpu_code`) from `opentag-engine identity`: they come from the PLC (read CPU model). `plc_type`,
 `protocol` and `frame` in the same answer are only what the device is configured with, so pinning them proves nothing. A write is
 answered by an end code: `0` is done, any other is a rejection (`write.device_rejected`, the end code in the text); the MC reference
 does not say whether a rejected write of **two** words leaves both untouched, so look at the value after one. No answer after sending

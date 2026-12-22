@@ -129,9 +129,9 @@ socket (a late answer to the old request is not mistaken for the next one).
   smaller request. With SNMPv1 an object the agent does not have (`noSuchName`) makes only that tag
   `bad_config`; the rest is asked again.
 - A `next:` tag is read with GETNEXT and takes the value of the object that follows its address.
-- `opencap-engine check` shows the requests without touching the network. On connecting the driver
+- `opentag-engine check` shows the requests without touching the network. On connecting the driver
   reads `sysUpTime.0`, so a wrong community or a wrong v3 user shows at once.
-- `opencap-engine identity` (and **Test connection**) reads the system group: `model` (sysDescr),
+- `opentag-engine identity` (and **Test connection**) reads the system group: `model` (sysDescr),
   `object_id` (sysObjectID), `uptime_s`, `contact`, `name`, `location` and `snmp_version`.
 
 ## Traps and informs
@@ -206,7 +206,7 @@ Checked against OpenTag's simulator and against net-snmp's own `snmptrap` and `s
 
 ## Browsing and generating tags
 
-**Browse tags** (and **Auto-generate tags**) in the web UI, or `opencap-engine browse NET/SW1`, walk the
+**Browse tags** (and **Auto-generate tags**) in the web UI, or `opentag-engine browse NET/SW1`, walk the
 agent from `browse_root`. A folder is an arc of the OID with objects below it (`system`, `interfaces`,
 `ifEntry`, a vendor's number), a tag is an object. A scalar's instance `.0` is folded into the tag
 (`sysDescr`, not `sysDescr` then `0`); the rows of a table are the tags of the column's folder

@@ -50,7 +50,7 @@ the others are the target for the issues named.
 - The bearer token stays in the tab's `sessionStorage`. The desktop app writes it there for the
   engine's own origin. There are no cookies.
 - **No visible text is written into the markup or the code.** Every string comes from the table of
-  the user's language, `src/opencap/api/ui/i18n/<lang>.json` (English is `en.json`; #235):
+  the user's language, `src/opentag/api/ui/i18n/<lang>.json` (English is `en.json`; #235):
   `t('key')` and `rich('key')` in `index.html`, `tr('key', {vars})` in `app.js`. `tests/unit/test_ui.py`
   fails on text outside the table, on a key the code uses that the table lacks, and on a key nothing
   uses. A new screen adds its keys under its own prefix (`quick.*`, `import.*`, `events.*`).
@@ -107,7 +107,7 @@ once per page in the banner ("Your role is viewer: changes need an engineer toke
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ opencap  Dashboard  Quick Client  Config  Import  Events  Audit  Admin   alice · admin  Log out │
+│ opentag  Dashboard  Quick Client  Config  Import  Events  Audit  Admin   alice · admin  Log out │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ [info]  No API token is configured: read-only, localhost only.        (open mode)│
 │ [warn]  Changes not applied yet: SITE MODBUS changes.          [Reload now]   │
@@ -468,7 +468,7 @@ Quick Client                                                                    
 ## 6. Device diagnostics
 
 **Purpose.** Why a device is slow, failing or demoted: state, timings, counters, the last errors,
-the block plan, identity, `opencap check`'s estimate, and a capture of the frames on the wire
+the block plan, identity, `opentag check`'s estimate, and a capture of the frames on the wire
 (DIAG-01, DIAG-10, DIAG-11/12).
 
 **Plan.** DIAG-01 and DIAG-10 (done), DIAG-11/12 (frame capture and the Diagnostics panel, #138),
@@ -696,9 +696,9 @@ read-only viewer 'anonymous'." A viewer opening the page: 403 with the role need
 ```text
 Admin › Users and tokens
  Name      Role    Source                         Env var
- alice     admin   api.tokens                     OPENCAP_TOKEN_ALICE      (you)
- grafana   viewer  api.tokens                     OPENCAP_TOKEN_GRAFANA
- default   admin   api.token_env (legacy)         OPENCAP_API_TOKEN
+ alice     admin   api.tokens                     OPENTAG_TOKEN_ALICE      (you)
+ grafana   viewer  api.tokens                     OPENTAG_TOKEN_GRAFANA
+ default   admin   api.token_env (legacy)         OPENTAG_API_TOKEN
  Tokens are set in poller.yaml (api.tokens) and need a restart. Users and roles: RFC 0005 (#21).
 ```
 
@@ -735,7 +735,7 @@ warning card at the top and on the dashboard.
 
 ```text
 Admin › Certificates › OPC UA server                                    restart needed: no
- Own        CN=opencap · expires 2027-11-01 (341 days) · SHA-1 3F:2A:…   [Export PEM] [Reissue…] [Import…]
+ Own        CN=opentag · expires 2027-11-01 (341 days) · SHA-1 3F:2A:…   [Export PEM] [Reissue…] [Import…]
  Trusted    CN=scada-client-01 · expires 2028-01-12                      [Remove]
  Rejected   CN=unknown-client · first seen 10:12 · 192.0.2.77            [Trust] [Delete]
 ```
@@ -809,7 +809,7 @@ to before a token is entered (the launcher does not use it yet).
 token: enter a new one."
 
 ```text
-opencap desktop
+opentag desktop
  ● Local          http://127.0.0.1:8080     0.1.0 · 10 ok / 0 offline · token stored     [Open]
  ● Plant A        https://192.0.2.5:8443    0.1.0 · 31 ok / 1 offline · token stored     [Open]
  ○ Plant B        http://192.0.2.9:8080     no answer (connection refused)                [Edit]

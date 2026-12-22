@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Windows installer for the Rust engine (#34, #57, ADR-0021). WiX Toolset 5 (build tool only; the MSI
+  contains no WiX code). Built by build-msi.ps1, tested by smoke-msi.ps1 (.github/workflows/windows-installer.yml).
+
+    msiexec /i opentag-engine-X.Y.Z-windows-x86_64.msi /qn            silent install, service running
+    msiexec /i ... /qn ADDLOCAL=ALL                                   also the firewall rules
+    msiexec /i ... /qn SERVICE_ACCOUNT=PLANT\svc-opentag SERVICE_PASSWORD=...
+    msiexec /x ... /qn                                                uninstall; config, data and logs stay
+    msiexec /x ... /qn REMOVEDATA=1                                   uninstall and delete C:\ProgramData\opentag
+
+  What it does: copies opentag-engine.exe to Program Files, registers the service (automatic start, restart
+  after a failure, LocalService by default), creates %ProgramData%\opentag with its ACLs and a starter
+  config (`opentag-engine service prepare`: the same code path as the portable zip), registers the Event Log
+  source, adds a Start menu entry that opens the web UI and, if selected, firewall rules for TCP 8080 (API
+  and web UI) and 4840 (OPC UA server). Not signed (docs/install.md).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util"
+     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall">
+
+  <Package Name="opentag engine"
+           Manufacturer="opentag contributors"
+           Version="$(Version)"
+           UpgradeCode="99e702fe-aecb-4392-b553-a74594a8d5ae"
+           Scope="perMachine"
+           Compressed="yes">
+
+    <SummaryInformation Description="opentag engine: read-only PLC connectivity server (Windows service)" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of the opentag engine is already installed. Uninstall it first." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/openscada-projects/OpenTag" />
+    <Property Id="ARPCOMMENTS" Value="Windows service for the opentag Rust engine. Config and data: %ProgramData%\opentag" />
+
+    <!-- The account the service runs as. The default is the built-in low-privilege LocalService (RT-05, RT-08). -->
+    <Property Id="SERVICE_ACCOUNT" Value="NT AUTHORITY\LocalService" Secure="yes" />
+    <Property Id="SERVICE_PASSWORD" Hidden="yes" Secure="yes" />
+    <!-- REMOVEDATA=1 on uninstall also deletes %ProgramData%\opentag (project, outbox, logs). -->
+    <Property Id="REMOVEDATA" Secure="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="OpenTag" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="MenuFolder" Name="OpenTag" />
+    </StandardDirectory>
+
+    <Feature Id="Engine" Title="opentag engine service" Level="1" AllowAbsent="no" ConfigurableDirectory="INSTALLFOLDER"
+             Description="The engine, registered as the Windows service opentag-engine (automatic start), the data folder in ProgramData and the Start menu entry.">
+      <ComponentRef Id="EngineExe" />
+      <ComponentRef Id="EventSource" />
+      <ComponentRef Id="WebUi" />
+      <Feature Id="FirewallRules" Title="Windows Firewall rules" Level="2" AllowAdvertise="no"
+               Description="Allow inbound TCP 8080 (REST API and web UI) and 4840 (OPC UA server) from the local subnet. Off by default: the API listens on 127.0.0.1 until the configuration says otherwise.">
+        <ComponentRef Id="FirewallRulesC" />
+      </Feature>
+    </Feature>
+
+    <Component Id="EngineExe" Directory="INSTALLFOLDER" Bitness="always64">
+      <File Id="EngineExe" Source="$(EngineExe)" Name="opentag-engine.exe" KeyPath="yes" />
+      <ServiceInstall Id="EngineService" Name="opentag-engine" DisplayName="opentag engine"
+                      Description="opentag read-only PLC connectivity server (Rust engine): polls PLCs, publishes to MQTT. Config: %ProgramData%\opentag\config"
+                      Type="ownProcess" Start="auto" ErrorControl="normal" Vital="yes"
+                      Account="[SERVICE_ACCOUNT]" Password="[SERVICE_PASSWORD]"
+                      Arguments="service run --config &quot;[CommonAppDataFolder]opentag\config&quot;">
+        <!-- restart 5 s after each of the first three failures; the count resets after a day -->
+        <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart"
+                            ThirdFailureActionType="restart" RestartServiceDelayInSeconds="5" ResetPeriodInDays="1" />
+      </ServiceInstall>
+      <!-- start after install (a config that does not load fails the install), stop before an upgrade or removal -->
+      <ServiceControl Id="EngineServiceControl" Name="opentag-engine" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+    </Component>
+
+    <!-- Application event log source (the engine writes started / stopped / failed events) -->
+    <Component Id="EventSource" Directory="INSTALLFOLDER" Bitness="always64">
+      <RegistryKey Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\EventLog\Application\opentag-engine">
+        <RegistryValue Name="EventMessageFile" Type="expandable" Value="%SystemRoot%\System32\EventCreate.exe" KeyPath="yes" />
+        <RegistryValue Name="TypesSupported" Type="integer" Value="7" />
+      </RegistryKey>
+    </Component>
+
+    <!-- Start menu: OpenTag > OpenTag Web UI (an internet shortcut to the API's own web UI) -->
+    <Component Id="WebUi" Directory="MenuFolder" Bitness="always64">
+      <File Id="WebUiUrl" Source="$(WebUiUrl)" Name="OpenTag Web UI.url" KeyPath="yes" />
+      <RemoveFolder Id="RemoveMenuFolder" On="uninstall" />
+    </Component>
+
+    <Component Id="FirewallRulesC" Directory="INSTALLFOLDER" Bitness="always64" Guid="fb7606d1-7162-49dc-a289-e25145ba40eb">
+      <CreateFolder />
+      <fw:FirewallException Id="FwApi" Name="opentag API and web UI (TCP 8080)" Port="8080" Protocol="tcp"
+                            Scope="localSubnet" Profile="all" IgnoreFailure="yes" />
+      <fw:FirewallException Id="FwOpcUa" Name="opentag OPC UA server (TCP 4840)" Port="4840" Protocol="tcp"
+                            Scope="localSubnet" Profile="all" IgnoreFailure="yes" />
+    </Component>
+
+    <!-- %ProgramData%\opentag with its ACLs and a starter config, created by the engine itself: the same
+         code as `opentag-engine service install` in the portable zip. Runs before the service is registered. -->
+    <CustomAction Id="PrepareLayout" FileRef="EngineExe" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="service prepare --account &quot;[SERVICE_ACCOUNT]&quot;" />
+    <!-- Uninstall keeps the project data; REMOVEDATA=1 deletes it. -->
+    <CustomAction Id="PurgeData" Directory="TARGETDIR" Execute="deferred" Impersonate="no" Return="ignore"
+                  ExeCommand="&quot;[System64Folder]cmd.exe&quot; /c rmdir /s /q &quot;[CommonAppDataFolder]opentag&quot;" />
+
+    <InstallExecuteSequence>
+      <Custom Action="PrepareLayout" After="InstallFiles" Condition="NOT REMOVE" />
+      <Custom Action="PurgeData" After="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND REMOVEDATA=&quot;1&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+    <WixVariable Id="WixUILicenseRtf" Value="$(LicenseRtf)" />
+    <ui:WixUI Id="WixUI_FeatureTree" />
+  </Package>
+</Wix>

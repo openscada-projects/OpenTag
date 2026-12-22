@@ -21,7 +21,7 @@ and a fix the operator can act on.
 ## OpenTag today
 
 **Python reference engine.**
-- **Process log.** `src/opencap/logsetup.py` configures structlog to write one JSON object per
+- **Process log.** `src/opentag/logsetup.py` configures structlog to write one JSON object per
   line to stdout, with `timestamp` (ISO-8601 UTC), `level` (lower case), `event` and context
   fields. OpenTag never writes or rotates log files: journald, Docker or WinSW do that
   (D-030, `docs/deployment.md` "Logs and log rotation").
@@ -31,7 +31,7 @@ and a fix the operator can act on.
 - **Library logs.** Records from libraries that use the standard `logging` module are printed
   as bare text (`format="%(message)s"`), not JSON. Uvicorn's start-up lines are an example.
 - **Event names today:**
-  - Device worker (`src/opencap/core/channel_worker.py`, bound with `channel` and `device`):
+  - Device worker (`src/opentag/core/channel_worker.py`, bound with `channel` and `device`):
     `device.connected`, `device.disconnected`, `device.ok`, `device.offline`,
     `device.demoted`, `device.resumed`, `device.not_polled`, `device.invalid_tags`,
     `device.stats` (INFO); `device.block_rejected`, `device.unsupported`, `device.idle`
@@ -39,7 +39,7 @@ and a fix the operator can act on.
     `device.reopen`, `device.probe_failed`, `device.overrun`, `device.scale_error`,
     `device.request` (DEBUG); `device.loop_error`, `channel.on_cycle_error` (exception).
   - Channel: `channel.started`, `channel.stopped`, `channel.closed`.
-  - Runtime (`src/opencap/core/runtime.py`): `poller_started`, `poller_stopped`,
+  - Runtime (`src/opentag/core/runtime.py`): `poller_started`, `poller_stopped`,
     `config_reloaded`, `reload_failed` (ERROR), `mqtt_settings_changed` (WARNING).
   - North side: `mqtt_connected`, `mqtt_disconnected`, `mqtt_message_rejected`
     (`north/mqtt.py`); `publish_failed`, `status_publish_failed`, `device_status_changed`
@@ -54,7 +54,7 @@ and a fix the operator can act on.
   `device.connected`, `device.demoted`, `device.resumed`, `device.stats`,
   `mqtt_settings_changed`, and the `ab_logix.*` and `ab_pccc.*` names (`tests/unit`,
   `tests/integration`).
-- **Audit log** (`src/opencap/api/audit.py`, D-043). This is a separate JSONL file
+- **Audit log** (`src/opentag/api/audit.py`, D-043). This is a separate JSONL file
   (`api.audit_log`, default `data/audit.jsonl`), written with fsync and rotated to `.1` at
   16 MiB. It records every accepted config change, import and reload: time, token name, role,
   `via` (ui/api), action, target, revision, files and field-level changes. Actions include
@@ -65,35 +65,35 @@ and a fix the operator can act on.
 - **`/health`.** Fields: `status`, `version`, `instance`, `mqtt_connected`, `saf_queue`,
   `channels`, and `devices` (counts of ok/offline/demoted). It is liveness only (D-030).
   `GET /api/v1/status` adds every device and the pending reload.
-- **Metrics** (`src/opencap/metrics.py`): `poll_requests_total{device,result}`,
+- **Metrics** (`src/opentag/metrics.py`): `poll_requests_total{device,result}`,
   `poll_cycle_seconds`, `poll_overrun_total`, `device_state`, `mqtt_published_total`,
   `saf_queue_messages`, `saf_dropped_total`.
-- **HTTP errors.** `ConfigError` subclasses in `src/opencap/config/store.py` map to 400, 404,
+- **HTTP errors.** `ConfigError` subclasses in `src/opentag/config/store.py` map to 400, 404,
   409, 412, 422, 428, 503 (read-only), 507 (disk full) and 500 (partial write). The body
   carries `detail` plus pydantic-style `{loc, msg, type}` errors. Auth errors answer 401/403.
   None of these responses writes a log line.
-- **`opencap check`** (`src/opencap/core/check.py`, also `GET /api/v1/project/validate`):
+- **`opentag check`** (`src/opentag/core/check.py`, also `GET /api/v1/project/validate`):
   - an invalid config prints the error and exits 1;
   - the per-device block plan, the `BAD` count and the `bad_config` reasons (`--verbose`);
   - devices with no plan;
   - an overload warning per channel;
-  - the loader warnings (`src/opencap/config/loader.py`): unknown ids in overrides or the
+  - the loader warnings (`src/opentag/config/loader.py`): unknown ids in overrides or the
     map, unused serial port mappings, missing SubDeviceId, duplicate values.
 
   The loader warnings are not logged when `run` starts.
-- **Import report.** `opencap import-kep` and the import dry run list skipped tags and
-  excluded devices (`src/opencap/config/kep_import.py`).
+- **Import report.** `opentag import-kep` and the import dry run list skipped tags and
+  excluded devices (`src/opentag/config/kep_import.py`).
 
 **Rust engine** (`engine/crates/*`):
-- **Format.** `tracing_subscriber` JSON on stdout (`opencap-engine/src/main.rs`). The event
+- **Format.** `tracing_subscriber` JSON on stdout (`opentag-engine/src/main.rs`). The event
   name sits under `message`, not `event` (RFC 0001 §2.9), and levels use tracing's upper-case
   spelling.
-- **Same names as Python** for the device worker (`opencap-core/src/worker.rs`), the runtime
+- **Same names as Python** for the device worker (`opentag-core/src/worker.rs`), the runtime
   (`poller_started`, `poller_stopped`, `config_reloaded`, `reload_failed`,
   `mqtt_settings_changed`) and the north side.
 - **Rust-only events:** `api_started` and `poller_stopping` (with the signal).
 - **Rust-only metric:** `driver_panics_total{device}` (D-061).
-- **Missing:** the Rust API (`opencap-api`) has no configuration API and no audit log yet
+- **Missing:** the Rust API (`opentag-api`) has no configuration API and no audit log yet
   (RFC 0001 §7).
 
 **Plans on record:**
@@ -133,7 +133,7 @@ repeated.
 - **Requirements / Acceptance:**
   - A device whose driver's optional extra is missing logs one `device.unsupported` at
     WARNING, with `device`, `driver`, and a fix naming the extra to install (for example
-    `pip install 'opencap[ab]'`). Its `/devices/{id}` `last_error` gives the same reason.
+    `pip install 'opentag[ab]'`). Its `/devices/{id}` `last_error` gives the same reason.
   - `poller_started` lists every driver that this engine and this install can run, with its
     library version. `GET /api/v1/status` returns the same list (the OpenTag version of the
     manual's version screen).
@@ -149,7 +149,7 @@ repeated.
 - **Decision:** Adapt. OpenTag's "project" is the config directory. An invalid config is
   refused as a whole: `run` does not start, a reload keeps the running config, and the API
   answers 422. The two gaps: nothing on stdout says which config revision is running, and the
-  loader warnings only show up in `opencap check`.
+  loader warnings only show up in `opentag check`.
 - **Status:** Not started
 - **OpenTag event(s):** `reload_failed` (ERROR, `error`); `check` prints the invalid-config
   error and exits 1; 422 with `{loc,msg,type}` errors. Proposed: `config.loaded` (INFO:
@@ -159,7 +159,7 @@ repeated.
   - At start and after every reload, exactly one `config.loaded` line, carrying the same
     `revision` as `GET /api/v1/project/status`.
   - Each loader warning is logged once per load as `config.warning`, with the file and key it
-    concerns. The text matches the line `opencap check` prints.
+    concerns. The text matches the line `opentag check` prints.
   - An invalid config at start logs `config.invalid` before the process exits non-zero. A test
     starts `run` on a config with a broken `devices.json` and asserts the event and the exit
     code.
@@ -305,7 +305,7 @@ repeated.
   and `device.scale_error` raised to WARNING once per tag per load.
 - **Requirements / Acceptance:**
   - A tag with `raw_hi == raw_lo`, or a non-finite scale bound, is a validation error: 422
-    from the API, and `opencap check` exits 1 naming the tag. Both engines agree (config
+    from the API, and `opentag check` exits 1 naming the tag. Both engines agree (config
     fixture, #39).
   - A run-time scaling failure logs `device.scale_error` at WARNING, at most once per tag
     until the next reload. Later failures are counted, not logged.
@@ -402,7 +402,7 @@ repeated.
 - **Status:** Done
 - **OpenTag event(s):** config invalid at load; `check` warnings; `device.not_polled`.
 - **Requirements / Acceptance:**
-  - `serial_ports: {COM5: "not-an-address"}` fails `opencap check` (exit 1) with the key
+  - `serial_ports: {COM5: "not-an-address"}` fails `opentag check` (exit 1) with the key
     named. An unused entry appears as a warning, and the config still loads.
 
 ### LOG-18 Serial port errors (manual pp. 301–302, 304)
@@ -456,7 +456,7 @@ repeated.
 - **OpenTag event(s):** none at load; `publish_failed` at run time. Proposed: a validation
   error.
 - **Requirements / Acceptance:**
-  - `payload.timezone: Mars/Olympus` fails `opencap check` (exit 1) and the API (422), naming
+  - `payload.timezone: Mars/Olympus` fails `opentag check` (exit 1) and the API (422), naming
     the key. Both engines accept the same set of zone names (shared fixture).
 
 ### LOG-22 CSV tag import (manual pp. 262, 271–275)
@@ -812,7 +812,7 @@ Warning → `warning`, Error → `error`, and Security → an audit-log entry pl
 | Event log (LOG-R9) | `info` and higher, queryable via the API, shown in the UI |
 | `/health` | counts and flags: `mqtt_connected`, `saf_queue`, devices by state (today); proposed `config_revision`, `saf_ok`, `event_log_ok`, `warnings_1h`, `errors_1h` |
 | Prometheus | `log_events_total{level,event}` (bounded by the catalogue) next to today's metrics |
-| `opencap check` / `/project/validate` | everything detected at load: invalid config, warnings, `bad_config` tags, overload |
+| `opentag check` / `/project/validate` | everything detected at load: invalid config, warnings, `bad_config` tags, overload |
 | HTTP error bodies | `detail`, plus `{loc,msg,type}` errors for every refused request |
 | Web UI | the event log page (LOG-R11), the existing Audit page, per-device `last_error` and `last_reason` |
 | MQTT status topics, system tags (#22) | device state, for SCADA alarming without Prometheus |

@@ -4,8 +4,8 @@
 
 use indexmap::IndexMap;
 
-use opencap_core::value::Value;
-use opencap_driver_ab_logix::decode::coerce_value;
+use opentag_core::value::Value;
+use opentag_driver_ab_logix::decode::coerce_value;
 
 use crate::plan::{PcccBlock, PcccItem};
 
@@ -114,7 +114,7 @@ pub fn decode_block(
 
 #[cfg(test)]
 mod tests {
-    use opencap_core::config::{DType, Tag};
+    use opentag_core::config::{DType, Tag};
     use serde_json::Map;
 
     use super::*;

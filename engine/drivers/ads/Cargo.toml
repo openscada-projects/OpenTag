@@ -1,6 +1,6 @@
 [package]
-name = "opencap-driver-ads"
-description = "opencap engine driver (read-only): Beckhoff TwinCAT ADS over TCP (device info, state, Read by symbol name or index group and offset, symbol upload for browse), native Rust codec"
+name = "opentag-driver-ads"
+description = "opentag engine driver (read-only): Beckhoff TwinCAT ADS over TCP (device info, state, Read by symbol name or index group and offset, symbol upload for browse), native Rust codec"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,7 +10,7 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
-opencap-core.workspace = true
+opentag-core.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 serde_json.workspace = true
@@ -18,7 +18,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-opencap-testkit = { path = "../../crates/opencap-testkit" }
+opentag-testkit = { path = "../../crates/opentag-testkit" }
 # MIT OR Apache-2.0. An independent ADS client and symbol decoder, used only by tests/oracle.rs to check the testkit
 # simulator and the driver's symbol decoder against code that was not written here (ADR-0020). Not a dependency of the driver.
 ads = "=0.4.4"

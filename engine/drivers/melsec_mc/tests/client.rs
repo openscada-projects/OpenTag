@@ -9,10 +9,10 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UdpSocket};
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{Driver, DriverError};
-use opencap_core::value::{Quality, Value};
-use opencap_driver_melsec_mc::MelsecMcDriver;
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{Driver, DriverError};
+use opentag_core::value::{Quality, Value};
+use opentag_driver_melsec_mc::MelsecMcDriver;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {

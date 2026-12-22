@@ -4,7 +4,7 @@ KEPServer "Allen-Bradley ControlLogix Ethernet" model 23 devices: SLC 500 / Micr
 tables (`F19:0`, `N54:17`, `B3:17/14`) reached directly over EtherNet/IP (id string `<ip>`,
 no route). Two parts are built in parallel: the **`ab_pccc` driver I/O** and a **PCCC
 extension of the CIP simulator**. The core, north side and runtime do not change. Phase 1/2
-rules still apply (UTC timestamps, free ports in tests, metrics from `opencap.metrics`,
+rules still apply (UTC timestamps, free ports in tests, metrics from `opentag.metrics`,
 read-only).
 
 ## Already done (Phase 0, keep passing)
@@ -17,7 +17,7 @@ typed float32). Tests cover all 11 address patterns in the real project
 `B3/n` parsing is buggy (we never use it); T/C sub-elements cannot be block-read; RTC
 function files are unsupported (those 4 tags are `bad_config` at plan time).
 
-## 1. Driver I/O (`src/opencap/drivers/ab_pccc.py`)
+## 1. Driver I/O (`src/opentag/drivers/ab_pccc.py`)
 `AbPcccDriver` (`is_async = False`, every pycomm3 call through `self._run_sync()`):
 ```python
 @property connected -> bool

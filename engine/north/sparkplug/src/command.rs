@@ -1,4 +1,4 @@
-//! NCMD and DCMD handling (docs/spec/payload-sparkplug.md §6): opencap is read-only
+//! NCMD and DCMD handling (docs/spec/payload-sparkplug.md §6): opentag is read-only
 //! (ADR-0008), so the only command it honours is `Node Control/Rebirth` = true in an NCMD.
 //! Every other metric of an NCMD, and every metric of a DCMD, is rejected; the edge node logs
 //! and counts each rejection and writes nothing.
@@ -9,10 +9,10 @@ use crate::topic::{MessageType, Topic};
 use crate::CodecError;
 
 /// Why a command metric was not executed.
-pub const READ_ONLY: &str = "opencap is read-only (ADR-0008): only Node Control/Rebirth is accepted";
+pub const READ_ONLY: &str = "opentag is read-only (ADR-0008): only Node Control/Rebirth is accepted";
 pub const NOT_TRUE: &str = "Node Control/Rebirth needs the boolean value true";
 
-/// One metric of a command that opencap did not execute.
+/// One metric of a command that opentag did not execute.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rejected {
     /// The metric name, or `alias <n>` when the host sent only an alias.

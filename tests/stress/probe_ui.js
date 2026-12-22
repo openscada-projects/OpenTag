@@ -8,7 +8,7 @@ const [port, ...routes] = process.argv.slice(2);
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await ctx.addInitScript(() => {
-    sessionStorage.setItem("opencap.token", "load-admin-token");
+    sessionStorage.setItem("opentag.token", "load-admin-token");
     window.__long = [];
     new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__long.push(e.duration); }).observe({ type: "longtask", buffered: true });
   });

@@ -1,4 +1,4 @@
-/* opencap web UI: the New Channel and New Device wizards (UI-04, UI-05; D-242). A mixin of the project tree page
+/* opentag web UI: the New Channel and New Device wizards (UI-04, UI-05; D-242). A mixin of the project tree page
  * (`treeView` in app.js). Page by page (channel, identification, driver, communications, scan and timing, test, tags,
  * summary); Back keeps what was typed; nothing is sent until Finish. The device being made lives in the page's `devDlg`
  * state, so the driver settings form, the field checks and Test connection are the ones of the device dialog, and the
@@ -7,8 +7,8 @@
  */
 (function () {
   "use strict";
-  window.opencapMixins = window.opencapMixins || {};
-  window.opencapMixins.wizard = function (ui) {
+  window.opentagMixins = window.opentagMixins || {};
+  window.opentagMixins.wizard = function (ui) {
     var call = ui.call, tr = ui.tr, enc = ui.enc, changed = ui.changed, DTYPES = ui.DTYPES;
 
     // the page that owns each field the engine can complain about

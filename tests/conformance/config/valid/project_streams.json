@@ -160,7 +160,7 @@
         "sink": {
           "type": "http",
           "connection": "erp",
-          "path": "v1/{{device.name | slug}}/data?src=opencap",
+          "path": "v1/{{device.name | slug}}/data?src=opentag",
           "method": "PUT",
           "headers": {
             "X-Site": "plant-a"

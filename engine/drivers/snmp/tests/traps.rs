@@ -5,14 +5,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{Driver, SubscribeGroup, SubscribeRequest, Subscribed};
-use opencap_core::push::{PushQueue, PushUpdate};
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_driver_snmp::trap::{self, Event};
-use opencap_driver_snmp::{EnvFn, SnmpDriver};
-use opencap_testkit::snmp::notify::{self, Sender};
-use opencap_testkit::{SimValue, SnmpOptions, SnmpSim};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{Driver, SubscribeGroup, SubscribeRequest, Subscribed};
+use opentag_core::push::{PushQueue, PushUpdate};
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_driver_snmp::trap::{self, Event};
+use opentag_driver_snmp::{EnvFn, SnmpDriver};
+use opentag_testkit::snmp::notify::{self, Sender};
+use opentag_testkit::{SimValue, SnmpOptions, SnmpSim};
 use serde_json::json;
 
 const E: &str = "1.3.6.1.4.1.54321";
@@ -403,11 +403,11 @@ async fn a_device_without_traps_opens_no_socket_and_has_no_push_path() {
 /// closes the socket, and the polled tags are still read by the scan.
 #[tokio::test(flavor = "multi_thread")]
 async fn under_the_worker_a_trap_reaches_the_store_long_before_the_next_scan() {
-    use opencap_core::config::Channel;
-    use opencap_core::driver::DriverFactory;
-    use opencap_core::registry::plan_device;
-    use opencap_core::store::TagStore;
-    use opencap_core::worker::{ChannelWorker, WorkerOptions};
+    use opentag_core::config::Channel;
+    use opentag_core::driver::DriverFactory;
+    use opentag_core::registry::plan_device;
+    use opentag_core::store::TagStore;
+    use opentag_core::worker::{ChannelWorker, WorkerOptions};
 
     std::env::set_var("POLL_COMMUNITY", "public");
     std::env::set_var("TRAP_COMMUNITY", "trapcomm");

@@ -195,7 +195,7 @@ pub fn check_read_only(pdu: &[u8]) -> Option<String> {
             if f == FN_SETUP_COMMUNICATION || f == FN_READ_VAR {
                 return None;
             }
-            Some(format!("S7 job 0x{f:02X} ({}) refused: opencap is read-only", job_function_name(f)))
+            Some(format!("S7 job 0x{f:02X} ({}) refused: opentag is read-only", job_function_name(f)))
         }
         PDU_USERDATA => {
             if pdu.len() < 17 {
@@ -207,7 +207,7 @@ pub fn check_read_only(pdu: &[u8]) -> Option<String> {
             }
             Some(format!("S7 USERDATA group {group} subfunction 0x{sub:02X} refused: only SZL reads are sent"))
         }
-        t => Some(format!("S7 PDU type 0x{t:02X} refused: opencap is read-only")),
+        t => Some(format!("S7 PDU type 0x{t:02X} refused: opentag is read-only")),
     }
 }
 

@@ -7,8 +7,8 @@
 //! - [`frame`]: the frame a trigger hands to the shape step and its JSON form;
 //! - [`template`]: level 1 shaping, `{{ }}` templates (restricted in-house renderer, D-216); [`units`]: the unit table.
 //!
-//! No stream, script or derived tag can write to a PLC: this crate depends on `opencap-core` only, never on a driver
-//! crate, `opencap-plctag-sys` or the `writes` feature (`tests/no_write_path.rs`).
+//! No stream, script or derived tag can write to a PLC: this crate depends on `opentag-core` only, never on a driver
+//! crate, `opentag-plctag-sys` or the `writes` feature (`tests/no_write_path.rs`).
 
 pub mod catalog;
 pub mod derived;

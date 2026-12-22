@@ -2,14 +2,14 @@
 //!
 //! lib60870 is GPL-3.0. It is used here only as an independent test peer: `tests/lib60870_peer/build.sh` clones and
 //! builds it in CI into a throwaway executable (`peer.c` is ours, it only calls lib60870's API), and this test starts
-//! that executable as a **separate process** and talks to it over TCP. Nothing of lib60870 is linked into opencap,
+//! that executable as a **separate process** and talks to it over TCP. Nothing of lib60870 is linked into opentag,
 //! copied into the repository or shipped (owner decision, `docs/adr/0017-iec104-native-rust-subset.md`).
 //!
 //! The peer prints every message it receives. Only I frames of type 100 (general interrogation) and 101 (counter
 //! interrogation) may arrive, and the peer prints `FORBIDDEN` for any command it is asked to execute.
 //!
-//! `OPENCAP_IEC104_PEER` names the executable. Without it the tests print that they are skipped and pass, unless
-//! `OPENCAP_REQUIRE_IEC104_PEER` is set: `.github/workflows/iec104-peer.yml` builds the peer and sets both, so a
+//! `OPENTAG_IEC104_PEER` names the executable. Without it the tests print that they are skipped and pass, unless
+//! `OPENTAG_REQUIRE_IEC104_PEER` is set: `.github/workflows/iec104-peer.yml` builds the peer and sets both, so a
 //! missing peer fails there instead of skipping.
 
 use std::collections::HashMap;
@@ -17,10 +17,10 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::Driver;
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_driver_iec104::Iec104Driver;
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::Driver;
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_driver_iec104::Iec104Driver;
 use serde_json::json;
 
 struct Peer {
@@ -58,7 +58,7 @@ impl Peer {
 }
 
 fn required() -> bool {
-    std::env::var_os("OPENCAP_REQUIRE_IEC104_PEER").is_some()
+    std::env::var_os("OPENTAG_REQUIRE_IEC104_PEER").is_some()
 }
 
 fn free_port() -> u16 {
@@ -66,13 +66,13 @@ fn free_port() -> u16 {
 }
 
 fn start() -> Option<Peer> {
-    let Some(exe) = std::env::var_os("OPENCAP_IEC104_PEER").filter(|p| std::path::Path::new(p).is_file()) else {
-        assert!(!required(), "OPENCAP_REQUIRE_IEC104_PEER is set but OPENCAP_IEC104_PEER names no executable");
-        eprintln!("skipped: no lib60870 peer (tests/lib60870_peer/build.sh <dir>, then OPENCAP_IEC104_PEER=<dir>/iec104-peer)");
+    let Some(exe) = std::env::var_os("OPENTAG_IEC104_PEER").filter(|p| std::path::Path::new(p).is_file()) else {
+        assert!(!required(), "OPENTAG_REQUIRE_IEC104_PEER is set but OPENTAG_IEC104_PEER names no executable");
+        eprintln!("skipped: no lib60870 peer (tests/lib60870_peer/build.sh <dir>, then OPENTAG_IEC104_PEER=<dir>/iec104-peer)");
         return None;
     };
     let port = free_port();
-    let log = std::env::temp_dir().join(format!("opencap-iec104-peer-{}-{port}.log", std::process::id()));
+    let log = std::env::temp_dir().join(format!("opentag-iec104-peer-{}-{port}.log", std::process::id()));
     let out = std::fs::File::create(&log).expect("log file");
     // CP56Time2a of the peer is local time: the vectors are UTC
     let child = Command::new(exe)

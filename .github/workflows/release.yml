@@ -76,7 +76,7 @@ jobs:
           fi
           # SemVer pre-releases (0.2.0-rc.1) are GitHub pre-releases and do not move :latest.
           if [[ "$version" == *-* ]]; then prerelease=true; else prerelease=false; fi
-          image="ghcr.io/${OWNER,,}/opencap"
+          image="ghcr.io/${OWNER,,}/opentag"
           # a pull request builds the Linux binary and the amd64 image only; everything else, all of it
           if [ "$EVENT" = pull_request ]; then
             pr=true
@@ -91,7 +91,7 @@ jobs:
             echo "version=$version"; echo "publish=$publish"; echo "prerelease=$prerelease"; echo "image=$image"
             echo "pr=$pr"; echo "arches=$arches"; echo "binaries=$binaries"
           } >> "$GITHUB_OUTPUT"
-          echo "::notice::opencap $version, ref $REF, publish=$publish, prerelease=$prerelease, image $image"
+          echo "::notice::opentag $version, ref $REF, publish=$publish, prerelease=$prerelease, image $image"
 
   ci:
     name: Rust engine checks
@@ -121,12 +121,12 @@ jobs:
         with:
           workspaces: engine
       - name: Build the release binary
-        run: cargo build --release --locked --manifest-path engine/Cargo.toml -p opencap-engine
+        run: cargo build --release --locked --manifest-path engine/Cargo.toml -p opentag-engine
       - name: Check it runs and reports the release version
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          bin="engine/target/release/opencap-engine${{ matrix.exe }}"
+          bin="engine/target/release/opentag-engine${{ matrix.exe }}"
           "$bin" --version | grep -F "$VERSION"
           "$bin" drivers > /dev/null
           "$bin" check --config demo/config > /dev/null
@@ -136,16 +136,16 @@ jobs:
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          dir="opencap-engine-$VERSION-${{ matrix.name }}"
+          dir="opentag-engine-$VERSION-${{ matrix.name }}"
           mkdir -p "pack/$dir"
-          cp "engine/target/release/opencap-engine${{ matrix.exe }}" LICENSE NOTICE "pack/$dir/"
+          cp "engine/target/release/opentag-engine${{ matrix.exe }}" LICENSE NOTICE "pack/$dir/"
           cp -r demo/config "pack/$dir/example-config"
           mkdir -p out
           if [ "${{ matrix.pack }}" = tar ]; then
             tar -C pack -czf "out/$dir.tar.gz" "$dir"
           else
             # the Windows zip also carries the service scripts and a README (deploy/windows/portable)
-            pwsh deploy/windows/package-portable.ps1 -Version "$VERSION" -EngineExe "engine/target/release/opencap-engine.exe" -OutDir out
+            pwsh deploy/windows/package-portable.ps1 -Version "$VERSION" -EngineExe "engine/target/release/opentag-engine.exe" -OutDir out
           fi
           ls -l out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -176,7 +176,7 @@ jobs:
           context: .
           platforms: linux/${{ matrix.arch }}
           load: true
-          tags: opencap:smoke
+          tags: opentag:smoke
           provenance: false
           cache-from: type=gha,scope=image-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=image-${{ matrix.arch }}
@@ -188,23 +188,23 @@ jobs:
           set -x
           plat=(--platform "linux/$ARCH")
           want=$([ "$ARCH" = arm64 ] && echo aarch64 || echo x86_64)
-          test "$(docker run --rm "${plat[@]}" --entrypoint uname opencap:smoke -m)" = "$want"
-          docker run --rm "${plat[@]}" opencap:smoke --version | grep -F "$VERSION"
-          docker run --rm "${plat[@]}" opencap:smoke drivers
-          docker run --rm "${plat[@]}" -v "$PWD/demo/config:/opencap/config:ro" opencap:smoke check
-          test "$(docker run --rm "${plat[@]}" --entrypoint id opencap:smoke -u)" = "10001"
+          test "$(docker run --rm "${plat[@]}" --entrypoint uname opentag:smoke -m)" = "$want"
+          docker run --rm "${plat[@]}" opentag:smoke --version | grep -F "$VERSION"
+          docker run --rm "${plat[@]}" opentag:smoke drivers
+          docker run --rm "${plat[@]}" -v "$PWD/demo/config:/opentag/config:ro" opentag:smoke check
+          test "$(docker run --rm "${plat[@]}" --entrypoint id opentag:smoke -u)" = "10001"
       - name: SBOM (syft, SPDX JSON)
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
-          image: opencap:smoke
+          image: opentag:smoke
           format: spdx-json
-          output-file: opencap-${{ needs.plan.outputs.version }}-image-linux-${{ matrix.arch }}.spdx.json
+          output-file: opentag-${{ needs.plan.outputs.version }}-image-linux-${{ matrix.arch }}.spdx.json
           upload-artifact: false
           upload-release-assets: false
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-${{ matrix.arch }}
-          path: opencap-${{ needs.plan.outputs.version }}-image-linux-${{ matrix.arch }}.spdx.json
+          path: opentag-${{ needs.plan.outputs.version }}-image-linux-${{ matrix.arch }}.spdx.json
           if-no-files-found: error
 
   image-push:
@@ -318,12 +318,12 @@ jobs:
           merge-multiple: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: opencap-desktop-*      # desktop.yml: the Linux and the Windows installers
+          pattern: opentag-desktop-*      # desktop.yml: the Linux and the Windows installers
           path: assets
           merge-multiple: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: opencap-linux-packages      # linux-packages.yml: the engine's deb and rpm
+          name: opentag-linux-packages      # linux-packages.yml: the engine's deb and rpm
           path: assets
       - name: The release attaches exactly these files
         working-directory: assets
@@ -331,16 +331,16 @@ jobs:
           # the installers arrive in deb/, appimage/ and msi/ subfolders: attach plain files
           find . -mindepth 2 -type f -exec mv -t . {} +
           find . -mindepth 1 -type d -empty -delete
-          expected="opencap-$VERSION-image-linux-amd64.spdx.json
-          opencap-$VERSION-image-linux-arm64.spdx.json
-          opencap-engine-$VERSION-linux-x86_64.tar.gz
-          opencap-engine-$VERSION-windows-x86_64.zip"
+          expected="opentag-$VERSION-image-linux-amd64.spdx.json
+          opentag-$VERSION-image-linux-arm64.spdx.json
+          opentag-engine-$VERSION-linux-x86_64.tar.gz
+          opentag-engine-$VERSION-windows-x86_64.zip"
           # plus one installer of each kind (named by Tauri after the desktop app's own version), and the
           # engine's own Windows installer (windows-installer.yml), which is checked by name
-          test -f "opencap-engine-$VERSION-windows-x86_64.msi" || { echo "::error::the engine MSI is missing"; ls -l; exit 1; }
+          test -f "opentag-engine-$VERSION-windows-x86_64.msi" || { echo "::error::the engine MSI is missing"; ls -l; exit 1; }
           # the engine's own packages (linux-packages.yml; a pre-release version has "~" for "-" in them)
           for ext in deb rpm; do
-            if [ "$(find . -maxdepth 1 -name "opencap-engine-*.$ext" | wc -l)" -ne 1 ]; then
+            if [ "$(find . -maxdepth 1 -name "opentag-engine-*.$ext" | wc -l)" -ne 1 ]; then
               echo "::error::expected exactly one engine .$ext"; ls -l; exit 1
             fi
           done
@@ -349,7 +349,7 @@ jobs:
             echo "::error::unexpected release assets:"; ls -l; exit 1
           fi
           for ext in deb AppImage msi; do
-            if [ "$(find . -maxdepth 1 -name "*.$ext" ! -name 'opencap-engine-*' | wc -l)" -ne 1 ]; then
+            if [ "$(find . -maxdepth 1 -name "*.$ext" ! -name 'opentag-engine-*' | wc -l)" -ne 1 ]; then
               echo "::error::expected exactly one .$ext installer"; ls -l; exit 1
             fi
           done
@@ -363,8 +363,8 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
-            assets/opencap-engine-${{ needs.plan.outputs.version }}-linux-x86_64.tar.gz
-            assets/opencap-engine-${{ needs.plan.outputs.version }}-windows-x86_64.zip
+            assets/opentag-engine-${{ needs.plan.outputs.version }}-linux-x86_64.tar.gz
+            assets/opentag-engine-${{ needs.plan.outputs.version }}-windows-x86_64.zip
       - name: Create the release (gh, GITHUB_TOKEN)
         if: needs.plan.outputs.publish == 'true'
         env:
@@ -373,7 +373,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           PRERELEASE: ${{ needs.plan.outputs.prerelease }}
         run: |
-          flags=(--verify-tag --generate-notes --title "opencap $VERSION")
+          flags=(--verify-tag --generate-notes --title "opentag $VERSION")
           if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); else flags+=(--latest); fi
           gh release create "$TAG" "${flags[@]}" assets/*
       - name: Dry run summary
@@ -381,7 +381,7 @@ jobs:
         run: |
           {
             echo "### Dry run: nothing was published"
-            echo "A release of opencap $VERSION would attach:"
+            echo "A release of opentag $VERSION would attach:"
             echo '```'
             ls -l assets
             echo

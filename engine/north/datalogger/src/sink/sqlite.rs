@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use rusqlite::types::Value as Sql;
 use rusqlite::{params, params_from_iter, Connection, ErrorCode, OptionalExtension, TransactionBehavior};
 
-use opencap_core::config::logger::STATE_TABLE;
+use opentag_core::config::logger::STATE_TABLE;
 
 use super::{blocking, quoted, quoted_table, Entry, Sink, SinkError};
 use crate::record::{Cell, ColType, Record};
@@ -140,7 +140,7 @@ impl Writer {
             None => self.open()?,
         };
         for r in self.pruner.rules() {
-            let cutoff = opencap_core::value::iso_utc(now - chrono::Duration::days(i64::from(r.days)));
+            let cutoff = opentag_core::value::iso_utc(now - chrono::Duration::days(i64::from(r.days)));
             let sql = format!(
                 "DELETE FROM {t} WHERE rowid IN (SELECT rowid FROM {t} WHERE {c} < ?1 LIMIT {n})",
                 t = quoted_table(&r.table),

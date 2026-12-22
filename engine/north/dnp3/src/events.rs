@@ -8,7 +8,7 @@
 
 use std::collections::VecDeque;
 
-use opencap_dnp3::encode::Reading;
+use opentag_dnp3::encode::Reading;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Event {

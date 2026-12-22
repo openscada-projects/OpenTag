@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use opencap_core::config::logger::DestinationCfg;
+use opentag_core::config::logger::DestinationCfg;
 
 use crate::record::Record;
 
@@ -88,7 +88,7 @@ pub fn open(cfg: &DestinationCfg, env: Env) -> Box<dyn Sink> {
         DestinationCfg::Odbc { .. } => odbc::open(cfg, env),
         #[cfg(not(feature = "odbc"))]
         DestinationCfg::Odbc { .. } => Box::new(Unavailable(
-            "this build has no ODBC support (build opencap-datalogger with the cargo feature `odbc`)",
+            "this build has no ODBC support (build opentag-datalogger with the cargo feature `odbc`)",
         )),
         DestinationCfg::Sqlite { path } => Box::new(sqlite::SqliteSink::new(path.into())),
         DestinationCfg::Csv { directory, max_bytes, max_age_s, keep_files } => Box::new(csv::CsvSink::new(

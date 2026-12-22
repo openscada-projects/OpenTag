@@ -1,0 +1,20 @@
+[package]
+name = "opentag-ab-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MPL-2.0"            # libplctag's ab_server test simulator (MPL-2.0 OR LGPL-2+), test tool, never shipped
+publish.workspace = true
+description = "libplctag ab_server simulator built by cargo for tests (not part of the engine binary)"
+build = "build.rs"
+
+[build-dependencies]
+cc = "1"
+
+[dev-dependencies]
+opentag-core.workspace = true
+opentag-driver-ab-pccc-eip.workspace = true
+opentag-driver-ab-logix.workspace = true   # the native Logix client, against ab_server in ControlLogix mode (D-509)
+opentag-plctag-sys.workspace = true     # links libplctag for the simulator-seeding writes in the test
+serde_json.workspace = true
+tokio.workspace = true

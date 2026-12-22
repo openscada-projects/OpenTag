@@ -1,10 +1,10 @@
-//! Sparkplug B 3.0 payload codec for the opencap edge node (#51).
+//! Sparkplug B 3.0 payload codec for the opentag edge node (#51).
 //!
 //! What a Sparkplug message looks like is specified in `docs/spec/payload-sparkplug.md`; this
 //! crate implements that page and nothing that needs a broker or the tag store:
 //!
 //! - [`topic`]: the `spBv1.0/...` namespace, built and parsed, ids validated;
-//! - [`datatype`]: opencap dtype -> Sparkplug datatype, value encoding (scalars and packed arrays);
+//! - [`datatype`]: opentag dtype -> Sparkplug datatype, value encoding (scalars and packed arrays);
 //! - [`quality`]: the ADR-0006 Sparkplug column (`Quality` property, null values);
 //! - [`message`]: NBIRTH / NDEATH / DBIRTH / DDATA / DDEATH payloads, metric names and
 //!   aliases, `seq` and `bdSeq`;
@@ -27,7 +27,7 @@ pub mod topic;
 pub use proto::payload::Metric;
 pub use proto::{DataType, Payload};
 
-/// A payload or topic opencap cannot build or does not accept.
+/// A payload or topic opentag cannot build or does not accept.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct CodecError(pub String);

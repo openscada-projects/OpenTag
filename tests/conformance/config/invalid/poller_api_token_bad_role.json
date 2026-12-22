@@ -5,7 +5,7 @@
   "data": {
     "api": {
       "tokens": [
-        {"name": "ops", "role": "root", "token_env": "OPENCAP_TOKEN_A"}
+        {"name": "ops", "role": "root", "token_env": "OPENTAG_TOKEN_A"}
       ]
     }
   }

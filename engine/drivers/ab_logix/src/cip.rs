@@ -10,7 +10,7 @@
 //! refuses a service code in [`WRITE_SERVICES`] even if the enum were extended by mistake. The
 //! connection services (Forward Open/Close, RegisterSession) cannot touch tag data.
 
-use opencap_core::value::Value;
+use opentag_core::value::Value;
 
 pub const ENCAP_HEADER_LEN: usize = 24;
 
@@ -372,7 +372,7 @@ fn raw_request(service: u8, path: &[u8], data: &[u8]) -> Vec<u8> {
 /// Build one object-level request. A write service code is refused with an error.
 pub fn object_request(service: ObjectService, path: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
     if WRITE_SERVICES.contains(&service.code()) {
-        return Err(format!("opencap is read-only: CIP service {:#04x} refused", service.code()));
+        return Err(format!("opentag is read-only: CIP service {:#04x} refused", service.code()));
     }
     Ok(raw_request(service.code(), path, data))
 }
@@ -392,7 +392,7 @@ pub fn multiple_service_request(requests: &[Vec<u8>]) -> Result<Vec<u8>, String>
     for r in requests {
         let code = r.first().copied().unwrap_or(0);
         if WRITE_SERVICES.contains(&code) {
-            return Err(format!("opencap is read-only: CIP service {code:#04x} refused"));
+            return Err(format!("opentag is read-only: CIP service {code:#04x} refused"));
         }
     }
     let n = requests.len();

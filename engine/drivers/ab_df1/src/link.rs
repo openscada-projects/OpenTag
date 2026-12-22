@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
-use opencap_driver_ab_pccc::status::READ_COMMANDS;
-use opencap_serial::ByteStream;
+use opentag_driver_ab_pccc::status::READ_COMMANDS;
+use opentag_serial::ByteStream;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::Instant;
 use tracing::debug;
@@ -155,7 +155,7 @@ impl Df1Link {
     ) -> Result<Df1Message, LinkError> {
         let fnc = request.data.first().copied().unwrap_or(0);
         if !READ_COMMANDS.contains(&(request.cmd, fnc)) {
-            return Err(LinkError::Refused("opencap is read-only: only PCCC read commands are sent".into()));
+            return Err(LinkError::Refused("opentag is read-only: only PCCC read commands are sent".into()));
         }
         let deadline = Instant::now() + timeout;
         self.drop_stale().await?;

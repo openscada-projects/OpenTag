@@ -17,9 +17,9 @@ attributes from non-Logix devices (drives, I/O blocks), read-only. The engine al
    has no way to ask for an arbitrary class, instance and attribute with Get_Attribute_Single. Its `raw` tag type sends
    a caller-built CIP message, which would work, but then the caller owns the codec anyway and the library would carry a
    write-capable C stack for an unneeded convenience, behind an FFI wrapper that has to be proven read-only. The existing
-   `opencap-plctag-sys` crate is for the PCCC drivers and is not used here.
+   `opentag-plctag-sys` crate is for the PCCC drivers and is not used here.
 2. **A native codec in its own crate** (`engine/drivers/enip`), not a crate dependency and not a dependency on
-   `opencap-driver-ab-logix`. No Rust EtherNet/IP crate that passes the project's checks was found offline (`ciplink` was
+   `opentag-driver-ab-logix`. No Rust EtherNet/IP crate that passes the project's checks was found offline (`ciplink` was
    rejected on maturity in D-121 and is PCCC). The `ab_logix` codec was read for the framing and not reused: it carries the
    Logix services (Read Tag, Write Tag, Forward_Open, Multiple Service Packet, the writes) and a driver crate depending on it
    would put that vocabulary in this driver's build. What is needed here is small: the encapsulation header, three
@@ -45,7 +45,7 @@ attributes from non-Logix devices (drives, I/O blocks), read-only. The engine al
    `.bit` and a string form; documented in `docs/drivers/enip/index.md`.
 
 ## What is independent, and what is not
-- **Not independent:** the simulator (`opencap-testkit` `EnipSim`) has its own parser, written by the same author as the
+- **Not independent:** the simulator (`opentag-testkit` `EnipSim`) has its own parser, written by the same author as the
   driver from ODVA's public description. The golden frames (`tests/conformance/enip/frames`) are built by
   `make_vectors.py` with `struct.pack`, a second encoder written from the same description. They hold the driver to the
   specification's layout but are not captured from a device or another stack.

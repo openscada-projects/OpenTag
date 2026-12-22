@@ -1,6 +1,6 @@
 // Exploratory browser run against a LARGE, fully loaded node: not a pass/fail regression test but a measurement of how the
 // web UI behaves when the project is big (many devices, many tags), with a live MQTT broker and every north server on.
-//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/explore_large.js <opencap-engine> <devices> <tags-per-device> [out-dir]
+//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/explore_large.js <opentag-engine> <devices> <tags-per-device> [out-dir]
 // It starts the engine on a simulator project, logs in, and for each page records how long it took to show and whether the
 // browser logged an error or a Content-Security-Policy violation; screenshots go to <out-dir>. Needs mosquitto on the PATH.
 "use strict";
@@ -12,7 +12,7 @@ const { spawn } = require("child_process");
 const engine = path.resolve(process.argv[2]);
 const devices = parseInt(process.argv[4], 10) || 100;
 const perDev = parseInt(process.argv[5], 10) || 100;
-const out = process.argv[6] ? path.resolve(process.argv[6]) : fs.mkdtempSync(path.join(os.tmpdir(), "opencap-explore-"));
+const out = process.argv[6] ? path.resolve(process.argv[6]) : fs.mkdtempSync(path.join(os.tmpdir(), "opentag-explore-"));
 fs.mkdirSync(out, { recursive: true });
 
 function project() {
@@ -40,7 +40,7 @@ const freeBroker = async (dir) => {
 };
 
 async function main() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencap-explore-run-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opentag-explore-run-"));
   fs.mkdirSync(path.join(dir, "cfg"));
   const t0 = Date.now();
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
@@ -52,7 +52,7 @@ async function main() {
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
     `instance: explore\nmqtt: {host: 127.0.0.1, port: ${broker.port}, client_id: explore}\nsaf: {path: ${dir}/saf.sqlite}\n` +
     `api:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADMIN}\n` +
-    `opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:${ua}/opencap\n  anonymous: true\n  pki_dir: ${dir}/pki\n` +
+    `opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:${ua}/opentag\n  anonymous: true\n  pki_dir: ${dir}/pki\n` +
     `modbus_server:\n  enabled: true\n  port: ${mb}\n  map:\n${map(Math.min(perDev, 50), (i) => `    - {tag: "${tagp(i)}", table: holding, address: ${i * 2}, type: float32}`)}\n` +
     `iec104_server:\n  enabled: true\n  port: ${i104}\n  map:\n${map(Math.min(perDev, 50), (i) => `    - {tag: "${tagp(i)}", ioa: ${1000 + i}, type: M_ME_NC_1}`)}\n` +
     `dnp3_server:\n  enabled: true\n  port: ${dn}\n  map:\n${map(Math.min(perDev, 50), (i) => `    - {tag: "${tagp(i)}", type: analog_input, index: ${i}}`)}\n`);
@@ -99,7 +99,7 @@ async function main() {
     const timed = async (p) => { const t = Date.now(); const r = await http(port, "GET", p, ADMIN); return { path: p, ms: Date.now() - t, status: r.status }; };
     const api = [];
     for (const p of ["/api/v1/devices", "/api/v1/project", "/api/v1/devices/Plant%2FD0000/values", "/api/v1/alarms", "/api/v1/opcua-server/status", "/api/v1/logger/status", "/metrics", "/health"]) api.push(await timed(p));
-    const pid = require("child_process").execSync(`pgrep -f "opencap-engine.* run --config ${dir}/cfg" | head -1`).toString().trim();
+    const pid = require("child_process").execSync(`pgrep -f "opentag-engine.* run --config ${dir}/cfg" | head -1`).toString().trim();
     const rss = pid ? fs.readFileSync(`/proc/${pid}/status`, "utf8").match(/VmRSS:\s+(\d+)/) : null;
     console.log(JSON.stringify({ devices, tags: devices * perDev, project_gen_ms: gen, ready_s: readyS, pages: rows, api, engine_rss_mb: rss ? Math.round(rss[1] / 1024) : null }, null, 1));
   } finally {

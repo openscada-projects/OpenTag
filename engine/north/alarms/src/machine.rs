@@ -33,7 +33,7 @@ impl AlarmState {
             .find(|x| x.as_str() == s)
     }
 
-    /// The condition is met (as far as opencap knows).
+    /// The condition is met (as far as opentag knows).
     pub fn raised(&self) -> bool {
         matches!(self, AlarmState::Active | AlarmState::Acknowledged)
     }

@@ -46,7 +46,7 @@ async fn session_number_n_plus_one_is_refused_with_bad_too_many_sessions_and_a_c
     let snap = r.status.snapshot();
     assert_eq!((snap["sessions"]["max"].as_i64(), snap["running"].as_bool()), (Some(2), Some(true)));
     // the numbers are the metrics too
-    assert!(opencap_core::metrics::render().contains("opcua_sessions"));
+    assert!(opentag_core::metrics::render().contains("opcua_sessions"));
     a.disconnect().await.unwrap();
     eventually("a place is free again", || r.status.sessions() <= 1).await;
     let (c, _hc) = connect(r.port).await;

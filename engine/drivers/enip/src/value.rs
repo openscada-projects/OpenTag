@@ -1,6 +1,6 @@
 //! What a tag reads from the bytes a reply holds. CIP data is little-endian. Pure.
 
-use opencap_core::value::{Quality, Value};
+use opentag_core::value::{Quality, Value};
 
 use crate::address::StringKind;
 

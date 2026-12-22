@@ -26,7 +26,7 @@ impl Check {
         match s {
             "crc" => Ok(Check::Crc),
             "bcc" => Ok(Check::Bcc),
-            other => Err(format!("unknown DF1 error check {} (crc or bcc)", opencap_core::pyfmt::py_repr_str(other))),
+            other => Err(format!("unknown DF1 error check {} (crc or bcc)", opentag_core::pyfmt::py_repr_str(other))),
         }
     }
 
@@ -286,7 +286,7 @@ pub struct Df1Message {
 
 impl Df1Message {
     pub fn ext_sts(&self) -> Option<u8> {
-        if self.sts == opencap_driver_ab_pccc::status::EXT_STS_FOLLOWS {
+        if self.sts == opentag_driver_ab_pccc::status::EXT_STS_FOLLOWS {
             self.data.first().copied()
         } else {
             None
@@ -294,7 +294,7 @@ impl Df1Message {
     }
 
     pub fn reply_data(&self) -> &[u8] {
-        if self.sts == opencap_driver_ab_pccc::status::EXT_STS_FOLLOWS && !self.data.is_empty() {
+        if self.sts == opentag_driver_ab_pccc::status::EXT_STS_FOLLOWS && !self.data.is_empty() {
             &self.data[1..]
         } else {
             &self.data

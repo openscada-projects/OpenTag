@@ -1,8 +1,8 @@
 //! Port of tests/unit/test_modbus_plan.py: merge by FC, max_gap, per-FC span, protocol caps.
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{Driver, DriverError, Plan};
-use opencap_driver_modbus_tcp::{ModbusBlock, ModbusTcpDriver};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{Driver, DriverError, Plan};
+use opentag_driver_modbus_tcp::{ModbusBlock, ModbusTcpDriver};
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
 use rand::{Rng, SeedableRng};

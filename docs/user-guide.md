@@ -22,37 +22,37 @@ sudo apt install mosquitto mosquitto-clients
 
 Mosquitto listens on port 1883, which is the broker address in the quickstart `node.yaml` files.
 
-**Unpack the release.** Download `opencap-engine-X.Y.Z-linux-x86_64.tar.gz` from the release page ([install options](install.md)):
+**Unpack the release.** Download `opentag-engine-X.Y.Z-linux-x86_64.tar.gz` from the release page ([install options](install.md)):
 
 ```bash
-tar xzf opencap-engine-*-linux-x86_64.tar.gz
-cd opencap-engine-*-linux-x86_64
+tar xzf opentag-engine-*-linux-x86_64.tar.gz
+cd opentag-engine-*-linux-x86_64
 ```
 
-The folder holds the `opencap-engine` binary and ready-made config folders such as `config-sim`, `config-modbus` and `config-opcua` (or `example-config`). Run every command below from inside this folder, because the output path `data/saf.sqlite` is relative to the current directory.
+The folder holds the `opentag-engine` binary and ready-made config folders such as `config-sim`, `config-modbus` and `config-opcua` (or `example-config`). Run every command below from inside this folder, because the output path `data/saf.sqlite` is relative to the current directory.
 
 **Check the build:**
 
 ```bash
-./opencap-engine check --config config-sim -v
+./opentag-engine check --config config-sim -v
 ```
 
 This prints the read plan and a cycle-time estimate for each device.
 
-![Output of opencap-engine check](assets/guide/t-check.png)
+![Output of opentag-engine check](assets/guide/t-check.png)
 *`check` validates the config and prints each device's read plan before anything goes on the wire.*
 
 **Run it:**
 
 ```bash
-OPENCAP_API_TOKEN=change-me ./opencap-engine run --config config-sim
+OPENTAG_API_TOKEN=change-me ./opentag-engine run --config config-sim
 ```
 
-`OPENCAP_API_TOKEN` is the admin token for the web UI and API; without it they are limited to localhost and cannot change the configuration. Pick your own secret.
+`OPENTAG_API_TOKEN` is the admin token for the web UI and API; without it they are limited to localhost and cannot change the configuration. Pick your own secret.
 
-`./opencap-engine drivers` lists the drivers in your build; every driver of this release should be there:
+`./opentag-engine drivers` lists the drivers in your build; every driver of this release should be there:
 
-![Output of opencap-engine drivers](assets/guide/t-drivers.png)
+![Output of opentag-engine drivers](assets/guide/t-drivers.png)
 
 **In a second terminal, watch the data and check the health endpoint:**
 
@@ -61,7 +61,7 @@ mosquitto_sub -h 127.0.0.1 -t '#' -v
 curl localhost:8080/health/ready
 ```
 
-You should see messages on topics such as `opencap/water_plant/tank1/data` (the topic layout is explained in [section 4](#4-what-gets-published-to-mqtt)). `/health/ready` returns 200 once every polled device has finished one cycle, and 503 with the devices still waiting until then.
+You should see messages on topics such as `opentag/water_plant/tank1/data` (the topic layout is explained in [section 4](#4-what-gets-published-to-mqtt)). `/health/ready` returns 200 once every polled device has finished one cycle, and 503 with the devices still waiting until then.
 
 ![MQTT message and health check](assets/guide/t-mqtt.png)
 *One data message per device, as SubDevice JSON.*
@@ -73,7 +73,7 @@ You should see messages on topics such as `opencap/water_plant/tank1/data` (the 
 The web UI is laid out like an industrial configuration tool: a project tree on the left, a table for the selected node on the right, an event log at the bottom. [Web UI guide](web-ui.md) has the details and screenshots.
 
 ![Login page](assets/guide/01-login.png)
-*Paste the token you set in `OPENCAP_API_TOKEN`. It stays in that browser tab only.*
+*Paste the token you set in `OPENTAG_API_TOKEN`. It stays in that browser tab only.*
 
 ![The Project window](assets/guide/03-project-tree.png)
 *The Project window after login: channels and devices on the left, the selected node on the right, the event log below.*
@@ -110,7 +110,7 @@ Each device in `project.json` has a `driver` name, and each tag has an `address`
 | OPC UA server | `opcua_client` | `ns=2;s=Name` or `i=2259` | Polled reads of NodeIds. Security policy `None` is the tested path. |
 | Simulator | `simulator` | `SINE(60000, 20, 95)` | No network. Used for the quick start. |
 
-Run `./opencap-engine drivers` to list the drivers this build implements. The per-driver parameters and address syntax are on the [driver pages](drivers/index.md).
+Run `./opentag-engine drivers` to list the drivers this build implements. The per-driver parameters and address syntax are on the [driver pages](drivers/index.md).
 
 ### Config folder layout
 
@@ -127,8 +127,8 @@ config-modbus/
 To start from nothing, let the engine write the two files:
 
 ```bash
-./opencap-engine init --config my-plc --instance plant-1
-OPENCAP_API_TOKEN=change-me ./opencap-engine run --config my-plc
+./opentag-engine init --config my-plc --instance plant-1
+OPENTAG_API_TOKEN=change-me ./opentag-engine run --config my-plc
 ```
 
 The project has no devices yet; open the web UI (`http://127.0.0.1:8080/ui/`) and add them in the **Project** tab, as described below. `init` refuses a folder that already holds a configuration.
@@ -203,12 +203,12 @@ cp -r config-modbus my-plc
 `my-plc/node.yaml` points at the local broker and the outbox. Leave it as it is for a first test:
 
 ```yaml
-instance: opencap-quickstart
+instance: opentag-quickstart
 log_level: INFO
 mqtt:
   host: 127.0.0.1
   port: 1883
-  client_id: opencap-quickstart
+  client_id: opentag-quickstart
 saf:
   path: data/saf.sqlite
 api:
@@ -258,14 +258,14 @@ A device created in the UI starts polling after the next reload (**Runtime**, or
 Run these from the unpacked folder:
 
 ```bash
-./opencap-engine check --config my-plc -v                      # read plan, no values
-./opencap-engine read "Plant/PLC1" --config my-plc             # one read, printed, no MQTT
-./opencap-engine run  --config my-plc                          # poll and publish
+./opentag-engine check --config my-plc -v                      # read plan, no values
+./opentag-engine read "Plant/PLC1" --config my-plc             # one read, printed, no MQTT
+./opentag-engine run  --config my-plc                          # poll and publish
 ```
 
 In another terminal, `mosquitto_sub -h 127.0.0.1 -t '#' -v` shows the data as it is published. Device ids are `<channel>/<device>`, so `Plant/PLC1` is the device named `PLC1` in the channel `Plant`.
 
-If your broker needs a login, set `mqtt.username` in `node.yaml` and put the password in the environment variable `OPENCAP_MQTT_PASSWORD`. Secrets are never written into the config files.
+If your broker needs a login, set `mqtt.username` in `node.yaml` and put the password in the environment variable `OPENTAG_MQTT_PASSWORD`. Secrets are never written into the config files.
 
 ### OPC UA and serial examples
 
@@ -274,13 +274,13 @@ If your broker needs a login, set `mqtt.username` in `node.yaml` and put the pas
 
 ## 4. What gets published to MQTT
 
-OpenTag publishes on these topics. `opencap` is the default topic prefix (`mqtt.topic_prefix`). Channel, device and instance names are lowercased, and any character outside `a-z 0-9 . _ -` becomes `_`, so `Plant A` becomes `plant_a`.
+OpenTag publishes on these topics. `opentag` is the default topic prefix (`mqtt.topic_prefix`). Channel, device and instance names are lowercased, and any character outside `a-z 0-9 . _ -` becomes `_`, so `Plant A` becomes `plant_a`.
 
 | Topic | Retained | Content |
 |---|---|---|
-| `opencap/<channel>/<device>/data` (or the device's own topic) | no | The values, as SubDevice JSON |
-| `opencap/<channel>/<device>/status` | yes | `state` (`ok`, `offline` or `demoted`), `last_good` time, `errors` count |
-| `opencap/poller/<instance>/status` | yes | `online` after each connect, `offline` on a clean stop and as the last-will message |
+| `opentag/<channel>/<device>/data` (or the device's own topic) | no | The values, as SubDevice JSON |
+| `opentag/<channel>/<device>/status` | yes | `state` (`ok`, `offline` or `demoted`), `last_good` time, `errors` count |
+| `opentag/poller/<instance>/status` | yes | `online` after each connect, `offline` on a clean stop and as the last-will message |
 
 A data message carries only tags with good quality in `Data`. If a tag is not good, `DataValid` is false and the tag is listed in `BadTags`. `DateTime` is the time of the newest good read. A device with no good read since start publishes only status messages. Delivery is QoS 1, so after a reconnect a message can arrive twice.
 
@@ -335,17 +335,17 @@ To see the queue while the broker is down, open the **Data Logger** page, **Stat
 ![Store and forward table](assets/features/outbox-running.png)
 *The Store and forward table of the Data Logger page.*
 
- An admin can pause, resume or purge an outbox there. If the outbox cannot be written (a bad directory, a full disk), OpenTag keeps running, `/health` says `degraded`, and the table says why; see [Northbound: store-and-forward](northbound/index.md#store-and-forward). `./opencap-engine check` warns when the outbox is too small for a 24 hour outage.
+ An admin can pause, resume or purge an outbox there. If the outbox cannot be written (a bad directory, a full disk), OpenTag keeps running, `/health` says `degraded`, and the table says why; see [Northbound: store-and-forward](northbound/index.md#store-and-forward). `./opentag-engine check` warns when the outbox is too small for a 24 hour outage.
 
 ## 6. Troubleshooting
 
 Start with these commands, and run them from the folder that holds your config:
 
 ```bash
-./opencap-engine check --config my-plc -v        # config errors, driver not compiled in, read plan
-./opencap-engine read "Plant/PLC1" --config my-plc   # does one read work, and what does it return?
-./opencap-engine identity "Plant/PLC1" --config my-plc   # vendor and model, if the PLC reports them
-./opencap-engine info                            # support summary
+./opentag-engine check --config my-plc -v        # config errors, driver not compiled in, read plan
+./opentag-engine read "Plant/PLC1" --config my-plc   # does one read work, and what does it return?
+./opentag-engine identity "Plant/PLC1" --config my-plc   # vendor and model, if the PLC reports them
+./opentag-engine info                            # support summary
 curl localhost:8080/health/ready                 # 503 lists the devices still waiting
 curl localhost:8080/health/live                  # the process is up
 ```
@@ -373,5 +373,5 @@ Read the output before you post it anywhere public.
 - **OPC UA server** (for SCADA clients) is off by default and read-only; see [OPC UA server](northbound/opcua-server/index.md).
 - **Serial lines:** give `modbus_rtu` and `ab_df1` devices `transport: tcp` (a serial-over-TCP gateway) or `transport: serial` (a local port) in their `params`. See [Serial lines](drivers/serial/index.md).
 - **Web UI:** you can add, edit and delete channels, devices and tags. A device's publish settings are part of the device. The project file is described in [Configuration](configuration/index.md).
-- **KEPServerEX import** is available (`opencap-engine import-kep` and the **Import** tab) for the drivers listed on the [import page](import/index.md); it never creates a write grant and never copies credentials.
+- **KEPServerEX import** is available (`opentag-engine import-kep` and the **Import** tab) for the drivers listed on the [import page](import/index.md); it never creates a write grant and never copies credentials.
 - **Open endpoints:** `/health`, `/health/ready`, `/health/live`, `/metrics`, `/api/v1/about` and `/api/v1/support` need no token. With no token configured, the rest of the API is read-only and answers only requests from localhost.

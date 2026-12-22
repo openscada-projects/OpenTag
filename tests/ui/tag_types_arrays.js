@@ -1,6 +1,6 @@
 // Browser test of the tag data types of D-470 (int8, uint8, bcd16, bcd32, date) and of array tags (D-471) in the
 // Configuration window, against a real engine with simulator devices only:
-//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright> node tests/ui/tag_types_arrays.js <opencap-engine binary> [screenshot-dir]
+//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright> node tests/ui/tag_types_arrays.js <opentag-engine binary> [screenshot-dir]
 // The type picker offers what the device's driver reads; the tag dialog has an Array field for a driver that reads arrays
 // and none for a driver that does not; a shape is created, changed and removed; an array's value shows as a list.
 // Fails on any assertion, console error or Content-Security-Policy violation. No PLC, no broker, no real data.
@@ -80,7 +80,7 @@ async function shot(page, name) {
 }
 
 async function main() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencap-ui-types-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opentag-ui-types-"));
   fs.mkdirSync(path.join(dir, "cfg"));
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   const port = await freePort();

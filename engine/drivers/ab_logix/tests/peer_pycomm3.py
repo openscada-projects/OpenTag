@@ -4,7 +4,7 @@
     peer_pycomm3.py paths  <name> ...         the request path pycomm3 builds for each name, as hex (no network)
     peer_pycomm3.py lint   <hex of 8 bytes> ...  what pycomm3's Wall Clock Time reading makes of a 64-bit count (no network)
 
-pycomm3 is a client people run against real ControlLogix and CompactLogix controllers; it knows nothing of opencap.
+pycomm3 is a client people run against real ControlLogix and CompactLogix controllers; it knows nothing of opentag.
 """
 import datetime
 import json

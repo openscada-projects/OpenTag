@@ -15,7 +15,7 @@ core. The product has to scale, so the owner decided on one engine.
 1. **Rust is the engine.** New features go into `engine/` only. **No new Python code** (no features, no
    drivers, no simulators). Python bug fixes are not accepted either, unless a release blocker.
 2. **Python is deleted when v0.1 is done** (see `docs/plan/v0.1-rust.md`, "Deleting Python"). Until then
-   `src/opencap/` and the Python test harness (`tests/`) stay in the tree, untouched, only so the Rust
+   `src/opentag/` and the Python test harness (`tests/`) stay in the tree, untouched, only so the Rust
    engine can still be checked against them.
 3. **Drivers: open source first, Rust before C/C++.** For each protocol, in this order:
    a. an existing open-source **Rust** crate (maintained, tested, licence passes);

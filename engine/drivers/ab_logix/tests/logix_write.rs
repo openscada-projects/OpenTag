@@ -1,18 +1,18 @@
 //! The Logix writer (RFC 0002 phase 1): the Write Tag request, and what goes on the wire, measured by a counting proxy in
-//! front of a small ControlLogix simulator (`opencap-testkit`). Built and run only with `--features writes`.
+//! front of a small ControlLogix simulator (`opentag-testkit`). Built and run only with `--features writes`.
 #![cfg(feature = "writes")]
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::Driver;
-use opencap_core::value::Value;
-use opencap_core::writes::{WriteFrame, WriteOutcome};
-use opencap_driver_ab_logix::write::{address_refusal, controller_type, encode_value, write_tag_request};
-use opencap_driver_ab_logix::AbLogixDriver;
-use opencap_testkit::{Atomic, CountingProxy, LogixBehaviour, LogixSim};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::Driver;
+use opentag_core::value::Value;
+use opentag_core::writes::{WriteFrame, WriteOutcome};
+use opentag_driver_ab_logix::write::{address_refusal, controller_type, encode_value, write_tag_request};
+use opentag_driver_ab_logix::AbLogixDriver;
+use opentag_testkit::{Atomic, CountingProxy, LogixBehaviour, LogixSim};
 
 #[test]
 fn the_write_tag_request_is_built_from_the_path_type_and_value() {
-    let path = opencap_driver_ab_logix::cip::symbolic_path("SP").unwrap();
+    let path = opentag_driver_ab_logix::cip::symbolic_path("SP").unwrap();
     let r = write_tag_request(&path, 0xC4, &encode_value(DType::Int32, &Value::Int(-2)).unwrap());
     // service, path (word count, 0x91, length, "SP"), type, one element, the value
     assert_eq!(r, [0x4D, 2, 0x91, 2, b'S', b'P', 0xC4, 0, 1, 0, 0xFE, 0xFF, 0xFF, 0xFF]);

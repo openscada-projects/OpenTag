@@ -2,7 +2,7 @@
 //! interrogation, counter interrogation (FRZ = 0), spontaneous and periodic ASDUs, the monitor types with and without
 //! CP24/CP56 time tags, the k and w windows and the timers t0 to t3, several common addresses on one connection.
 //!
-//! Read-only (ADR-0008): the codec's [`opencap_iec104::request::Request`] can frame the two interrogations and the
+//! Read-only (ADR-0008): the codec's [`opentag_iec104::request::Request`] can frame the two interrogations and the
 //! read command and nothing else. No command, no set point, no clock synchronisation, no reset, no parameter.
 //! `tests/read_only.rs` fails if the source could.
 //!
@@ -32,9 +32,9 @@ use serde_json::{Map, Value as Json};
 use tokio::time::Instant;
 use tracing::{debug, info, warn};
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult};
-use opencap_iec104::asdu::{cot, Family};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult};
+use opentag_iec104::asdu::{cot, Family};
 
 pub use address::{parse_address, AddressError, Attribute, Flag, PointAddress, Reason};
 pub use params::Iec104Params;

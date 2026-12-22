@@ -23,7 +23,7 @@ at which epoch, until when*. A node polls only while it holds the lease.
 
 | Witness | What it is | Strength |
 |---|---|---|
-| `host` (**recommended**) | `opencap-engine witness` on a **third machine** (a Raspberry Pi is enough): one arbiter, so a claim is atomic | strong: two actives cannot be granted |
+| `host` (**recommended**) | `opentag-engine witness` on a **third machine** (a Raspberry Pi is enough): one arbiter, so a claim is atomic | strong: two actives cannot be granted |
 | `mqtt` (the default) | a retained message on the MQTT broker both nodes already use: `<mqtt.topic_prefix>/_pair/<pair>/lease` | best effort, no stronger than the broker: a broker has no compare-and-set, so two nodes that claim in the same instant could both be told yes. Use `host` where two pollers would hurt, for example a Micro800 |
 | `none` | the peer heartbeat only | none: a cut between the nodes lets both poll until it heals (the higher epoch then stays). Needs `i_accept_split_brain: true`, for a pair on a direct cable |
 
@@ -39,7 +39,7 @@ redundancy:
   priority: primary                  # primary | secondary
   peer: 192.0.2.12:4850              # the other node's redundancy port (UDP)
   listen: 0.0.0.0:4850
-  secret_env: OPENCAP_PAIR_SECRET    # the NAME of the variable that holds the shared secret
+  secret_env: OPENTAG_PAIR_SECRET    # the NAME of the variable that holds the shared secret
   heartbeat_ms: 1000
   takeover_ms: 6000                  # the lease lasts this long; at least 3 x heartbeat_ms
   witness: {kind: host, host: 192.0.2.30:4851}     # or {kind: mqtt}, or {kind: none, i_accept_split_brain: true}
@@ -49,8 +49,8 @@ redundancy:
 ```
 
 Node B is the same with `priority: secondary` and the addresses the other way round. The witness machine runs
-`opencap-engine witness --pair plant-a --listen 0.0.0.0:4851 --state-dir /var/lib/opencap-witness` with the **same**
-`OPENCAP_PAIR_SECRET` ([`deploy/opencap-witness.service`](https://github.com/openscada-projects/OpenTag/blob/main/deploy/opencap-witness.service)).
+`opentag-engine witness --pair plant-a --listen 0.0.0.0:4851 --state-dir /var/lib/opentag-witness` with the **same**
+`OPENTAG_PAIR_SECRET` ([`deploy/opentag-witness.service`](https://github.com/openscada-projects/OpenTag/blob/main/deploy/opentag-witness.service)).
 Every message of the pair, to the peer and to the witness, carries an HMAC-SHA256 under that secret; a datagram that is not signed
 with it, or is replayed, is dropped and counted. Open UDP `4850` between the nodes and `4851` to the witness and nowhere else.
 The load refuses a pair that is not consistent, with a plain sentence.

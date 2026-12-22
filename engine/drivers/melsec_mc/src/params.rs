@@ -4,7 +4,7 @@
 
 use serde_json::{Map, Value as Json};
 
-use opencap_core::pyfmt::py_repr_json;
+use opentag_core::pyfmt::py_repr_json;
 
 pub const PLC_TYPES: [&str; 5] = ["Q", "L", "QnA", "iQ-L", "iQ-R"];
 pub const PROTOCOLS: [&str; 2] = ["tcp", "udp"];

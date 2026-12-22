@@ -10,9 +10,9 @@ use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use opencap_core::config::arrays::{element_count, tag_dims};
-use opencap_core::config::{DType, Tag};
-use opencap_core::driver::{Block, BlockRef, Plan};
+use opentag_core::config::arrays::{element_count, tag_dims};
+use opentag_core::config::{DType, Tag};
+use opentag_core::driver::{Block, BlockRef, Plan};
 
 use crate::address::{epath_size, parse_logix_address, LogixAddress};
 use crate::params::AbParams;

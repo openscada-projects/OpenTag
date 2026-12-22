@@ -8,9 +8,9 @@
       "host": "192.0.2.20",
       "port": 8883,
       "tls": true,
-      "ca_file": "/etc/opencap/ca.pem",
+      "ca_file": "/etc/opentag/ca.pem",
       "username": "edge",
-      "password_env": "OPENCAP_MQTT_PASSWORD",
+      "password_env": "OPENTAG_MQTT_PASSWORD",
       "qos": 1,
       "keepalive_s": 60,
       "max_inflight": 100,
@@ -23,7 +23,7 @@
     "api": {
       "bind": "127.0.0.1",
       "port": 8081,
-      "token_env": "OPENCAP_API_TOKEN"
+      "token_env": "OPENTAG_API_TOKEN"
     },
     "payload": {
       "float_decimals": 2,

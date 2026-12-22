@@ -17,10 +17,10 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
 
-use opencap_core::config::modbus_server::ModbusServerCfg;
-use opencap_core::config::Device;
-use opencap_north::plugin::{NorthContext, NorthError, NorthPlugin};
-use opencap_north::server_status::{unresolved_of, ConnGuard, ServerStatus};
+use opentag_core::config::modbus_server::ModbusServerCfg;
+use opentag_core::config::Device;
+use opentag_north::plugin::{NorthContext, NorthError, NorthPlugin};
+use opentag_north::server_status::{unresolved_of, ConnGuard, ServerStatus};
 use serde_json::{json, Value as Json};
 
 use crate::map::Tables;

@@ -1,6 +1,6 @@
 [package]
-name = "opencap-north-opcua"
-description = "OPC UA server for the opencap tag store: the KEPServerEX-style read-only address space (#50), on async-opcua"
+name = "opentag-north-opcua"
+description = "OPC UA server for the opentag tag store: the KEPServerEX-style read-only address space (#50), on async-opcua"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,14 +10,14 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
-opencap-core.workspace = true
+opentag-core.workspace = true
 opcua = { package = "async-opcua", version = "0.19", default-features = false, features = ["server"] }
 tokio.workspace = true
 tracing.workspace = true
 chrono.workspace = true
 async-trait.workspace = true
-opencap-north.workspace = true
-opencap-alarms.workspace = true
+opentag-north.workspace = true
+opentag-alarms.workspace = true
 serde_json.workspace = true
 tokio-util.workspace = true
 prometheus.workspace = true

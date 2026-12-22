@@ -14,7 +14,7 @@
      "node": {
       "product_version": "0.1.0",
       "engine": "rust",
-      "instance": "opencap-1",
+      "instance": "opentag-1",
       "project_name": "config",
       "project_title": "",
       "project_revision": "5d41402abc4b2a76",
@@ -188,7 +188,7 @@
      "node": {
       "product_version": "0.1.0",
       "engine": "rust",
-      "instance": "opencap-1",
+      "instance": "opentag-1",
       "project_name": "config",
       "project_title": "",
       "project_revision": "5d41402abc4b2a76",

@@ -9,16 +9,16 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, TimeZone, Utc};
 use serde_json::{json, Value as Json};
 
-use opencap_core::config::{Channel, DType, Device, Tag};
-use opencap_core::driver::{Driver, DriverFactory, SubscribeGroup, SubscribeRequest};
-use opencap_core::push::PushQueue;
-use opencap_core::registry::plan_device;
-use opencap_core::store::{Change, ChangeReceiver, TagStore};
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_core::worker::{ChannelWorker, WorkerOptions};
-use opencap_driver_ads::AdsDriver;
-use opencap_testkit::ads::*;
-use opencap_testkit::{AdsOptions, AdsSim, SimField, SimSymbol, SimType};
+use opentag_core::config::{Channel, DType, Device, Tag};
+use opentag_core::driver::{Driver, DriverFactory, SubscribeGroup, SubscribeRequest};
+use opentag_core::push::PushQueue;
+use opentag_core::registry::plan_device;
+use opentag_core::store::{Change, ChangeReceiver, TagStore};
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_core::worker::{ChannelWorker, WorkerOptions};
+use opentag_driver_ads::AdsDriver;
+use opentag_testkit::ads::*;
+use opentag_testkit::{AdsOptions, AdsSim, SimField, SimSymbol, SimType};
 
 const G: u32 = GROUP_DATA;
 const T0_MS: u64 = 1_767_323_045_678;
@@ -121,7 +121,7 @@ impl Rig {
         self.worker.device_status(DEV).and_then(|s| s.push).is_some_and(|p| p.live)
     }
 
-    fn push_status(&self) -> opencap_core::worker::PushStatus {
+    fn push_status(&self) -> opentag_core::worker::PushStatus {
         self.worker.device_status(DEV).and_then(|s| s.push).expect("a device on the push path")
     }
 
@@ -738,7 +738,7 @@ async fn the_keepalive_asks_for_the_state_and_the_identity_says_what_is_notified
     wait_for("two keep-alives", 6.0, || rig.sim.counters().read_state >= before + 2).await;
     assert_eq!(rig.sim.counters().add_notification, 4, "a healthy PLC is not asked to add again");
     let status = rig.worker.device_status(DEV).unwrap();
-    assert_eq!(status.state, opencap_core::health::State::Ok, "{status:?}");
+    assert_eq!(status.state, opentag_core::health::State::Ok, "{status:?}");
     // a driver of the same device reports the mode and the count
     let mut d = AdsDriver::new(&device(rig.sim.port(), BASIC, json!({}), LONG_SCAN_MS, 1000)).unwrap();
     d.connect().await.unwrap();

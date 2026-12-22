@@ -5,11 +5,11 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 
-use opencap_core::config::logger::{CmpOp, CondMode, CondTerm, CondValue, Condition, Layout, LogGroup, LogTrigger};
-use opencap_core::config::streams::QualityFilter;
-use opencap_core::config::{Channel, DType};
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_streams::catalog::{Catalog, Selector};
+use opentag_core::config::logger::{CmpOp, CondMode, CondTerm, CondValue, Condition, Layout, LogGroup, LogTrigger};
+use opentag_core::config::streams::QualityFilter;
+use opentag_core::config::{Channel, DType};
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_streams::catalog::{Catalog, Selector};
 
 use crate::record::{Cell, ColType, Column, Record};
 
@@ -263,7 +263,7 @@ fn wide_value(kind: ColType, v: &Value) -> Cell {
         (ColType::Float, Value::Bool(b)) => Some(u8::from(*b).to_string()),
         (ColType::Float, v) => v.as_f64().and_then(finite),
         // a date tag's value is ISO 8601 text; the column is a timestamp
-        (ColType::Time, Value::Str(s)) => opencap_core::dtypes::parse_date(s).map(time_cell),
+        (ColType::Time, Value::Str(s)) => opentag_core::dtypes::parse_date(s).map(time_cell),
         (ColType::Time, _) => None,
         (ColType::Text, Value::Str(s)) => Some(s.clone()),
         (ColType::Text, v) => Some(v.to_json().to_string()),
@@ -280,7 +280,7 @@ impl Group {
                 for t in d.tags.iter().filter(|t| t.enabled) {
                     // an array tag is one text column holding the JSON list (D-471): a column per element would
                     // change the table when the array's length does
-                    let array = opencap_core::config::arrays::tag_dims(&d.driver, t).ok().flatten().is_some();
+                    let array = opentag_core::config::arrays::tag_dims(&d.driver, t).ok().flatten().is_some();
                     let column = if array { ColType::Text } else { column_type(t.dtype, t.scale.is_some()) };
                     types.insert(format!("{}/{}", d.id, t.name), (d.id.clone(), t.name.clone(), column));
                 }
@@ -680,7 +680,7 @@ impl Group {
 mod tests {
     use super::*;
     use chrono::TimeZone;
-    use opencap_core::config::{Device, Scale, Tag};
+    use opentag_core::config::{Device, Scale, Tag};
     use serde_json::json;
     use std::cell::RefCell;
 

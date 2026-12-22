@@ -2,7 +2,7 @@
 //! control, stop, download or upload PDU can be built or sent by this driver. Mirrors the
 //! Python `check_read_only` tests.
 
-use opencap_driver_s7::proto::{
+use opentag_driver_s7::proto::{
     check_read_only, read_szl, read_szl_followup, read_var, setup_communication, ReadItem, REFUSED_JOB_FUNCTIONS,
     WL_BYTE,
 };

@@ -223,7 +223,7 @@ impl JqShaper {
         let (init_tx, init_rx) = sync_channel(1);
         let code = program.to_string();
         std::thread::Builder::new()
-            .name("opencap-jq".into())
+            .name("opentag-jq".into())
             .spawn({
                 let abandon = abandon.clone();
                 move || worker(code, rx, init_tx, limits, abandon)

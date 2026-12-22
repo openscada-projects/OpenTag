@@ -10,13 +10,13 @@ use opcua::client::{ClientBuilder, IdentityToken};
 use opcua::types::{AttributeId, MessageSecurityMode, StatusCode, Variant};
 
 use common::*;
-use opencap_north_opcua::trust;
+use opentag_north_opcua::trust;
 
 fn scratch(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
-        "opencap-sec-{tag}-{}-{}",
+        "opentag-sec-{tag}-{}-{}",
         std::process::id(),
-        opencap_core::value::now_utc().timestamp_nanos_opt().unwrap_or(0)
+        opentag_core::value::now_utc().timestamp_nanos_opt().unwrap_or(0)
     ));
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -171,7 +171,7 @@ async fn a_trusted_certs_dir_without_a_pki_dir_is_honoured() {
     let own = scratch("own");
     let (c_path, k_path) = {
         // an own certificate and key made by the stack, referenced by path
-        let uri = opencap_core::config::OpcUaServerCfg::default().application_uri;
+        let uri = opentag_core::config::OpcUaServerCfg::default().application_uri;
         drop(builder(&own).application_uri(uri).client().unwrap());
         (own.join("own/cert.der"), own.join("private/private.pem"))
     };
@@ -223,7 +223,7 @@ async fn anonymous_and_users_are_switches_and_a_refused_login_is_counted_without
     assert_eq!(go(IdentityToken::UserName("operator".into(), "s3cret-pw".into())).await, Ok(Variant::from(-4i16)));
     let snap = r.status.snapshot();
     assert!(snap["auth_failures"].as_u64().unwrap() >= 2, "{snap}");
-    let text = snap.to_string() + &opencap_core::metrics::render();
+    let text = snap.to_string() + &opentag_core::metrics::render();
     assert!(!text.contains("s3cret-pw") && !text.contains("OPC_P\":\"s3"), "a secret leaked into the status");
     assert_eq!(snap["security"]["anonymous"], false);
     assert_eq!(snap["security"]["users"], 1);
@@ -240,7 +240,7 @@ async fn anonymous_and_users_are_switches_and_a_refused_login_is_counted_without
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_user_whose_environment_variable_is_missing_stops_the_start() {
-    let cfg = opencap_core::config::OpcUaServerCfg {
+    let cfg = opentag_core::config::OpcUaServerCfg {
         enabled: true,
         anonymous: false,
         username_env: Some("OPC_U".into()),
@@ -248,7 +248,7 @@ async fn a_user_whose_environment_variable_is_missing_stops_the_start() {
         ..Default::default()
     };
     let e =
-        opencap_north_opcua::OpcUaNorth::new(cfg, vec![], &|_| None).err().expect("must not start without its user");
+        opentag_north_opcua::OpcUaNorth::new(cfg, vec![], &|_| None).err().expect("must not start without its user");
     assert!(e.contains("OPC_U"), "{e}");
 }
 

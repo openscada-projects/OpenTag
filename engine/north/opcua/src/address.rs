@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use opcua::types::DataTypeId;
 
-use opencap_core::config::{Device, Tag};
+use opentag_core::config::{Device, Tag};
 
 use crate::values::data_type_id;
 
@@ -100,7 +100,7 @@ pub fn plan_device(dev: &Device) -> DevicePlan {
             analog: tag.scale.is_some(),
             eu_range: tag.scale.as_ref().map(|s| (s.eng_lo.min(s.eng_hi), s.eng_lo.max(s.eng_hi))),
             units: tag.scale.as_ref().and_then(|s| s.units.clone()).filter(|u| !u.is_empty()),
-            dims: opencap_core::config::arrays::tag_dims(&dev.driver, tag).ok().flatten(),
+            dims: opentag_core::config::arrays::tag_dims(&dev.driver, tag).ok().flatten(),
         });
     }
     // TAG-15: a tag group object has a folder also while no enabled tag is in it (an empty group is browsable). The
@@ -136,7 +136,7 @@ fn group_description(dev: &Device, rel: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use opencap_core::config::{DType, Scale};
+    use opentag_core::config::{DType, Scale};
 
     #[test]
     fn a_scaled_tag_carries_its_range_and_units_sorted() {
@@ -155,7 +155,7 @@ mod tests {
     /// had without group objects are the ones it has with them.
     #[test]
     fn group_objects_describe_their_folders_and_add_the_empty_ones() {
-        use opencap_core::config::TagGroup;
+        use opentag_core::config::TagGroup;
         let tags =
             || vec![Tag::new("Pump.Motor.Speed", "40001", DType::Uint16), Tag::new("Level", "40002", DType::Uint16)];
         let plain = Device::new("S/P", "S", "P", "modbus_tcp", "192.0.2.1", 502, tags());

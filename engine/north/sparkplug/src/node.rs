@@ -23,14 +23,14 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::Utc;
-use opencap_core::config::{Device, MqttCfg, PollerConfig, SPARKPLUG_REPLAY_RATE_MAX};
-use opencap_core::health::State;
-use opencap_core::metrics::METRICS;
-use opencap_core::store::{Change, Snapshot};
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_north::mqtt::{client_options, set_nodelay};
-use opencap_north::pipe::{LinkEvent, Pipe};
-use opencap_north::plugin::{NorthContext, NorthError, NorthPlugin, Outbox};
+use opentag_core::config::{Device, MqttCfg, PollerConfig, SPARKPLUG_REPLAY_RATE_MAX};
+use opentag_core::health::State;
+use opentag_core::metrics::METRICS;
+use opentag_core::store::{Change, Snapshot};
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_north::mqtt::{client_options, set_nodelay};
+use opentag_north::pipe::{LinkEvent, Pipe};
+use opentag_north::plugin::{NorthContext, NorthError, NorthPlugin, Outbox};
 use prometheus::{IntCounterVec, Opts};
 use rumqttc::{AsyncClient, Event, EventLoop, LastWill, Outgoing, Packet, QoS};
 use tokio::sync::mpsc;
@@ -105,7 +105,7 @@ pub struct NodeMetric {
     pub meta: TagMeta,
 }
 
-/// One opencap device as a Sparkplug device.
+/// One opentag device as a Sparkplug device.
 #[derive(Debug, Clone)]
 pub struct NodeDevice {
     pub id: String,
@@ -146,7 +146,7 @@ impl NodeConfig {
             let mut metrics = Vec::new();
             for t in d.tags.iter().filter(|t| t.enabled) {
                 // an array tag is born with the array datatype of its element type (D-471)
-                let array = opencap_core::config::arrays::tag_dims(&d.driver, t).ok().flatten().is_some();
+                let array = opentag_core::config::arrays::tag_dims(&d.driver, t).ok().flatten().is_some();
                 let datatype = datatype_for(t.dtype.as_str(), t.scale.is_some(), array)
                     .map_err(|e| format!("{} {}: {e}", d.id, t.name))?;
                 let meta = TagMeta {
@@ -343,8 +343,8 @@ enum End {
 struct Runner {
     cfg: NodeConfig,
     agent: String,
-    store: opencap_core::store::TagStoreReader,
-    status: opencap_north::plugin::DeviceStatusReader,
+    store: opentag_core::store::TagStoreReader,
+    status: opentag_north::plugin::DeviceStatusReader,
     outbox: Outbox,
     by_device: HashMap<String, usize>,
     by_tag: Vec<HashMap<String, usize>>,
@@ -873,7 +873,7 @@ mod tests {
 
     #[test]
     fn an_array_tag_is_born_with_the_array_datatype() {
-        use opencap_core::config::{DType, Tag};
+        use opentag_core::config::{DType, Tag};
         let tags = vec![
             Tag::new("Row", "40010[4]", DType::Int16),
             Tag { array: Some(vec![2, 3]), ..Tag::new("Grid", "40020", DType::Float32) },

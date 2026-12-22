@@ -1,6 +1,6 @@
 [package]
-name = "opencap-driver-opcua-client"
-description = "opencap engine driver (read-only): OPC UA client, polled Read service or subscriptions, on async-opcua (#46)"
+name = "opentag-driver-opcua-client"
+description = "opentag engine driver (read-only): OPC UA client, polled Read service or subscriptions, on async-opcua (#46)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,7 +10,7 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
-opencap-core.workspace = true
+opentag-core.workspace = true
 opcua = { package = "async-opcua", version = "0.19", default-features = false, features = ["client"] }
 async-trait.workspace = true
 futures-util.workspace = true
@@ -19,9 +19,9 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-opencap-north.workspace = true
-opencap-core.workspace = true
-opencap-north-opcua = { path = "../../north/opcua" }
+opentag-north.workspace = true
+opentag-core.workspace = true
+opentag-north-opcua = { path = "../../north/opcua" }
 chrono.workspace = true
 indexmap.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time"] }

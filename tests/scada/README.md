@@ -8,7 +8,7 @@ the OPC UA server is tested in CI with the OPC UA client stacks SCADA products u
 Ignition's OPC UA client is Eclipse Milo, so the Milo client is the closest CI stand-in for
 Ignition ([ADR-0009](../../docs/adr/0009-scada-connectivity-strategy.md)).
 
-The suite starts the engine as a child process (`opencap run -c <config dir>`; nothing but
+The suite starts the engine as a child process (`opentag run -c <config dir>`; nothing but
 the config directory is shared) with simulated Modbus devices, and runs one scenario client
 per OPC UA stack against it. Each client reports what it saw as JSON; `test_l1.py` judges the
 three reports by the same rules.
@@ -29,17 +29,17 @@ tests/scada/open62541-client/build.sh                          # -> open62541-cl
 pytest -m scada tests/scada                                    # clients that are not built are skipped
 ```
 
-- The suite is opt-in: without `-m scada` (or `OPENCAP_SCADA_L1=1`) it is reported as skipped,
+- The suite is opt-in: without `-m scada` (or `OPENTAG_SCADA_L1=1`) it is reported as skipped,
   so `pytest -m "not acceptance"` stays fast.
-- `OPENCAP_SCADA_REQUIRE=milo,open62541,asyncua` turns a missing client into a failure (CI).
-- `OPENCAP_SCADA_SUMMARY=<file.md>` writes the matrix below as markdown; `--junitxml=<file>`
+- `OPENTAG_SCADA_REQUIRE=milo,open62541,asyncua` turns a missing client into a failure (CI).
+- `OPENTAG_SCADA_SUMMARY=<file.md>` writes the matrix below as markdown; `--junitxml=<file>`
   writes JUnit XML. The write and reconnect results are recorded as `<property name="result">`.
-- `--engine rust` (or `OPENCAP_ENGINE=rust`, `OPENCAP_ENGINE_BIN`) runs the same suite against
+- `--engine rust` (or `OPENTAG_ENGINE=rust`, `OPENTAG_ENGINE_BIN`) runs the same suite against
   the Rust engine binary once it serves OPC UA (#50).
-- `OPENCAP_OPEN62541_CLIENT=<path>` points at an open62541 client binary built elsewhere.
+- `OPENTAG_OPEN62541_CLIENT=<path>` points at an open62541 client binary built elsewhere.
 
 CI: [`.github/workflows/scada-l1.yml`](../../.github/workflows/scada-l1.yml) on pull requests
-touching `src/opencap/north/`, `engine/crates/opencap-north/` or `tests/scada/`. The job summary
+touching `src/opentag/north/`, `engine/crates/opentag-north/` or `tests/scada/`. The job summary
 shows the matrix; the artefact `scada-l1-results` holds the JUnit XML, the matrix and the
 engine log. A full run takes about 1.5 minutes after the clients are built.
 
@@ -55,7 +55,7 @@ Invented names only; every simulator listens on 127.0.0.1.
   changing every 250 ms: the 1,000 items of the subscription scenario.
 - Server: every security policy (`None` and Sign / SignAndEncrypt for Basic256Sha256,
   Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss), anonymous and one username/password user,
-  the harness client certificate in the trusted folder, namespace `urn:opencap:scada-l1`.
+  the harness client certificate in the trusted folder, namespace `urn:opentag:scada-l1`.
 - Data scenarios connect with Basic256Sha256 / SignAndEncrypt and the username token (the
   common SCADA set-up).
 
@@ -103,12 +103,12 @@ Notes from the runs:
 
 ## A server of open62541 for the OPC UA client driver
 
-`open62541-server/` builds `opencap_peer_server`, a small open62541 *server* with a known address space (every scalar type,
+`open62541-server/` builds `opentag_peer_server`, a small open62541 *server* with a known address space (every scalar type,
 arrays, strings, a timer-driven counter, a node with a minimum sampling interval, 150 numbered nodes, optional security),
 which the OPC UA client driver's subscription tests run against (`engine/drivers/opcua_client/tests/open62541_peer.rs`,
 `.github/workflows/opcua-peer.yml`, D-504). It uses the same pinned open62541 build as the client above. Run it with
-`tests/scada/open62541-server/build.sh` and `OPENCAP_OPEN62541_SERVER=<binary>` (or leave the default build path); without
-the binary the tests are skipped unless `OPENCAP_REQUIRE_OPCUA_PEER` is set.
+`tests/scada/open62541-server/build.sh` and `OPENTAG_OPEN62541_SERVER=<binary>` (or leave the default build path); without
+the binary the tests are skipped unless `OPENTAG_REQUIRE_OPCUA_PEER` is set.
 
 ## Client protocol
 

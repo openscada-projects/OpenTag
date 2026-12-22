@@ -1,7 +1,7 @@
 // Data Logger (docs/spec/data-logger.md), the page in the manner of the KEPServerEX DataLogger plug-in: the log groups
 // (what is logged, when, into which table), the table mapping (the columns a group's table gets), and the status of the
 // destinations with the backlog waiting in their outboxes. This file is a mixin: app.js calls
-// `window.opencapMixins.logger(ui)` for the page. `ui` is the little of app.js it needs.
+// `window.opentagMixins.logger(ui)` for the page. `ui` is the little of app.js it needs.
 //
 // The logger reads the tag store only; nothing here sends anything to a device. Where data may go (the destinations) is a
 // node setting: the page shows them and cannot change them.
@@ -108,9 +108,9 @@
     return f;
   }
 
-  window.opencapMixins = window.opencapMixins || {};
+  window.opentagMixins = window.opentagMixins || {};
 
-  window.opencapMixins.logger = function (ui) {
+  window.opentagMixins.logger = function (ui) {
     var tr = ui.tr, call = ui.call, enc = ui.enc, encId = ui.encId;
 
     // a condition in words: `Plant A/PLC1/LEVEL > 80 and Plant A/PLC1/RUN == true`

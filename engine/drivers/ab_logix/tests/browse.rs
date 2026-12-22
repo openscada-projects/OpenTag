@@ -1,12 +1,12 @@
-//! Browse against the ControlLogix simulator (`opencap-testkit`) over a counting proxy: the driver lists the tag list it
+//! Browse against the ControlLogix simulator (`opentag-testkit`) over a counting proxy: the driver lists the tag list it
 //! uploaded at connect, the listing sends nothing more, no write service is on the wire, and every tag it proposes plans
 //! and reads back.
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{BrowseKind, BrowseRequest, Driver, DriverError};
-use opencap_core::value::Value;
-use opencap_driver_ab_logix::AbLogixDriver;
-use opencap_testkit::{Atomic, CountingProxy, LogixSim};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{BrowseKind, BrowseRequest, Driver, DriverError};
+use opentag_core::value::Value;
+use opentag_driver_ab_logix::AbLogixDriver;
+use opentag_testkit::{Atomic, CountingProxy, LogixSim};
 
 fn device(port: u16) -> Device {
     let mut d = Device::new("S/PLC", "S", "PLC", "ab_logix", "127.0.0.1", i64::from(port), vec![]);

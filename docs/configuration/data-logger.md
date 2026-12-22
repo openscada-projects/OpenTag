@@ -26,9 +26,9 @@ logger:
       type: postgres
       host: 192.0.2.20
       database: plant
-      user_env: OPENCAP_PG_USER          # names of environment variables
-      password_env: OPENCAP_PG_PASSWORD
-      tls: true                          # the default; ca_file: /etc/opencap/ca.pem for a private CA
+      user_env: OPENTAG_PG_USER          # names of environment variables
+      password_env: OPENTAG_PG_PASSWORD
+      tls: true                          # the default; ca_file: /etc/opentag/ca.pem for a private CA
     local:
       type: sqlite
       path: data/log.sqlite
@@ -66,7 +66,7 @@ Then reload.
 | `wide` | one row per firing: `time` and one column per tag; list the tags exactly |
 
 A table is created when it is missing (`"create_table": false` to require an existing one). A database user needs
-`SELECT`, `INSERT` and `UPDATE` on the logger's own table `opencap_logger_state`, `INSERT` on the logged tables, and
+`SELECT`, `INSERT` and `UPDATE` on the logger's own table `opentag_logger_state`, `INSERT` on the logged tables, and
 `CREATE` if OpenTag should make them.
 
 Example query on a narrow table:
@@ -181,11 +181,11 @@ logger:
     mes:
       type: odbc
       dsn: PlantHistorian
-      user_env: OPENCAP_ODBC_USER
-      password_env: OPENCAP_ODBC_PASSWORD
+      user_env: OPENTAG_ODBC_USER
+      password_env: OPENTAG_ODBC_PASSWORD
 ```
 
-- Or give a whole connection string, login included, in an environment variable: `connection_string_env: OPENCAP_MES_CONNECTION`.
+- Or give a whole connection string, login included, in an environment variable: `connection_string_env: OPENTAG_MES_CONNECTION`.
 - A project cannot choose the data source: only `node.yaml` and the node's own `odbc.ini` say where data goes.
 - `dialect: auto` finds the database by its driver; set it (`sqlserver`, `mysql`, `oracle`, `postgres`, `sqlite`, `generic`) if the
   driver names it in an unusual way.
@@ -211,7 +211,7 @@ A trigger at a time of day.
 
 ## Coming from KEPServerEX
 
-`opencap-engine import-kep` turns the log groups of a KEPServerEX project into log groups here: their tags, an interval or
+`opentag-engine import-kep` turns the log groups of a KEPServerEX project into log groups here: their tags, an interval or
 on-change trigger, the table name and a destination. They are imported **disabled**, and the data source name, user name and
 password of a KEPServerEX log group are **never copied**; define the destinations in `node.yaml` (the import report gives
 the text to start from) and enable the groups. What is and is not carried over, and what is unverified, is in

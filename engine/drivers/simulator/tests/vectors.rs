@@ -1,9 +1,9 @@
 //! The shared simulator vectors (`tests/conformance/simulator/vectors.json`, ADR-0014) through
 //! the Rust parser and value functions.
 
-use opencap_core::config::DType;
-use opencap_core::value::Value;
-use opencap_driver_simulator::{compute, parse_address, SimParams};
+use opentag_core::config::DType;
+use opentag_core::value::Value;
+use opentag_driver_simulator::{compute, parse_address, SimParams};
 use serde_json::Value as Json;
 
 fn dtype(name: &str) -> DType {
@@ -15,7 +15,7 @@ fn params(v: &Json) -> SimParams {
 }
 
 fn load() -> Json {
-    let path = opencap_conformance::conformance_root().join("simulator/vectors.json");
+    let path = opentag_conformance::conformance_root().join("simulator/vectors.json");
     serde_json::from_str(&std::fs::read_to_string(path).expect("vectors")).expect("json")
 }
 

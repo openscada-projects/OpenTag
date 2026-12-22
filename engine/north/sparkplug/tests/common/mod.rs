@@ -6,17 +6,17 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use opencap_core::config::{DType, Device, PollerConfig, Tag};
-use opencap_core::store::{DeviceWriter, TagStore};
-use opencap_core::value::{now_utc, TagValue, Value};
-use opencap_north::plugin::{self, DeviceStatusReader, NorthContext, NorthHandle, Outbox};
-use opencap_north::saf::StoreAndForward;
-use opencap_north_sparkplug::message::{decode_payload, encode_payload};
-use opencap_north_sparkplug::node::{NodeConfig, SparkplugNode};
-use opencap_north_sparkplug::proto::payload::metric::Value as MV;
-use opencap_north_sparkplug::topic::{MessageType, Topic};
-use opencap_north_sparkplug::{Metric, Payload};
-use opencap_testkit::mqtt::FakeBroker;
+use opentag_core::config::{DType, Device, PollerConfig, Tag};
+use opentag_core::store::{DeviceWriter, TagStore};
+use opentag_core::value::{now_utc, TagValue, Value};
+use opentag_north::plugin::{self, DeviceStatusReader, NorthContext, NorthHandle, Outbox};
+use opentag_north::saf::StoreAndForward;
+use opentag_north_sparkplug::message::{decode_payload, encode_payload};
+use opentag_north_sparkplug::node::{NodeConfig, SparkplugNode};
+use opentag_north_sparkplug::proto::payload::metric::Value as MV;
+use opentag_north_sparkplug::topic::{MessageType, Topic};
+use opentag_north_sparkplug::{Metric, Payload};
+use opentag_testkit::mqtt::FakeBroker;
 
 pub const GROUP: &str = "G";
 pub const EDGE: &str = "E";
@@ -76,7 +76,7 @@ impl Rig {
 
     /// `edit` changes the poller config (the Sparkplug and MQTT sections) before the node config is built.
     pub async fn with(name: &str, edit: impl FnOnce(&mut PollerConfig)) -> Rig {
-        let dir = std::env::temp_dir().join(format!("opencap-sparkplug-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("opentag-sparkplug-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let broker = FakeBroker::start().await;
@@ -131,7 +131,7 @@ impl Rig {
             let m = Metric {
                 alias: Some(alias),
                 timestamp: Some(1_000 + i as u64),
-                datatype: Some(opencap_north_sparkplug::DataType::Int32 as u32),
+                datatype: Some(opentag_north_sparkplug::DataType::Int32 as u32),
                 value: Some(MV::IntValue((first + i as i64) as u32)),
                 is_historical: Some(true),
                 ..Default::default()
@@ -164,7 +164,7 @@ impl Rig {
         let alias = self.cfg.aliases.rebirth;
         let m = Metric {
             alias: Some(alias),
-            datatype: Some(opencap_north_sparkplug::DataType::Boolean as u32),
+            datatype: Some(opentag_north_sparkplug::DataType::Boolean as u32),
             value: Some(MV::BooleanValue(true)),
             ..Default::default()
         };

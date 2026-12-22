@@ -11,7 +11,7 @@ feasible  ⇔  cycle_time ≤ scan rate          (else overruns, counted in poll
 channel capacity ≈ 1 / (RTT + processing)    requests/s   (≈ 16 req/s at 60 ms RTT)
 ```
 
-`opencap check` computes this per device with `check.est_rtt_ms` (done).
+`opentag check` computes this per device with `check.est_rtt_ms` (done).
 
 ### Reference project (real KEPServerEX export, kept private; numbers from `docs/decisions.md`)
 | Driver | Devices | Planned blocks / requests | Note |
@@ -39,7 +39,7 @@ channel capacity ≈ 1 / (RTT + processing)    requests/s   (≈ 16 req/s at 60 
 
 ### Measured: tag store and change-event bus (#41)
 
-`cargo bench -p opencap-core --bench store_load` (paced scenario) and `--bench store`
+`cargo bench -p opentag-core --bench store_load` (paced scenario) and `--bench store`
 (Criterion), on a 4 vCPU x86-64 cloud VM (Xeon @ 2.1 GHz), tokio runtime with 4 worker
 threads, 10 s per scenario. The ARM64 figures for NFR-2 come with the benchmark harness (#7).
 
@@ -81,7 +81,7 @@ only by a subscriber a full ring behind.
 
 ### Measured: the OPC UA server at 100,000 tags (D-580)
 
-`cargo test --release -p opencap-north-opcua --test scale -- --ignored --nocapture` (same VM class as above, 4 vCPU Xeon @ 2.3
+`cargo test --release -p opentag-north-opcua --test scale -- --ignored --nocapture` (same VM class as above, 4 vCPU Xeon @ 2.3
 GHz, rustc 1.97.0, 2026-12-16; the async-opcua client in the same process). 100,000 tags in 100 devices, 111,105 nodes:
 
 | | Measured |
@@ -97,7 +97,7 @@ does not reach 250,000 tags. Details, the one slow case and what the test does n
 
 ### Measured: a read through the Python driver host (#49)
 
-`plugin_read_latency` example (`engine/crates/opencap-plugin/examples/`, release build) against the
+`plugin_read_latency` example (`engine/crates/opentag-plugin/examples/`, release build) against the
 PCCC simulator, same VM as above: the Rust client's `Read` round trip through the host over its Unix
 socket, minus the driver's own time in the host (`ReadReply.driver_us`), 2,500 reads of 5 blocks.
 
@@ -133,7 +133,7 @@ outage covered = max_bytes / (msg/s × avg message bytes)
 1. **Vertical first.** One async process; channels are tasks; no shared lock on the hot path
    (single writer per device, ADR-0005). Rust engine target 250k tags on 4 cores.
 2. **Partition by channel across nodes.** A site too big for one node runs several nodes,
-   each owning disjoint channels (`opencap run --site …` exists today; project split and
+   each owning disjoint channels (`opentag run --site …` exists today; project split and
    multi-node management come with the desktop app). No cluster consensus: nodes are
    independent, which keeps failure domains small.
 3. **Fan-out at the broker, not in OpenTag.** Many consumers subscribe to the MQTT broker;
@@ -145,7 +145,7 @@ outage covered = max_bytes / (msg/s × avg message bytes)
 
 ## 4.3 Failover and redundancy
 
-Single node: the supervisor (systemd `Restart=on-failure` with no start limit (`deploy/opencap.service`), WinSW or Windows service recovery actions)
+Single node: the supervisor (systemd `Restart=on-failure` with no start limit (`deploy/opentag.service`), WinSW or Windows service recovery actions)
 restarts a crashed engine; the outbox and project survive; polling resumes from
 `offline` state; north status topics show `offline` (LWT) during the gap.
 
@@ -164,7 +164,7 @@ Media-level redundancy: a device may list alternate hosts/routes; the worker swi
 |---|---|---|---|
 | PLC off / unreachable | connect fails | backoff 1 → 60 s; demotion | `device_state`, status topic `offline`, `_Error` |
 | PLC slow or silent after TCP accept | timeouts | retries, then demotion; slows its channel (known limit) | `poll_requests_total{result="timeout"}` |
-| PLC rejects addresses | exception / status codes | block disabled until reload | `bad_config` tags, `opencap check` |
+| PLC rejects addresses | exception / status codes | block disabled until reload | `bad_config` tags, `opentag check` |
 | VPN / WAN down (north side) | publish fails | outbox fills; ordered drain on recovery (done) | `saf_queue_messages`, outbox age |
 | Broker restart | link drops | reconnect, re-drain; QoS 1 duplicates possible | `mqtt_connected` |
 | Disk full / outbox cap | write error / size cap | drop oldest (done), alarm | `saf_dropped_total` |

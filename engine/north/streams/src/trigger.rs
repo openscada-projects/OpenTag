@@ -9,8 +9,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use chrono::{DateTime, Duration, Utc};
-use opencap_core::config::streams::{Align, Deadband, Flush, Per, QualityTo, TriggerSpec, MIN_TRIGGER_MS};
-use opencap_core::value::{TagValue, Value};
+use opentag_core::config::streams::{Align, Deadband, Flush, Per, QualityTo, TriggerSpec, MIN_TRIGGER_MS};
+use opentag_core::value::{TagValue, Value};
 use serde_json::Value as Json;
 
 use crate::frame::QualityClass;
@@ -457,7 +457,7 @@ fn batch_frame(samples: Vec<Obs>, resync: bool) -> Fired {
 mod tests {
     use super::*;
     use chrono::TimeZone;
-    use opencap_core::value::Quality as Q;
+    use opentag_core::value::Quality as Q;
     use serde_json::json;
 
     fn t0() -> DateTime<Utc> {

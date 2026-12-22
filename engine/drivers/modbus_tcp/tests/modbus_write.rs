@@ -2,13 +2,13 @@
 //! measured by a counting proxy in front of a Modbus slave. Built and run only with `--features writes`.
 #![cfg(feature = "writes")]
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::Driver;
-use opencap_core::value::Value;
-use opencap_core::writes::{WriteFrame, WriteOutcome};
-use opencap_driver_modbus_tcp::write::{address_refusal, plan_write, WriteOptions, WritePlan};
-use opencap_driver_modbus_tcp::{ModbusParams, ModbusTcpDriver};
-use opencap_testkit::{CountingProxy, ModbusSlave, SlaveBehaviour};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::Driver;
+use opentag_core::value::Value;
+use opentag_core::writes::{WriteFrame, WriteOutcome};
+use opentag_driver_modbus_tcp::write::{address_refusal, plan_write, WriteOptions, WritePlan};
+use opentag_driver_modbus_tcp::{ModbusParams, ModbusTcpDriver};
+use opentag_testkit::{CountingProxy, ModbusSlave, SlaveBehaviour};
 use serde_json::json;
 
 fn params(v: serde_json::Value) -> ModbusParams {

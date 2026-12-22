@@ -25,7 +25,7 @@ its own mapping.
   the value. OPC UA `SourceTimestamp`/`ServerTimestamp` map to them; SubDevice JSON
   `DateTime` stays the newest `source_ts` among good tags (D-017).
 - All internal timestamps are tz-aware UTC; local time zones exist only in payloads.
-- The table lives in one module per engine (`opencap.core.quality`; `engine/crates/core`),
+- The table lives in one module per engine (`opentag.core.quality`; `engine/crates/core`),
   with conformance vectors; north plugins must not hard-code codes.
 
 ## Consequences

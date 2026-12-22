@@ -1,7 +1,7 @@
-//! IEC 60870-5-104 server (controlled station) for the opencap tag store (ROADMAP "DNP3 outstation and IEC 60870-5-104
+//! IEC 60870-5-104 server (controlled station) for the opentag tag store (ROADMAP "DNP3 outstation and IEC 60870-5-104
 //! server (north)", ADR-0017).
 //!
-//! A configurable point map ([`opencap_core::config::iec104_server`]) puts tags at a common address and an information
+//! A configurable point map ([`opentag_core::config::iec104_server`]) puts tags at a common address and an information
 //! object address, with an ASDU type. A master (Geo SCADA, VTScada, zenon, ...) starts data transfer, interrogates
 //! (general and counter interrogation, groups 1 to 16), reads single objects, and receives spontaneous changes with
 //! quality and CP56Time2a time tags, optionally cyclic (cause 1) and background (cause 2) data. **Every command a master

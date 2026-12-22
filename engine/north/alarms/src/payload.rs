@@ -4,12 +4,12 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value as Json;
 
-use opencap_core::config::alarms::split_tag_path;
-use opencap_core::config::{slug, Device, PayloadCfg};
-use opencap_core::pyfmt::write_json_str;
-use opencap_core::value::Value;
-use opencap_core::FIRM_VERSION;
-use opencap_north::payload::{clean_value, format_datetime, write_value};
+use opentag_core::config::alarms::split_tag_path;
+use opentag_core::config::{slug, Device, PayloadCfg};
+use opentag_core::pyfmt::write_json_str;
+use opentag_core::value::Value;
+use opentag_core::FIRM_VERSION;
+use opentag_north::payload::{clean_value, format_datetime, write_value};
 
 use crate::record::{HistoryRow, Record};
 
@@ -152,8 +152,8 @@ mod tests {
     use super::*;
     use crate::machine::{AlarmState, Event};
     use chrono::TimeZone;
-    use opencap_core::config::alarms::ConditionKind;
-    use opencap_core::config::PublishCfg;
+    use opentag_core::config::alarms::ConditionKind;
+    use opentag_core::config::PublishCfg;
 
     fn record() -> Record {
         Record {
@@ -214,6 +214,6 @@ mod tests {
         let env = Envelope { device: None, cfg: &cfg, secure: true };
         let body: Json = serde_json::from_slice(&env.state("[]", Utc::now())).unwrap();
         assert_eq!((body["SubDeviceId"].clone(), body["isSecure"].clone()), (Json::Null, Json::Bool(true)));
-        assert_eq!(topic("Plant A/PLC 1", "opencap", "state"), "opencap/plant_a/plc_1/alarms/state");
+        assert_eq!(topic("Plant A/PLC 1", "opentag", "state"), "opentag/plant_a/plc_1/alarms/state");
     }
 }

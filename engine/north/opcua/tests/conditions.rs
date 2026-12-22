@@ -14,8 +14,8 @@ use opcua::types::{
 };
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
-use opencap_alarms::{AlarmState, Record};
-use opencap_core::value::{TagValue, Value};
+use opentag_alarms::{AlarmState, Record};
+use opentag_core::value::{TagValue, Value};
 
 use common::*;
 
@@ -413,7 +413,7 @@ async fn a_state_copied_in_on_a_standby_node_is_caught_up_and_a_node_without_not
     let copy = Record {
         key: "level:hi".into(),
         alarm: "level".into(),
-        condition: opencap_core::config::alarms::ConditionKind::Hi,
+        condition: opentag_core::config::alarms::ConditionKind::Hi,
         tag: "SITE/PLC/Level".into(),
         state: AlarmState::Active,
         severity: 700,

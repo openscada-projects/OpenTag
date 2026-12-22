@@ -1,8 +1,8 @@
 //! The planner, written before the planner (D-519): tags of one object are one request, a request reads the whole object,
 //! and a tag that cannot be read is refused with a reason when it is planned (it never goes on the wire).
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_driver_enip::{plan_tags, EnipBlock, EnipParams, Work};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_driver_enip::{plan_tags, EnipBlock, EnipParams, Work};
 
 fn params() -> EnipParams {
     EnipParams::from_device(&Device::new("S/D", "S", "D", "enip", "192.0.2.5", 44818, vec![])).unwrap()

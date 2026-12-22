@@ -1,15 +1,15 @@
-//! Array tags (D-472) read from the ControlLogix simulator (`opencap-testkit`) over a counting proxy: one Read Tag
+//! Array tags (D-472) read from the ControlLogix simulator (`opentag-testkit`) over a counting proxy: one Read Tag
 //! with the element count of the tag's shape, from the element in the address when it has one; a long array in
 //! parts (Read Tag Fragmented); two dimensions as rows; and the refusals: more elements than the controller has, an
 //! array tag on a single value, a bit, a string or a BOOL as elements. Nothing but reads goes on the wire.
 
 use std::collections::HashMap;
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::Driver;
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_driver_ab_logix::AbLogixDriver;
-use opencap_testkit::{Atomic, CountingProxy, LogixSim};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::Driver;
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_driver_ab_logix::AbLogixDriver;
+use opentag_testkit::{Atomic, CountingProxy, LogixSim};
 
 fn shaped(name: &str, address: &str, dtype: DType, dims: &[u32]) -> Tag {
     Tag { array: Some(dims.to_vec()), ..Tag::new(name, address, dtype) }

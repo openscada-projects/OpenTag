@@ -8,9 +8,9 @@
 //! A development dependency only: it is not part of the driver.
 
 use ads::{AmsAddr, AmsNetId, Client, Source, Timeouts};
-use opencap_driver_ads::symbols::{adst, parse_symbols, parse_types, parse_upload_info};
-use opencap_testkit::ads::*;
-use opencap_testkit::{AdsOptions, AdsSim, SimField, SimSymbol, SimType};
+use opentag_driver_ads::symbols::{adst, parse_symbols, parse_types, parse_upload_info};
+use opentag_testkit::ads::*;
+use opentag_testkit::{AdsOptions, AdsSim, SimField, SimSymbol, SimType};
 
 async fn plc() -> AdsSim {
     let sim = AdsSim::start(AdsOptions { net_id: [192, 168, 1, 10, 1, 1], ..AdsOptions::default() }).await.unwrap();

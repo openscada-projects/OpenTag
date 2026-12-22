@@ -1,8 +1,8 @@
 # Data logger (the KEPServerEX DataLogger equivalent)
 
 Status: draft v1 (D-284, API D-285, page D-286; ODBC D-442; CSV and ODBC retention and the clock guard D-550 and D-551; condition
-triggers and run windows D-552 and D-553). Config types: `opencap-core::config::logger`. Engine and sinks:
-`engine/north/datalogger` (`opencap-datalogger`).
+triggers and run windows D-552 and D-553). Config types: `opentag-core::config::logger`. Engine and sinks:
+`engine/north/datalogger` (`opentag-datalogger`).
 
 The logger writes selected tag values to **CSV files**, a **SQLite** database, **PostgreSQL**, or any database with an
 **ODBC** driver, on an interval, on change or on a condition. Every row goes through a store-and-forward outbox first, so a database that is down loses nothing: the rows
@@ -24,8 +24,8 @@ logger:
       host: 192.0.2.20
       port: 5432                       # default
       database: plant
-      user_env: OPENCAP_PG_USER        # the NAMES of environment variables
-      password_env: OPENCAP_PG_PASSWORD
+      user_env: OPENTAG_PG_USER        # the NAMES of environment variables
+      password_env: OPENTAG_PG_PASSWORD
       tls: true                        # default; ca_file: /path/ca.pem for a private CA
     local:
       type: sqlite
@@ -54,8 +54,8 @@ odbc32 on Windows), which must be installed with the driver; the data source is 
     mes:
       type: odbc
       dsn: PlantHistorian              # a data source name of the node's odbc.ini (a System DSN on Windows)
-      user_env: OPENCAP_ODBC_USER      # optional: the DSN may carry its own login
-      password_env: OPENCAP_ODBC_PASSWORD
+      user_env: OPENTAG_ODBC_USER      # optional: the DSN may carry its own login
+      password_env: OPENTAG_ODBC_PASSWORD
       dialect: auto                    # auto | postgres | sqlserver | mysql | oracle | sqlite | generic
       login_timeout_s: 10              # 1 to 300
       query_timeout_s: 30              # 1 to 3600
@@ -64,7 +64,7 @@ odbc32 on Windows), which must be installed with the driver; the data source is 
       at_least_once: false             # see "Transactions"
     erp:
       type: odbc
-      connection_string_env: OPENCAP_ERP_CONNECTION   # the whole string, login included, in the environment
+      connection_string_env: OPENTAG_ERP_CONNECTION   # the whole string, login included, in the environment
 ```
 
 - **Exactly one** of `dsn` and `connection_string_env`. `user_env` and `password_env` go with `dsn` only; a connection
@@ -112,7 +112,7 @@ rows, each outside the transaction of the rows (some drivers refuse DDL in one, 
 where the database has no `CREATE TABLE IF NOT EXISTS` (Oracle, generic) the node looks first and makes the table on SQLSTATE
 `42S02`.
 
-**Transactions.** The rows of a write and the position (`opencap_logger_state`, section 5) are one commit, so section 5 holds
+**Transactions.** The rows of a write and the position (`opentag_logger_state`, section 5) are one commit, so section 5 holds
 as for PostgreSQL. A driver that reports no transactions is refused, with the reason in the status, because "no
 duplicates" cannot hold on it; `at_least_once: true` accepts it. Each array insert then commits by itself and the
 position is saved after every firing, so a crash or an outage repeats at most the rows of the firing being written. A firing
@@ -204,7 +204,7 @@ A condition is `C ::= T | {"and": [T, T]} | {"or": [T, T]}` with `T ::= {"tag": 
 `O` one of `==`, `!=`, `<`, `<=`, `>`, `>=`, and `V` a number, a bool or a text (at most 200 characters). The form is closed on
 purpose: it is validated when the configuration loads (an exact tag path with no pattern; a bool or a text only with `==` and `!=`;
 `and` and `or` take exactly two terms), it is stored and written back as it was (an integer stays an integer), and the page edits
-it as fields. (The derived tags' expression language lives in `opencap-streams` and binds names to inputs; a condition that names
+it as fields. (The derived tags' expression language lives in `opentag-streams` and binds names to inputs; a condition that names
 its tags and cannot hold a statement is simpler to check and to show, D-553.) Whether the tags exist is known when the logger
 starts: a group whose condition names a tag that is not in the running configuration is reported (`error` in the status) and does
 not run.
@@ -241,7 +241,7 @@ writes them and removes them. So:
   counted and logged (as the MQTT outbox does).
 - **Order is kept**: rows are written strictly in the order they were made.
 - **No duplicates**: each destination remembers the last outbox row it has written. PostgreSQL and SQLite keep it in
-  the table `opencap_logger_state`, in the same transaction as the rows; CSV in a state file written after the data is
+  the table `opentag_logger_state`, in the same transaction as the rows; CSV in a state file written after the data is
   on disk, and a restart cuts off anything beyond it. (Delete an outbox file and the destination starts over with it.)
 - The writer retries after 1 s, doubling to 30 s.
 

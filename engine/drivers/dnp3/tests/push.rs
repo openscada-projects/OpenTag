@@ -7,15 +7,15 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, TimeZone, Utc};
 use serde_json::{json, Value as Json};
 
-use opencap_core::config::{Channel, DType, Device, Tag};
-use opencap_core::driver::{Driver, DriverFactory};
-use opencap_core::registry::plan_device;
-use opencap_core::store::{Change, ChangeReceiver, TagStore};
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_core::worker::{ChannelWorker, WorkerOptions};
-use opencap_driver_dnp3::DnpDriver;
-use opencap_testkit::dnp3::{Seen, Type, COMM_LOST, ONLINE};
-use opencap_testkit::Dnp3Outstation;
+use opentag_core::config::{Channel, DType, Device, Tag};
+use opentag_core::driver::{Driver, DriverFactory};
+use opentag_core::registry::plan_device;
+use opentag_core::store::{Change, ChangeReceiver, TagStore};
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_core::worker::{ChannelWorker, WorkerOptions};
+use opentag_driver_dnp3::DnpDriver;
+use opentag_testkit::dnp3::{Seen, Type, COMM_LOST, ONLINE};
+use opentag_testkit::Dnp3Outstation;
 
 const T0_MS: u64 = 1_767_323_045_678;
 /// A scan period no test waits for.

@@ -1,7 +1,7 @@
 //! Raw PCCC reply bytes to values (shared by DF1 and EtherNet/IP): what an EtherNet/IP PCCC
 //! library returns for the same read. Pure.
 
-use opencap_core::value::Value;
+use opentag_core::value::Value;
 
 use crate::plan::PcccBlock;
 

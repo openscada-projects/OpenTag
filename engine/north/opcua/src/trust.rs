@@ -11,14 +11,14 @@ use std::path::{Path, PathBuf};
 use opcua::crypto::{CertificateStore, X509};
 use serde_json::{json, Value as Json};
 
-use opencap_core::config::OpcUaServerCfg;
+use opentag_core::config::OpcUaServerCfg;
 
 /// Where the server keeps its PKI: `pki_dir`, else a folder of the temporary directory (a server with no
 /// `pki_dir` generates nothing worth keeping, and `trusted_certs_dir` is mirrored into it, see [`mirror_trusted`]).
 pub fn pki_root(cfg: &OpcUaServerCfg) -> PathBuf {
     match cfg.pki_dir.as_deref().filter(|d| !d.is_empty()) {
         Some(d) => PathBuf::from(d),
-        None => std::env::temp_dir().join("opencap-opcua-pki"),
+        None => std::env::temp_dir().join("opentag-opcua-pki"),
     }
 }
 
@@ -227,7 +227,7 @@ mod tests {
     use opcua::crypto::{X509Data, X509};
 
     fn scratch(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("opencap-trust-{tag}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("opentag-trust-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d

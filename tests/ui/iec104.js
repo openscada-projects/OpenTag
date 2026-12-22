@@ -1,7 +1,7 @@
 // Browser test of the web UI with an IEC 60870-5-104 station (the iec104 driver), against a live engine.
 //
-//   cargo build -p opencap-engine && cargo build -p opencap-testkit --example iec104_sim
-//   node tests/ui/iec104.js <opencap-engine> <iec104_sim> [screenshot-dir]
+//   cargo build -p opentag-engine && cargo build -p opentag-testkit --example iec104_sim
+//   node tests/ui/iec104.js <opentag-engine> <iec104_sim> [screenshot-dir]
 //
 // It reads values in the project tree (a float, a breaker, and a spontaneous update), browses the station (one folder per common
 // address, one tag per information object with its type and quality), adds the ticked objects, checks addresses in the address

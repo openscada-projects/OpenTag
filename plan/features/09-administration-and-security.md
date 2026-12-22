@@ -17,15 +17,15 @@ Security Policies, Local Historian and IoT Gateway add their own Settings pages 
 are planned in their plug-in files.
 
 ## OpenTag today
-- **Administration surface:** CLI (`opencap import-kep|check|read|identity|run`,
-  `opencap-engine run|check|read|identity`), admin API (`/health`, `/metrics`, `/channels`,
+- **Administration surface:** CLI (`opentag import-kep|check|read|identity|run`,
+  `opentag-engine run|check|read|identity`), admin API (`/health`, `/metrics`, `/channels`,
   `/devices/{id}…`, `/read-once`, `/reload`) on both engines, configuration API `/api/v1` and web
   UI `/ui/` on the Python engine (#63), desktop launcher with connection profiles
   (#87, #27). Service control through systemd, Docker or WinSW (`deploy/`).
 - **Authentication:** named bearer tokens in `poller.yaml` `api.tokens` with roles `viewer` and
-  `admin`, secrets only in env vars (D-040, `src/opencap/api/auth.py`); with no token the API is
+  `admin`, secrets only in env vars (D-040, `src/opentag/api/auth.py`); with no token the API is
   read-only and loopback-only (D-040); authentication before the body is read and a body cap
-  (`src/opencap/api/guard.py`); the same on Rust (#84, D-062). Users, groups and the
+  (`src/opentag/api/guard.py`); the same on Rust (#84, D-062). Users, groups and the
   viewer/operator/engineer/admin roles wait for the security RFC (#21).
 - **Audit:** JSON-lines audit log `api.audit_log` (default `data/audit.jsonl`) with who/role/via
   and field-level changes, rotated at 16 MiB, `GET /api/v1/audit` (D-043).
@@ -69,7 +69,7 @@ are planned in their plug-in files.
 ### ADM-03 Support information (manual pp. 56–57)
 - **What:** A dialog that summarises the server and its installed drivers with versions, for
   support cases.
-- **Decision:** Adapt — `opencap info` (CLI) and `GET /api/v1/about` (proposed): engine kind and
+- **Decision:** Adapt — `opentag info` (CLI) and `GET /api/v1/about` (proposed): engine kind and
   version, OS and architecture, toolchain, drivers in this build with their library versions,
   enabled north interfaces, config revision; no addresses, hostnames or secrets, so it can be
   pasted into a public issue (SECURITY.md).
@@ -264,7 +264,7 @@ are planned in their plug-in files.
     for one release); duplicate token secrets are refused (exists, D-040).
   - Passwords: at least 14 characters from at least three character classes; argon2id hashes;
     changing one needs the current password or an admin.
-  - A helper prints a new random token (proposed `opencap token new`).
+  - A helper prints a new random token (proposed `opentag token new`).
 - **Acceptance:** unit tests on both engines for the refusal messages; vectors for the password
   rule.
 

@@ -58,7 +58,7 @@ valid = [
     v("all", "every attribute of an instance", {"address": "all:0x01/1"}, ok("", "all", "all:0x01/1", **{"class": 1, "instance": 1})),
     v("all-offset", "a field of the Get_Attributes_All reply", {"address": "all:1/1+14:short"}, ok("", "all", "all:0x01/1+14:short", **{"class": 1, "instance": 1}, offset=14, text_kind="short")),
 ]
-write("addresses", "valid.json", "EtherNet/IP tag addresses that parse, with the canonical text opencap writes back.", valid)
+write("addresses", "valid.json", "EtherNet/IP tag addresses that parse, with the canonical text opentag writes back.", valid)
 
 invalid = [
     v("empty", "nothing", {"address": ""}, {"error": "empty"}),
@@ -131,7 +131,7 @@ vals = [
     val("short-data", "four bytes where six are needed", "01020304", "uint32", {"quality": "bad_decode"}, at=2),
     val("no-data", "no bytes", "", "uint8", {"quality": "bad_decode"}),
 ]
-write("values", "decode.json", "Bytes of a CIP reply to opencap values and quality.", vals)
+write("values", "decode.json", "Bytes of a CIP reply to opentag values and quality.", vals)
 
 # ------------------------------------------------------------------------------------------------------------ frames
 def header(command, payload, session=0, context=b"\x00" * 8):

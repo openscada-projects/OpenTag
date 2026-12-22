@@ -1,5 +1,5 @@
 [
-  {"name": "GRID", "address": "OpencapGrid", "dtype": "int32", "array": [3, 4]},
-  {"name": "ELEMENT_1_2", "address": "OpencapGrid[1,2]", "dtype": "int32"},
-  {"name": "FROM_ROW_1", "address": "OpencapGrid[1,0]", "dtype": "int32", "array": [2, 4]}
+  {"name": "GRID", "address": "OpenTagGrid", "dtype": "int32", "array": [3, 4]},
+  {"name": "ELEMENT_1_2", "address": "OpenTagGrid[1,2]", "dtype": "int32"},
+  {"name": "FROM_ROW_1", "address": "OpenTagGrid[1,0]", "dtype": "int32", "array": [2, 4]}
 ]

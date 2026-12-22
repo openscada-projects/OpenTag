@@ -24,7 +24,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use opencap_core::config::streams::ScriptLimits;
+use opentag_core::config::streams::ScriptLimits;
 use rquickjs::{Context, Function, Runtime};
 use tokio::sync::oneshot;
 
@@ -238,7 +238,7 @@ impl ScriptHost {
     pub fn new(limits: JsLimits) -> ScriptHost {
         let (tx, rx) = channel();
         std::thread::Builder::new()
-            .name("opencap-script".into())
+            .name("opentag-script".into())
             .spawn(move || Worker { limits, scripts: HashMap::new() }.run(rx))
             .expect("the script thread starts");
         ScriptHost { tx, next: AtomicU64::new(1), limits, count: Mutex::new(0) }

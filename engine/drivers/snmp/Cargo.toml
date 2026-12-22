@@ -1,6 +1,6 @@
 [package]
-name = "opencap-driver-snmp"
-description = "opencap engine driver (read-only): SNMP v1, v2c and v3 manager (GET, GETNEXT, GETBULK, walk) on snmp2"
+name = "opentag-driver-snmp"
+description = "opentag engine driver (read-only): SNMP v1, v2c and v3 manager (GET, GETNEXT, GETBULK, walk) on snmp2"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,7 +10,7 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
-opencap-core.workspace = true
+opentag-core.workspace = true
 # MIT OR Apache-2.0, pure Rust crypto (no OpenSSL, ADR-0018); heap_buffers keeps its 64 KiB receive buffer off the stack
 snmp2 = { version = "0.5.3", default-features = false, features = ["tokio", "crypto-rust", "heap_buffers"] }
 async-trait.workspace = true
@@ -20,7 +20,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-opencap-testkit = { path = "../../crates/opencap-testkit" }
+opentag-testkit = { path = "../../crates/opentag-testkit" }
 
 [lints]
 workspace = true

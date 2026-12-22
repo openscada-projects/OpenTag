@@ -8,10 +8,10 @@ and Windows (MSI). It shows the same UI as the engine, so PLC writes follow the 
 ## What it does
 
 - **Profiles:** a name and an engine address (default `http://127.0.0.1:8080`). Stored in
-  `profiles.json` in the app's config directory (Linux `~/.config/org.opencap.desktop/`,
-  Windows `%APPDATA%\org.opencap.desktop\`), mode 0600 on Unix.
+  `profiles.json` in the app's config directory (Linux `~/.config/org.opentag.desktop/`,
+  Windows `%APPDATA%\org.opentag.desktop\`), mode 0600 on Unix.
 - **Tokens:** kept in the system keychain (Secret Service / GNOME Keyring or KWallet on Linux,
-  Credential Manager on Windows, Keychain on macOS) under the service `org.opencap.desktop`,
+  Credential Manager on Windows, Keychain on macOS) under the service `org.opentag.desktop`,
   never in a file.
 - **Health:** the launcher asks each engine for `/health` (version, instance, devices
   ok/offline/demoted, MQTT link) and tests the stored token (`/api/v1/whoami`, or `/channels`
@@ -37,7 +37,7 @@ opened last, never a secret):
   the window (the checkbox is disabled, with the reason, on a desktop without a status area).
 - **Start OpenTag when I log in**: a `.desktop` file in `~/.config/autostart/` on Linux, a value
   under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows (per user, set with
-  `reg.exe`), both removed again when the switch goes off. It starts `opencap-desktop --minimized`:
+  `reg.exe`), both removed again when the switch goes off. It starts `opentag-desktop --minimized`:
   the launcher window stays hidden when there is a tray icon to bring it back from. From an
   AppImage the entry points at the AppImage, not at its temporary mount.
 - **Start the bundled engine when the app starts**, and **Open the engine opened last when the app
@@ -91,29 +91,29 @@ the engine as well; see [Installers](#installers-with-the-engine-bundled).
 ## Installers, with the engine bundled
 
 Single-box install (ADR-0010 (a), #58): one installer puts the app and the Rust engine
-(`opencap-engine`) side by side. [`desktop.yml`](../.github/workflows/desktop.yml) builds them
+(`opentag-engine`) side by side. [`desktop.yml`](../.github/workflows/desktop.yml) builds them
 on every PR that touches `desktop/` or `engine/`, and the release workflow attaches them to each
 release ([docs/release.md](../docs/release.md)).
 
 | Installer | Installs | Notes |
 |---|---|---|
-| `opencap-desktop_<v>_x64_en-US.msi` | `C:\Program Files\opencap-desktop\` (app + `opencap-engine.exe`), Start menu entry | per machine; WebView2 bootstrapper embedded, no internet needed when WebView2 is present |
-| `opencap-desktop_<v>_amd64.deb` | `/usr/bin/opencap-desktop`, `/usr/bin/opencap-engine`, menu entry | depends on `libwebkit2gtk-4.1-0`, `libgtk-3-0`; named so it cannot clash with an engine package |
-| `opencap-desktop_<v>_amd64.AppImage` | nothing: runs in place | same two binaries inside |
+| `opentag-desktop_<v>_x64_en-US.msi` | `C:\Program Files\opentag-desktop\` (app + `opentag-engine.exe`), Start menu entry | per machine; WebView2 bootstrapper embedded, no internet needed when WebView2 is present |
+| `opentag-desktop_<v>_amd64.deb` | `/usr/bin/opentag-desktop`, `/usr/bin/opentag-engine`, menu entry | depends on `libwebkit2gtk-4.1-0`, `libgtk-3-0`; named so it cannot clash with an engine package |
+| `opentag-desktop_<v>_amd64.AppImage` | nothing: runs in place | same two binaries inside |
 
 The launcher shows **Engine bundled with this app** with *Start* and *Stop*:
 
 - **Config and outbox** are in the user's local app data, not in the install directory:
-  Linux `~/.local/share/org.opencap.desktop/engine/`, Windows
-  `%LOCALAPPDATA%\org.opencap.desktop\engine\` (`config/`, `data/saf.sqlite`, `logs/engine.log`).
+  Linux `~/.local/share/org.opentag.desktop/engine/`, Windows
+  `%LOCALAPPDATA%\org.opentag.desktop\engine\` (`config/`, `data/saf.sqlite`, `logs/engine.log`).
   The first start creates them; nothing overwrites them afterwards. Upgrading, reinstalling or
   uninstalling the app leaves them in place (CI checks the uninstall case on both platforms).
 - **Port:** 127.0.0.1 and a free port, chosen on the first start and kept while it is free.
   If another program took it, the next start moves to a free port and says so. The app manages
-  only the `node.yaml` line marked `# port managed by opencap desktop`; edit the rest freely
-  (devices go in `project.json`, as for any engine; `opencap-engine import-kep` and the web UI write them).
+  only the `node.yaml` line marked `# port managed by opentag desktop`; edit the rest freely
+  (devices go in `project.json`, as for any engine; `opentag-engine import-kep` and the web UI write them).
 - **Token:** every start generates a new 256-bit token and passes it to the engine in
-  `OPENCAP_API_TOKEN`. The launcher's "Engine on this computer" profile keeps it in the system
+  `OPENTAG_API_TOKEN`. The launcher's "Engine on this computer" profile keeps it in the system
   keychain, bound to the engine's address, and *Open* signs the web UI in with it. Without a
   keychain the token stays in memory until the app closes. It is never written to a file.
 - **Stop** asks the engine to shut down cleanly (SIGTERM, then a kill after 10 s) on Linux. On
@@ -121,7 +121,7 @@ The launcher shows **Engine bundled with this app** with *Start* and *Stop*:
   Ctrl+C; the outbox is SQLite, so queued messages are kept. Closing the app stops the engine.
 - **Install as a service:** not yet. Once the engine can install itself as a service (#57),
   the launcher will hand over to that instead of running the engine as its own child.
-- `opencap-desktop --check-bundled-engine [report-file]` starts the engine next to the app on a
+- `opentag-desktop --check-bundled-engine [report-file]` starts the engine next to the app on a
   throwaway config, checks `/health` with its token, stops it and exits 0 or 1: the installers'
   smoke test, also handy on a target PC.
 
@@ -133,9 +133,9 @@ provenance attestation instead ([docs/release.md](../docs/release.md), "Verifyin
 Build the installers locally like CI does:
 
 ```bash
-(cd ../engine && cargo build --locked --release -p opencap-engine)
+(cd ../engine && cargo build --locked --release -p opentag-engine)
 mkdir -p src-tauri/binaries
-cp ../engine/target/release/opencap-engine "src-tauri/binaries/opencap-engine-$(rustc -vV | sed -n 's/host: //p')"
+cp ../engine/target/release/opentag-engine "src-tauri/binaries/opentag-engine-$(rustc -vV | sed -n 's/host: //p')"
 cargo tauri build --config src-tauri/tauri.engine.conf.json
 ```
 
@@ -145,8 +145,8 @@ The MSI's upgrade code is Tauri's default, derived from the product name: keep `
 as it is, or set `bundle.windows.wix.upgradeCode` to the old value before renaming, so that a
 new MSI replaces the old one instead of installing beside it.
 
-Point a profile at a running engine (`opencap run`), or start one for the UI:
-`OPENCAP_TOKEN_ALICE=… opencap run` with `api.tokens` in `node.yaml`.
+Point a profile at a running engine (`opentag run`), or start one for the UI:
+`OPENTAG_TOKEN_ALICE=… opentag run` with `api.tokens` in `node.yaml`.
 
 ## Licences (ADR-0007)
 

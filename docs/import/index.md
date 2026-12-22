@@ -5,7 +5,7 @@ OPC UA NodeIds (`ns=2;s=<channel>.<device>.<tag>`), so a SCADA client changes on
 
 ## Status
 
-`opencap-engine import-kep project.json [-c config] [--reports reports]` reads a KEPServerEX JSON export (Save as
+`opentag-engine import-kep project.json [-c config] [--reports reports]` reads a KEPServerEX JSON export (Save as
 JSON from the KEPServerEX Configuration) into an **empty** config directory and writes:
 
 | File | Behaviour |
@@ -30,8 +30,8 @@ variables to set. Streams and write grants are not part of an import.
 ### Importing again into an existing project (`--into`, the three-way merge)
 
 ```
-opencap-engine import-kep new-export.json --into config --dry-run   # the report, nothing written
-opencap-engine import-kep new-export.json --into config             # apply: one new revision
+opentag-engine import-kep new-export.json --into config --dry-run   # the report, nothing written
+opentag-engine import-kep new-export.json --into config             # apply: one new revision
 ```
 
 The new export (*theirs*) is merged with the project as it is now (*ours*) and with the result of the last import (*base*,
@@ -165,7 +165,7 @@ several groups (`tests/fixtures/kep_log_groups.json`) is **synthetic**: built fr
 can have, so it proves the importer does what it says, not that KEPServerEX writes it like that. One real export with more
 log groups would settle the code numbers; pass it through `scripts/sanitize_kep_export.py` and add it as a fixture.
 
-What an import makes, per log group (`opencap_core::config::kep_logger`):
+What an import makes, per log group (`opentag_core::config::kep_logger`):
 
 | KEPServerEX | OpenTag |
 |---|---|
@@ -183,7 +183,7 @@ What an import makes, per log group (`opencap_core::config::kep_logger`):
 | deadband of an item, batch id item, numeric ids as text, local-time timestamps, row buffer, store and forward, alias-table regeneration flags | **not carried over**, listed (store and forward is always on here: [outbox](../configuration/data-logger.md#3-when-something-is-wrong)); the properties that are not read are named in `other_properties_not_read`, never their values |
 
 **Before a group can run:** the node needs a destination of that name. The report's `destinations_needed` has the `node.yaml`
-text to start from (type `odbc`, `dsn` for you to fill in, the login in environment variables named `OPENCAP_KEP_DSN_<n>_USER`
+text to start from (type `odbc`, `dsn` for you to fill in, the login in environment variables named `OPENTAG_KEP_DSN_<n>_USER`
 and `_PASSWORD`). A group that is enabled without its destination is refused when the project loads; a **disabled** group may
 name a destination the node does not have yet, which is how an import can load at all.
 
@@ -206,15 +206,15 @@ A real export (KEPServerEX 6.x, Save as JSON) holds the Advanced Tags plug-in as
 
 ### Test fixture from a real export
 
-`scripts/sanitize_kep_export.py SOURCE.json OUT.json` makes a reduced, anonymised copy of a real export (names, hosts, secrets, hashes, DSN and paths replaced, structure kept, a few hundred KB). The committed `tests/fixtures/kep_real_shape.json` is such a copy; `engine/crates/opencap-core/tests/kep_real_shape.rs` pins its counts, exclusions, problem list and idempotent re-import, and checks that no `CANARY_*` secret of the fixture reaches any output. The source export itself is never committed.
+`scripts/sanitize_kep_export.py SOURCE.json OUT.json` makes a reduced, anonymised copy of a real export (names, hosts, secrets, hashes, DSN and paths replaced, structure kept, a few hundred KB). The committed `tests/fixtures/kep_real_shape.json` is such a copy; `engine/crates/opentag-core/tests/kep_real_shape.rs` pins its counts, exclusions, problem list and idempotent re-import, and checks that no `CANARY_*` secret of the fixture reaches any output. The source export itself is never committed.
 
 What the importer reported for the full 141-channel, 157-device, 22,412-tag export it was checked against: 22,200 tags in 153 devices included; 4 devices excluded with their reason (MQTT client, simulator, data collection off) and one channel without devices; 29 problems, all expected (serial DF1 devices waiting for a `serial_ports` mapping and their unverified error-check and station-id notes, OPC UA credentials not copied, test channels kept, one trailing-space host, one Mitsubishi model note, two "request all data at scan rate" devices); 21,488 tags that ask for 10 or 100 ms (the KEPServerEX tag default is 100 ms) while the devices say "no faster than 1000 ms", so they are polled at 1000 ms as in KEPServerEX; 1,075 same-address groups of which 281 are suspect and look like copy-paste address errors in the source project (for example a pair of "start" and "stop" tags on one coil) and 794 are aliases.
 
 ## Moving over safely
 
-1. Build the configuration, then run `opencap-engine check -v`: it shows each device's read plan and flags tags with an
+1. Build the configuration, then run `opentag-engine check -v`: it shows each device's read plan and flags tags with an
    unusable address (`bad_config`) before anything goes on the wire.
-2. `opencap-engine read "<channel>/<device>"` and compare every value with the KEPServerEX Quick Client.
+2. `opentag-engine read "<channel>/<device>"` and compare every value with the KEPServerEX Quick Client.
 3. Run side by side: point OpenTag at a test broker and slow the device (`min_scan_ms: 30000` in `project.json`) so the two
    servers do not compete for the PLC's connections. For PLCs with few free connections (Micro800), skip this and cut over directly.
 4. Cut over channel by channel: disable the channel in KEPServerEX, remove the slow-down override, reload.
@@ -226,8 +226,8 @@ KEPServerEX keeps a device's tags as a CSV file (Tag Management, Export CSV / Im
 the same file, so a tag list can be edited in a spreadsheet and moved both ways:
 
 ```
-opencap-engine tags export "Plant A/PLC1" plc1.csv [-c config]
-opencap-engine tags import plc1.csv --driver modbus_tcp --out tags.json [--default-type int16]
+opentag-engine tags export "Plant A/PLC1" plc1.csv [-c config]
+opentag-engine tags import plc1.csv --driver modbus_tcp --out tags.json [--default-type int16]
 ```
 
 `export` writes the device's tags (UTF-8, CRLF, no BOM; an `Enabled` column only when a tag is disabled; delete it

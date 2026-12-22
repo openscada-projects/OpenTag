@@ -4,9 +4,9 @@
 use std::process::Command;
 use std::sync::Arc;
 
-use opencap_core::config::logger::DestinationCfg;
-use opencap_datalogger::sink::{self, Entry, Env, SinkError};
-use opencap_datalogger::{Cell, ColType, Column, Record};
+use opentag_core::config::logger::DestinationCfg;
+use opentag_datalogger::sink::{self, Entry, Env, SinkError};
+use opentag_datalogger::{Cell, ColType, Column, Record};
 
 mod clock;
 use clock::{control, t0, ManualClock, HOUR};
@@ -68,7 +68,7 @@ async fn typed_rows_once_in_order_refused_rows_and_a_stopped_server() {
     for t in ["logger_sink", "logger_checked", "public.logger_schema"] {
         server.query(&format!("DROP TABLE IF EXISTS {t}"));
     }
-    server.query("DROP TABLE IF EXISTS opencap_logger_state");
+    server.query("DROP TABLE IF EXISTS opentag_logger_state");
     let (cfg, env) = destination(&server, false, None);
     let mut s = sink::open(&cfg, env);
 
@@ -100,7 +100,7 @@ async fn typed_rows_once_in_order_refused_rows_and_a_stopped_server() {
     );
     assert_eq!(server.query("SELECT name FROM logger_sink WHERE value IS NULL AND count IS NULL"), ["it's \"x\"; --"]);
     assert_eq!(server.query("SELECT count(*) FROM logger_sink WHERE name = 'many'"), ["2500"]);
-    assert_eq!(server.query("SELECT writer, last_id FROM opencap_logger_state"), ["w|3"]);
+    assert_eq!(server.query("SELECT writer, last_id FROM opentag_logger_state"), ["w|3"]);
     s.write("w", &[entry(4, "public.logger_schema", "s")]).await.unwrap();
     assert_eq!(server.query("SELECT count(*) FROM public.logger_schema"), ["1"]);
 
@@ -205,7 +205,7 @@ fn certificates(dir: &std::path::Path, ca: &str) {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the PostgreSQL server programs and openssl (CI job: data logger against PostgreSQL)"]
 async fn tls_verifies_the_server() {
-    let certs = std::env::temp_dir().join(format!("opencap-logger-tls-{}", std::process::id()));
+    let certs = std::env::temp_dir().join(format!("opentag-logger-tls-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&certs);
     std::fs::create_dir_all(&certs).unwrap();
     certificates(&certs, "good");
@@ -246,7 +246,7 @@ async fn tls_verifies_the_server() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a PostgreSQL server (CI job: data logger against PostgreSQL)"]
 async fn old_rows_are_pruned_in_chunks_and_a_table_without_a_rule_is_left_alone() {
-    use opencap_datalogger::sink::Retention;
+    use opentag_datalogger::sink::Retention;
     let pg = Pg::from_env_or_local("prune");
     for t in ["prune_t", "prune_other"] {
         pg.query(&format!("DROP TABLE IF EXISTS {t}"));
@@ -254,7 +254,7 @@ async fn old_rows_are_pruned_in_chunks_and_a_table_without_a_rule_is_left_alone(
     let (cfg, env) = destination(&pg, false, None);
     // the destination remembers each writer's position: a name of this run, so a rerun starts from the beginning
     let writer = format!("prune-{}", std::process::id());
-    let mut sink = opencap_datalogger::sink::open(&cfg, env);
+    let mut sink = opentag_datalogger::sink::open(&cfg, env);
     let aged = |id: i64, table: &str, name: &str, days: i64| {
         let mut e = entry(id, table, name);
         e.record.rows[0][0] = Some((chrono::Utc::now() - chrono::Duration::days(days)).to_rfc3339());
@@ -281,14 +281,14 @@ async fn old_rows_are_pruned_in_chunks_and_a_table_without_a_rule_is_left_alone(
 #[ignore = "needs a PostgreSQL server (CI job: data logger against PostgreSQL)"]
 async fn a_pass_on_a_stepped_wall_clock_deletes_nothing() {
     use chrono::Duration as Span;
-    use opencap_datalogger::sink::Retention;
+    use opentag_datalogger::sink::Retention;
     let pg = Pg::from_env_or_local("prune_guard");
     pg.query("DROP TABLE IF EXISTS prune_guard_t");
     let (cfg, env) = destination(&pg, false, None);
     let writer = format!("prune-guard-{}", std::process::id());
     let clock = ManualClock::new(t0());
     let (ctl, stats) = control(&clock);
-    let mut sink = opencap_datalogger::sink::open(&cfg, env);
+    let mut sink = opentag_datalogger::sink::open(&cfg, env);
     sink.set_prune_control(ctl);
     sink.set_retention(vec![Retention { table: "prune_guard_t".into(), time_column: "time".into(), days: 1 }]);
     let aged = |id: i64, name: &str, ago: Span| {

@@ -1,5 +1,5 @@
 {
-  "name": "opencap-ads-node-peer",
+  "name": "opentag-ads-node-peer",
   "private": true,
   "version": "0.0.0",
   "description": "Test-only: ads-client (MIT) as an independent decoder and encoder of the IEC date and time types (D-509). Never shipped.",

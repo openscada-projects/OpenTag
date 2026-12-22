@@ -1,6 +1,6 @@
 // The IEC 61131-3 date and time types as the ads-client library (jisotalo/ads-client 2.2.0, MIT, a Node.js ADS client
 // that people run against real TwinCAT systems) converts them. Used by tests/dates.rs as an independent process: it
-// knows nothing of opencap.
+// knows nothing of opentag.
 //
 //   node convert.mjs <node_modules directory>    (a JSON list of jobs on stdin, a JSON list of answers on stdout)
 //

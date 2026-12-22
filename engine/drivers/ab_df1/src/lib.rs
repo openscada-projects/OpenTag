@@ -1,9 +1,9 @@
 //! Allen-Bradley DF1 full-duplex driver: SLC 500 / MicroLogix data tables over a serial line
-//! (local port or a serial-over-TCP gateway). Written natively on `opencap-serial` because the
+//! (local port or a serial-over-TCP gateway). Written natively on `opentag-serial` because the
 //! open-source libraries evaluated (libplctag) have no serial DF1 (docs/decisions.md D-120).
 //!
 //! DF1 carries the same PCCC commands as EtherNet/IP, so the address parser, planner and
-//! decoder are `opencap-driver-ab-pccc`'s. Each block is one protected typed logical read
+//! decoder are `opentag-driver-ab-pccc`'s. Each block is one protected typed logical read
 //! (CMD 0x0F FNC 0xA2, or 0xA1). Link layer: DLE STX / DLE ETX framing with BCC or CRC-16,
 //! ACK/NAK/ENQ, duplicate detection. Replies are matched by TNS and CMD | 0x40.
 //!
@@ -24,12 +24,12 @@ use async_trait::async_trait;
 use serde_json::{json, Map, Value as Json};
 use tracing::{debug, warn};
 
-use opencap_core::config::{Device, Tag};
-use opencap_core::driver::{Block, Driver, DriverError, Plan, ReadResult};
-use opencap_core::value::{now_utc, Quality, TagValue};
-use opencap_driver_ab_pccc::status::{is_config_status, pccc_status_text};
-use opencap_driver_ab_pccc::{decode_block, plan_pccc, PcccBlock, PcccParams};
-use opencap_serial::{endpoint_for, new_owner_id, open_stream, Endpoint, Kind, Lease, LinkPool};
+use opentag_core::config::{Device, Tag};
+use opentag_core::driver::{Block, Driver, DriverError, Plan, ReadResult};
+use opentag_core::value::{now_utc, Quality, TagValue};
+use opentag_driver_ab_pccc::status::{is_config_status, pccc_status_text};
+use opentag_driver_ab_pccc::{decode_block, plan_pccc, PcccBlock, PcccParams};
+use opentag_serial::{endpoint_for, new_owner_id, open_stream, Endpoint, Kind, Lease, LinkPool};
 
 use frame::Df1Message;
 use link::{Df1Link, LinkError};

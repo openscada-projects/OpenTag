@@ -5,14 +5,14 @@
 //! A node's id is its address (`Tag`, `Tag.Member`, `Tag[3]`, `Program:Main.Count`), so the tree can be asked
 //! for the children of any node a previous answer named.
 
-use opencap_core::driver::{BrowseNode, BrowseRequest, BrowseResult, BrowseSink, BROWSE_MAX_DEPTH};
+use opentag_core::driver::{BrowseNode, BrowseRequest, BrowseResult, BrowseSink, BROWSE_MAX_DEPTH};
 
 use crate::tags::{Kind, Node, TagList, Template};
 
 /// The most elements of one array a browse lists (the tree stays usable; a bigger array is noted).
 const MAX_ELEMENTS: u64 = 1000;
 
-/// The opencap dtype a Logix atomic type reads as. `None` = opencap cannot read it.
+/// The opentag dtype a Logix atomic type reads as. `None` = opentag cannot read it.
 pub fn atomic_dtype(code: u8) -> Option<&'static str> {
     Some(match code {
         0xC1 => "bool",
@@ -64,7 +64,7 @@ fn node_of(list: &TagList, id: &str, parent: &str, name: &str, shape: &Shape) ->
             let dtype = atomic_dtype(code);
             let mut n = BrowseNode::tag(id, parent, name, id, dtype);
             if dtype.is_none() {
-                n.note = Some(format!("CIP type {code:#04x} is not readable by opencap"));
+                n.note = Some(format!("CIP type {code:#04x} is not readable by opentag"));
             }
             n
         }

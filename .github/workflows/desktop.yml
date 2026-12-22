@@ -50,7 +50,7 @@ jobs:
         working-directory: desktop
         shell: bash
     env:
-      ENGINE_BIN: ${{ github.workspace }}/engine/target/release/opencap-engine${{ matrix.exe }}
+      ENGINE_BIN: ${{ github.workspace }}/engine/target/release/opentag-engine${{ matrix.exe }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-18
@@ -70,16 +70,16 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev build-essential pkg-config file xvfb
       - name: Build the engine to bundle (release)
         working-directory: engine
-        run: cargo build --locked --release -p opencap-engine
+        run: cargo build --locked --release -p opentag-engine
       - name: Put it where Tauri's externalBin looks (src-tauri/binaries/<name>-<target>)
         run: |
           mkdir -p src-tauri/binaries
-          cp "$ENGINE_BIN" "src-tauri/binaries/opencap-engine-${{ matrix.target }}${{ matrix.exe }}"
+          cp "$ENGINE_BIN" "src-tauri/binaries/opentag-engine-${{ matrix.target }}${{ matrix.exe }}"
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test (with a start/stop of the real engine)
         env:
-          OPENCAP_TEST_ENGINE_BIN: ${{ env.ENGINE_BIN }}
+          OPENTAG_TEST_ENGINE_BIN: ${{ env.ENGINE_BIN }}
         run: cargo test --locked
       - name: Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
@@ -92,17 +92,17 @@ jobs:
           set -x
           deb=$(ls target/release/bundle/deb/*.deb)
           sudo apt-get install -y "./$deb"
-          test -x /usr/bin/opencap-desktop && test -x /usr/bin/opencap-engine
-          /usr/bin/opencap-engine --help > /dev/null
-          /usr/bin/opencap-desktop --check-bundled-engine     # the installed app starts the engine next to it
+          test -x /usr/bin/opentag-desktop && test -x /usr/bin/opentag-engine
+          /usr/bin/opentag-engine --help > /dev/null
+          /usr/bin/opentag-desktop --check-bundled-engine     # the installed app starts the engine next to it
           # launch the window headless: still running after 15 s means it came up
-          set +e; timeout 15 xvfb-run -a /usr/bin/opencap-desktop; code=$?; set -e
+          set +e; timeout 15 xvfb-run -a /usr/bin/opentag-desktop; code=$?; set -e
           test "$code" -eq 124
           # the bundled engine's data lives in the user's home and survives removal (upgrades too)
-          data="$HOME/.local/share/org.opencap.desktop/engine"
+          data="$HOME/.local/share/org.opentag.desktop/engine"
           mkdir -p "$data/config" && echo "kept: true" > "$data/config/marker.yaml"
-          sudo apt-get remove -y opencap-desktop
-          test ! -e /usr/bin/opencap-engine && test -f "$data/config/marker.yaml"
+          sudo apt-get remove -y opentag-desktop
+          test ! -e /usr/bin/opentag-engine && test -f "$data/config/marker.yaml"
       - name: "Linux smoke test: AppImage self-test"
         if: runner.os == 'Linux'
         run: |
@@ -110,8 +110,8 @@ jobs:
           app=$(ls target/release/bundle/appimage/*.AppImage)
           chmod +x "$app"
           (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/desktop/$app" --appimage-extract > /dev/null)
-          test -x "$RUNNER_TEMP/squashfs-root/usr/bin/opencap-engine"
-          "$RUNNER_TEMP/squashfs-root/usr/bin/opencap-desktop" --check-bundled-engine
+          test -x "$RUNNER_TEMP/squashfs-root/usr/bin/opentag-engine"
+          "$RUNNER_TEMP/squashfs-root/usr/bin/opentag-desktop" --check-bundled-engine
 
       - name: "Windows smoke test: offline MSI install, self-test, launch, uninstall"
         if: runner.os == 'Windows'
@@ -127,13 +127,13 @@ jobs:
           $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v `"$env:RUNNER_TEMP\install.log`"" -Wait -PassThru
           Copy-Item "$env:RUNNER_TEMP\hosts.bak" $hosts -Force
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\install.log" -Tail 60; throw "msiexec /i exited $($p.ExitCode)" }
-          $app = Get-ChildItem "$env:ProgramFiles", "${env:ProgramFiles(x86)}", "$env:LOCALAPPDATA\Programs" -Recurse -Depth 2 -Filter opencap-desktop.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $app) { throw "opencap-desktop.exe not found after install" }
+          $app = Get-ChildItem "$env:ProgramFiles", "${env:ProgramFiles(x86)}", "$env:LOCALAPPDATA\Programs" -Recurse -Depth 2 -Filter opentag-desktop.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $app) { throw "opentag-desktop.exe not found after install" }
           $dir = $app.DirectoryName
           Write-Host "installed in $dir"
-          if (-not (Test-Path "$dir\opencap-engine.exe")) { throw "opencap-engine.exe is not next to the app" }
-          & "$dir\opencap-engine.exe" --help | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "opencap-engine.exe --help exited $LASTEXITCODE" }
+          if (-not (Test-Path "$dir\opentag-engine.exe")) { throw "opentag-engine.exe is not next to the app" }
+          & "$dir\opentag-engine.exe" --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "opentag-engine.exe --help exited $LASTEXITCODE" }
           # GUI build: no console, so the self-test reports through a file and its exit code
           $report = "$env:RUNNER_TEMP\check.txt"
           $c = Start-Process $app.FullName -ArgumentList "--check-bundled-engine `"$report`"" -Wait -PassThru
@@ -143,18 +143,18 @@ jobs:
           Start-Sleep -Seconds 15
           if ($w.HasExited) { throw "the app exited within 15 s (code $($w.ExitCode))" }
           Stop-Process -Id $w.Id
-          $data = "$env:LOCALAPPDATA\org.opencap.desktop\engine\config"
+          $data = "$env:LOCALAPPDATA\org.opentag.desktop\engine\config"
           New-Item -ItemType Directory -Force $data | Out-Null
           "kept: true" | Set-Content "$data\marker.yaml"
           $u = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -Wait -PassThru
           if ($u.ExitCode -ne 0) { throw "msiexec /x exited $($u.ExitCode)" }
-          if (Test-Path "$dir\opencap-engine.exe") { throw "uninstall left the engine behind" }
+          if (Test-Path "$dir\opentag-engine.exe") { throw "uninstall left the engine behind" }
           if (-not (Test-Path "$data\marker.yaml")) { throw "uninstall removed the engine's config" }
           Write-Host "OK: offline install, self-test, launch, uninstall; config kept"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: opencap-desktop-${{ runner.os }}
+          name: opentag-desktop-${{ runner.os }}
           path: |
             desktop/target/release/bundle/deb/*.deb
             desktop/target/release/bundle/appimage/*.AppImage

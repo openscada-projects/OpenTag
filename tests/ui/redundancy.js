@@ -1,5 +1,5 @@
 // Browser test of the pair banner (RFC 0003 phase R4), against two real engines that form a pair with a witness process:
-//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/redundancy.js <opencap-engine binary> [screenshot-dir]
+//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/redundancy.js <opentag-engine binary> [screenshot-dir]
 // The banner says which node is active and which stands by, names the other node's state, and offers an admin the
 // switchover on the active node only; clicking it hands the duty over. Fails on any assertion, console error or
 // Content-Security-Policy violation. No PLC: simulator devices.
@@ -18,7 +18,7 @@ function project() {
 }
 
 async function node(name, primary, apiPort, mine, theirs, witness) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `opencap-ui-pair-${name}-`));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `opentag-ui-pair-${name}-`));
   fs.mkdirSync(path.join(dir, "cfg"));
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
@@ -31,8 +31,8 @@ async function node(name, primary, apiPort, mine, theirs, witness) {
 
 async function main() {
   const [apiA, apiB, ra, rb, rw] = [await w.freePort(), await w.freePort(), await w.freePort(), await w.freePort(), await w.freePort()];
-  const wdir = fs.mkdtempSync(path.join(os.tmpdir(), "opencap-ui-pair-witness-"));
-  w.spawnLogged(engine, ["witness", "--pair", "plant-a", "--listen", `127.0.0.1:${rw}`, "--state-dir", wdir], { env: Object.assign({}, process.env, { OPENCAP_PAIR_SECRET: SECRET }) }, "witness");
+  const wdir = fs.mkdtempSync(path.join(os.tmpdir(), "opentag-ui-pair-witness-"));
+  w.spawnLogged(engine, ["witness", "--pair", "plant-a", "--listen", `127.0.0.1:${rw}`, "--state-dir", wdir], { env: Object.assign({}, process.env, { OPENTAG_PAIR_SECRET: SECRET }) }, "witness");
   await new Promise((r) => setTimeout(r, 500));
   await node("a", true, apiA, ra, rb, rw);
   await node("b", false, apiB, rb, ra, rw);

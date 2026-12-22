@@ -2,17 +2,17 @@
 //! - `frames/lib60870.json`: ASDUs a **lib60870-C** 2.4.1 station sent (captured by `capture_frames.py`), with the
 //!   values expected from what the peer was told to send, not from this codec's output;
 //! - `frames/types.json`, `time.json`, `control.json`, `errors.json`: laid out by hand from IEC 60870-5-101/104 with a
-//!   Python script that shares no code with opencap;
+//!   Python script that shares no code with opentag;
 //! - `frames/apci.json`: APCI frames;
 //! - `addresses/`: the address grammar of `docs/drivers/iec104/index.md`.
 
 use std::path::PathBuf;
 
-use opencap_core::config::DType;
-use opencap_driver_iec104::address::{family_name, Attribute};
-use opencap_driver_iec104::parse_address;
-use opencap_iec104::apci::{decode, Apdu, UFunction};
-use opencap_iec104::asdu::{parse_asdu, Asdu, AsduError, Body, Element, Quality, Time};
+use opentag_core::config::DType;
+use opentag_driver_iec104::address::{family_name, Attribute};
+use opentag_driver_iec104::parse_address;
+use opentag_iec104::apci::{decode, Apdu, UFunction};
+use opentag_iec104::asdu::{parse_asdu, Asdu, AsduError, Body, Element, Quality, Time};
 use serde_json::{json, Value as Json};
 
 fn root(area: &str) -> PathBuf {
@@ -213,7 +213,7 @@ fn every_monitor_type_has_a_vector() {
             seen.insert(u8::from_str_radix(t, 16).expect("type"));
         }
     }
-    for info in opencap_iec104::asdu::TYPES {
+    for info in opentag_iec104::asdu::TYPES {
         assert!(seen.contains(&info.id), "no conformance vector for {} ({})", info.name, info.id);
     }
 }

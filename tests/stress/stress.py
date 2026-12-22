@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Stress ladder for opencap-engine: how many tags before something gives.
+"""Stress ladder for opentag-engine: how many tags before something gives.
 
-  python3 tests/stress/stress.py <opencap-engine> [--kind sim|modbus] [--steps 1000,10000,...] [--tags-per-device 100]
+  python3 tests/stress/stress.py <opentag-engine> [--kind sim|modbus] [--steps 1000,10000,...] [--tags-per-device 100]
                                  [--scan-ms 1000] [--warm 15] [--sample 20] [--out results.json]
 
 Each step writes a project of N tags (D devices of T tags), starts the engine against a local Mosquitto, waits for the first

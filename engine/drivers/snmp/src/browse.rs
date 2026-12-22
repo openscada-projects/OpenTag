@@ -8,7 +8,7 @@
 //! `mib-2` costs a few requests, not one per object in the routing table. At most `max_walk` objects are read per
 //! listing (the answer says when that left something out).
 
-use opencap_core::driver::{BrowseNode, BrowseRequest, BrowseResult, BrowseSink, DriverError, BROWSE_MAX_DEPTH};
+use opentag_core::driver::{BrowseNode, BrowseRequest, BrowseResult, BrowseSink, DriverError, BROWSE_MAX_DEPTH};
 
 use crate::names;
 use crate::value::{self, Raw};

@@ -2,7 +2,7 @@
 //! the timers t1, t2 and t3, TESTFR in both directions) and the interrogations.
 //!
 //! Everything that goes out is a U frame, an S frame, or an I frame whose ASDU was built by
-//! `opencap_iec104::request::Request` (general interrogation, counter interrogation with FRZ = 0, read): the codec
+//! `opentag_iec104::request::Request` (general interrogation, counter interrogation with FRZ = 0, read): the codec
 //! has no way to build any other (ADR-0008). The socket is written in one place, [`Link::send`].
 //!
 //! A sequence error (an N(S) that is not the next one, or an N(R) that acknowledges frames never sent), a t1 that
@@ -21,10 +21,10 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tracing::{debug, info, warn};
 
-use opencap_core::value::now_utc;
-use opencap_iec104::apci::{self, Apdu, Decoder, UFunction};
-use opencap_iec104::asdu::{self, parse_asdu, Asdu, Body};
-use opencap_iec104::request::Request;
+use opentag_core::value::now_utc;
+use opentag_iec104::apci::{self, Apdu, Decoder, UFunction};
+use opentag_iec104::asdu::{self, parse_asdu, Asdu, Body};
+use opentag_iec104::request::Request;
 
 use crate::station::{Notice, Station, TimeSettings};
 

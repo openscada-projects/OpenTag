@@ -11,9 +11,9 @@
 //! `Unknown` and the connection is closed, so the next cycle starts clean; a CIP error status is `Rejected`.
 
 use async_trait::async_trait;
-use opencap_core::config::{DType, Tag};
-use opencap_core::value::Value;
-use opencap_core::writes::{WriteFrame, WriteOutcome, Writer};
+use opentag_core::config::{DType, Tag};
+use opentag_core::value::Value;
+use opentag_core::writes::{WriteFrame, WriteOutcome, Writer};
 use tracing::debug;
 
 use crate::address::parse_logix_address;

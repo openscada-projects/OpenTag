@@ -20,12 +20,12 @@ other driver is read-only: a grant on it is refused when the project loads. The 
 The write path is the cargo feature `writes`, and it is **compiled into every build** (the release binaries, the container
 image and the desktop installers): PLC writes ship in the first release (owner decision, D-420, which amends D-115 and
 ADR-0008). **Compiled in is not on.** With the default configuration the node answers `enabled: false` (`GET /api/v1/whoami` and
-`/api/v1/writes/status`, `opencap-engine info` says `plc writes: built in`) and every write route refuses with
+`/api/v1/writes/status`, `opentag-engine info` says `plc writes: built in`) and every write route refuses with
 `write.node_disabled`, until the node switch, the device switch, a grant on the tag and a role the grant lists are all present
 (section 2). A build for a site that must not contain the code at all can drop it:
 
 ```bash
-cargo build --release -p opencap-engine --no-default-features --features driver-modbus-tcp   # no writes feature
+cargo build --release -p opentag-engine --no-default-features --features driver-modbus-tcp   # no writes feature
 ```
 Without the feature there is no `Writer`, no pipeline and no `/api/v1/writes` route (`GET /api/v1/writes/status` answers 404).
 
@@ -51,8 +51,8 @@ create them.
 # node.yaml
 api:
   tokens:                                  # one name per token: a principal is its token name
-    - {name: olga, role: operator, token_env: OPENCAP_TOKEN_OLGA}
-    - {name: ada,  role: admin,    token_env: OPENCAP_TOKEN_ADA}
+    - {name: olga, role: operator, token_env: OPENTAG_TOKEN_OLGA}
+    - {name: ada,  role: admin,    token_env: OPENTAG_TOKEN_ADA}
   audit_log: data/audit.jsonl
 writes:
   enabled: true
@@ -74,8 +74,8 @@ The example makes one Modbus TCP holding register, `40121`, a speed setpoint tha
     ```yaml
     api:
       tokens:
-        - {name: olga, role: operator, token_env: OPENCAP_TOKEN_OLGA}
-        - {name: ada,  role: admin,    token_env: OPENCAP_TOKEN_ADA}
+        - {name: olga, role: operator, token_env: OPENTAG_TOKEN_OLGA}
+        - {name: ada,  role: admin,    token_env: OPENTAG_TOKEN_ADA}
       audit_log: data/audit.jsonl
     writes:
       enabled: true
@@ -102,7 +102,7 @@ The example makes one Modbus TCP holding register, `40121`, a speed setpoint tha
     and are in engineering units; `max_step` is checked against the **current good value**, so the tag must be polled and fresh.
     An interlock names another good, fresh tag on the same device; `SPEED_FB != 255` here is the "not faulted" test of this example.
 
-3. **Check it** without starting anything: `opencap-engine check --config <dir>`. It loads both files and prints every
+3. **Check it** without starting anything: `opentag-engine check --config <dir>`. It loads both files and prints every
    problem (a grant on a disabled tag, a role that does not exist, `interfaces` the node does not list, a tag whose scale
    cannot be inverted, a driver that cannot write). Fix until it is quiet.
 
@@ -205,7 +205,7 @@ devices (`SM`, `SD`, `SB`, `SW`), `F`, `V`, timers and counters, a bit inside a 
 word access to a bit device, 64-bit types, strings, arrays and BCD. An error end code is a rejection (`write.device_rejected`, the end code in the
 text); no answer after sending is **unknown**, the socket is closed (3E replies carry no sequence number) and the read-back decides. The device's
 identity can be pinned on what the PLC itself reports, `cpu_type` and `cpu_code` (for example `"identity": {"cpu_type": "Q03UDVCPU"}`); the other
-keys of `opencap-engine identity` (`plc_type`, `protocol`, `frame`) are the device's configuration and prove nothing. The MC reference does not
+keys of `opentag-engine identity` (`plc_type`, `protocol`, `frame`) are the device's configuration and prove nothing. The MC reference does not
 say whether a rejected write of two words leaves both untouched: look at the value after a rejected 32-bit write. The PLC itself may refuse
 writes from the Ethernet module (its remote-password and write-in-RUN settings). Tested against a simulated PLC only.
 
@@ -234,7 +234,7 @@ Every attempt and its outcome is a hash-chained line in `api.audit_log` (the sam
 `write.killswitch`. A line carries who and role, the approver, the client address, the device with its pinned
 and observed identity, the tag and address, the requested and raw value, the previous good value with its age, the
 interlock results, the idempotency key, the config revision, the outcome with the wire status, and the latency.
-`opencap-engine audit-verify` checks the chain. If a `write.request` or `write.sending` line cannot be written, the
+`opentag-engine audit-verify` checks the chain. If a `write.request` or `write.sending` line cannot be written, the
 write is refused (fail closed); a `write.done` line that cannot be written is carried in the next line as
 `unlogged_outcome` and raises an error event.
 

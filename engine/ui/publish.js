@@ -1,4 +1,4 @@
-/* opencap web UI: the publishing settings of a device in the Edit device dialog (`publish` in project.json: SubDeviceId, topic, env,
+/* opentag web UI: the publishing settings of a device in the Edit device dialog (`publish` in project.json: SubDeviceId, topic, env,
  * mode, interval, heartbeat, deadband, message format, system tags). A mixin of the project tree page (`treeView` in app.js), in its
  * own file so the page file stays readable. In a project v2 these settings live in project.json (the old devices_map.yaml and
  * overrides.yaml are not read), so this is where they are edited. The dialog keeps them as text fields (`pub_*` of the form),
@@ -7,8 +7,8 @@
  */
 (function () {
   "use strict";
-  window.opencapMixins = window.opencapMixins || {};
-  window.opencapMixins.publish = function (ui) {
+  window.opentagMixins = window.opentagMixins || {};
+  window.opentagMixins.publish = function (ui) {
     var tr = ui.tr;
     // the values the engine uses for a key that is not in the file
     var DEFAULTS = { env: "prod", mode: "interval", interval_ms: 10000, heartbeat_ms: 300000, deadband: 0, format: "subdevice_json", include_system_tags: false };

@@ -2,11 +2,11 @@
 # Build the Linux packages from a release binary:  deploy/linux/build-packages.sh <binary> <version> <deb-arch> <out-dir>
 #   deb-arch: amd64 | arm64     (the rpm arch is derived: x86_64 | aarch64)
 # Builds a .deb with dpkg-deb and, when rpmbuild is installed, a .rpm. Both install the same files:
-#   /usr/bin/opencap-engine                    the binary
-#   /usr/lib/systemd/system/opencapd.service   deploy/opencapd.service with ExecStart pointing at /usr/bin
-#   /usr/share/opencap/                        opencap.env.example and example-config/ (the demo project)
-#   /usr/share/doc/opencap-engine/             LICENSE, NOTICE
-# and create /etc/opencap, /var/lib/opencap and the opencap user in the maintainer scripts. docs/install.md.
+#   /usr/bin/opentag-engine                    the binary
+#   /usr/lib/systemd/system/opentagd.service   deploy/opentagd.service with ExecStart pointing at /usr/bin
+#   /usr/share/opentag/                        opentag.env.example and example-config/ (the demo project)
+#   /usr/share/doc/opentag-engine/             LICENSE, NOTICE
+# and create /etc/opentag, /var/lib/opentag and the opentag user in the maintainer scripts. docs/install.md.
 set -euo pipefail
 umask 022
 
@@ -21,17 +21,17 @@ work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 
 stage() {   # stage <dir>: the payload shared by both formats
     local d=$1
-    install -D -m 0755 "$bin" "$d/usr/bin/opencap-engine"
+    install -D -m 0755 "$bin" "$d/usr/bin/opentag-engine"
     install -d "$d/usr/lib/systemd/system"
-    sed 's#/usr/local/bin/opencap-engine#/usr/bin/opencap-engine#' "$root/deploy/opencapd.service" > "$d/usr/lib/systemd/system/opencapd.service"
-    chmod 0644 "$d/usr/lib/systemd/system/opencapd.service"
-    grep -q '^ExecStart=/usr/bin/opencap-engine ' "$d/usr/lib/systemd/system/opencapd.service"
-    install -D -m 0644 "$root/deploy/opencap.env.example" "$d/usr/share/opencap/opencap.env.example"
-    install -d "$d/usr/share/opencap"
-    cp -r "$root/demo/config" "$d/usr/share/opencap/example-config"
-    find "$d/usr/share/opencap/example-config" -type d -exec chmod 0755 {} + -o -type f -exec chmod 0644 {} +
-    install -D -m 0644 "$root/LICENSE" "$d/usr/share/doc/opencap-engine/LICENSE"
-    install -D -m 0644 "$root/NOTICE" "$d/usr/share/doc/opencap-engine/NOTICE"
+    sed 's#/usr/local/bin/opentag-engine#/usr/bin/opentag-engine#' "$root/deploy/opentagd.service" > "$d/usr/lib/systemd/system/opentagd.service"
+    chmod 0644 "$d/usr/lib/systemd/system/opentagd.service"
+    grep -q '^ExecStart=/usr/bin/opentag-engine ' "$d/usr/lib/systemd/system/opentagd.service"
+    install -D -m 0644 "$root/deploy/opentag.env.example" "$d/usr/share/opentag/opentag.env.example"
+    install -d "$d/usr/share/opentag"
+    cp -r "$root/demo/config" "$d/usr/share/opentag/example-config"
+    find "$d/usr/share/opentag/example-config" -type d -exec chmod 0755 {} + -o -type f -exec chmod 0644 {} +
+    install -D -m 0644 "$root/LICENSE" "$d/usr/share/doc/opentag-engine/LICENSE"
+    install -D -m 0644 "$root/NOTICE" "$d/usr/share/doc/opentag-engine/NOTICE"
 }
 
 # ---- deb ----
@@ -39,40 +39,40 @@ deb=$work/deb; stage "$deb"
 install -d "$deb/DEBIAN"
 size=$(du -sk "$deb" | cut -f1)
 cat > "$deb/DEBIAN/control" <<CTL
-Package: opencap-engine
+Package: opentag-engine
 Version: $pkgver
 Section: net
 Priority: optional
 Architecture: $arch
-Maintainer: opencap maintainers <noreply@users.noreply.github.com>
+Maintainer: opentag maintainers <noreply@users.noreply.github.com>
 Installed-Size: $size
 Depends: libc6 (>= 2.31)
 Recommends: mosquitto
 Homepage: https://github.com/openscada-projects/OpenTag
-Description: opencap read-only PLC connectivity server
+Description: opentag read-only PLC connectivity server
  Polls PLCs (Modbus, Logix, S7, OPC UA and more) and publishes the values to
- MQTT, Sparkplug B and an OPC UA server. Installs the opencapd systemd service;
+ MQTT, Sparkplug B and an OPC UA server. Installs the opentagd systemd service;
  it is not started until you set a token and a broker (see
- /usr/share/doc/opencap-engine and the docs).
+ /usr/share/doc/opentag-engine and the docs).
 CTL
 install -m 0755 "$here/postinstall.sh"  "$deb/DEBIAN/postinst"
 install -m 0755 "$here/preremove.sh"    "$deb/DEBIAN/prerm"
 install -m 0755 "$here/postremove.sh"   "$deb/DEBIAN/postrm"
-fakeroot dpkg-deb --root-owner-group -Zxz --build "$deb" "$out/opencap-engine-${pkgver}-linux-${arch}.deb" >/dev/null
-echo "built $out/opencap-engine-${pkgver}-linux-${arch}.deb"
+fakeroot dpkg-deb --root-owner-group -Zxz --build "$deb" "$out/opentag-engine-${pkgver}-linux-${arch}.deb" >/dev/null
+echo "built $out/opentag-engine-${pkgver}-linux-${arch}.deb"
 
 # ---- rpm ----
 if command -v rpmbuild >/dev/null 2>&1; then
     top=$work/rpm; stage "$top/payload"
     mkdir -p "$top"/{BUILD,RPMS,SPECS,SRPMS}
-    spec=$top/SPECS/opencap-engine.spec
+    spec=$top/SPECS/opentag-engine.spec
     rpmver=${version%%-*}; rpmrel=1; [[ "$version" == *-* ]] && rpmrel="0.${version#*-}"
     {
         cat <<SPEC
-Name: opencap-engine
+Name: opentag-engine
 Version: $rpmver
 Release: $rpmrel
-Summary: opencap read-only PLC connectivity server
+Summary: opentag read-only PLC connectivity server
 License: Apache-2.0
 URL: https://github.com/openscada-projects/OpenTag
 BuildArch: $rpmarch
@@ -82,18 +82,18 @@ AutoReqProv: no
 %global __strip /bin/true
 %description
 Polls PLCs (Modbus, Logix, S7, OPC UA and more) and publishes the values to MQTT, Sparkplug B and an OPC UA server.
-Installs the opencapd systemd service; it is not started until you set a token and a broker.
+Installs the opentagd systemd service; it is not started until you set a token and a broker.
 %install
 cp -a $top/payload/. %{buildroot}/
 %files
-/usr/bin/opencap-engine
-/usr/lib/systemd/system/opencapd.service
-/usr/share/opencap
-%license /usr/share/doc/opencap-engine/LICENSE
-%doc /usr/share/doc/opencap-engine/NOTICE
+/usr/bin/opentag-engine
+/usr/lib/systemd/system/opentagd.service
+/usr/share/opentag
+%license /usr/share/doc/opentag-engine/LICENSE
+%doc /usr/share/doc/opentag-engine/NOTICE
 %pre
-getent group opencap >/dev/null || groupadd --system opencap
-getent passwd opencap >/dev/null || useradd --system --gid opencap --home-dir /var/lib/opencap --no-create-home --shell /usr/sbin/nologin opencap
+getent group opentag >/dev/null || groupadd --system opentag
+getent passwd opentag >/dev/null || useradd --system --gid opentag --home-dir /var/lib/opentag --no-create-home --shell /usr/sbin/nologin opentag
 exit 0
 %post
 SPEC
@@ -102,7 +102,7 @@ SPEC
         echo '%postun'; sed '1,/^set -e$/d' "$here/postremove.sh"
     } > "$spec"
     rpmbuild --define "_topdir $top" --define "_rpmdir $out" --define "_rpmfilename %%{NAME}-%%{VERSION}-%%{RELEASE}.%%{ARCH}.rpm" -bb "$spec" >/dev/null
-    echo "built $(ls "$out"/opencap-engine-*."$rpmarch".rpm)"
+    echo "built $(ls "$out"/opentag-engine-*."$rpmarch".rpm)"
 else
     echo "rpmbuild not installed: rpm skipped" >&2
 fi

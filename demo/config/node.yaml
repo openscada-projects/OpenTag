@@ -1,9 +1,9 @@
-instance: opencap-demo
+instance: opentag-demo
 log_level: INFO
 mqtt:
   host: 127.0.0.1
   port: 1883
-  client_id: opencap-demo
+  client_id: opentag-demo
 saf:
   path: data/saf.sqlite
 api:

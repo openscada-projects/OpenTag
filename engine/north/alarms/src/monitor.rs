@@ -3,8 +3,8 @@
 
 use std::collections::VecDeque;
 
-use opencap_core::config::alarms::{AlarmKind, AlarmSpec, ConditionKind, Direction, StateValue, DEFAULT_WINDOW_MS};
-use opencap_core::value::{Quality, TagValue, Value};
+use opentag_core::config::alarms::{AlarmKind, AlarmSpec, ConditionKind, Direction, StateValue, DEFAULT_WINDOW_MS};
+use opentag_core::value::{Quality, TagValue, Value};
 
 use crate::machine::{AckError, AlarmState, Condition, Delays, Event, Raw};
 
@@ -265,7 +265,7 @@ fn state_raw(state: Option<&StateValue>, value: Option<&Value>) -> Raw {
 mod tests {
     use super::*;
     use chrono::Utc;
-    use opencap_core::config::alarms::{LimitSpec, Limits, OnBadQuality, RatePer};
+    use opentag_core::config::alarms::{LimitSpec, Limits, OnBadQuality, RatePer};
 
     fn good(v: f64) -> TagValue {
         TagValue::good(Value::Float(v), Utc::now())

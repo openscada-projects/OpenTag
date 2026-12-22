@@ -7,8 +7,8 @@
 
 use std::collections::HashMap;
 
-use opencap_dnp3::link::{self, outstation, primary, secondary, Decoder, Frame, FCB, FCV};
-use opencap_dnp3::transport::{segment, Reassembler};
+use opentag_dnp3::link::{self, outstation, primary, secondary, Decoder, Frame, FCB, FCV};
+use opentag_dnp3::transport::{segment, Reassembler};
 
 /// The largest application fragment accepted from a master (requests are short; a larger one is hostile or broken).
 const MAX_REQUEST_FRAGMENT: usize = 4096;

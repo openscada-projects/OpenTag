@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>opencap</title>
+<title>opentag</title>
 <link rel="stylesheet" href="app.css">
 <!-- app.js registers the components on alpine:init, so it loads first; both are deferred. -->
 <script src="browse.js" defer></script>
@@ -20,7 +20,7 @@
 </head>
 <body x-data="shell">
 <header class="top">
-  <a class="brand" href="#/tree">opencap</a>
+  <a class="brand" href="#/tree">opentag</a>
   <nav class="nav" x-show="app().name && !app().setupNeeded" x-cloak>
     <a href="#/tree" :aria-current="active('tree') ? 'page' : null" x-text="t('common.project')"></a>
     <a href="#/dashboard" :aria-current="active('dashboard device') ? 'page' : null" x-text="t('common.dashboard')"></a>
@@ -55,7 +55,7 @@
 <div id="flash" x-show="flashText()" x-cloak>
   <div :class="flashClass()" role="status"><span x-text="flashText()"></span><button class="link close" @click="closeFlash()" :aria-label="t('shell.close')">×</button></div>
 </div>
-<noscript><p class="error">The opencap UI needs JavaScript.</p></noscript>
+<noscript><p class="error">The opentag UI needs JavaScript.</p></noscript>
 
 <main>
 <!-- ============================================================ login -->

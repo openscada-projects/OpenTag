@@ -1,6 +1,6 @@
-//! ADR-0008: nothing in `opencap-north-modbus` can reach a PLC (a client of the Modbus server can only read:
-//! device). The crate depends, directly or not, on no driver crate, not on `opencap-plctag-sys`, not on the serial
-//! crate, and not on the `writes` feature of `opencap-core`.
+//! ADR-0008: nothing in `opentag-north-modbus` can reach a PLC (a client of the Modbus server can only read:
+//! device). The crate depends, directly or not, on no driver crate, not on `opentag-plctag-sys`, not on the serial
+//! crate, and not on the `writes` feature of `opentag-core`.
 
 use std::collections::{HashMap, HashSet};
 use std::process::Command;
@@ -33,7 +33,7 @@ fn no_driver_serial_or_ffi_crate_in_the_dependency_tree() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|p| p["name"] == "opencap-north-modbus")
+        .find(|p| p["name"] == "opentag-north-modbus")
         .expect("the crate is in the workspace");
     let mut seen: HashSet<&str> = HashSet::new();
     let mut stack = vec![root["id"].as_str().unwrap()];
@@ -50,16 +50,16 @@ fn no_driver_serial_or_ffi_crate_in_the_dependency_tree() {
         }
     }
     let forbidden = |n: &str| {
-        n.starts_with("opencap-driver-")
-            || n == "opencap-drivers"
-            || n == "opencap-plctag-sys"
-            || n == "opencap-serial"
-            || n == "opencap-ab-server"
+        n.starts_with("opentag-driver-")
+            || n == "opentag-drivers"
+            || n == "opentag-plctag-sys"
+            || n == "opentag-serial"
+            || n == "opentag-ab-server"
     };
     let found: Vec<&str> = seen.iter().map(|id| names[id]).filter(|n| forbidden(n)).collect();
-    assert!(found.is_empty(), "opencap-north-modbus must not depend on {found:?}");
-    // sanity: the walk reached opencap-core
-    assert!(seen.iter().any(|id| names[id] == "opencap-core"));
+    assert!(found.is_empty(), "opentag-north-modbus must not depend on {found:?}");
+    // sanity: the walk reached opentag-core
+    assert!(seen.iter().any(|id| names[id] == "opentag-core"));
 }
 
 #[test]

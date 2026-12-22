@@ -1,6 +1,6 @@
 [package]
-name = "opencap-north-sparkplug"
-description = "Sparkplug B 3.0 payload codec for the opencap edge node (#51, docs/spec/payload-sparkplug.md)"
+name = "opentag-north-sparkplug"
+description = "Sparkplug B 3.0 payload codec for the opentag edge node (#51, docs/spec/payload-sparkplug.md)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,8 +11,8 @@ publish.workspace = true
 build = "build.rs"
 
 [dependencies]
-opencap-core.workspace = true
-opencap-north.workspace = true
+opentag-core.workspace = true
+opentag-north.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 prometheus.workspace = true
@@ -33,7 +33,7 @@ protox = "0.10"
 [dev-dependencies]
 base64.workspace = true
 serde_json.workspace = true
-opencap-testkit = { path = "../../crates/opencap-testkit" }
+opentag-testkit = { path = "../../crates/opentag-testkit" }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 
 [lints]

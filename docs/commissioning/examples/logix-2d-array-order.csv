@@ -1,5 +1,5 @@
-# D-509: the controller holds OpencapGrid : DINT[3,4] with every element 0 except
-# OpencapGrid[1,2] = 99 and OpencapGrid[2,0] = 7, as set in Studio 5000 (Monitor Tags, the element names show the indexes)
+# D-509: the controller holds OpenTagGrid : DINT[3,4] with every element 0 except
+# OpenTagGrid[1,2] = 99 and OpenTagGrid[2,0] = 7, as set in Studio 5000 (Monitor Tags, the element names show the indexes)
 tag,expected
 ELEMENT_1_2,99
 GRID,"[[0,0,0,0],[0,0,99,0],[7,0,0,0]]"

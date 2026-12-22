@@ -6,16 +6,16 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, TimeZone, Utc};
 
-use opencap_datalogger::sink::csv::{CsvSink, Rotation};
-use opencap_datalogger::sink::sqlite::SqliteSink;
-use opencap_datalogger::sink::{Entry, Sink, SinkError};
-use opencap_datalogger::{Cell, ColType, Column, Record};
+use opentag_datalogger::sink::csv::{CsvSink, Rotation};
+use opentag_datalogger::sink::sqlite::SqliteSink;
+use opentag_datalogger::sink::{Entry, Sink, SinkError};
+use opentag_datalogger::{Cell, ColType, Column, Record};
 
 struct Dir(PathBuf);
 
 impl Dir {
     fn new(name: &str) -> Dir {
-        let d = std::env::temp_dir().join(format!("opencap-logger-sink-{}-{name}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("opentag-logger-sink-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         Dir(d)
@@ -184,7 +184,7 @@ async fn sqlite_writes_typed_rows_once_and_tells_refused_rows_apart() {
         rows(&db, "SELECT tag || '|' || ifnull(value, 'null') || '|' || \"on\" || '|' || big || '|' || typeof(value) FROM t ORDER BY rowid"),
         ["a|1.5|1|18446744073709551615|real", "b|null|1|18446744073709551615|null"]
     );
-    assert_eq!(rows(&db, "SELECT writer || ':' || last_id FROM opencap_logger_state"), ["w:2"]);
+    assert_eq!(rows(&db, "SELECT writer || ':' || last_id FROM opentag_logger_state"), ["w:2"]);
 
     // a constraint refuses one row: nothing of the batch is kept and it is not "unavailable"
     rusqlite::Connection::open(&db)
@@ -203,7 +203,7 @@ async fn sqlite_writes_typed_rows_once_and_tells_refused_rows_apart() {
     let mut missing = entry(5, "nowhere", "a", "1");
     missing.record.create = false;
     assert!(matches!(s.write("w", &[missing]).await, Err(SinkError::Unavailable(_))));
-    assert_eq!(rows(&db, "SELECT writer || ':' || last_id FROM opencap_logger_state"), ["w:3"]);
+    assert_eq!(rows(&db, "SELECT writer || ':' || last_id FROM opentag_logger_state"), ["w:3"]);
 }
 
 /// A one-row entry stamped `days_ago` days before now.
@@ -216,7 +216,7 @@ fn aged(id: i64, table: &str, name: &str, days_ago: i64) -> Entry {
 
 #[tokio::test]
 async fn sqlite_prunes_rows_older_than_the_retention_once_an_hour_and_skips_a_missing_table() {
-    use opencap_datalogger::sink::Retention;
+    use opentag_datalogger::sink::Retention;
     let d = Dir::new("prune");
     let db = d.0.join("log.sqlite");
     let mut s = SqliteSink::new(db.clone());
@@ -236,7 +236,7 @@ async fn sqlite_prunes_rows_older_than_the_retention_once_an_hour_and_skips_a_mi
 
 #[tokio::test]
 async fn sqlite_prune_deletes_old_rows_and_only_from_tables_with_a_rule() {
-    use opencap_datalogger::sink::Retention;
+    use opentag_datalogger::sink::Retention;
     let d = Dir::new("prune2");
     let db = d.0.join("log.sqlite");
     let mut s = SqliteSink::new(db.clone());

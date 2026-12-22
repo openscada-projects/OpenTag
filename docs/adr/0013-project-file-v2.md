@@ -22,7 +22,7 @@ to write in that layout. Redundant pairs must share the project but not node set
   `overrides.yaml` at import time (same rules as today). **Re-import** is a three-way merge:
   base = the previous import (`config/.import-base.json`), theirs = the new export, ours =
   the current project; conflicts are reported, never silently overwritten.
-- v1 layouts keep loading unchanged; `opencap config migrate` writes v2 from v1. The config
+- v1 layouts keep loading unchanged; `opentag config migrate` writes v2 from v1. The config
   API works on a `ProjectStore` abstraction so storage can change without changing the API.
 
 ## Consequences
@@ -36,7 +36,7 @@ API writes into `overrides.yaml` (overrides grow into a second project); a datab
 Many concurrent editors per project (05 "revisit").
 
 ## Status after #63 (2026-11-18)
-The configuration API merged in #63, **on the v1 layout**. `src/opencap/config/store.py`
+The configuration API merged in #63, **on the v1 layout**. `src/opentag/config/store.py`
 (`ConfigStore`) edits `devices.json`, `devices_map.yaml` and `overrides.yaml`. Each change is
 validated with the models, a staged loader run and the driver plan. Revisions are content
 hashes exposed as `ETag`, with `If-Match` → 412. Multi-file commits are atomic with rollback,
@@ -47,7 +47,7 @@ ruamel.yaml with its comments kept.
 What this means for v2 (#37):
 - #37 first extracts a `ProjectStore` protocol from `ConfigStore` (load, revision, commit,
   rollback, history) and makes the API depend on the protocol, not the class. Then it adds the
-  v2 store (`project.json` + `node.yaml`) as a second implementation, and `opencap config migrate`.
+  v2 store (`project.json` + `node.yaml`) as a second implementation, and `opentag config migrate`.
 - The `/map…` and `/overrides…` routes and the `files`-keyed export stay as **v1 compatibility
   routes** for installations that keep the KEPServerEX-managed layering. On a v2 project they
   answer 409 with a pointer to `/channels…`.

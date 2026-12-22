@@ -1,5 +1,5 @@
 //! Modbus TCP driver, following Kepware "Modbus TCP/IP Ethernet" semantics (Python
-//! `src/opencap/drivers/modbus_tcp.py`).
+//! `src/opentag/drivers/modbus_tcp.py`).
 //!
 //! The pure part (address parser, block planner, register decoder) needs no socket. The
 //! I/O part uses tokio-modbus with one TCP connection per device. The engine is read-only:
@@ -27,9 +27,9 @@ use tokio_modbus::prelude::ReadCode;
 use tokio_modbus::Slave;
 use tracing::debug;
 
-use opencap_core::config::{Device, Tag};
-use opencap_core::driver::{Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult};
-use opencap_core::value::{now_utc, Quality, TagValue};
+use opentag_core::config::{Device, Tag};
+use opentag_core::driver::{Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult};
+use opentag_core::value::{now_utc, Quality, TagValue};
 
 pub use address::{parse_address, ModbusAddress};
 pub use decode::{decode_block, DecodeError, Reply};
@@ -121,7 +121,7 @@ pub fn values_from_reply(
     out
 }
 
-/// FC43/14 objects as `opencap identity` prints them (sorted by object id, blanks dropped).
+/// FC43/14 objects as `opentag identity` prints them (sorted by object id, blanks dropped).
 pub fn identity_from_objects(mut objects: Vec<tokio_modbus::prelude::DeviceIdObject>) -> Map<String, Json> {
     let mut out = Map::new();
     objects.sort_by_key(|o| o.id);
@@ -241,7 +241,7 @@ impl Driver for ModbusTcpDriver {
 
     fn plan(&self, tags: &[&Tag]) -> Plan {
         // an `array` field means the same as the address suffix (D-471)
-        let shaped: Vec<_> = tags.iter().map(|t| opencap_core::config::arrays::planned_tag("modbus_tcp", t)).collect();
+        let shaped: Vec<_> = tags.iter().map(|t| opentag_core::config::arrays::planned_tag("modbus_tcp", t)).collect();
         self.plan_tags(shaped.iter().map(|t| t.as_ref()))
     }
 
@@ -297,7 +297,7 @@ impl Driver for ModbusTcpDriver {
     }
 
     #[cfg(feature = "writes")]
-    fn as_writer(&mut self) -> Option<&mut dyn opencap_core::writes::Writer> {
+    fn as_writer(&mut self) -> Option<&mut dyn opentag_core::writes::Writer> {
         Some(self)
     }
 

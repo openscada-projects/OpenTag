@@ -1,4 +1,4 @@
-//! BACnet/IP client driver (ADR-0016), over the codec of `opencap-bacnet`. Addresses are KEPServerEX BACnet/IP
+//! BACnet/IP client driver (ADR-0016), over the codec of `opentag-bacnet`. Addresses are KEPServerEX BACnet/IP
 //! addresses and their short form (`AnalogValue.3.PresentValue`, `AV:3`).
 //!
 //! Read-only (ADR-0008): it can send ReadProperty, ReadPropertyMultiple and SubscribeCOV, Who-Is, and a
@@ -37,17 +37,17 @@ use serde_json::{json, Map, Value as Json};
 use tokio::time::Instant;
 use tracing::{debug, info, warn};
 
-use opencap_bacnet::names::{self, property};
-use opencap_bacnet::npdu::Address;
-use opencap_bacnet::service::{self, segmentation, PropertyRef, PropertyValue, ReadResult as WireResult, ReadSpec};
-use opencap_bacnet::value::{BacValue, MAX_INSTANCE};
-use opencap_bacnet::ObjectId;
-use opencap_core::config::{Device, Tag};
-use opencap_core::driver::{
+use opentag_bacnet::names::{self, property};
+use opentag_bacnet::npdu::Address;
+use opentag_bacnet::service::{self, segmentation, PropertyRef, PropertyValue, ReadResult as WireResult, ReadSpec};
+use opentag_bacnet::value::{BacValue, MAX_INSTANCE};
+use opentag_bacnet::ObjectId;
+use opentag_core::config::{Device, Tag};
+use opentag_core::driver::{
     Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, PushSink, PushUpdate, ReadResult,
     SubscribeRequest, Subscribed,
 };
-use opencap_core::value::{now_utc, Quality, TagValue};
+use opentag_core::value::{now_utc, Quality, TagValue};
 
 pub use address::{parse_bacnet_address, AddressError, BacnetAddress, Reason};
 pub use params::{BacnetParams, ReadMethod};
@@ -137,7 +137,7 @@ fn plan_tags<'a>(p: &BacnetParams, tags: impl IntoIterator<Item = &'a Tag>, shar
         if !tag.enabled {
             continue;
         }
-        let elements = match opencap_core::config::arrays::tag_dims("bacnet_ip", tag) {
+        let elements = match opentag_core::config::arrays::tag_dims("bacnet_ip", tag) {
             Ok(None) => None,
             Ok(Some(dims)) if dims.len() == 1 => Some(dims[0]),
             Ok(Some(dims)) => {

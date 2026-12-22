@@ -55,7 +55,7 @@ fn err(reason: Reason, message: impl Into<String>) -> AddressError {
 }
 
 impl SnmpAddress {
-    /// The form opencap writes: numbers, `next:` in front for GETNEXT. It parses back to the same address.
+    /// The form opentag writes: numbers, `next:` in front for GETNEXT. It parses back to the same address.
     pub fn text(&self) -> String {
         format!("{}{}", if self.next { "next:" } else { "" }, names::dotted(&self.oid))
     }

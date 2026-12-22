@@ -3,9 +3,9 @@
 
 use serde_json::{Map, Value as Json};
 
-use opencap_core::config::Device;
-use opencap_core::pyfmt::py_repr_json;
-use opencap_dnp3::app::Classes;
+use opentag_core::config::Device;
+use opentag_core::pyfmt::py_repr_json;
+use opentag_dnp3::app::Classes;
 
 /// Highest data link address a station may use (65520..65535 are reserved).
 pub const MAX_ADDRESS: i64 = 65_519;

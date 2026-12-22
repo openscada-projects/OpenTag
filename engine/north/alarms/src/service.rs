@@ -10,9 +10,9 @@ use serde_json::Value as Json;
 use tokio::sync::{broadcast, Notify};
 use tracing::{error, info, warn};
 
-use opencap_core::config::alarms::{AlarmSpec, AlarmsNodeCfg, ConditionKind};
-use opencap_core::config::Channel;
-use opencap_core::value::{iso_utc, mono, now_utc, TagValue};
+use opentag_core::config::alarms::{AlarmSpec, AlarmsNodeCfg, ConditionKind};
+use opentag_core::config::Channel;
+use opentag_core::value::{iso_utc, mono, now_utc, TagValue};
 
 use crate::machine::{AckError, AlarmState, Event};
 use crate::monitor::{Monitor, Transition};

@@ -20,7 +20,7 @@ items, shows values, and writes values synchronously or asynchronously (manual p
 Desktop interaction is needed only for DDE-type interfaces (manual p. 164).
 
 ## OpenTag today
-- **Engine as a service:** systemd unit `deploy/opencap.service`, WinSW definition in
+- **Engine as a service:** systemd unit `deploy/opentag.service`, WinSW definition in
   `deploy/windows/`, Docker image (D-030, D-031). A native Windows service for the Rust engine is
   #57.
 - **Web UI** at `/ui/` (#63, ADR-0010, D-044): static HTML/CSS/JS with vendored Alpine.js CSP build,
@@ -35,7 +35,7 @@ Desktop interaction is needed only for DDE-type interfaces (manual p. 164).
 - **Desktop app** (#87 for #27, merged; Tauri 2): launcher with connection profiles for local and
   remote engines, health check, tokens in the OS keychain, and the engine's `/ui/` in a native
   window. No sidecar, signing or auto-update yet. Installers are #58.
-- **CLI:** `opencap import-kep`, `check`, `read`, `identity`, `run`.
+- **CLI:** `opentag import-kep`, `check`, `read`, `identity`, `run`.
 - **Planned:** Quick Client over WebSocket (#31), OpenAPI contract (#32), import wizard (#33),
   screen and interaction spec for KEPServerEX-parity screens (#26), simulator driver for demos and
   UI tests (#12), Logix browse (#11), KEPServerEX CSV tags (#10).
@@ -167,7 +167,7 @@ Desktop interaction is needed only for DDE-type interfaces (manual p. 164).
 ### UI-09 Browse a device and add its tags (manual p. 151–152)
 - **What:** For drivers that support it, browse the device's own tags and add the selected ones
   to the project.
-- **Decision:** Adapt: `Driver.browse()` plus `opencap browse` (#11, starting with `ab_logix`). The
+- **Decision:** Adapt: `Driver.browse()` plus `opentag browse` (#11, starting with `ab_logix`). The
   UI then lists the device's symbols with the tag picker and adds the chosen ones through
   `POST …/tags` (FR-2 automatic tag generation).
 - **Status:** Done (D-241: Browse tags and Auto-generate tags, over D-240)
@@ -185,7 +185,7 @@ Desktop interaction is needed only for DDE-type interfaces (manual p. 164).
   step) and text lists. A preview marks valid and invalid tags, names and start values can be
   edited, and the result can be added as a group.
 - **Decision:** Adapt: a generator dialog in the device editor, over the generator of TAG-09 in
-  plan 06: its template format, `opencap tags generate` and
+  plan 06: its template format, `opentag tags generate` and
   `POST /api/v1/devices/{id}/tags:generate?dry_run=true`. This row is the UI flow only. CSV import
   (#10) is the bulk alternative.
 - **Status:** Done (D-241: the Generate many tags dialog, over the TAG-09 generator)

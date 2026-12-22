@@ -106,7 +106,7 @@ pub fn plan_requests(
                 name.clone(),
                 format!(
                     "omron_fins address {} ({dtype}): needs {} bytes in one read, more than request_size {} allows",
-                    opencap_core::pyfmt::py_repr_str(&a.text),
+                    opentag_core::pyfmt::py_repr_str(&a.text),
                     elements * width,
                     p.request_size
                 ),

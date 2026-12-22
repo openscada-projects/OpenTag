@@ -1,11 +1,11 @@
 //! Tag addresses. KEPServerEX BACnet/IP writes `<ObjectType>.<Instance>.<Property>[<index>] [COV]`
-//! (`AnalogValue.100.PresentValue`, `AnalogValue.100.PriorityArray [4]`); opencap also takes the short form
+//! (`AnalogValue.100.PresentValue`, `AnalogValue.100.PriorityArray [4]`); opentag also takes the short form
 //! `AI:1` / `AV:3.PV` and numbers for proprietary types and properties (`300:7.512`, `2.100.85`). Without a
 //! property the present value is meant. The write modifiers `PRIORITY` and `RELINQUISH` are refused (ADR-0008).
 
-use opencap_bacnet::names::{self, property};
-use opencap_bacnet::value::{MAX_INSTANCE, MAX_OBJECT_TYPE};
-use opencap_bacnet::ObjectId;
+use opentag_bacnet::names::{self, property};
+use opentag_bacnet::value::{MAX_INSTANCE, MAX_OBJECT_TYPE};
+use opentag_bacnet::ObjectId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
@@ -135,7 +135,7 @@ pub fn check_array_address(a: &BacnetAddress, dtype: &str) -> Result<(), String>
         p::OBJECT_LIST if dtype == "string" => Ok(()),
         p::OBJECT_LIST => Err("the ObjectList holds object identifiers: use dtype string".into()),
         other => Err(format!(
-            "{} is not a BACnet array or list opencap reads as an array tag (PriorityArray, StateText and ObjectList \
+            "{} is not a BACnet array or list opentag reads as an array tag (PriorityArray, StateText and ObjectList \
              are); use one tag per value",
             names::property_name(other).map_or_else(|| other.to_string(), str::to_string)
         )),
@@ -158,7 +158,7 @@ pub fn parse_bacnet_address(address: &str, dtype: Option<&str>) -> Result<Bacnet
         match word.to_ascii_uppercase().as_str() {
             "COV" if !cov => cov = true,
             "PRIORITY" | "RELINQUISH" => {
-                return fail(Reason::ReadOnly, "PRIORITY and RELINQUISH are write modifiers; opencap only reads")
+                return fail(Reason::ReadOnly, "PRIORITY and RELINQUISH are write modifiers; opentag only reads")
             }
             _ => return fail(Reason::Modifier, &format!("unknown modifier {word:?} (only COV)")),
         }

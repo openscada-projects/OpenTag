@@ -3,9 +3,9 @@
 //! Two Python cases are not ported because the type system rules them out: a register
 //! value > 0xFFFF and a non-bool "bit" (the reply types are `&[u16]` / `&[bool]`).
 
-use opencap_core::config::{DType, Device, Scale, Tag};
-use opencap_core::value::Value;
-use opencap_driver_modbus_tcp::{decode_block, DecodeError, ModbusBlock, ModbusParams, ModbusTcpDriver, Reply};
+use opentag_core::config::{DType, Device, Scale, Tag};
+use opentag_core::value::Value;
+use opentag_driver_modbus_tcp::{decode_block, DecodeError, ModbusBlock, ModbusParams, ModbusTcpDriver, Reply};
 use serde_json::{json, Value as Json};
 
 fn one_block(tags: &[Tag], params: &Json) -> (ModbusBlock, ModbusParams) {

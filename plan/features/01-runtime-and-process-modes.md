@@ -17,18 +17,18 @@ automatic project backups before replacement (p. 60) and a handful of internal T
 it confirms and whether it backs up project files (pp. 33–35).
 
 ## OpenTag today
-- **Python engine** (`src/opencap/`): one process, `opencap run|check|read|identity|import-kep`
-  (`src/opencap/__main__.py`), config directory with `devices.json`, `devices_map.yaml`,
+- **Python engine** (`src/opentag/`): one process, `opentag run|check|read|identity|import-kep`
+  (`src/opentag/__main__.py`), config directory with `devices.json`, `devices_map.yaml`,
   `overrides.yaml`, `poller.yaml` (ADR-0003, JSON Schema #71), data directory with the outbox
   (`saf.path`, default `data/saf.sqlite`) and the audit log (`api.audit_log`).
-- **Service packaging:** hardened systemd unit `deploy/opencap.service` (dedicated user,
+- **Service packaging:** hardened systemd unit `deploy/opentag.service` (dedicated user,
   `StateDirectory`, `UMask=0027`, restart on failure, SIGHUP reload), Docker image running as
-  uid 10001 (`Dockerfile`), WinSW template `deploy/windows/opencap-service.xml` (not yet tested
+  uid 10001 (`Dockerfile`), WinSW template `deploy/windows/opentag-service.xml` (not yet tested
   on real Windows, D-031). Deployment guide: `docs/deployment.md`.
 - **Config API and web UI** (#63): `/api/v1` with revisions/ETag, atomic multi-file writes with
   one `.bak` generation (D-041), import with dry-run diff (D-042), audit log (D-043), UI at `/ui/`
   with delete/import confirmations and a pending-reload indicator.
-- **Rust engine** (`engine/`): `opencap-engine run|check|read|identity`, same config files and
+- **Rust engine** (`engine/`): `opentag-engine run|check|read|identity`, same config files and
   admin API with the same roles (#84); config conformance with the shared fixtures (#86, #39). Native
   Windows service for Rust is planned (#57); Windows CI is planned (#35).
 - **Desktop:** Tauri shell with connection profiles (#87, issue #27, merged); sidecar mode
@@ -45,19 +45,19 @@ it confirms and whether it backs up project files (pp. 33–35).
   contract (ADR-0004), northbound interfaces as north plugins on the tag store and event bus
   (ADR-0005), one UI over the public API (ADR-0010). Copyleft stacks only as optional
   out-of-process plugins (board decision 5).
-- **Status:** Done (Python `src/opencap/drivers/base.py`; Rust `Driver` trait in
-  `engine/crates/opencap-core`); Python driver host for the Rust engine Planned (#49).
+- **Status:** Done (Python `src/opentag/drivers/base.py`; Rust `Driver` trait in
+  `engine/crates/opentag-core`); Python driver host for the Rust engine Planned (#49).
 - **Requirements:**
-  - The core imports no protocol library; `opencap check` plans every device without the
+  - The core imports no protocol library; `opentag check` plans every device without the
     protocol library installed.
-  - A device whose driver is not available in the build loads, is reported by `opencap check`
+  - A device whose driver is not available in the build loads, is reported by `opentag check`
     and the device status with the reason, and is never polled (both engines, D-061).
   - North interfaces read only from the tag store; a stalled north consumer does not change
     poll cycle times (ADR-0005), and skipped updates are counted (`north_lagged_total`).
   - An unported Python driver runs under the Rust engine through the driver host (#49).
 - **Acceptance:** existing `check`-without-library test; Rust "not implemented" driver test;
   a stalled-subscriber test with unchanged `poll_cycle_seconds` when the event bus lands (#41);
-  the #49 suite with `OPENCAP_ENGINE=rust`.
+  the #49 suite with `OPENTAG_ENGINE=rust`.
 
 ### RT-02 Supported platforms: Linux and containers (manual p. 19)
 - **What:** The manual supports only Windows desktop and server editions, runs the product in
@@ -75,7 +75,7 @@ it confirms and whether it backs up project files (pp. 33–35).
   - The engine needs no GUI libraries; it runs on a minimal server OS or in a slim container.
   - A hardening section (the counterpart of the secure deployment guide) stays in
     `docs/deployment.md` and covers accounts, file modes, listeners and secrets.
-- **Acceptance:** CI matrix green; arm64 image smoke test (`opencap check` on the sample config)
+- **Acceptance:** CI matrix green; arm64 image smoke test (`opentag check` on the sample config)
   in #34; Phase 1 acceptance suite runs inside the slim image.
 
 ### RT-03 Supported platforms: Windows x64 (manual p. 19)
@@ -117,14 +117,14 @@ it confirms and whether it backs up project files (pp. 33–35).
   (outbox, audit log, later event log and PKI). The engine runs as a dedicated unprivileged
   account; people change the configuration through the API with tokens (09-administration-and-security),
   not through file permissions.
-- **Status:** Done for Linux and Docker (`deploy/opencap.service`, sticky `/etc/opencap`,
+- **Status:** Done for Linux and Docker (`deploy/opentag.service`, sticky `/etc/opentag`,
   read-only config mode answering 503, D-041); Windows ACLs Planned with the installers (#34, M4).
 - **Requirements:**
-  - Default paths: Linux `/etc/opencap` and `/var/lib/opencap`; Windows
-    `%ProgramData%\opencap\config`, `\data`, `\logs`; container `/opencap/config`, `/opencap/data`.
+  - Default paths: Linux `/etc/opentag` and `/var/lib/opentag`; Windows
+    `%ProgramData%\opentag\config`, `\data`, `\logs`; container `/opentag/config`, `/opentag/data`.
   - The engine never needs root or Administrator rights; files it creates are not
     world-readable (`UMask=0027`; on Windows only Administrators and the service account).
-  - The secrets file (`/etc/opencap/opencap.env`) is not writable by the service account.
+  - The secrets file (`/etc/opentag/opentag.env`) is not writable by the service account.
   - A read-only config directory is supported: the UI turns editing off and writes answer 503
     naming the path (exists).
   - With the project file, data paths move to `node.yaml` and relative paths resolve against the data
@@ -200,12 +200,12 @@ it confirms and whether it backs up project files (pp. 33–35).
 - **What:** In "interactive" mode the runtime starts when a client asks for it and stops when all
   clients leave or the user logs off; the manual requires it for desktop-bound interfaces like DDE.
 - **Decision:** Adapt — no start-on-client-connect (that is Windows COM activation, and polling
-  would stop with the last client). Instead `opencap run` in a terminal for tests and
+  would stop with the last client). Instead `opentag run` in a terminal for tests and
   commissioning, and the desktop app's sidecar mode for portable and demo installs (ADR-0010).
-- **Status:** Done (foreground `opencap run` and `opencap-engine run`); sidecar Planned (desktop
+- **Status:** Done (foreground `opentag run` and `opentag-engine run`); sidecar Planned (desktop
   #27 and #58, M4).
 - **Requirements:**
-  - `opencap run` needs no service manager; Ctrl+C or SIGTERM gives the same clean stop as the
+  - `opentag run` needs no service manager; Ctrl+C or SIGTERM gives the same clean stop as the
     service.
   - Sidecar mode uses a private config and data directory, and the engine stops when the app
     exits; it never takes over a node's service configuration.
@@ -282,15 +282,15 @@ it confirms and whether it backs up project files (pp. 33–35).
   the runtime loads its default project at start, saves it at stop, and backs it up before a
   replacement.
 - **Decision:** Adapt — the files are the project. Offline editing is editing a config directory
-  (or an export) and running `opencap check`; replacement is `POST /api/v1/project/import` of an
+  (or an export) and running `opentag check`; replacement is `POST /api/v1/project/import` of an
   OpenTag export (dry run by default, `If-Match` on the real write) or copying files and
   `POST /reload`. The engine never writes the project at start or stop.
 - **Status:** Done (#63, D-042).
 - **Requirements:**
-  - `opencap check --config DIR` validates an offline copy without network traffic (exists).
+  - `opentag check --config DIR` validates an offline copy without network traffic (exists).
   - Importing an export restores the files byte for byte after a dry-run diff; the previous files
     are kept (`.bak` today, RT-06 snapshots later).
-  - Only API writes and `opencap import-kep` change config files; start, stop and reload do not.
+  - Only API writes and `opentag import-kep` change config files; start, stop and reload do not.
   - An invalid replacement keeps the old config running (exists).
 - **Acceptance:** existing import and reload tests (reload on both engines); a test that config
   file contents and mtimes are unchanged across start, reload and stop.

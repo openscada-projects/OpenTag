@@ -71,7 +71,7 @@ Not in scope:
 - One frame can give zero (shape returned nothing), one or many messages.
 - A stream has a stable **id** (slug), used in the outbox file name, the metrics and the idempotency key.
 
-The engine is a new crate `opencap-streams` (north side). It consumes the same `NorthContext` as the other north
+The engine is a new crate `opentag-streams` (north side). It consumes the same `NorthContext` as the other north
 plugins (store reader, change receiver, status, shutdown). The MQTT agent, the IoT Gateway format and Sparkplug
 become **presets** (§8).
 
@@ -307,7 +307,7 @@ without touching streams or derived tags.
 ### 9.3 The script API
 
 ```ts
-// opencap-streams.d.ts (shipped, served at GET /api/v1/scripts/api.d.ts for the IDE)
+// opentag-streams.d.ts (shipped, served at GET /api/v1/scripts/api.d.ts for the IDE)
 type Quality = "good" | "bad" | "uncertain";
 type Value = number | string | boolean | bigint | null;
 interface Sample { channel: string; device: string; tag: string; path: string; dtype: string; value: Value;
@@ -367,7 +367,7 @@ expression, by `jaq`):
 
 ### 9.5 Proof that scripts cannot write
 
-- `opencap-streams` has no dependency (direct or transitive) on a driver crate, `opencap-plctag-sys` or the `writes`
+- `opentag-streams` has no dependency (direct or transitive) on a driver crate, `opentag-plctag-sys` or the `writes`
   feature. A test walks `cargo metadata` and fails otherwise.
 - The script host exposes exactly the symbols in the `.d.ts`; a test enumerates the global object of a context and
   compares it with an allow-list (nothing else is reachable).
@@ -419,9 +419,9 @@ a warning only for `interval`).
 
 ```yaml
 connections:                    # named, per node; the default MQTT connection is still the `mqtt:` section
-  historian: {type: mqtt, host: 192.0.2.30, port: 8883, tls: true, username: opencap, password_env: HISTORIAN_PASSWORD}
+  historian: {type: mqtt, host: 192.0.2.30, port: 8883, tls: true, username: opentag, password_env: HISTORIAN_PASSWORD}
   erp:       {type: http, base_url: "https://erp.example/api/", auth: bearer_env, token_env: ERP_TOKEN, timeout_ms: 5000}
-  exports:   {type: file, directory: /var/lib/opencap/exports}
+  exports:   {type: file, directory: /var/lib/opentag/exports}
 streams:
   enabled: true                 # master switch for user streams (presets are unaffected)
   max_streams: 64
@@ -473,7 +473,7 @@ and §6), read-only like all system tags and selectable by other streams:
 | `_LastError`, `_LastErrorTime` | string, datetime | last sink or script error |
 | `_ShapeUsP99` | float64 | shape time p99, µs |
 
-`/metrics` gets the same as `opencap_stream_*{stream="…"}` counters and gauges (a label per stream; the number of
+`/metrics` gets the same as `opentag_stream_*{stream="…"}` counters and gauges (a label per stream; the number of
 streams is capped by `max_streams`). The Event Log gets `stream.*` events (`stream.faulted`, `stream.recovered`,
 `stream.script_suspended`, `stream.dead_letter`).
 
@@ -481,7 +481,7 @@ streams is capped by `max_streams`). The Event Log gets `stream.*` events (`stre
 
 | Phase | Content | Done when |
 |---|---|---|
-| **P1** | the `opencap-streams` engine; select, triggers, templates and `jaq`; **MQTT sink with several connections**; per-stream outbox; metrics and system tags; REST CRUD, preview, pause; **presets** (SubDevice JSON, IoT Gateway JSON, Sparkplug B as built-ins) with the byte-identical golden tests | a user defines two MQTT streams to two brokers with different topics and payloads from the UI, and a node with no streams behaves as before |
+| **P1** | the `opentag-streams` engine; select, triggers, templates and `jaq`; **MQTT sink with several connections**; per-stream outbox; metrics and system tags; REST CRUD, preview, pause; **presets** (SubDevice JSON, IoT Gateway JSON, Sparkplug B as built-ins) with the byte-identical golden tests | a user defines two MQTT streams to two brokers with different topics and payloads from the UI, and a node with no streams behaves as before |
 | **P2** | HTTP sink, file/CSV sink, test-publish; then Kafka and NATS; then SQL/InfluxDB/Timescale. Each sink needs its licence entry and its test harness first | each sink passes its failure tests (§14) against an OSS server |
 | **P3** | the JavaScript engine (after the spike, §16), the sandbox, the `.d.ts`, `scripts/check`, `ctx.state`; **derived tags** on the same engine; the IDE | the 5 000 samples/s benchmark and the sandbox tests pass |
 | **P4** | inbound: MQTT/HTTP **sources** that fill *input tags of derived tags* (never PLC tags); needs its own RFC section on authentication and loops | separate RFC |
@@ -562,7 +562,7 @@ default) unless the security rules of RFC 0002 say otherwise.
 
 ## 16. Spike: the JavaScript engine
 
-Before P3, one short spike (2–3 days, a throw-away crate `opencap-js-spike`, results in `docs/spikes/js-engine.md`
+Before P3, one short spike (2–3 days, a throw-away crate `opentag-js-spike`, results in `docs/spikes/js-engine.md`
 and one decision record):
 
 **Candidates:** Boa (pure Rust; ADR-0018 order a), `rquickjs` (QuickJS via FFI; order b). Not candidates: V8

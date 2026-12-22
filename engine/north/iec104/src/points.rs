@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use opencap_core::config::iec104_server::{Iec104MapEntry, Iec104Type};
-use opencap_core::config::Device;
+use opentag_core::config::iec104_server::{Iec104MapEntry, Iec104Type};
+use opentag_core::config::Device;
 
 /// One mapped tag, resolved against the project: `device` is the tag store's device id.
 #[derive(Debug, Clone, PartialEq)]
@@ -114,7 +114,7 @@ impl Points {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use opencap_core::config::{DType, Tag};
+    use opentag_core::config::{DType, Tag};
 
     fn devices() -> Vec<Device> {
         let tags = |names: &[&str]| names.iter().map(|n| Tag::new(n, "40001", DType::Float32)).collect();

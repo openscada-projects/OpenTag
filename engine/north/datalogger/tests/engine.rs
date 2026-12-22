@@ -7,12 +7,12 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use opencap_core::config::logger::{LogGroup, LoggerNodeCfg};
-use opencap_core::config::{Channel, DType, Device, Tag};
-use opencap_core::store::{DeviceWriter, TagStore};
-use opencap_core::value::{now_utc, TagValue, Value};
-use opencap_datalogger::{Backoff, LoggerPlugin, LoggerStatus};
-use opencap_north::plugin::{self, DeviceStatusReader, NorthContext, NorthHandle};
+use opentag_core::config::logger::{LogGroup, LoggerNodeCfg};
+use opentag_core::config::{Channel, DType, Device, Tag};
+use opentag_core::store::{DeviceWriter, TagStore};
+use opentag_core::value::{now_utc, TagValue, Value};
+use opentag_datalogger::{Backoff, LoggerPlugin, LoggerStatus};
+use opentag_north::plugin::{self, DeviceStatusReader, NorthContext, NorthHandle};
 
 fn device() -> Device {
     let tags = vec![Tag::new("N", "a", DType::Int32), Tag::new("LEVEL", "b", DType::Float64)];
@@ -39,14 +39,14 @@ impl Drop for Rig {
 
 impl Rig {
     fn new(name: &str, groups: serde_json::Value) -> Rig {
-        let dir = std::env::temp_dir().join(format!("opencap-logger-engine-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("opentag-logger-engine-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let node: LoggerNodeCfg = serde_json::from_value(json!({"destinations": {
             "db": {"type": "sqlite", "path": dir.join("out/log.sqlite")}}}))
         .unwrap();
         let groups: Vec<LogGroup> = serde_json::from_value(groups).unwrap();
-        opencap_core::config::logger::validate_log_groups(&groups).unwrap();
+        opentag_core::config::logger::validate_log_groups(&groups).unwrap();
         let store = Arc::new(TagStore::new());
         let writer = store.register(&device());
         Rig { dir, store, writer, node, groups }

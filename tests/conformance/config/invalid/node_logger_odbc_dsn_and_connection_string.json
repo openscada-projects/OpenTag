@@ -9,7 +9,7 @@
         "mes": {
           "type": "odbc",
           "dsn": "Hist",
-          "connection_string_env": "OPENCAP_ODBC"
+          "connection_string_env": "OPENTAG_ODBC"
         }
       }
     }

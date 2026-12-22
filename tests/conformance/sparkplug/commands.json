@@ -4,7 +4,7 @@
  "cases": [
   {
    "name": "rebirth by name",
-   "topic": "spBv1.0/Plant A/NCMD/opencap-1",
+   "topic": "spBv1.0/Plant A/NCMD/opentag-1",
    "rebirth_alias": 2,
    "payload_b64": "CPvQlf+8MRIaChROb2RlIENvbnRyb2wvUmViaXJ0aCALcAE=",
    "rebirth": true,
@@ -12,7 +12,7 @@
   },
   {
    "name": "rebirth by alias, no datatype",
-   "topic": "spBv1.0/Plant A/NCMD/opencap-1",
+   "topic": "spBv1.0/Plant A/NCMD/opentag-1",
    "rebirth_alias": 2,
    "payload_b64": "CPvQlf+8MRIEEAJwAQ==",
    "rebirth": true,
@@ -20,7 +20,7 @@
   },
   {
    "name": "rebirth false is not a request",
-   "topic": "spBv1.0/Plant A/NCMD/opencap-1",
+   "topic": "spBv1.0/Plant A/NCMD/opentag-1",
    "rebirth_alias": 2,
    "payload_b64": "CPvQlf+8MRIYChROb2RlIENvbnRyb2wvUmViaXJ0aHAA",
    "rebirth": false,
@@ -33,7 +33,7 @@
   },
   {
    "name": "rebirth with a non-boolean value",
-   "topic": "spBv1.0/Plant A/NCMD/opencap-1",
+   "topic": "spBv1.0/Plant A/NCMD/opentag-1",
    "rebirth_alias": 2,
    "payload_b64": "CPvQlf+8MRIYChROb2RlIENvbnRyb2wvUmViaXJ0aFAB",
    "rebirth": false,
@@ -46,7 +46,7 @@
   },
   {
    "name": "another node control is rejected",
-   "topic": "spBv1.0/Plant A/NCMD/opencap-1",
+   "topic": "spBv1.0/Plant A/NCMD/opentag-1",
    "rebirth_alias": 2,
    "payload_b64": "CPvQlf+8MRIXChNOb2RlIENvbnRyb2wvUmVib290cAE=",
    "rebirth": false,
@@ -59,7 +59,7 @@
   },
   {
    "name": "a write next to a rebirth: rebirth honoured, write rejected",
-   "topic": "spBv1.0/Plant A/NCMD/opencap-1",
+   "topic": "spBv1.0/Plant A/NCMD/opentag-1",
    "rebirth_alias": 2,
    "payload_b64": "CPvQlf+8MRIcChhOb2RlIENvbnRyb2wvTmV4dCBTZXJ2ZXJwARIaChROb2RlIENvbnRyb2wvUmViaXJ0aCALcAE=",
    "rebirth": true,
@@ -72,7 +72,7 @@
   },
   {
    "name": "unknown alias",
-   "topic": "spBv1.0/Plant A/NCMD/opencap-1",
+   "topic": "spBv1.0/Plant A/NCMD/opentag-1",
    "rebirth_alias": 2,
    "payload_b64": "CPvQlf+8MRILEAlpAAAAAAAA8D8=",
    "rebirth": false,
@@ -85,7 +85,7 @@
   },
   {
    "name": "no metrics",
-   "topic": "spBv1.0/Plant A/NCMD/opencap-1",
+   "topic": "spBv1.0/Plant A/NCMD/opentag-1",
    "rebirth_alias": 2,
    "payload_b64": "CPvQlf+8MQ==",
    "rebirth": false,
@@ -93,7 +93,7 @@
   },
   {
    "name": "device write by alias",
-   "topic": "spBv1.0/Plant A/DCMD/opencap-1/Line 1.PLC1",
+   "topic": "spBv1.0/Plant A/DCMD/opentag-1/Line 1.PLC1",
    "rebirth_alias": 2,
    "payload_b64": "CPvQlf+8MRILEANpAAAAAAAASUA=",
    "rebirth": false,
@@ -106,7 +106,7 @@
   },
   {
    "name": "device write by name",
-   "topic": "spBv1.0/Plant A/DCMD/opencap-1/Line 1.PLC1",
+   "topic": "spBv1.0/Plant A/DCMD/opentag-1/Line 1.PLC1",
    "rebirth_alias": 2,
    "payload_b64": "CPvQlf+8MRINCgRGTE9XIAllAABIQg==",
    "rebirth": false,
@@ -119,7 +119,7 @@
   },
   {
    "name": "a DCMD named like the node control is still rejected",
-   "topic": "spBv1.0/Plant A/DCMD/opencap-1/Line 1.PLC1",
+   "topic": "spBv1.0/Plant A/DCMD/opentag-1/Line 1.PLC1",
    "rebirth_alias": 2,
    "payload_b64": "CPvQlf+8MRIaChROb2RlIENvbnRyb2wvUmViaXJ0aCALcAE=",
    "rebirth": false,
@@ -132,7 +132,7 @@
   },
   {
    "name": "rebirth alias in a DCMD",
-   "topic": "spBv1.0/Plant A/DCMD/opencap-1/Line 1.PLC1",
+   "topic": "spBv1.0/Plant A/DCMD/opentag-1/Line 1.PLC1",
    "rebirth_alias": 2,
    "payload_b64": "CPvQlf+8MRIEEAJwAQ==",
    "rebirth": false,
@@ -145,7 +145,7 @@
   },
   {
    "name": "not a command topic",
-   "topic": "spBv1.0/Plant A/NDATA/opencap-1",
+   "topic": "spBv1.0/Plant A/NDATA/opentag-1",
    "rebirth_alias": 2,
    "payload_b64": "CPvQlf+8MRIaChROb2RlIENvbnRyb2wvUmViaXJ0aCALcAE=",
    "error": true
@@ -159,7 +159,7 @@
   },
   {
    "name": "not protobuf",
-   "topic": "spBv1.0/Plant A/NCMD/opencap-1",
+   "topic": "spBv1.0/Plant A/NCMD/opentag-1",
    "rebirth_alias": 2,
    "payload_b64": "Cv8=",
    "error": true

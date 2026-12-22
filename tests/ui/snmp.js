@@ -1,7 +1,7 @@
 // Browser test of the web UI with an SNMP device (the snmp driver), against a live engine.
 //
-//   cargo build -p opencap-engine && cargo build -p opencap-testkit --example snmp_sim
-//   node tests/ui/snmp.js <opencap-engine> <snmp_sim> [screenshot-dir]
+//   cargo build -p opentag-engine && cargo build -p opentag-testkit --example snmp_sim
+//   node tests/ui/snmp.js <opentag-engine> <snmp_sim> [screenshot-dir]
 //
 // It reads a name and a counter in the project tree, browses the agent (the folders below mib-2, a column with a tag per row),
 // adds the ticked objects, checks addresses in the address help (a write is refused), and makes a second device with the New

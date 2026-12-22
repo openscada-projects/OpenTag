@@ -6,7 +6,7 @@
 //! - [`service`]: the node's alarms behind one lock: definitions, readings, time, acknowledgement, queries.
 //! - [`engine`]: the task that feeds the service from the tag store and publishes to MQTT ([`payload`]).
 //!
-//! Read-only toward PLCs (ADR-0008): the crate sees tag values only; an acknowledgement never leaves opencap's own
+//! Read-only toward PLCs (ADR-0008): the crate sees tag values only; an acknowledgement never leaves opentag's own
 //! files, broker and API.
 
 pub mod engine;

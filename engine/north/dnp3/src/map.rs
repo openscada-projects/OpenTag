@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use opencap_core::config::dnp3_server::{Dnp3MapEntry, Dnp3PointType};
-use opencap_core::config::{DType, Device};
+use opentag_core::config::dnp3_server::{Dnp3MapEntry, Dnp3PointType};
+use opentag_core::config::{DType, Device};
 
 /// One mapped tag, resolved against the project.
 #[derive(Debug, Clone, PartialEq)]
@@ -63,8 +63,8 @@ pub fn kind_of_group(group: u8) -> Option<Dnp3PointType> {
 /// Where the tag `<channel>.<device>.<tag>` is: the device whose `<channel>.<name>.` is a prefix of it, and a tag that
 /// device has. The longest device name wins (a channel may hold `A` and `A.B`). The same rule as the OPC UA address
 /// space and the Modbus server.
-pub fn resolve_tag<'d>(devices: &'d [Device], path: &str) -> Option<(&'d Device, &'d opencap_core::config::Tag)> {
-    let mut best: Option<(&Device, &opencap_core::config::Tag)> = None;
+pub fn resolve_tag<'d>(devices: &'d [Device], path: &str) -> Option<(&'d Device, &'d opentag_core::config::Tag)> {
+    let mut best: Option<(&Device, &opentag_core::config::Tag)> = None;
     for d in devices {
         let base = format!("{}.{}.", d.channel, d.name);
         if let Some(rest) = path.strip_prefix(&base) {

@@ -1,8 +1,8 @@
-//! What opencap keeps about one condition, and one row of its history (`docs/spec/alarms.md` sections 6 and 8).
+//! What opentag keeps about one condition, and one row of its history (`docs/spec/alarms.md` sections 6 and 8).
 
 use serde_json::{json, Value as Json};
 
-use opencap_core::config::alarms::{split_tag_path, ConditionKind};
+use opentag_core::config::alarms::{split_tag_path, ConditionKind};
 
 use crate::machine::{AlarmState, Event};
 
@@ -58,7 +58,7 @@ impl Record {
         Some(Record {
             key: text("key")?,
             alarm: text("alarm")?,
-            condition: opencap_core::config::alarms::ConditionKind::parse(v["condition"].as_str()?)?,
+            condition: opentag_core::config::alarms::ConditionKind::parse(v["condition"].as_str()?)?,
             tag: text("tag")?,
             state: crate::machine::AlarmState::parse(v["state"].as_str()?)?,
             severity: v["severity"].as_i64()?,

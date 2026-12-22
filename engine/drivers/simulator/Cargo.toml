@@ -1,6 +1,6 @@
 [package]
-name = "opencap-driver-simulator"
-description = "opencap engine driver: computed values for demos, the UI, desktop tests and benchmarks (no network)"
+name = "opentag-driver-simulator"
+description = "opentag engine driver: computed values for demos, the UI, desktop tests and benchmarks (no network)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,10 +10,10 @@ authors.workspace = true
 publish.workspace = true
 
 [features]
-writes = ["opencap-core/writes"]
+writes = ["opentag-core/writes"]
 
 [dependencies]
-opencap-core.workspace = true
+opentag-core.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 regex.workspace = true
@@ -21,7 +21,7 @@ serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-opencap-conformance = { path = "../../crates/opencap-conformance" }
+opentag-conformance = { path = "../../crates/opentag-conformance" }
 tokio = { workspace = true, features = ["test-util"] }
 # the vectors hold doubles to the last digit: parse them correctly rounded
 serde_json = { workspace = true, features = ["float_roundtrip"] }

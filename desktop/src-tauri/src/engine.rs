@@ -1,4 +1,4 @@
-//! Talk to an opencap engine: is it up, what does it report, does the stored token work?
+//! Talk to an opentag engine: is it up, what does it report, does the stored token work?
 //!
 //! Runs in Rust (not in the launcher page), so the engine needs no CORS settings for it.
 //! Works with the Python engine (`/health`, `/api/v1/auth-info`, `/api/v1/whoami`) and with
@@ -58,7 +58,7 @@ fn get(
     url: &str,
     token: Option<&str>,
 ) -> Result<(u16, Option<Value>), String> {
-    let mut req = agent.get(url).set("X-Opencap-Client", "desktop");
+    let mut req = agent.get(url).set("X-OpenTag-Client", "desktop");
     if let Some(t) = token {
         req = req.set("Authorization", &format!("Bearer {t}"));
     }
@@ -80,11 +80,11 @@ pub fn check(base_url: &str, token: Option<&str>) -> Result<EngineStatus, String
     })?;
     if code != 200 {
         return Err(format!(
-            "{base_url}/health answered HTTP {code}: is this an opencap engine?"
+            "{base_url}/health answered HTTP {code}: is this an opentag engine?"
         ));
     }
     let health = health.ok_or_else(|| {
-        format!("{base_url}/health did not answer JSON: is this an opencap engine?")
+        format!("{base_url}/health did not answer JSON: is this an opentag engine?")
     })?;
     let str_of = |k: &str| health.get(k).and_then(Value::as_str).map(str::to_string);
     let count = |k: &str| {
@@ -201,7 +201,7 @@ mod tests {
         format!("http://{addr}")
     }
 
-    const HEALTH: &str = r#"{"status":"ok","version":"opencap-0.1.0","instance":"plant-a","mqtt_connected":true,"devices":{"ok":3,"offline":1,"demoted":2}}"#;
+    const HEALTH: &str = r#"{"status":"ok","version":"opentag-0.1.0","instance":"plant-a","mqtt_connected":true,"devices":{"ok":3,"offline":1,"demoted":2}}"#;
 
     #[test]
     fn healthy_engine_with_a_good_token() {
@@ -221,7 +221,7 @@ mod tests {
             ("/ui/", 200, "{}"),
         ]);
         let st = check(&base, Some("good")).unwrap();
-        assert_eq!(st.version.as_deref(), Some("opencap-0.1.0"));
+        assert_eq!(st.version.as_deref(), Some("opentag-0.1.0"));
         assert_eq!(
             st.devices,
             DeviceCounts {
@@ -280,6 +280,6 @@ mod tests {
         let foreign = serve(vec![("/health", 404, "not here")]);
         assert!(check(&foreign, None)
             .unwrap_err()
-            .contains("is this an opencap engine"));
+            .contains("is this an opentag engine"));
     }
 }

@@ -1,9 +1,9 @@
-instance: opencap-quickstart
+instance: opentag-quickstart
 log_level: INFO
 mqtt:
   host: 127.0.0.1
   port: 1883
-  client_id: opencap-quickstart
+  client_id: opentag-quickstart
 saf:
   path: data/saf.sqlite
 api:

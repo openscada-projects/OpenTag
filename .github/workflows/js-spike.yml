@@ -40,14 +40,14 @@ jobs:
           start=$(date +%s)
           cargo build --release --features ${{ matrix.engine }}
           echo "build seconds: $(( $(date +%s) - start ))"
-          bin=target/release/opencap-js-spike; [ -f "$bin.exe" ] && bin="$bin.exe"
+          bin=target/release/opentag-js-spike; [ -f "$bin.exe" ] && bin="$bin.exe"
           echo "binary bytes: $(wc -c < "$bin")"
       - name: Benchmark and probes
         run: |
-          bin=target/release/opencap-js-spike; [ -f "$bin.exe" ] && bin="$bin.exe"
+          bin=target/release/opentag-js-spike; [ -f "$bin.exe" ] && bin="$bin.exe"
           for t in ctx w1 w2 w3 features globals sandbox; do timeout 300 "$bin" "$t"; done
       - name: Limit tests (Linux only, they use ulimit and timeout)
         if: runner.os == 'Linux'
         run: |
-          bin=target/release/opencap-js-spike
+          bin=target/release/opentag-js-spike
           timeout 300 "$bin" limits

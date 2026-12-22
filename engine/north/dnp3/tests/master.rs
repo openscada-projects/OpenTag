@@ -1,5 +1,5 @@
-//! The outstation read by opencap's own DNP3 master driver (`opencap-driver-dnp3`) through a real socket: the two ends of
-//! opencap against each other. The driver is a dev-dependency of this crate only.
+//! The outstation read by opentag's own DNP3 master driver (`opentag-driver-dnp3`) through a real socket: the two ends of
+//! opentag against each other. The driver is a dev-dependency of this crate only.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -8,15 +8,15 @@ use std::time::Duration;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use opencap_core::config::dnp3_server::Dnp3ServerCfg;
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{BlockRef, BrowseRequest, Driver};
-use opencap_core::health::{HealthStatus, State};
-use opencap_core::store::{DeviceWriter, TagStore};
-use opencap_core::value::{now_utc, Quality, TagValue, Value};
-use opencap_driver_dnp3::DnpDriver;
-use opencap_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
-use opencap_north_dnp3::{Dnp3North, Dnp3Status};
+use opentag_core::config::dnp3_server::Dnp3ServerCfg;
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{BlockRef, BrowseRequest, Driver};
+use opentag_core::health::{HealthStatus, State};
+use opentag_core::store::{DeviceWriter, TagStore};
+use opentag_core::value::{now_utc, Quality, TagValue, Value};
+use opentag_driver_dnp3::DnpDriver;
+use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north_dnp3::{Dnp3North, Dnp3Status};
 
 const DEVICE: &str = "SITE/PLC";
 
@@ -91,7 +91,7 @@ async fn rig_with(extra: serde_json::Value) -> Rig {
 }
 
 fn master(port: u16, params: serde_json::Value) -> DnpDriver {
-    let mut d = Device::new("PLANT/OPENCAP", "PLANT", "OPENCAP", "dnp3", "127.0.0.1", i64::from(port), vec![]);
+    let mut d = Device::new("PLANT/OPENTAG", "PLANT", "OPENTAG", "dnp3", "127.0.0.1", i64::from(port), vec![]);
     d.timeout_ms = 2000;
     let mut p = params.as_object().unwrap().clone();
     p.insert("master_address".into(), 3.into());

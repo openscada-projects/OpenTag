@@ -42,7 +42,7 @@ function monacoAdapter(el, text) {
   window.MonacoEnvironment = { getWorker: function (_id, label) { return new Worker((label === "typescript" || label === "javascript") ? "monaco/ts.worker.js" : "monaco/editor.worker.js"); } };
   ts.javascriptDefaults.setCompilerOptions({ target: ts.ScriptTarget.ES2020, allowNonTsExtensions: true, checkJs: true, noLib: false });
   ts.javascriptDefaults.setDiagnosticsOptions({ noSemanticValidation: false, noSyntaxValidation: false });
-  ts.javascriptDefaults.addExtraLib(state.dts, "ts:opencap-script.d.ts");
+  ts.javascriptDefaults.addExtraLib(state.dts, "ts:opentag-script.d.ts");
   var model = m.editor.createModel(text, "javascript", m.Uri.parse("file:///stream.js"));
   var ed = m.editor.create(el, { model: model, automaticLayout: true, minimap: { enabled: false }, fontSize: 13, theme: state.theme === "dark" ? "vs-dark" : "vs", tabSize: 2, scrollBeyondLastLine: false });
   m.languages.registerCompletionItemProvider("javascript", {
@@ -174,7 +174,7 @@ function mount(engine) {
 }
 function setTheme(t) { state.theme = t; document.documentElement.dataset.theme = t; if (state.ed) state.ed.setTheme(t === "dark"); }
 
-Promise.all([getJSON("tags.json"), getJSON("snippets.json"), fetch("opencap-script.d.ts").then(function (r) { return r.text(); })]).then(function (r) {
+Promise.all([getJSON("tags.json"), getJSON("snippets.json"), fetch("opentag-script.d.ts").then(function (r) { return r.text(); })]).then(function (r) {
   state.tags = r[0]; state.snippets = r[1]; state.dts = r[2];
   state.snippets.forEach(function (s, i) { var o = document.createElement("option"); o.value = String(i); o.textContent = s.label; $("snip").appendChild(o); });
   $("engine").onchange = function () { mount(this.value); };

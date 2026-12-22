@@ -12,7 +12,7 @@ const { chromium } = playwright;
 
 const [engineArg, simArg, shots] = process.argv.slice(2);
 const engineBin = engineArg && path.resolve(engineArg), simBin = simArg && path.resolve(simArg);
-if (!engineArg || !simArg) { console.error("usage: node <test>.js <opencap-engine> <logix_browse_sim> [screenshot-dir]"); process.exit(2); }
+if (!engineArg || !simArg) { console.error("usage: node <test>.js <opentag-engine> <logix_browse_sim> [screenshot-dir]"); process.exit(2); }
 const problems = [];
 const children = [];
 let tmp = "";
@@ -117,7 +117,7 @@ async function untranslated(page, scope, data) {
   return found.filter((text) => { let rest = text; for (const s of known) if (rest.includes(s)) rest = rest.split(s).join(" "); return /[A-Za-z]{2}/.test(rest.replace(/[A-Za-z_]+…/g, " ")); });
 }
 async function collectData(page) {
-  const data = new Set(["opencap"]);
+  const data = new Set(["opentag"]);
   const add = (v) => {
     if (typeof v === "string") { data.add(v); v.split(/[/.\[\],;= ]+/).forEach((p) => data.add(p)); }
     else if (Array.isArray(v)) v.forEach(add);
@@ -138,7 +138,7 @@ async function collectData(page) {
 }
 
 // a fresh directory for the nodes of a world (stopWorld removes it)
-function makeTmp() { tmp = fs.mkdtempSync(path.join(os.tmpdir(), "opencap-ui-")); return tmp; }
+function makeTmp() { tmp = fs.mkdtempSync(path.join(os.tmpdir(), "opentag-ui-")); return tmp; }
 
 // ---- the world: a Logix simulator, an OPC UA server, the engine under test (an ab_logix, an opcua_client and a modbus_tcp device)
 async function startWorld() {
@@ -150,14 +150,14 @@ async function startWorld() {
     { name: "Pump.Speed", address: "SINE(60000,0,3000)", dtype: "float32" }, { name: "Pump.Running", address: "SQUARE(4000,0,1)", dtype: "bool" },
     { name: "Pump.Starts", address: "COUNTER", dtype: "int32" }, { name: "Tank.Level", address: "RAMP(30000,0,100)", dtype: "float64" },
     { name: "Tank.Name", address: "K1", dtype: "string" }] }],
-    `opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:${uaPort}/opencap\n  anonymous: true\n  update_ms: 100\n  pki_dir: ${path.join(tmp, "ua-pki")}\n`);
+    `opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:${uaPort}/opentag\n  anonymous: true\n  update_ms: 100\n  pki_dir: ${path.join(tmp, "ua-pki")}\n`);
   startEngine("ua", uaDir);
   await waitFor(async () => (await http(uaApi, "GET", "/health/ready")).status === 200, "the OPC UA engine");
   await waitFor(() => new Promise((res) => { const s = net.connect(uaPort, "127.0.0.1", () => { s.destroy(); res(true); }); s.on("error", () => res(false)); }), "the OPC UA port");
   const port = await freePort();
   const dir = nodeConfig("main", port, [
     { id: "Plant/CLX", driver: "ab_logix", host: "127.0.0.1", port: logixPort, tags: [{ name: "Existing", address: "SP", dtype: "int32" }] },
-    { id: "Plant/UA", driver: "opcua_client", host: "127.0.0.1", port: uaPort, params: { endpoint: `opc.tcp://127.0.0.1:${uaPort}/opencap`, pki_dir: path.join(tmp, "client-pki") } },
+    { id: "Plant/UA", driver: "opcua_client", host: "127.0.0.1", port: uaPort, params: { endpoint: `opc.tcp://127.0.0.1:${uaPort}/opentag`, pki_dir: path.join(tmp, "client-pki") } },
     { id: "Plant/MB", driver: "modbus_tcp", host: "192.0.2.10", port: 502 },
   ]);
   startEngine("main", dir);

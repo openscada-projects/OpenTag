@@ -3,7 +3,7 @@
 
 use serde_json::{Map, Value as Json};
 
-use opencap_core::pyfmt::py_repr_json;
+use opentag_core::pyfmt::py_repr_json;
 
 /// Protocol limits per request (Modbus spec).
 pub fn protocol_max(fc: u8) -> u32 {

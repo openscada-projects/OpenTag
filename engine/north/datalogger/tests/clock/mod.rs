@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, TimeZone, Utc};
 
-use opencap_datalogger::sink::{Clock, PruneControl, PruneGuard, PruneStats};
+use opentag_datalogger::sink::{Clock, PruneControl, PruneGuard, PruneStats};
 
 /// `pass` moves both clocks (time going by); `step_wall` moves only the wall clock (an NTP step, a manual change).
 pub struct ManualClock {

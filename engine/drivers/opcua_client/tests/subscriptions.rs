@@ -1,4 +1,4 @@
-//! `update_mode: subscribe` (D-461) against our own OPC UA server (`opencap-north-opcua`): monitored items
+//! `update_mode: subscribe` (D-461) against our own OPC UA server (`opentag-north-opcua`): monitored items
 //! whose notifications reach the tag store through the worker's push path (D-460). Every server binds port
 //! 0 and every wait is on a condition.
 
@@ -11,21 +11,21 @@ use indexmap::IndexMap;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use opencap_core::config::{Channel, DType, Device, OpcUaServerCfg, Tag};
-use opencap_core::driver::{Driver, DriverFactory, SubscribeGroup, SubscribeRequest};
-use opencap_core::health::{HealthStatus, State};
-use opencap_core::push::PushQueue;
-use opencap_core::registry::{device_plan_json, plan_device};
-use opencap_core::store::{Change, ChangeReceiver, DeviceWriter, TagStore};
-use opencap_core::value::{mono, now_utc, Quality, TagValue, Value};
-use opencap_core::worker::{ChannelWorker, WorkerOptions};
-use opencap_driver_opcua_client::{OpcUaClientDriver, OpcUaParams};
-use opencap_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
-use opencap_north_opcua::OpcUaNorth;
+use opentag_core::config::{Channel, DType, Device, OpcUaServerCfg, Tag};
+use opentag_core::driver::{Driver, DriverFactory, SubscribeGroup, SubscribeRequest};
+use opentag_core::health::{HealthStatus, State};
+use opentag_core::push::PushQueue;
+use opentag_core::registry::{device_plan_json, plan_device};
+use opentag_core::store::{Change, ChangeReceiver, DeviceWriter, TagStore};
+use opentag_core::value::{mono, now_utc, Quality, TagValue, Value};
+use opentag_core::worker::{ChannelWorker, WorkerOptions};
+use opentag_driver_opcua_client::{OpcUaClientDriver, OpcUaParams};
+use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north_opcua::OpcUaNorth;
 
 fn scratch(tag: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!(
-        "opencap-uasub-{tag}-{}-{}",
+        "opentag-uasub-{tag}-{}-{}",
         std::process::id(),
         now_utc().timestamp_nanos_opt().unwrap_or(0)
     ));
@@ -79,7 +79,7 @@ async fn start(
     writer.update(initial.iter().map(|(n, tv)| (n.as_str(), tv)));
     let mut cfg = OpcUaServerCfg {
         enabled: true,
-        endpoint: format!("opc.tcp://127.0.0.1:{port}/opencap"),
+        endpoint: format!("opc.tcp://127.0.0.1:{port}/opentag"),
         anonymous: true,
         pki_dir: Some(scratch("server").to_string_lossy().to_string()),
         ..OpcUaServerCfg::default()
@@ -146,7 +146,7 @@ fn device(port: u16, names: &[&str], scan_ms: i64, params: serde_json::Value) ->
     d.timeout_ms = 3000;
     d.scan_ms = scan_ms;
     d.min_scan_ms = 1;
-    d.params.insert("endpoint".into(), json!(format!("opc.tcp://127.0.0.1:{port}/opencap")));
+    d.params.insert("endpoint".into(), json!(format!("opc.tcp://127.0.0.1:{port}/opentag")));
     d.params.insert("pki_dir".into(), json!(scratch("client").to_string_lossy()));
     d.params.insert("update_mode".into(), json!("subscribe"));
     for (k, v) in params.as_object().unwrap() {
@@ -190,7 +190,7 @@ impl Client {
         }
     }
 
-    fn push(&self) -> opencap_core::worker::PushStatus {
+    fn push(&self) -> opentag_core::worker::PushStatus {
         self.worker.device_status(&self.dev.id).unwrap().push.expect("a device that subscribes")
     }
 
@@ -593,10 +593,10 @@ async fn a_disabled_group_is_not_subscribed_and_a_group_rate_reaches_the_plan() 
     dev.tags[1].name = "Off.A".into();
     dev.tags[2].name = "Slow.B".into();
     dev.groups = vec![
-        opencap_core::config::TagGroup { enabled: false, ..opencap_core::config::TagGroup::new("Off") },
-        opencap_core::config::TagGroup { scan_ms: Some(30_000), ..opencap_core::config::TagGroup::new("Slow") },
+        opentag_core::config::TagGroup { enabled: false, ..opentag_core::config::TagGroup::new("Off") },
+        opentag_core::config::TagGroup { scan_ms: Some(30_000), ..opentag_core::config::TagGroup::new("Slow") },
     ];
-    opencap_core::config::groups::fold_device(&mut dev);
+    opentag_core::config::groups::fold_device(&mut dev);
     // the plan: a 60 s class for `Pv` and a 30 s class for the group's tag; nothing for the disabled one
     let factory: DriverFactory = Arc::new(|d| Ok(Box::new(OpcUaClientDriver::new(d)?) as Box<dyn Driver>));
     let j = device_plan_json(&plan_device(&dev, &factory), 10.0);

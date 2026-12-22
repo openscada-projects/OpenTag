@@ -1,6 +1,6 @@
 name: OPC UA clients
 
-# opencap's OPC UA server (async-opcua) against two client stacks that share no code with it (IF-06 acceptance):
+# opentag's OPC UA server (async-opcua) against two client stacks that share no code with it (IF-06 acceptance):
 # - open62541's client (D-522): the scenario client in tests/scada/open62541-client/ (MPL-2.0, built from a pinned,
 #   commit-checked tag by build.sh, a separate test process, never linked or shipped); browses, reads, subscribes and tries
 #   to write;
@@ -8,14 +8,14 @@ name: OPC UA clients
 #   tests/scada/milo-client/ (Milo 0.6.16, EPL-2.0, built by Maven on the runner, a separate process, never shipped);
 #   connects with policy None and with Basic256Sha256 SignAndEncrypt (a trusted certificate and a user), refuses an untrusted
 #   certificate and a wrong password, browses with continuation points, translates paths, reads, subscribes and tries to write.
-# Each test fails (instead of skipping) when its client is missing because OPENCAP_REQUIRE_OPCUA_PEER is set.
+# Each test fails (instead of skipping) when its client is missing because OPENTAG_REQUIRE_OPCUA_PEER is set.
 
 on:
   push:
     branches: [main]
     paths:
       - "engine/north/opcua/**"
-      - "engine/crates/opencap-core/src/config/**"
+      - "engine/crates/opentag-core/src/config/**"
       - "engine/deny.toml"
       - "tests/scada/open62541-client/**"
       - "tests/scada/milo-client/**"
@@ -23,7 +23,7 @@ on:
   pull_request:
     paths:
       - "engine/north/opcua/**"
-      - "engine/crates/opencap-core/src/config/**"
+      - "engine/crates/opentag-core/src/config/**"
       - "engine/deny.toml"
       - "tests/scada/open62541-client/**"
       - "tests/scada/milo-client/**"
@@ -40,11 +40,11 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  OPENCAP_REQUIRE_OPCUA_PEER: "1"
+  OPENTAG_REQUIRE_OPCUA_PEER: "1"
 
 jobs:
   open62541:
-    name: opencap-north-opcua against the open62541 client
+    name: opentag-north-opcua against the open62541 client
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -60,7 +60,7 @@ jobs:
       - name: Build the open62541 scenario client (MPL-2.0, separate process, never shipped)
         run: |
           bash tests/scada/open62541-client/build.sh
-          echo "OPENCAP_OPEN62541_CLIENT=$GITHUB_WORKSPACE/tests/scada/open62541-client/build/scada_l1_open62541" >> "$GITHUB_ENV"
+          echo "OPENTAG_OPEN62541_CLIENT=$GITHUB_WORKSPACE/tests/scada/open62541-client/build/scada_l1_open62541" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-18
         with:
           toolchain: stable
@@ -69,10 +69,10 @@ jobs:
           workspaces: engine
       - name: Test against open62541
         working-directory: engine
-        run: cargo test --locked -p opencap-north-opcua --test open62541_client
+        run: cargo test --locked -p opentag-north-opcua --test open62541_client
 
   milo:
-    name: opencap-north-opcua against the Eclipse Milo client
+    name: opentag-north-opcua against the Eclipse Milo client
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -92,8 +92,8 @@ jobs:
       - name: Build the Milo scenario client (EPL-2.0, separate process, never shipped)
         run: |
           mvn -B -q -f tests/scada/milo-client/pom.xml package
-          echo "OPENCAP_MILO_CLIENT=$GITHUB_WORKSPACE/tests/scada/milo-client/target/scada-l1-milo-client.jar" >> "$GITHUB_ENV"
-          echo "OPENCAP_MILO_REPORT=$RUNNER_TEMP/milo-report.json" >> "$GITHUB_ENV"
+          echo "OPENTAG_MILO_CLIENT=$GITHUB_WORKSPACE/tests/scada/milo-client/target/scada-l1-milo-client.jar" >> "$GITHUB_ENV"
+          echo "OPENTAG_MILO_REPORT=$RUNNER_TEMP/milo-report.json" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-18
         with:
           toolchain: stable
@@ -102,12 +102,12 @@ jobs:
           workspaces: engine
       - name: Test against Milo
         working-directory: engine
-        run: cargo test --locked -p opencap-north-opcua --test milo_client -- --nocapture
+        run: cargo test --locked -p opentag-north-opcua --test milo_client -- --nocapture
       - name: Report
         if: always()
         run: |
-          if [ -f "$OPENCAP_MILO_REPORT" ]; then
-            { echo '### Eclipse Milo against opencap-north-opcua'; echo '```json'; cat "$OPENCAP_MILO_REPORT"; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "$OPENTAG_MILO_REPORT" ]; then
+            { echo '### Eclipse Milo against opentag-north-opcua'; echo '```json'; cat "$OPENTAG_MILO_REPORT"; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

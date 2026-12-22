@@ -7,9 +7,9 @@ fn main() {
     // since a Windows GUI build has no console to print to.
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--check-bundled-engine") {
-        std::process::exit(opencap_desktop::check_bundled_engine(
+        std::process::exit(opentag_desktop::check_bundled_engine(
             args.get(i + 1).map(String::as_str),
         ));
     }
-    opencap_desktop::run()
+    opentag_desktop::run()
 }

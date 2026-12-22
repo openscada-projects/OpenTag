@@ -1,7 +1,7 @@
 # Alarms (the KEPServerEX Alarms & Events equivalent)
 
-Status: draft v1 (D-280). Config types: `opencap-core::config::alarms`. State machine, evaluation, persistence and engine:
-`engine/north/alarms` (`opencap-alarms`).
+Status: draft v1 (D-280). Config types: `opentag-core::config::alarms`. State machine, evaluation, persistence and engine:
+`engine/north/alarms` (`opentag-alarms`).
 
 OpenTag raises alarms from tag values, keeps their state across restarts, lets an operator acknowledge them, and
 publishes them over MQTT and the REST API. Alarms are **read-only toward PLCs**: nothing here writes to a device, an
@@ -193,7 +193,7 @@ envelope as the SubDevice JSON payload (`SubDeviceId`, `FirmVersion`, `Env`, `is
 (an empty list when there is none). Sent at start, after a reload and after every change.
 
 ```json
-{"SubDeviceId":"SUB_PLC1","FirmVersion":"opencap-1.0.1","Env":"prod","isSecure":false,"Alarms":[
+{"SubDeviceId":"SUB_PLC1","FirmVersion":"opentag-1.0.1","Env":"prod","isSecure":false,"Alarms":[
  {"Id":"tank1-level:hi","Tag":"LEVEL","Condition":"hi","State":"active","Severity":600,"Message":"Tank 1 level high",
   "Value":86.4,"Quality":"good","Occurrence":3,"ActiveSince":"2026-12-03 15:45:00","ClearedAt":null,"AckBy":null,
   "AckTime":null}],"DateTime":"2026-12-03 15:45:00"}

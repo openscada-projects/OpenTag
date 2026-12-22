@@ -25,9 +25,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use chrono::{DateTime, Utc};
 
-use opencap_core::device_time::DeviceZone;
-use opencap_core::push::{PushSink, PushUpdate};
-use opencap_core::value::{now_utc, TagValue};
+use opentag_core::device_time::DeviceZone;
+use opentag_core::push::{PushSink, PushUpdate};
+use opentag_core::value::{now_utc, TagValue};
 
 use crate::codec::{filetime_to_utc, Stamp};
 use crate::conn::Receiver;
@@ -341,8 +341,8 @@ impl Receiver for Listener {
 mod tests {
     use super::*;
     use crate::codec::Sample;
-    use opencap_core::push::PushQueue;
-    use opencap_core::value::{Quality, Value};
+    use opentag_core::push::PushQueue;
+    use opentag_core::value::{Quality, Value};
 
     fn slice(tag: &str, dtype: &str, len: usize) -> Slice {
         Slice { tag: tag.into(), dtype: dtype.into(), at: 0, len, bit: None, dims: None }

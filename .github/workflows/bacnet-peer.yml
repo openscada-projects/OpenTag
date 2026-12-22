@@ -10,17 +10,17 @@ on:
     branches: [main]
     paths:
       - "engine/peers/bacnet/**"
-      - "engine/crates/opencap-bacnet/**"
+      - "engine/crates/opentag-bacnet/**"
       - "engine/drivers/bacnet_ip/**"
-      - "engine/crates/opencap-core/src/driver.rs"
+      - "engine/crates/opentag-core/src/driver.rs"
       - "engine/deny.toml"
       - ".github/workflows/bacnet-peer.yml"
   pull_request:
     paths:
       - "engine/peers/bacnet/**"
-      - "engine/crates/opencap-bacnet/**"
+      - "engine/crates/opentag-bacnet/**"
       - "engine/drivers/bacnet_ip/**"
-      - "engine/crates/opencap-core/src/driver.rs"
+      - "engine/crates/opentag-core/src/driver.rs"
       - "engine/deny.toml"
       - ".github/workflows/bacnet-peer.yml"
   workflow_dispatch:

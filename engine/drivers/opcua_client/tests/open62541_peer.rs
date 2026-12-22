@@ -1,11 +1,11 @@
-//! The driver's subscriptions against open62541, an OPC UA server that shares no code with opencap's own (D-504).
+//! The driver's subscriptions against open62541, an OPC UA server that shares no code with opentag's own (D-504).
 //!
 //! The server is `tests/scada/open62541-server/peer_server.c` (open62541 v1.4.22, MPL-2.0, built by `build.sh` next to it,
 //! a separate process that is never linked). The tests start it on a loopback port, give it values through its stdin
-//! (opencap writes to no server) and wait on conditions.
+//! (opentag writes to no server) and wait on conditions.
 //!
-//! Where the binary is: `OPENCAP_OPEN62541_SERVER`, else the build directory of the script. Without it the tests print
-//! that they are skipped and pass, unless `OPENCAP_REQUIRE_OPCUA_PEER` is set: `.github/workflows/opcua-peer.yml` builds
+//! Where the binary is: `OPENTAG_OPEN62541_SERVER`, else the build directory of the script. Without it the tests print
+//! that they are skipped and pass, unless `OPENTAG_REQUIRE_OPCUA_PEER` is set: `.github/workflows/opcua-peer.yml` builds
 //! the server and sets it, so the peer is never silently missing in CI. Windows and macOS have no build of it here.
 
 mod common;
@@ -19,12 +19,12 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::driver::{Driver, SubscribeGroup, SubscribeRequest};
-use opencap_core::health::State;
-use opencap_core::push::PushQueue;
-use opencap_core::value::{mono, now_utc, Quality, Value};
-use opencap_driver_opcua_client::{keys, EnvFn, OpcUaClientDriver};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::driver::{Driver, SubscribeGroup, SubscribeRequest};
+use opentag_core::health::State;
+use opentag_core::push::PushQueue;
+use opentag_core::value::{mono, now_utc, Quality, Value};
+use opentag_driver_opcua_client::{keys, EnvFn, OpcUaClientDriver};
 
 use common::*;
 
@@ -33,16 +33,16 @@ const PASSWORD: &str = "peer-Pa55word";
 
 /// The path of the built server, or `None` when this machine has none (and none is required).
 fn binary() -> Option<PathBuf> {
-    let path = std::env::var_os("OPENCAP_OPEN62541_SERVER").map(PathBuf::from).unwrap_or_else(|| {
+    let path = std::env::var_os("OPENTAG_OPEN62541_SERVER").map(PathBuf::from).unwrap_or_else(|| {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../tests/scada/open62541-server/build/opencap_peer_server")
+            .join("../../../tests/scada/open62541-server/build/opentag_peer_server")
     });
     if cfg!(unix) && path.is_file() {
         return Some(path);
     }
     assert!(
-        std::env::var_os("OPENCAP_REQUIRE_OPCUA_PEER").is_none(),
-        "OPENCAP_REQUIRE_OPCUA_PEER is set and the open62541 peer server is not built at {} (tests/scada/open62541-server/build.sh)",
+        std::env::var_os("OPENTAG_REQUIRE_OPCUA_PEER").is_none(),
+        "OPENTAG_REQUIRE_OPCUA_PEER is set and the open62541 peer server is not built at {} (tests/scada/open62541-server/build.sh)",
         path.display()
     );
     eprintln!("skipped: the open62541 peer server is not built (tests/scada/open62541-server/build.sh)");
@@ -523,7 +523,7 @@ async fn a_secured_session_with_a_user_works_against_open62541_and_a_wrong_passw
     let Some(bin) = binary() else { return };
     let dir = scratch("peer-pki");
     let (server_cert, server_key) = pair(&dir, "server", "urn:open62541.server.application");
-    let (client_cert, client_key) = pair(&dir, "client", "urn:opencap:test:peer-client");
+    let (client_cert, client_key) = pair(&dir, "client", "urn:opentag:test:peer-client");
     let mut peer = Peer::start(
         &bin,
         &[
@@ -554,7 +554,7 @@ async fn a_secured_session_with_a_user_works_against_open62541_and_a_wrong_passw
                 "publishing_interval_ms": 50, "sampling_interval_ms": 0,
                 "security_policy": "Basic256Sha256", "message_mode": "SignAndEncrypt",
                 "certificate": client_cert.to_string_lossy(), "private_key": client_key.to_string_lossy(),
-                "application_uri": "urn:opencap:test:peer-client", "pki_dir": pki.to_string_lossy(),
+                "application_uri": "urn:opentag:test:peer-client", "pki_dir": pki.to_string_lossy(),
                 "username_env": "PEER_USER", "password_env": "PEER_PASSWORD",
             }),
         );

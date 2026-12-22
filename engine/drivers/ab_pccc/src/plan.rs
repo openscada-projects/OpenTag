@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value as Json};
 
-use opencap_core::config::arrays::{element_count, tag_dims};
-use opencap_core::config::{DType, Tag};
-use opencap_core::driver::{Block, BlockRef, Plan};
-use opencap_core::pyfmt::py_repr_json;
+use opentag_core::config::arrays::{element_count, tag_dims};
+use opentag_core::config::{DType, Tag};
+use opentag_core::driver::{Block, BlockRef, Plan};
+use opentag_core::pyfmt::py_repr_json;
 use std::sync::Arc;
 
 use crate::address::{
@@ -116,7 +116,7 @@ fn int_param(p: &Map<String, Json>, key: &str, default: i64, min: i64, who: &str
         Some(Json::String(s)) => s
             .trim()
             .parse::<i64>()
-            .map_err(|_| format!("invalid literal for int() with base 10: {}", opencap_core::pyfmt::py_repr_str(s)))?,
+            .map_err(|_| format!("invalid literal for int() with base 10: {}", opentag_core::pyfmt::py_repr_str(s)))?,
         Some(other) => return Err(format!("{who} param {key}={}: expected an integer", py_repr_json(other))),
     };
     if v < min {

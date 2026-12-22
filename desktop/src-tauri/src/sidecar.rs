@@ -1,5 +1,5 @@
 //! The bundled engine (#58, ADR-0010 (a)): single-box install. The installers ship the Rust
-//! engine (`opencap-engine`) next to the app as a Tauri `externalBin`; this module starts and
+//! engine (`opentag-engine`) next to the app as a Tauri `externalBin`; this module starts and
 //! stops it.
 //!
 //! - **Config and outbox** live in the user's local app data (`<local data>/engine/`: `config/`,
@@ -8,7 +8,7 @@
 //! - **Port:** the engine listens on 127.0.0.1 only. The first start picks a free port; later
 //!   starts keep it while it is free and pick a new one when something else took it. The port
 //!   is the one `node.yaml` line marked [`PORT_MARKER`]; nothing else in that file is touched.
-//! - **Token:** a random 256-bit token, passed to the engine in `OPENCAP_API_TOKEN` (its default
+//! - **Token:** a random 256-bit token, passed to the engine in `OPENTAG_API_TOKEN` (its default
 //!   `api.token_env`) and kept in the OS keychain for the launcher's "Engine on this computer"
 //!   profile, bound to that profile's address. Without a keychain it is kept in memory until the
 //!   app closes. It is never written to a file.
@@ -32,18 +32,18 @@ use serde::Serialize;
 pub const PROFILE_ID: &str = "bundled";
 pub const PROFILE_NAME: &str = "Engine on this computer";
 /// Marks the one `node.yaml` line whose port the app manages.
-pub const PORT_MARKER: &str = "# port managed by opencap desktop";
+pub const PORT_MARKER: &str = "# port managed by opentag desktop";
 /// The engine's default token variable (`api.token_env`).
-pub const TOKEN_ENV: &str = "OPENCAP_API_TOKEN";
+pub const TOKEN_ENV: &str = "OPENTAG_API_TOKEN";
 /// Overrides where the engine binary is looked for (development, tests).
-pub const BIN_ENV: &str = "OPENCAP_DESKTOP_ENGINE_BIN";
+pub const BIN_ENV: &str = "OPENTAG_DESKTOP_ENGINE_BIN";
 pub const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 pub const START_TIMEOUT: Duration = Duration::from_secs(20);
 
 const ENGINE_EXE: &str = if cfg!(windows) {
-    "opencap-engine.exe"
+    "opentag-engine.exe"
 } else {
-    "opencap-engine"
+    "opentag-engine"
 };
 
 /// Where the bundled engine's files are.
@@ -127,12 +127,12 @@ fn parse_port_line(line: &str) -> Option<u16> {
 /// The `node.yaml` the first start writes. Loopback only; secrets only by variable name.
 pub fn node_template(port: u16) -> String {
     format!(
-        "# node.yaml for the engine bundled with opencap desktop (#58).\n\
+        "# node.yaml for the engine bundled with opentag desktop (#58).\n\
          # Edit freely, except: keep the marked `port:` line (the app picks a free port there)\n\
          # and keep `bind: 127.0.0.1` (the app passes the API token in {TOKEN_ENV}).\n\
-         # Full reference: docs/configuration in the opencap repository.\n\
+         # Full reference: docs/configuration in the opentag repository.\n\
          \n\
-         instance: opencap-desktop\n\
+         instance: opentag-desktop\n\
          \n\
          mqtt:\n\
          \x20 host: localhost\n\
@@ -164,7 +164,7 @@ pub fn new_token() -> Result<String, String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// The engine binary: `$OPENCAP_DESKTOP_ENGINE_BIN`, else next to the app's own executable
+/// The engine binary: `$OPENTAG_DESKTOP_ENGINE_BIN`, else next to the app's own executable
 /// (where the installers put Tauri's external binaries).
 pub fn engine_binary() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os(BIN_ENV) {
@@ -446,7 +446,7 @@ mod tests {
         // a user edit (and the outbox) survive the next start, which is what an upgrade sees
         fs::write(
             l.node_yaml(),
-            text.replace("opencap-desktop", "plant-a-desk"),
+            text.replace("opentag-desktop", "plant-a-desk"),
         )
         .unwrap();
         fs::write(l.root.join("data").join("saf.sqlite"), b"queued").unwrap();
@@ -526,13 +526,13 @@ mod tests {
         assert!(eng.stop().is_ok());
     }
 
-    /// Starts the real engine when CI provides one (`OPENCAP_TEST_ENGINE_BIN`, desktop.yml):
+    /// Starts the real engine when CI provides one (`OPENTAG_TEST_ENGINE_BIN`, desktop.yml):
     /// first start, /health with the token, refusal without it, stop, restart on the same port,
     /// and a taken port moving to a free one.
     #[test]
     fn the_real_engine_starts_answers_with_its_token_and_stops() {
-        let Some(bin) = std::env::var_os("OPENCAP_TEST_ENGINE_BIN") else {
-            eprintln!("OPENCAP_TEST_ENGINE_BIN not set: real-engine start/stop not exercised here");
+        let Some(bin) = std::env::var_os("OPENTAG_TEST_ENGINE_BIN") else {
+            eprintln!("OPENTAG_TEST_ENGINE_BIN not set: real-engine start/stop not exercised here");
             return;
         };
         let (_d, l) = layout();

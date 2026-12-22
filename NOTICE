@@ -1,5 +1,5 @@
-opencap
-Copyright opencap contributors
+opentag
+Copyright opentag contributors
 Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 This product includes vendored third-party files, kept unmodified with their licences:
@@ -32,4 +32,4 @@ This product includes vendored third-party files, kept unmodified with their lic
   (.github/workflows/iec104-peer.yml, engine/drivers/iec104/tests/lib60870_peer/ and
   engine/north/iec104/tests/lib60870_client/). It is cloned and built on the
   CI runner into a separate executable that the tests start as its own process and talk to over TCP. It is not part
-  of opencap: none of its code is linked into the engine, copied or vendored into this repository, or distributed.
+  of opentag: none of its code is linked into the engine, copied or vendored into this repository, or distributed.

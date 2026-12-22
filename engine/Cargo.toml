@@ -1,59 +1,59 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/opencap-core",
-    "crates/opencap-drivers",
-    "crates/opencap-north",
-    "crates/opencap-api",
-    "crates/opencap-engine",
-    "crates/opencap-serial",
-    "crates/opencap-bacnet",          # BACnet/IP codec, no I/O, read services only (ADR-0016)
-    "crates/opencap-dnp3",            # DNP3 codec, no I/O (ADR-0015)
-    "crates/opencap-iec104",          # IEC 60870-5-104 codec, no I/O, read-only controlling station (ADR-0017)
-    "crates/opencap-plctag-sys",      # vendored libplctag, read-only FFI (ADR-0018)
-    "crates/opencap-ab-server",       # libplctag ab_server simulator, test tool only
-    "crates/opencap-conformance",     # shared conformance-vector harness (#40, ADR-0014)
-    "crates/opencap-testkit",         # test tools: a Modbus slave and a counting TCP proxy (RFC 0002, dev-dependency only)
+    "crates/opentag-core",
+    "crates/opentag-drivers",
+    "crates/opentag-north",
+    "crates/opentag-api",
+    "crates/opentag-engine",
+    "crates/opentag-serial",
+    "crates/opentag-bacnet",          # BACnet/IP codec, no I/O, read services only (ADR-0016)
+    "crates/opentag-dnp3",            # DNP3 codec, no I/O (ADR-0015)
+    "crates/opentag-iec104",          # IEC 60870-5-104 codec, no I/O, read-only controlling station (ADR-0017)
+    "crates/opentag-plctag-sys",      # vendored libplctag, read-only FFI (ADR-0018)
+    "crates/opentag-ab-server",       # libplctag ab_server simulator, test tool only
+    "crates/opentag-conformance",     # shared conformance-vector harness (#40, ADR-0014)
+    "crates/opentag-testkit",         # test tools: a Modbus slave and a counting TCP proxy (RFC 0002, dev-dependency only)
     "drivers/*",                      # one crate per driver (#67): see README "How to add a driver crate"
     "north/*",                        # one crate per north protocol (Sparkplug B: #51)
     "vendor/webpki-roots-empty",      # an empty trust-anchor list under the name webpki-roots (D-602), see [patch.crates-io]
 ]
 
 [workspace.package]
-version = "1.1.0"          # FirmVersion in the payload is "opencap-<version>", same as the Python engine
+version = "1.1.0"          # FirmVersion in the payload is "opentag-<version>", same as the Python engine
 edition = "2021"
 rust-version = "1.85"
 license = "Apache-2.0"
 repository = "https://github.com/openscada-projects/OpenTag"
-authors = ["opencap contributors"]
+authors = ["opentag contributors"]
 publish = false            # not published to crates.io; internal path dependencies
 
 [workspace.dependencies]
-opencap-core = { path = "crates/opencap-core" }
-opencap-drivers = { path = "crates/opencap-drivers", default-features = false }   # drivers chosen by opencap-engine features
-opencap-north = { path = "crates/opencap-north" }
-opencap-streams = { path = "north/streams" }
-opencap-alarms = { path = "north/alarms" }
-opencap-datalogger = { path = "north/datalogger" }
-opencap-api = { path = "crates/opencap-api" }
-opencap-serial = { path = "crates/opencap-serial" }
-opencap-bacnet = { path = "crates/opencap-bacnet" }
-opencap-dnp3 = { path = "crates/opencap-dnp3" }
-opencap-iec104 = { path = "crates/opencap-iec104" }
-opencap-driver-modbus-tcp = { path = "drivers/modbus_tcp" }
-opencap-driver-melsec-mc = { path = "drivers/melsec_mc" }
-opencap-driver-s7 = { path = "drivers/s7" }
-opencap-driver-simulator = { path = "drivers/simulator" }
-opencap-driver-ab-logix = { path = "drivers/ab_logix" }
-opencap-driver-ab-pccc = { path = "drivers/ab_pccc" }
-opencap-driver-ab-df1 = { path = "drivers/ab_df1" }
-opencap-driver-ab-pccc-eip = { path = "drivers/ab_pccc_eip" }
-opencap-driver-bacnet-ip = { path = "drivers/bacnet_ip" }
-opencap-driver-snmp = { path = "drivers/snmp" }
-opencap-driver-ads = { path = "drivers/ads" }
-opencap-driver-enip = { path = "drivers/enip" }
-opencap-driver-iec104 = { path = "drivers/iec104" }
-opencap-plctag-sys = { path = "crates/opencap-plctag-sys" }
+opentag-core = { path = "crates/opentag-core" }
+opentag-drivers = { path = "crates/opentag-drivers", default-features = false }   # drivers chosen by opentag-engine features
+opentag-north = { path = "crates/opentag-north" }
+opentag-streams = { path = "north/streams" }
+opentag-alarms = { path = "north/alarms" }
+opentag-datalogger = { path = "north/datalogger" }
+opentag-api = { path = "crates/opentag-api" }
+opentag-serial = { path = "crates/opentag-serial" }
+opentag-bacnet = { path = "crates/opentag-bacnet" }
+opentag-dnp3 = { path = "crates/opentag-dnp3" }
+opentag-iec104 = { path = "crates/opentag-iec104" }
+opentag-driver-modbus-tcp = { path = "drivers/modbus_tcp" }
+opentag-driver-melsec-mc = { path = "drivers/melsec_mc" }
+opentag-driver-s7 = { path = "drivers/s7" }
+opentag-driver-simulator = { path = "drivers/simulator" }
+opentag-driver-ab-logix = { path = "drivers/ab_logix" }
+opentag-driver-ab-pccc = { path = "drivers/ab_pccc" }
+opentag-driver-ab-df1 = { path = "drivers/ab_df1" }
+opentag-driver-ab-pccc-eip = { path = "drivers/ab_pccc_eip" }
+opentag-driver-bacnet-ip = { path = "drivers/bacnet_ip" }
+opentag-driver-snmp = { path = "drivers/snmp" }
+opentag-driver-ads = { path = "drivers/ads" }
+opentag-driver-enip = { path = "drivers/enip" }
+opentag-driver-iec104 = { path = "drivers/iec104" }
+opentag-plctag-sys = { path = "crates/opentag-plctag-sys" }
 
 anyhow = "1"
 async-trait = "0.1"
@@ -69,7 +69,7 @@ prometheus = { version = "0.14", default-features = false }
 odbc-api = { version = "30", default-features = false, features = ["odbc_version_3_80"] }   # data logger ODBC destination (feature `odbc`); links libodbc
 rand = "0.9"
 regex = "1"
-rquickjs = { version = "0.15", default-features = false }   # RFC 0006 section 9.1, D-210; used only by opencap-streams (script host)
+rquickjs = { version = "0.15", default-features = false }   # RFC 0006 section 9.1, D-210; used only by opentag-streams (script host)
 rumqttc = { version = "0.25", default-features = false, features = ["use-rustls-no-provider"] }
 rusqlite = { version = "0.41", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }

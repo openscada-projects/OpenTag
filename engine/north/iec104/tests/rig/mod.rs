@@ -11,13 +11,13 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_util::sync::CancellationToken;
 
-use opencap_core::config::iec104_server::Iec104ServerCfg;
-use opencap_core::config::{DType, Device, Tag};
-use opencap_core::health::{HealthStatus, State};
-use opencap_core::store::{DeviceWriter, TagStore};
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
-use opencap_north_iec104::{Iec104North, Iec104Status};
+use opentag_core::config::iec104_server::Iec104ServerCfg;
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::health::{HealthStatus, State};
+use opentag_core::store::{DeviceWriter, TagStore};
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
+use opentag_north_iec104::{Iec104North, Iec104Status};
 
 /// The source time of the first values: 2026-06-15 12:30:01.500 UTC, a Monday.
 pub fn t0() -> DateTime<Utc> {

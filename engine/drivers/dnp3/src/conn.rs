@@ -15,12 +15,12 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tracing::{debug, info, warn};
 
-use opencap_core::push::PushSink;
-use opencap_core::value::now_utc;
-use opencap_dnp3::app::Request;
-use opencap_dnp3::link::{self, primary, secondary, Decoder, Frame};
-use opencap_dnp3::response::{parse_response, Iin, Response};
-use opencap_dnp3::transport::{segment, Reassembler};
+use opentag_core::push::PushSink;
+use opentag_core::value::now_utc;
+use opentag_dnp3::app::Request;
+use opentag_dnp3::link::{self, primary, secondary, Decoder, Frame};
+use opentag_dnp3::response::{parse_response, Iin, Response};
+use opentag_dnp3::transport::{segment, Reassembler};
 
 use crate::params::DeviceTime;
 use crate::station::{Notice, Station};
@@ -370,7 +370,7 @@ impl Link {
                     info!(device = %device, "dnp3.outstation_startup: unsolicited reporting is asked for again");
                 }
                 Notice::NeedTime => {
-                    info!(device = %device, "dnp3.need_time: the outstation's clock is not set; opencap does not set it");
+                    info!(device = %device, "dnp3.need_time: the outstation's clock is not set; opentag does not set it");
                 }
             }
         }

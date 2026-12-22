@@ -16,11 +16,11 @@ use std::collections::VecDeque;
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 
-use opencap_core::store::TagStoreReader;
-use opencap_core::value::{Quality, TagValue};
-use opencap_iec104::asdu::{cot, parse_header, type_id, Element, Header, Object, Time, TimeTag};
-use opencap_iec104::encode::{encode_asdu, max_objects, mirror, type_for, Cot};
-use opencap_iec104::time::Cp56;
+use opentag_core::store::TagStoreReader;
+use opentag_core::value::{Quality, TagValue};
+use opentag_iec104::asdu::{cot, parse_header, type_id, Element, Header, Object, Time, TimeTag};
+use opentag_iec104::encode::{encode_asdu, max_objects, mirror, type_for, Cot};
+use opentag_iec104::time::Cp56;
 
 use crate::points::Points;
 use crate::refuse;
@@ -308,10 +308,10 @@ impl Station {
 mod tests {
     use std::collections::HashMap;
 
-    use opencap_core::config::iec104_server::{Iec104MapEntry, Iec104Type};
-    use opencap_core::config::{DType, Device, Tag};
-    use opencap_core::value::{now_utc, Value};
-    use opencap_iec104::asdu::{parse_asdu, Body};
+    use opentag_core::config::iec104_server::{Iec104MapEntry, Iec104Type};
+    use opentag_core::config::{DType, Device, Tag};
+    use opentag_core::value::{now_utc, Value};
+    use opentag_iec104::asdu::{parse_asdu, Body};
 
     use super::*;
 

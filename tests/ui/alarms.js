@@ -1,5 +1,5 @@
 // Browser test of the Alarms & Events page (docs/spec/alarms.md), against a real engine with simulator devices only:
-//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/alarms.js <opencap-engine binary> [screenshot-dir]
+//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/alarms.js <opentag-engine binary> [screenshot-dir]
 // Current alarms and acknowledgement, history, definitions, the alarm editor (picker, save, refusal, delete), the tree's
 // button, a viewer, and the pseudo language. Fails on any assertion, console error or Content-Security-Policy violation.
 // No PLC, no broker, no real data.
@@ -33,7 +33,7 @@ function project() {
 }
 
 async function main() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencap-ui-alarms-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opentag-ui-alarms-"));
   fs.mkdirSync(path.join(dir, "cfg"));
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   const port = await w.freePort();

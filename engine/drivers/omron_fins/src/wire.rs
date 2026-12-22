@@ -82,7 +82,7 @@ pub fn check_read_only(frame: &[u8]) -> Option<String> {
     if [CMD_READ, CMD_MULTI_READ, CMD_CPU_DATA].contains(&cmd) {
         None
     } else {
-        Some(format!("FINS command {cmd:04X} refused: opencap only reads (0101, 0104, 0501)"))
+        Some(format!("FINS command {cmd:04X} refused: opentag only reads (0101, 0104, 0501)"))
     }
 }
 

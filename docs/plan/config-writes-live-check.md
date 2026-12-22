@@ -1,6 +1,6 @@
 # Live check of the tag, map and override writes
 
-Run on 2026-12-01 against a real `opencap-engine run` (debug build) on a copy of `quickstart/config-sim`
+Run on 2026-12-01 against a real `opentag-engine run` (debug build) on a copy of `quickstart/config-sim`
 (simulator devices, `api.tokens` with an admin `alice` and a viewer `vera`, `api.audit_log: audit.jsonl`),
 with `curl`. Nothing was mocked.
 
@@ -21,7 +21,7 @@ with `curl`. Nothing was mocked.
 | rename of a tag that has an override | 409 (the override would have to move) |
 | `GET /project/pending` after the writes | `pending_reload: true`, `disk_valid: true`, channel listed as changed |
 | `.bak` files | `devices.json.bak`, `devices_map.yaml.bak`, `overrides.yaml.bak` next to the new files |
-| audit | one line per successful write, `who: alice`, `role: admin`; refused calls leave none; `opencap-engine audit-verify` reports 10 lines chained |
+| audit | one line per successful write, `who: alice`, `role: admin`; refused calls leave none; `opentag-engine audit-verify` reports 10 lines chained |
 | engine log | no error lines during the run |
 
 Nothing needed fixing. Not covered: a map or override file that has comments (the unit test

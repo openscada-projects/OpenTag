@@ -88,7 +88,7 @@
           "type": "integer"
         },
         "token_env": {
-          "default": "OPENCAP_API_TOKEN",
+          "default": "OPENTAG_API_TOKEN",
           "title": "Token Env",
           "type": "string"
         },
@@ -148,7 +148,7 @@
           "type": "number",
           "minimum": 0,
           "maximum": 8760,
-          "description": "the outage the outboxes are sized for in opencap check"
+          "description": "the outage the outboxes are sized for in opentag check"
         }
       },
       "title": "CheckCfg",
@@ -1067,7 +1067,7 @@
               "type": "null"
             }
           ],
-          "default": "OPENCAP_MQTT_PASSWORD",
+          "default": "OPENTAG_MQTT_PASSWORD",
           "title": "Password Env"
         },
         "port": {
@@ -1086,7 +1086,7 @@
           "type": "boolean"
         },
         "topic_prefix": {
-          "default": "opencap",
+          "default": "opentag",
           "title": "Topic Prefix",
           "type": "string"
         },
@@ -1133,7 +1133,7 @@
           "type": "boolean"
         },
         "application_uri": {
-          "default": "urn:opencap:server",
+          "default": "urn:opentag:server",
           "title": "Application Uri",
           "type": "string"
         },
@@ -1161,7 +1161,7 @@
           "type": "boolean"
         },
         "endpoint": {
-          "default": "opc.tcp://127.0.0.1:4840/opencap",
+          "default": "opc.tcp://127.0.0.1:4840/opentag",
           "title": "Endpoint",
           "type": "string"
         },
@@ -1226,7 +1226,7 @@
           "type": "integer"
         },
         "namespace_uri": {
-          "default": "urn:opencap",
+          "default": "urn:opentag",
           "title": "Namespace Uri",
           "type": "string"
         },
@@ -1283,7 +1283,7 @@
           "type": "array"
         },
         "server_name": {
-          "default": "opencap",
+          "default": "opentag",
           "title": "Server Name",
           "type": "string"
         },
@@ -1507,7 +1507,7 @@
           "type": "boolean"
         },
         "group_id": {
-          "default": "opencap",
+          "default": "opentag",
           "title": "Group Id",
           "type": "string"
         },
@@ -2237,7 +2237,7 @@
       "$ref": "#/$defs/DerivedNodeCfg"
     },
     "instance": {
-      "default": "opencap-1",
+      "default": "opentag-1",
       "title": "Instance",
       "type": "string"
     },

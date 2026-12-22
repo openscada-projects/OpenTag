@@ -1,4 +1,4 @@
-//! What the subscription tests that run against more than opencap's plain server share: conditions to wait on, a
+//! What the subscription tests that run against more than opentag's plain server share: conditions to wait on, a
 //! worker around the driver, and a TCP relay that can cut the link or hold it without closing it.
 #![allow(dead_code)]
 
@@ -12,17 +12,17 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
 
-use opencap_core::config::{Channel, Device};
-use opencap_core::driver::{Driver, DriverFactory};
-use opencap_core::registry::plan_device;
-use opencap_core::store::{Change, ChangeReceiver, TagStore};
-use opencap_core::value::{mono, now_utc, Quality, TagValue, Value};
-use opencap_core::worker::{ChannelWorker, PushStatus, WorkerOptions};
-use opencap_driver_opcua_client::{EnvFn, OpcUaClientDriver};
+use opentag_core::config::{Channel, Device};
+use opentag_core::driver::{Driver, DriverFactory};
+use opentag_core::registry::plan_device;
+use opentag_core::store::{Change, ChangeReceiver, TagStore};
+use opentag_core::value::{mono, now_utc, Quality, TagValue, Value};
+use opentag_core::worker::{ChannelWorker, PushStatus, WorkerOptions};
+use opentag_driver_opcua_client::{EnvFn, OpcUaClientDriver};
 
 pub fn scratch(tag: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!(
-        "opencap-uatest-{tag}-{}-{}",
+        "opentag-uatest-{tag}-{}-{}",
         std::process::id(),
         now_utc().timestamp_nanos_opt().unwrap_or(0)
     ));

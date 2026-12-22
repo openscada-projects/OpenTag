@@ -9,9 +9,9 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, TimeZone, Utc};
 
-use opencap_core::config::DType;
-use opencap_core::value::{iso_utc, Quality, TagValue, Value};
-use opencap_dnp3::response::{flags, Iin, Measurement, PointKind, PointValue, Response};
+use opentag_core::config::DType;
+use opentag_core::value::{iso_utc, Quality, TagValue, Value};
+use opentag_dnp3::response::{flags, Iin, Measurement, PointKind, PointValue, Response};
 
 use crate::address::{Attribute, PointAddress};
 use crate::params::DeviceTime;
@@ -62,7 +62,7 @@ pub enum Notice {
     NeedTime,
     /// An unsolicited response without objects: the outstation has (re)started. Its unsolicited reporting is off
     /// again until enabled, and events may have been lost; IIN1.7 alone cannot say it (the bit stays on, because
-    /// opencap never clears it).
+    /// opentag never clears it).
     UnsolicitedStartup,
 }
 
@@ -235,7 +235,7 @@ pub fn tag_value(point: &Point, address: &PointAddress, dtype: DType) -> TagValu
                 Some(t) => {
                     let v = match dtype {
                         DType::String => Some(Value::Str(iso_utc(t))),
-                        DType::Date => Some(opencap_core::dtypes::date_value(t)),
+                        DType::Date => Some(opentag_core::dtypes::date_value(t)),
                         DType::Float64 => Some(Value::Float(t.timestamp_millis() as f64)),
                         _ => integer(i128::from(t.timestamp_millis()), dtype),
                     };
@@ -260,7 +260,7 @@ fn octet(point: &Point) -> u8 {
     }
 }
 
-/// DNP3 flags to opencap quality (docs/spikes/dnp3.md §5.1). The order matters: COMM_LOST wins over RESTART, which
+/// DNP3 flags to opentag quality (docs/spikes/dnp3.md §5.1). The order matters: COMM_LOST wins over RESTART, which
 /// wins over a point that is off line. Forced points, chatter, rollover and discontinuity stay good: the value is
 /// the current one, and the flag can be read as a tag of its own.
 pub fn quality_of(kind: PointKind, point_flags: Option<u8>) -> Quality {

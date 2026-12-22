@@ -79,7 +79,7 @@ Device-map, override and import writes answer `501` for now. A rename of a chann
 map or override entries, answer `409`.
 
 ```bash
-H="Authorization: Bearer $OPENCAP_TOKEN_ALICE"; API=http://127.0.0.1:8080/api/v1
+H="Authorization: Bearer $OPENTAG_TOKEN_ALICE"; API=http://127.0.0.1:8080/api/v1
 REV=$(curl -s -H "$H" $API/project/status | grep -o '"revision":"\?[^,"}]*' | cut -d: -f2 | tr -d '"')
 curl -s -H "$H" -H "If-Match: $REV" -H 'Content-Type: application/json' -X PATCH \
   -d '{"timeout_ms": 1500}' "$API/devices/Plant%20A/PLC1"

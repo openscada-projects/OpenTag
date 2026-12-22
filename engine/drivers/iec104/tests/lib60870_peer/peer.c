@@ -1,9 +1,9 @@
 /*
- * A small IEC 60870-5-104 controlled station for the opencap tests (a TEST PEER, run as a separate process).
+ * A small IEC 60870-5-104 controlled station for the opentag tests (a TEST PEER, run as a separate process).
  *
- * This file is written for opencap and only calls the public API of lib60870-C. lib60870 is GPL-3.0: it is cloned,
+ * This file is written for opentag and only calls the public API of lib60870-C. lib60870 is GPL-3.0: it is cloned,
  * built and linked into this one test executable in CI (.github/workflows/iec104-peer.yml, build.sh), the executable
- * is never distributed, and nothing of lib60870 is linked into, vendored in or copied into opencap.
+ * is never distributed, and nothing of lib60870 is linked into, vendored in or copied into opentag.
  *
  *   iec104-peer <port>
  *

@@ -22,8 +22,8 @@ because it bundles the engine; the Windows job of `rust-engine.yml` ran on every
 
 Inside the jobs (steps averaging over 20 s, last 6 green PR runs): Windows `cargo build` 1.9 and `cargo test` 2.3; Linux
 `cargo test` 1.6, `cargo build` 0.7; desktop: building the engine to bundle 3.3 (Windows) and 1.7 (Linux), bundling 1.6
-and 2.2. **The slowest tests** (report only, none changed): `opencap-north-opcua` `tests/server.rs` takes about 65 s for 5
-tests, the whole Linux test step is 1.6 min and that binary is most of it; `opencap-ab-server` `tests/pccc_eip.rs` takes
+and 2.2. **The slowest tests** (report only, none changed): `opentag-north-opcua` `tests/server.rs` takes about 65 s for 5
+tests, the whole Linux test step is 1.6 min and that binary is most of it; `opentag-ab-server` `tests/pccc_eip.rs` takes
 12 s; everything else is under 5 s per binary.
 
 ## What runs now

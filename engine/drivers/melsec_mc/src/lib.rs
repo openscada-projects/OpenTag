@@ -1,6 +1,6 @@
 //! Mitsubishi MELSEC driver: MC protocol 3E frame, binary, over TCP or UDP, with Kepware
 //! "Mitsubishi Ethernet" (Q Series) address semantics. Port of the Python
-//! `src/opencap/drivers/melsec_mc.py` (D-053 to D-057) with a native client instead of
+//! `src/opentag/drivers/melsec_mc.py` (D-053 to D-057) with a native client instead of
 //! pymcprotocol (D-080).
 //!
 //! The pure part (address parser, block planner, word decoder, frame builders and reply checks)
@@ -31,9 +31,9 @@ use async_trait::async_trait;
 use serde_json::{json, Map, Value as Json};
 use tracing::{debug, warn};
 
-use opencap_core::config::{Device, Tag};
-use opencap_core::driver::{Block, Driver, DriverError, Plan, ReadResult};
-use opencap_core::value::{now_utc, Quality, TagValue};
+use opentag_core::config::{Device, Tag};
+use opentag_core::driver::{Block, Driver, DriverError, Plan, ReadResult};
+use opentag_core::value::{now_utc, Quality, TagValue};
 
 pub use address::{parse_address, McAddress};
 pub use params::McParams;
@@ -166,12 +166,12 @@ impl Driver for MelsecMcDriver {
 
     fn plan(&self, tags: &[&Tag]) -> Plan {
         // an `array` field means the same as the address suffix (D-471)
-        let shaped: Vec<_> = tags.iter().map(|t| opencap_core::config::arrays::planned_tag("melsec_mc", t)).collect();
+        let shaped: Vec<_> = tags.iter().map(|t| opentag_core::config::arrays::planned_tag("melsec_mc", t)).collect();
         self.plan_tags(shaped.iter().map(|t| t.as_ref()))
     }
 
     #[cfg(feature = "writes")]
-    fn as_writer(&mut self) -> Option<&mut dyn opencap_core::writes::Writer> {
+    fn as_writer(&mut self) -> Option<&mut dyn opentag_core::writes::Writer> {
         Some(self)
     }
 

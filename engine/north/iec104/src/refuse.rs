@@ -7,7 +7,7 @@
 //!
 //! Only the three the server answers (general interrogation, counter interrogation, read) are not here.
 
-use opencap_iec104::asdu::cot;
+use opentag_iec104::asdu::cot;
 
 /// `(type id, name)` of every control-direction type that is refused.
 pub const REFUSED: [(u8, &str); 31] = [

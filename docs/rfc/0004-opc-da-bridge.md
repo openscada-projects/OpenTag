@@ -42,13 +42,13 @@ Non-goals:
 SCADA (OPC DA client, 32 or 64 bit)
       │  COM / DCOM
 ┌─────▼──────────────────────────────────┐
-│ opencap-opcda-bridge.exe (Windows svc)  │  COM local server: ProgID OpenCap.OPCDA.1
+│ opentag-opcda-bridge.exe (Windows svc)  │  COM local server: ProgID OpenTag.OPCDA.1
 │  address space = engine's tag tree      │
 │  groups, items, callbacks, deadband     │
 └─────▲──────────────────────────────────┘
       │  loopback only: engine values API (WebSocket or OPC UA, see §4)
 ┌─────┴──────────────┐
-│ opencap-engine      │
+│ opentag-engine      │
 └─────────────────────┘
 ```
 
@@ -68,7 +68,7 @@ SCADA (OPC DA client, 32 or 64 bit)
   `OPC_E_BADTYPE` per item.
 - **Update rate and deadband:** the group update rate is revised to a multiple of the engine's fastest scan of the
   item's device; percent deadband only for items with an engineering range, as in the OPC UA server.
-- **Security:** DCOM is configured by the installer for a named local group (`opencap-opcda-clients`), not "Everyone";
+- **Security:** DCOM is configured by the installer for a named local group (`opentag-opcda-clients`), not "Everyone";
   authentication level `PKT_INTEGRITY` or higher, with a documented DCOM setup for the remote-client case. The bridge
   talks to the engine only over loopback with the engine's bearer token from a protected file.
 - **32/64-bit:** the bridge is a 64-bit local server. COM marshals to 32-bit clients (older FactoryTalk, iFIX) through the
@@ -100,7 +100,7 @@ the OPC UA server optional and the bridge small. B is the fallback if the API tu
      a proxy/stub, so this route needs a test with a real DA client before it is trusted.
 2. **Existing open-source code is excluded:** OpenOPC and several DA wrappers are GPL (ADR-0007 excludes them), and the
    OPC Foundation's sample servers carry their own terms. Nothing is copied.
-3. **Name and trademark:** ProgID `OpenCap.OPCDA.1`; the product says "OPC DA compatible server", never "OPC certified"
+3. **Name and trademark:** ProgID `OpenTag.OPCDA.1`; the product says "OPC DA compatible server", never "OPC certified"
    (certification is [L3](../architecture/scada-compatibility.md#test-levels), a paid lab test).
 4. **Third-party SCADA names** are used only to describe compatibility.
 
@@ -117,7 +117,7 @@ the OPC UA server optional and the bridge small. B is the fallback if the API tu
 ## 7. Risks
 
 - DCOM configuration is the main support burden, not the code: wrong authentication level or an unconfigured firewall
-  gives `RPC_E_ACCESS_DENIED` or timeouts that look like OpenTag bugs. Mitigation: a `opencap-opcda-bridge diagnose` command
+  gives `RPC_E_ACCESS_DENIED` or timeouts that look like OpenTag bugs. Mitigation: a `opentag-opcda-bridge diagnose` command
   and a troubleshooting page.
 - Windows DCOM hardening changes (the KB5004442 authentication-level change) *(check the current state)* break old DA clients that use
   a low authentication level. The recipe must say which level the bridge needs.

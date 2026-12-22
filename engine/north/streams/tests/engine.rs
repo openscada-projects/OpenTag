@@ -4,13 +4,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, TimeZone, Utc};
-use opencap_core::config::streams::StreamSpec;
-use opencap_core::config::{Channel, DType, Device, Tag};
-use opencap_core::store::{DeviceWriter, TagStore};
-use opencap_core::value::{Quality, TagValue, Value};
-use opencap_north::plugin::{self, DeviceStatusReader, NorthContext, NorthHandle};
-use opencap_streams::catalog::Catalog;
-use opencap_streams::engine::{parse_event_line, BuildProblem, Clock, CollectingSink, StreamStats, StreamsPlugin};
+use opentag_core::config::streams::StreamSpec;
+use opentag_core::config::{Channel, DType, Device, Tag};
+use opentag_core::store::{DeviceWriter, TagStore};
+use opentag_core::value::{Quality, TagValue, Value};
+use opentag_north::plugin::{self, DeviceStatusReader, NorthContext, NorthHandle};
+use opentag_streams::catalog::Catalog;
+use opentag_streams::engine::{parse_event_line, BuildProblem, Clock, CollectingSink, StreamStats, StreamsPlugin};
 use serde_json::{json, Value as Json};
 use tokio::sync::broadcast;
 
@@ -74,7 +74,7 @@ impl Info {
 fn start(
     rig: &Rig,
     specs: &[StreamSpec],
-    events: Option<broadcast::Receiver<opencap_streams::trigger::EventObs>>,
+    events: Option<broadcast::Receiver<opentag_streams::trigger::EventObs>>,
 ) -> (NorthHandle, Info) {
     let plugin = StreamsPlugin::build(
         specs,

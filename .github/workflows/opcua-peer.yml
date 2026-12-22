@@ -1,9 +1,9 @@
 name: OPC UA peer
 
-# The OPC UA client driver's subscriptions against open62541, an OPC UA server that shares no code with opencap's own
+# The OPC UA client driver's subscriptions against open62541, an OPC UA server that shares no code with opentag's own
 # (async-opcua) (D-504). open62541 (MPL-2.0) is built from a pinned, commit-checked tag by
 # tests/scada/open62541-server/build.sh and runs as a separate test process, never linked; the tests fail (instead of
-# skipping) when it is missing because OPENCAP_REQUIRE_OPCUA_PEER is set. It runs only when the OPC UA client driver, the
+# skipping) when it is missing because OPENTAG_REQUIRE_OPCUA_PEER is set. It runs only when the OPC UA client driver, the
 # peer server's sources, the push path's driver interface or this workflow change (docs/ci.md).
 
 on:
@@ -11,8 +11,8 @@ on:
     branches: [main]
     paths:
       - "engine/drivers/opcua_client/**"
-      - "engine/crates/opencap-core/src/driver.rs"
-      - "engine/crates/opencap-core/src/push.rs"
+      - "engine/crates/opentag-core/src/driver.rs"
+      - "engine/crates/opentag-core/src/push.rs"
       - "engine/deny.toml"
       - "tests/scada/open62541-server/**"
       - "tests/scada/open62541-client/build.sh"
@@ -20,8 +20,8 @@ on:
   pull_request:
     paths:
       - "engine/drivers/opcua_client/**"
-      - "engine/crates/opencap-core/src/driver.rs"
-      - "engine/crates/opencap-core/src/push.rs"
+      - "engine/crates/opentag-core/src/driver.rs"
+      - "engine/crates/opentag-core/src/push.rs"
       - "engine/deny.toml"
       - "tests/scada/open62541-server/**"
       - "tests/scada/open62541-client/build.sh"
@@ -38,7 +38,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  OPENCAP_REQUIRE_OPCUA_PEER: "1"
+  OPENTAG_REQUIRE_OPCUA_PEER: "1"
 
 jobs:
   peer:
@@ -58,7 +58,7 @@ jobs:
       - name: Build the open62541 peer server (MPL-2.0, separate process, never shipped)
         run: |
           bash tests/scada/open62541-server/build.sh
-          echo "OPENCAP_OPEN62541_SERVER=$GITHUB_WORKSPACE/tests/scada/open62541-server/build/opencap_peer_server" >> "$GITHUB_ENV"
+          echo "OPENTAG_OPEN62541_SERVER=$GITHUB_WORKSPACE/tests/scada/open62541-server/build/opentag_peer_server" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-18
         with:
           toolchain: stable
@@ -67,4 +67,4 @@ jobs:
           workspaces: engine
       - name: Test against open62541
         working-directory: engine
-        run: cargo test --locked -p opencap-driver-opcua-client --test open62541_peer --test subscriptions_secure --test subscriptions
+        run: cargo test --locked -p opentag-driver-opcua-client --test open62541_peer --test subscriptions_secure --test subscriptions

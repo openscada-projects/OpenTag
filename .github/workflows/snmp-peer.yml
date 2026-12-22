@@ -1,7 +1,7 @@
 name: SNMP peer
 
 # The snmp driver against net-snmp's snmpd, an independent SNMP agent (ADR-0019, D-362). snmpd comes from apt and runs as a
-# separate process started by the tests; the tests fail (instead of skipping) when it is missing because OPENCAP_REQUIRE_SNMPD
+# separate process started by the tests; the tests fail (instead of skipping) when it is missing because OPENTAG_REQUIRE_SNMPD
 # is set. It runs only when the SNMP code, the testkit agent, the driver interface or this workflow change (docs/ci.md).
 
 on:
@@ -9,15 +9,15 @@ on:
     branches: [main]
     paths:
       - "engine/drivers/snmp/**"
-      - "engine/crates/opencap-testkit/src/snmp.rs"
-      - "engine/crates/opencap-core/src/driver.rs"
+      - "engine/crates/opentag-testkit/src/snmp.rs"
+      - "engine/crates/opentag-core/src/driver.rs"
       - "engine/deny.toml"
       - ".github/workflows/snmp-peer.yml"
   pull_request:
     paths:
       - "engine/drivers/snmp/**"
-      - "engine/crates/opencap-testkit/src/snmp.rs"
-      - "engine/crates/opencap-core/src/driver.rs"
+      - "engine/crates/opentag-testkit/src/snmp.rs"
+      - "engine/crates/opentag-core/src/driver.rs"
       - "engine/deny.toml"
       - ".github/workflows/snmp-peer.yml"
   workflow_dispatch:
@@ -32,7 +32,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  OPENCAP_REQUIRE_SNMPD: "1"
+  OPENTAG_REQUIRE_SNMPD: "1"
 
 jobs:
   peer:
@@ -53,4 +53,4 @@ jobs:
         with:
           workspaces: engine
       - name: Test against snmpd
-        run: cargo test --locked -p opencap-driver-snmp --test snmpd_peer
+        run: cargo test --locked -p opentag-driver-snmp --test snmpd_peer
