@@ -47,9 +47,8 @@ pub(super) struct StreamsAgent {
 }
 
 /// The streams of the project as they were started last.
-#[derive(Default)]
 struct Started {
-    /// Why no stream runs, when that is no fault of a stream: they are switched off, or there is none.
+    /// Why no stream runs, when that is no fault of a stream: they are switched off, there is none, or the node is a standby.
     idle: Option<String>,
     /// In the project's order.
     streams: Vec<Stream>,
@@ -98,6 +97,13 @@ impl Seen {
     }
 }
 
+impl Default for Started {
+    fn default() -> Self {
+        let idle = Some("the streams have not started yet".into());
+        Self { idle, streams: Vec::new(), sink: None, dead: None }
+    }
+}
+
 impl Started {
     fn new(specs: &[StreamSpec], enabled: bool) -> Self {
         let idle = if specs.is_empty() {
@@ -119,6 +125,12 @@ impl Started {
             delivery: None,
         };
         Started { idle: idle.map(String::from), streams: specs.iter().map(stream).collect(), sink: None, dead: None }
+    }
+
+    /// The streams stop. What they did shows until they start again, and a pause set now holds then.
+    fn end(&mut self) {
+        self.idle = Some("the streams are stopped".into());
+        self.sink = None;
     }
 
     fn stream(&self, id: &str) -> Option<&Stream> {
@@ -301,6 +313,8 @@ impl NorthAgent for StreamsAgent {
     }
 
     async fn stop(&self) {
+        // first: a stream whose connection is closed here has no fault
+        lock(&self.started).end();
         self.stop_task().await;
         self.links.close_all().await;
     }
@@ -355,14 +369,16 @@ impl StreamsAgent {
             let seen = seen.entry(s.id.clone()).or_default();
             let mut state = s.state(idle, link);
             state.rate_per_s = seen.rate(now, state.published);
-            // a pause hides the state, not the fault: a paused stream whose broker is away is still faulted
+            // a pause hides the state, not the fault: a paused stream whose broker is away is still faulted; one that must not
+            // run has none, and has not recovered from the one it had
+            let runs = s.enabled && !idle;
             let connected = link.is_some_and(|l| l.connected);
-            let faulted = s.enabled && !idle && (s.problem.is_some() || !connected);
+            let faulted = runs && (s.problem.is_some() || !connected);
             if faulted && !seen.faulted {
                 let why = state.last_error.clone().or_else(|| link.and_then(|l| l.last_error.clone()));
                 let reason = why.as_deref().unwrap_or("");
                 warn!(stream = %s.id, state = %state.state, reason, "stream.faulted");
-            } else if seen.faulted && !faulted {
+            } else if seen.faulted && runs && !faulted {
                 info!(stream = %s.id, state = %state.state, "stream.recovered");
             }
             seen.faulted = faulted;
@@ -553,5 +569,58 @@ impl Poller {
             }));
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::tests::{until, Rig};
+
+    /// No stream runs on a standby, which is no fault of a stream: it is idle, the page says why, and the log does not say
+    /// that it cannot deliver.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_streams_of_a_node_that_becomes_the_standby_are_idle_and_not_faulted() {
+        assert!(lock(&StreamsAgent::default().started).idle.is_some(), "a node that starts as the standby runs none");
+
+        let project = json!({"version": 2, "revision": 1, "name": "rig", "channels": [{"name": "Sim", "devices": [
+                {"id": "Sim/S1", "channel": "Sim", "name": "S1", "driver": "simulator", "host": "sim", "port": 0,
+                 "scan_ms": 100, "min_scan_ms": 100,
+                 "tags": [{"name": "N", "address": "SINE(60000, 20, 95)", "dtype": "float32"}]}]}],
+            "streams": [{"id": "to-file", "select": {"include": ["Sim/**"]},
+                "trigger": {"kind": "interval", "every_ms": 200},
+                "shape": {"kind": "template", "content_type": "csv", "template": "{{value}}"},
+                "sink": {"type": "file", "connection": "exports", "path": "n.csv"}}]});
+        let node = |dir: &str| {
+            format!(
+                "streams: {{outbox_dir: \"{dir}/streams\"}}\n\
+                 connections: {{exports: {{type: file, directory: \"{dir}/exports\"}}}}\n"
+            )
+        };
+        let rig = Rig::start("streams-standby", &project, node).await;
+        let engine = &rig.poller;
+        let state = || engine.streams.states().remove(0).state;
+        until("the stream to deliver", || state() == "ok").await;
+
+        engine.set_active(false).await;
+        assert_eq!(state(), "idle");
+        assert!(!lock(&engine.streams.seen)["to-file"].faulted, "a stream that must not run has no fault");
+        let status = engine.streams_json();
+        assert_eq!(
+            (&status["running"], &status["reason"], &status["streams"][0]["state"]),
+            (&json!(false), &json!("the streams are stopped"), &json!("idle")),
+            "{status}"
+        );
+        // its connection is closed, so a test message has no way; a pause is for when the streams run again
+        let control = |op| engine.streams.control("to-file", &op, &mut |_| Ok(()));
+        let test = StreamOp::TestPublish { topic: "n.csv".into(), key: None, payload: b"1".to_vec() };
+        assert!(matches!(control(test), Err(StreamFailure::Unavailable(_))));
+        control(StreamOp::Pause).expect("a pause on a standby");
+
+        engine.set_active(true).await;
+        until("the stream to be paused", || state() == "paused").await;
+        control(StreamOp::Resume).expect("the end of the pause");
+        until("the stream to deliver again", || state() == "ok").await;
+        rig.finish().await;
     }
 }

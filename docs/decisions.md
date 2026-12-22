@@ -7204,3 +7204,14 @@ folders of `_System._North`; none names an agent. A new server for SCADA clients
 **Why.** The file had 3,800 lines, and a new agent had to be named in twelve places of it; an omission compiled. D-713 was one. **What changed for a user:** nothing
 that the API answers. `/health`, the channel list and the readiness check no longer copy every tag of the project for each request, and
 a Sparkplug node that cannot start because of its settings no longer opens its outbox file first.
+
+### D-717 The streams of a standby are idle, not faulted
+
+**Decision.** On a node that is the standby of a pair, `GET /api/v1/streams/_status` says `running: false` with a reason, every enabled stream is
+`idle`, and the Event Log gets no `stream.faulted` when the node gives the active role up. A stream that stops because of the role, the
+node's switch or its own `enabled` does not get `stream.recovered` either: that event is for a stream that can deliver again. A test
+message on a standby is refused (`503`); a pause can still be set and holds when the node becomes active.
+
+**Why.** After a switch-over the former active node said that its streams ran, had them as `connecting`, and logged a fault for each, because
+their connections were closed for the change of role. A standby that had never been active said `running: true` with no stream. A false
+fault in the log of a plant that has just switched over sends people to the wrong place.

@@ -40,7 +40,7 @@ async fn fake_modbus(port: u16, stop: Arc<AtomicBool>) -> JoinHandle<()> {
     })
 }
 
-async fn until(what: &str, mut pred: impl FnMut() -> bool) {
+pub(super) async fn until(what: &str, mut pred: impl FnMut() -> bool) {
     for _ in 0..400 {
         if pred() {
             return;
@@ -356,45 +356,51 @@ fn rig_project(description: &str, params: Value) -> Value {
          "tags": [first, tag("L", "RAMP(30000, 0, 100)")]}]}]})
 }
 
-/// A poller over [`rig_project`] with the Sparkplug node, the OPC UA server, the Modbus TCP server, the IEC 104
-/// server and the DNP3 outstation all on (`servers`) or all off: the five agents that keep a fingerprint.
-struct AgentRig {
+/// An engine that runs over a directory of its own. Nobody is at the address of its MQTT broker.
+pub(super) struct Rig {
     dir: PathBuf,
-    poller: Arc<Poller>,
+    pub(super) poller: Arc<Poller>,
 }
 
-impl AgentRig {
-    async fn start(name: &str, servers: bool) -> Self {
+impl Rig {
+    /// `node`: what `node.yaml` has besides, made from the path of the directory.
+    pub(super) async fn start(name: &str, project: &Value, node: impl FnOnce(&str) -> String) -> Self {
         let dir = std::env::temp_dir().join(format!("opentag-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("config")).unwrap();
         let cfg = dir.join("config");
-        std::fs::write(cfg.join("project.json"), rig_project("a", json!({"a": 1, "b": 2})).to_string()).unwrap();
-        let text = |p: &std::path::Path| p.display().to_string().replace('\\', "/");
-        let mut node = format!(
-            "instance: t\nlog_level: WARNING\nmqtt: {{host: 127.0.0.1, port: 1}}\nsaf: {{path: \"{}\", dir: \"{}\"}}\n",
-            text(&dir.join("saf.sqlite")),
-            text(&dir.join("outbox"))
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::write(cfg.join("project.json"), project.to_string()).unwrap();
+        let path = dir.display().to_string().replace('\\', "/");
+        let text = format!(
+            "instance: t\nlog_level: WARNING\nmqtt: {{host: 127.0.0.1, port: 1}}\n\
+             saf: {{path: \"{path}/saf.sqlite\", dir: \"{path}/outbox\"}}\n{}",
+            node(&path)
         );
-        if servers {
-            node += &format!(
-                "sparkplug: {{enabled: true}}\n\
-                 opcua_server: {{enabled: true, endpoint: \"opc.tcp://127.0.0.1:{}/opentag\", anonymous: true, pki_dir: \"{}\"}}\n\
-                 modbus_server: {{enabled: true, port: {}}}\n\
-                 iec104_server: {{enabled: true, port: {}}}\n\
-                 dnp3_server: {{enabled: true, port: {}}}\n",
-                free_port(),
-                text(&dir.join("pki")),
-                free_port(),
-                free_port(),
-                free_port()
-            );
-        }
-        std::fs::write(cfg.join("node.yaml"), node).unwrap();
+        std::fs::write(cfg.join("node.yaml"), text).unwrap();
         let loaded = load_config(&cfg).expect("config");
         let poller = Poller::new(cfg, loaded, None, opentag_drivers::default_factory());
         poller.start().await.expect("start");
         Self { dir, poller }
+    }
+
+    /// Over [`rig_project`], with the Sparkplug node, the OPC UA server, the Modbus TCP server, the IEC 104 server and the
+    /// DNP3 outstation all on (`servers`) or all off: the five agents that keep a fingerprint.
+    async fn with_agents(name: &str, servers: bool) -> Self {
+        let node = |dir: &str| {
+            format!(
+                "sparkplug: {{enabled: true}}\n\
+                 opcua_server: {{enabled: true, endpoint: \"opc.tcp://127.0.0.1:{}/opentag\", anonymous: true, pki_dir: \"{dir}/pki\"}}\n\
+                 modbus_server: {{enabled: true, port: {}}}\n\
+                 iec104_server: {{enabled: true, port: {}}}\n\
+                 dnp3_server: {{enabled: true, port: {}}}\n",
+                free_port(),
+                free_port(),
+                free_port(),
+                free_port()
+            )
+        };
+        let project = rig_project("a", json!({"a": 1, "b": 2}));
+        Self::start(name, &project, |dir| if servers { node(dir) } else { String::new() }).await
     }
 
     /// Edit the project on disk and reload it: what the reload says it did with the channels.
@@ -416,7 +422,7 @@ impl AgentRig {
         out
     }
 
-    async fn finish(self) {
+    pub(super) async fn finish(self) {
         self.poller.stop().await;
         let _ = std::fs::remove_dir_all(&self.dir);
     }
@@ -431,7 +437,7 @@ fn tasks(agents: &[AgentView]) -> Vec<Option<tokio::task::Id>> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reload_that_changes_nothing_restarts_no_north_agent_and_the_agents_share_one_device_set() {
-    let rig = AgentRig::start("agents-same", true).await;
+    let rig = Rig::with_agents("agents-same", true).await;
     let before = rig.agents().await;
     assert_eq!(before.len(), 5);
     for (name, task, _) in &before {
@@ -466,7 +472,7 @@ async fn a_reload_that_changes_nothing_restarts_no_north_agent_and_the_agents_sh
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_change_of_a_device_restarts_the_agents_that_serve_the_devices_as_it_always_did() {
-    let rig = AgentRig::start("agents-edit", true).await;
+    let rig = Rig::with_agents("agents-edit", true).await;
     let before = rig.agents().await;
     let old_set = rig.poller.publish_devices();
 
@@ -493,7 +499,7 @@ async fn a_change_of_a_device_restarts_the_agents_that_serve_the_devices_as_it_a
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_that_is_off_keeps_the_shared_device_set_and_starts_nothing() {
-    let rig = AgentRig::start("agents-off", false).await;
+    let rig = Rig::with_agents("agents-off", false).await;
     let set = rig.poller.publish_devices();
     for (name, task, held) in rig.agents().await {
         assert!(task.is_none(), "the {name} agent is off");
@@ -513,7 +519,7 @@ async fn an_agent_that_is_off_keeps_the_shared_device_set_and_starts_nothing() {
 /// protocol cannot say "I am the standby" are off there. OPC UA can say it, with its ServiceLevel (RFC 0003 §9).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_node_that_becomes_the_standby_stops_its_scada_servers_and_starts_them_when_it_is_active_again() {
-    let rig = AgentRig::start("agents-standby", true).await;
+    let rig = Rig::with_agents("agents-standby", true).await;
     let ports = {
         let cfg = rlock(&rig.poller.loaded).poller.clone();
         [cfg.modbus_server.port, cfg.iec104_server.port, cfg.dnp3_server.port].map(|p| p as u16)
@@ -573,7 +579,7 @@ fn the_system_tags_have_the_name_and_the_title_of_the_project() {
 /// were built, and a client comes when it wants.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_system_tags_of_the_opc_ua_server_follow_it() {
-    let rig = AgentRig::start("agents-opcua-tags", true).await;
+    let rig = Rig::with_agents("agents-opcua-tags", true).await;
     let tag = |name: &str| rig.poller.store.get("_System._North.opcua_server", name).and_then(|t| t.value);
     assert_eq!(tag("_Enabled"), Some(V::Bool(true)));
     until("_Running to say that the server listens", || tag("_Running") == Some(V::Bool(true))).await;
