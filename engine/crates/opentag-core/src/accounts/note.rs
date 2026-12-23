@@ -19,9 +19,9 @@ impl Note {
 
     pub fn log(&self) {
         if self.is_warning {
-            tracing::warn!(event = "accounts", "{}", self.text);
+            tracing::warn!(detail = %self.text, "accounts");
         } else {
-            tracing::info!(event = "accounts", "{}", self.text);
+            tracing::info!(detail = %self.text, "accounts");
         }
     }
 }

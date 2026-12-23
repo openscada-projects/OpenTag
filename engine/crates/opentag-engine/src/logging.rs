@@ -33,8 +33,10 @@ use opentag_shared::log::{Rotating, LIMIT};
 pub const FLOOD_INTERVAL_S: f64 = 60.0;
 const PRUNE_AT: usize = 1024;
 
-/// Warnings and errors that mark a state change: written every time.
-const STATE_CHANGES: [&str; 8] = [
+/// Warnings and errors that are written every time: they mark a state change, or whoever writes them does so seldom enough. Each line
+/// of the accounts says something else.
+const STATE_CHANGES: [&str; 9] = [
+    "accounts",
     "alarm.activated",
     "logger.disconnected",
     "mqtt_disconnected",

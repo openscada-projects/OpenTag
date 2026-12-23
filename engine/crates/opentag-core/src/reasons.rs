@@ -161,7 +161,7 @@ pub fn event_default(event: &str, error: Option<&str>) -> &'static str {
         "alarm.activated" => return "alarm",
         "alarm.store_failed" | "alarm.persist_failed" | "alarm.publish_failed" => return "io",
         "logger.outbox_failed" | "logger.reject_file_failed" => return "io",
-        "logger.config_failed" => return "invalid",
+        "logger.config_failed" | "accounts" => return "invalid",
         "logger.rows_rejected" => return "protocol_error",
         _ => {}
     }
