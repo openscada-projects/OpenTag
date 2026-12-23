@@ -56,7 +56,6 @@ pub fn init(dir: &Path, instance: &str, title: &str) -> Result<Vec<PathBuf>, Str
          api:\n\
          \x20 bind: 127.0.0.1\n\
          \x20 port: 8080\n\
-         \x20 token_env: OPENTAG_API_TOKEN   # the admin token of the web UI and API; set it before `run`\n\
          \x20 audit_log: data/audit.jsonl\n"
     );
     fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
@@ -87,7 +86,8 @@ mod tests {
         let loaded = load_config(&d.join("cfg")).unwrap();
         assert!(loaded.channels.is_empty());
         let text = fs::read_to_string(d.join("cfg/node.yaml")).unwrap();
-        assert!(text.contains("token_env: OPENTAG_API_TOKEN") && !text.contains("password:"), "{text}");
+        assert!(text.contains("password_env: ") && !text.contains("password:"), "{text}");
+        assert!(!text.contains("token"), "people sign in with accounts (RFC 0005): {text}");
         let before = fs::read(d.join("cfg/project.json")).unwrap();
         let e = init(&d.join("cfg"), "other", "").unwrap_err();
         assert!(e.contains("already holds a configuration"), "{e}");

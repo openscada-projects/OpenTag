@@ -83,7 +83,7 @@ impl Node {
             .unwrap();
         assert!(out.status.success(), "init: {}", String::from_utf8_lossy(&out.stderr));
         // what init wrote is what the engine runs on; only the test's API settings replace its node.yaml
-        assert!(std::fs::read_to_string(cfg.join("node.yaml")).unwrap().contains("token_env: OPENTAG_API_TOKEN"));
+        assert!(std::fs::read_to_string(cfg.join("node.yaml")).unwrap().contains("audit_log: data/audit.jsonl"));
         std::fs::write(cfg.join("node.yaml"), node_yaml).unwrap();
         n
     }

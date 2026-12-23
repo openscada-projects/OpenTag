@@ -821,7 +821,7 @@ fn main() {
                         println!("wrote {}", f.display());
                     }
                     println!(
-                        "next: OPENTAG_API_TOKEN=<a secret> opentag-engine run --config {}, then open http://127.0.0.1:8080/ui/ to add devices",
+                        "next: opentag-engine run --config {}, then open http://127.0.0.1:8080/ui/ on this computer to make the first account and to add devices",
                         config.display()
                     );
                     Ok(0)
