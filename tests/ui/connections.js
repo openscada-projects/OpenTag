@@ -469,6 +469,11 @@ async function main() {
     check((await erp.innerText()).includes("Web service (HTTP)") && (await erp.innerText()).includes("to-erp"), "a viewer sees the connections and who uses them");
     check((await erp.innerText()).includes(`127.0.0.1:${web.port}/api`), "and where each one goes");
     check((await page.locator("#view-streams button:visible").count()) === 0, "and no button that would be refused");
+    for (const width of [1181, 1240, 1280, 1360]) {
+      await page.setViewportSize({ width, height: 800 });
+      const out = await page.locator(".who button").evaluate((e) => e.getBoundingClientRect().right), top = await page.locator(".top").evaluate((e) => e.offsetHeight);
+      check(out <= width, `the way to log out is in sight at ${width} pixels: it ends at ${Math.round(out)}, and the bar is ${top} high`);
+    }
     await page.goto(base + "/ui/#/stream/to-erp");
     await page.waitForSelector("#stream-form:visible");
     check(!(await page.locator("#stream-new-connection").isVisible()), "nor one in a stream");
