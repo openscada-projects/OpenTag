@@ -13,6 +13,7 @@
 const fs = require("fs"), path = require("path"), net = require("net"), os = require("os");
 const { spawn, execFileSync } = require("child_process");
 const { chromium } = require("playwright");
+const { PASSWORD, writeAccounts } = require("../ui/accounts.js");
 
 const argv = process.argv.slice(2);
 const engine = path.resolve(argv[0]), OUT = path.resolve(argv[1]);
@@ -20,16 +21,16 @@ const opt = (k, d) => { const i = argv.indexOf("--" + k); return i >= 0 ? Number
 const PLANT = opt("plant-devices", 2000), TAGS = opt("tags", 100), HTTPW = opt("http", 64), WSN = opt("ws", 100),
   BROWSERS = opt("browsers", 4), SECS = opt("secs", 90), FAST = opt("fast-devices", 20), UA_DEV = opt("ua-devices", 10);
 const MOSQUITTO = (() => { const i = argv.indexOf("--mosquitto"); return i >= 0 ? argv[i + 1] : "mosquitto"; })();
-const ADMIN = "load-admin-token", VIEWER = "load-viewer-token";
+const ADMIN = "ada", VIEWER = "vera";
 fs.mkdirSync(path.join(OUT, "shots"), { recursive: true });
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "ocload-"));
 const children = [];
 const log = (...a) => { const s = `[${new Date().toISOString().slice(11, 19)}] ` + a.join(" "); console.log(s); fs.appendFileSync(path.join(OUT, "run.log"), s + "\n"); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const freePort = () => new Promise((r) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
-function run(cmd, args, name, env) {
+function run(cmd, args, name) {
   const f = fs.openSync(path.join(OUT, name + ".log"), "w");
-  const c = spawn(cmd, args, { stdio: ["ignore", f, f], env: Object.assign({}, process.env, env || {}) });
+  const c = spawn(cmd, args, { stdio: ["ignore", f, f] });
   c.name = name; children.push(c);
   c.on("exit", (code, sig) => { c.exited = { code, sig }; if (!stopping) log(`!! ${name} exited code=${code} sig=${sig}`); });
   return c;
@@ -39,9 +40,21 @@ function cleanup() { stopping = true; for (const c of children) try { c.kill("SI
 process.on("exit", cleanup);
 process.on("SIGINT", () => { cleanup(); process.exit(1); });
 
-async function api(port, method, p, body, token = ADMIN, extra) {
+// everybody signs in once at each engine
+const sessions = {};
+async function sessionOf(who, port) {
+  const key = `${who}:${port}`;
+  if (!sessions[key]) {
+    const r = await fetch(`http://127.0.0.1:${port}/api/v1/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: who, password: PASSWORD }) });
+    if (!r.ok) throw new Error(`${who} cannot sign in: ${r.status}`);
+    sessions[key] = (await r.json()).session;
+  }
+  return sessions[key];
+}
+async function api(port, method, p, body, who = ADMIN, extra) {
+  const session = await sessionOf(who, port);
   const t = performance.now();
-  const r = await fetch(`http://127.0.0.1:${port}${p}`, { method, headers: Object.assign({ Authorization: "Bearer " + token, "Content-Type": "application/json" }, extra || {}), body: body === undefined ? undefined : JSON.stringify(body) });
+  const r = await fetch(`http://127.0.0.1:${port}${p}`, { method, headers: Object.assign({ "X-OpenTag-Session": session, "Content-Type": "application/json" }, extra || {}), body: body === undefined ? undefined : JSON.stringify(body) });
   const buf = await r.arrayBuffer();
   let json = null; try { json = JSON.parse(Buffer.from(buf).toString()); } catch (e) {}
   return { status: r.status, json, bytes: buf.byteLength, ms: performance.now() - t, headers: r.headers };
@@ -59,7 +72,7 @@ function procStat(pid) {
   } catch (e) { return null; }
 }
 async function metrics(port) {
-  const r = await fetch(`http://127.0.0.1:${port}/metrics`, { headers: { Authorization: "Bearer " + ADMIN } });
+  const r = await fetch(`http://127.0.0.1:${port}/metrics`);
   const out = {};
   for (const line of (await r.text()).split("\n")) {
     const m = line.match(/^([a-zA-Z_:][\w:]*)(\{[^}]*\})?\s+(\S+)$/);
@@ -110,7 +123,7 @@ function uaClientProject(uaPort) {
 }
 function nodeYaml(dir, name, apiPort, mqttPort, extra) {
   return `instance: ${name}\nlog_level: WARNING\nmqtt: {host: 127.0.0.1, port: ${mqttPort}, client_id: ${name}}\nsaf: {path: ${dir}/saf.sqlite}\n` +
-    `api:\n  bind: 127.0.0.1\n  port: ${apiPort}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: L_ADMIN}\n    - {name: vera, role: viewer, token_env: L_VIEWER}\n` + (extra || "");
+    `api:\n  bind: 127.0.0.1\n  port: ${apiPort}\n  audit_log: ${dir}/audit.jsonl\n` + (extra || "");
 }
 
 // ------------------------------------------------------------------------------------------------ load generators
@@ -144,10 +157,10 @@ async function httpLoad(port, until_, stats) {
   await Promise.all(Array.from({ length: HTTPW }, (_, i) => worker(i)));
 }
 
-function wsLoad(port, until_, ws) {
-  const b64 = Buffer.from(VIEWER).toString("base64url");
+async function wsLoad(port, until_, ws) {
+  const session = await sessionOf(VIEWER, port);
   return Promise.all(Array.from({ length: WSN }, (_, i) => new Promise((resolve) => {
-    const sock = new WebSocket(`ws://127.0.0.1:${port}/api/v1/ws`, ["opentag.v1", "opentag.bearer." + b64]);
+    const sock = new WebSocket(`ws://127.0.0.1:${port}/api/v1/ws`, ["opentag.v1", "opentag.session." + session]);
     const devices = Array.from({ length: 20 }, rdev);
     sock.onopen = () => { ws.open++; sock.send(JSON.stringify({ subscribe: { devices } })); };
     sock.onmessage = (ev) => {
@@ -171,7 +184,7 @@ const ROUTES = ["#/dashboard", "#/tree", "#/tree/ch/Plant", "#/tree/dev/Plant/D0
   "#/opcua/security", "#/audit", "#/check", "#/import"];
 async function browserLoad(browser, port, until_, ui, idx) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await ctx.addInitScript((t) => sessionStorage.setItem("opentag.token", t), ADMIN);
+  await ctx.addInitScript((s) => sessionStorage.setItem("opentag.session", s), await sessionOf(ADMIN, port));
   const page = await ctx.newPage();
   page.on("console", (m) => { if (m.type() === "error") ui.console.push(`[b${idx}] ${page.url().split("#")[1] || ""} ${m.text().slice(0, 250)}`); });
   page.on("pageerror", (e) => ui.pageerr.push(`[b${idx}] ${page.url().split("#")[1] || ""} ${e.message.slice(0, 250)}`));
@@ -215,20 +228,20 @@ async function browserLoad(browser, port, until_, ui, idx) {
   fs.writeFileSync(`${B}/project.json`, JSON.stringify(uaClientProject(ua)));
   fs.writeFileSync(`${B}/node.yaml`, nodeYaml(B, "loadB", apiB, mq, ""));
   report.project_mb = +(fs.statSync(`${A}/project.json`).size / 1e6).toFixed(1);
-  const env = { L_ADMIN: ADMIN, L_VIEWER: VIEWER };
+  for (const dir of [A, B]) writeAccounts(dir, { [ADMIN]: "admin", [VIEWER]: "viewer" });
   for (const [d, n] of [[A, "A"], [B, "B"]]) {
-    try { execFileSync(engine, ["check", "--config", d], { env: Object.assign({}, process.env, env), stdio: "pipe" }); log(`check ${n}: ok`); }
+    try { execFileSync(engine, ["check", "--config", d], { stdio: "pipe" }); log(`check ${n}: ok`); }
     catch (e) { log(`check ${n} FAILED:\n` + (e.stdout || "") + (e.stderr || "")); report[`check_${n}`] = String(e.stdout || "") + String(e.stderr || ""); }
   }
   const t0 = Date.now();
-  const eA = run(engine, ["run", "--config", A], "engineA", env);
+  const eA = run(engine, ["run", "--config", A], "engineA");
   await until("A api", async () => (await api(apiA, "GET", "/api/v1/status")).status === 200, 180000);
   report.api_up_s = (Date.now() - t0) / 1000;
   await until("A tags good", async () => { const m = await metrics(apiA); return tot(m, "poll_cycle_seconds_count") >= PLANT + FAST; }, 180000);
   report.first_scan_s = (Date.now() - t0) / 1000;
   log(`A up in ${report.api_up_s}s, first scan in ${report.first_scan_s}s, project ${report.project_mb} MB`);
   await until("A serves OPC UA", async () => (await api(apiA, "GET", "/api/v1/opcua-server/status")).json.running === true, 60000).catch((e) => log("OPC UA not running: " + e.message));
-  const eB = run(engine, ["run", "--config", B], "engineB", env);
+  const eB = run(engine, ["run", "--config", B], "engineB");
   await until("B api", async () => (await api(apiB, "GET", "/api/v1/status")).status === 200, 60000);
 
   // samples over the whole run

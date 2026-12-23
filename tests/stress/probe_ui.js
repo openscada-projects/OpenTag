@@ -1,14 +1,14 @@
 "use strict";
-// One browser, one route at a time on an engine already running (started with the admin token `load-admin-token`): the time
-// each page takes to settle, the main thread's long tasks, the requests it makes and the DOM size.
+// One browser, one route at a time on an engine already running, with the accounts that load_ui.js gives it: the time each page
+// takes to settle, the main thread's long tasks, the requests it makes and the DOM size.
 //   node tests/stress/probe_ui.js <api-port> "#/tree" "#/quick" ...
 const { chromium } = require("playwright");
+const { person, signIn } = require("../ui/accounts.js");
 const [port, ...routes] = process.argv.slice(2);
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await ctx.addInitScript(() => {
-    sessionStorage.setItem("opentag.token", "load-admin-token");
     window.__long = [];
     new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__long.push(e.duration); }).observe({ type: "longtask", buffered: true });
   });
@@ -18,6 +18,7 @@ const [port, ...routes] = process.argv.slice(2);
   page.on("requestfinished", () => inflight--);
   page.on("requestfailed", () => inflight--);
   await page.goto(`http://127.0.0.1:${port}/ui/#/dashboard`, { waitUntil: "load" });
+  await signIn(page, person("ada"));
   await page.waitForTimeout(3000);
   for (const r of routes) {
     await page.evaluate(() => { window.__long = []; });
