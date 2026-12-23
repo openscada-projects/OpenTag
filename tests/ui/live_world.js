@@ -6,6 +6,7 @@ const os = require("os");
 const path = require("path");
 const net = require("net");
 const { spawn } = require("child_process");
+const { PASSWORD, person, basic, writeAccounts, signIn } = require("./accounts.js");
 let playwright;
 try { playwright = require("playwright"); } catch (e) { playwright = require("playwright-core"); }
 const { chromium } = playwright;
@@ -16,7 +17,7 @@ if (!engineArg || !simArg) { console.error("usage: node <test>.js <opentag-engin
 const problems = [];
 const children = [];
 let tmp = "";
-const ADMIN = "t-admin", VIEWER = "t-viewer";
+const ADMIN = person("ada"), VIEWER = person("vera");
 
 function check(cond, what) {
   if (!cond) throw new Error("check failed: " + what);
@@ -42,9 +43,9 @@ async function waitFor(fn, what, ms = 60000) {
     await new Promise((r) => setTimeout(r, 100));
   }
 }
-async function http(port, method, urlPath, token, body) {
+async function http(port, method, urlPath, who, body) {
   const resp = await fetch(`http://127.0.0.1:${port}${urlPath}`, {
-    method, headers: Object.assign({ "Content-Type": "application/json" }, token ? { Authorization: "Bearer " + token } : {}),
+    method, headers: Object.assign({ "Content-Type": "application/json" }, who ? basic(who) : {}),
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await resp.text();
@@ -58,7 +59,8 @@ function nodeConfig(name, port, devices, extraYaml) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "node.yaml"),
     `instance: ui-${name}\nlog_level: WARNING\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-${name}}\nsaf: {path: ${path.join(dir, "saf.sqlite")}}\n` +
-    `api:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${path.join(dir, "audit.jsonl")}\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADMIN}\n    - {name: vera, role: viewer, token_env: UI_VIEWER}\n` + (extraYaml || ""));
+    `api:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${path.join(dir, "audit.jsonl")}\n` + (extraYaml || ""));
+  writeAccounts(dir, { ada: "admin", vera: "viewer" });
   const dev = (id, driver, host, port, params, tags) => {
     const [channel, nm] = id.split("/");
     return { id, channel, name: nm, driver, host, port, params, scan_ms: 1000, min_scan_ms: 100, timeout_ms: 1500, retries: 0, tags };
@@ -69,7 +71,7 @@ function nodeConfig(name, port, devices, extraYaml) {
   return dir;
 }
 function startEngine(name, dir) {
-  return spawnLogged(engineBin, ["run", "--config", dir], { cwd: path.join(tmp, name), env: Object.assign({}, process.env, { UI_ADMIN: ADMIN, UI_VIEWER: VIEWER }) }, name);
+  return spawnLogged(engineBin, ["run", "--config", dir], { cwd: path.join(tmp, name) }, name);
 }
 
 let shooting = false;
@@ -251,12 +253,9 @@ async function launch() {
   if (process.env.PW_CHANNEL) opts.channel = process.env.PW_CHANNEL;
   return chromium.launch(opts);
 }
-async function login(page, base) {
+async function login(page, base, who = ADMIN) {
   await page.goto(base + "/ui/");
-  await page.waitForSelector("#view-login");
-  await page.fill("#view-login input[name=token]", ADMIN);
-  await page.click("#view-login button[type=submit]");
-  await waitFor(async () => !page.url().includes("login"), "the login to finish", 15000);
+  await signIn(page, who);
   await page.waitForSelector("#view-dashboard, #view-tree", { state: "attached" });
 }
 // `translated(scope, what)` asserts that every visible string below `scope` comes from the table (pseudo language only)
@@ -275,5 +274,5 @@ function cleanup(code) {
 }
 function dump() { for (const c of children) console.error(`--- ${c.name}\n${c.out.slice(-1500)}`); }
 
-module.exports = { fs, os, path, net, shots, simBin, ADMIN, VIEWER, problems, check, freePort, spawnLogged, waitFor, http, nodeConfig, startEngine, setShooting, shot, watch,
-  pseudoContext, untranslated, keepFailure, collectData, makeTmp, startWorld, startBacnetWorld, startSnmpWorld, startAdsWorld, startIec104World, stopWorld, newContext, launch, login, translator, cleanup, dump };
+module.exports = { fs, os, path, net, shots, simBin, ADMIN, VIEWER, PASSWORD, person, basic, writeAccounts, problems, check, freePort, spawnLogged, waitFor, http, nodeConfig, startEngine, setShooting, shot, watch,
+  pseudoContext, untranslated, keepFailure, collectData, makeTmp, startWorld, startBacnetWorld, startSnmpWorld, startAdsWorld, startIec104World, stopWorld, newContext, launch, signIn, login, translator, cleanup, dump };

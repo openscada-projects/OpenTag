@@ -3,31 +3,46 @@
  * No build step: plain JS plus the vendored Alpine.js CSP build, so the page runs under a strict
  * Content-Security-Policy (no inline script, no eval). Expressions in index.html therefore stay
  * simple: property access, comparisons and calls of the component methods defined here.
- * The API token is kept in this tab's sessionStorage and sent as `Authorization: Bearer`.
+ * Who is signed in has a session (RFC 0005). It is kept in this tab's sessionStorage and sent as `X-OpenTag-Session`.
  * A PLC value is written only through /api/v1/writes (RFC 0002), and that is offered only when the node says that writes
  * are built in and switched on. Everything else here reads the PLC side.
  */
 (function () {
   "use strict";
 
-  var TOKEN_KEY = "opentag.token";
   var BASE = (window.OPENTAG_API_BASE || "").replace(/\/$/, "");   // set by the desktop shell for remote nodes
   var DTYPES = ["bool", "int16", "uint16", "int32", "uint32", "int64", "uint64", "float32", "float64", "string", "int8", "uint8", "bcd16", "bcd32", "date"];
   var DEVICE_INTS = ["port", "scan_ms", "min_scan_ms", "timeout_ms", "retries", "demote_after", "demote_for_ms"];
 
   // ---------------------------------------------------------------- API client
-  function ApiError(status, data) {
+  function ApiError(status, data, retryAfter) {
     this.status = status;
     this.data = data;
+    this.reason = (data && data.reason) || "";             // why, for a program (RFC 0005 section 4)
+    this.retryAfter = parseInt(retryAfter, 10) || 0;       // seconds
     var d = data && data.detail;
     this.message = typeof d === "string" ? d : (data && data.message) || tr("error.http", { status: status });
   }
 
-  function readToken() {
-    try { return sessionStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
+  // The session is read at each request: the desktop app puts another one here when it opens the window again.
+  var SESSION_KEY = "opentag.session";
+  function readSession() {
+    try { return sessionStorage.getItem(SESSION_KEY) || ""; } catch (e) { return ""; }
   }
-  function writeToken(t) {
-    try { if (t) { sessionStorage.setItem(TOKEN_KEY, t); } else { sessionStorage.removeItem(TOKEN_KEY); } } catch (e) { /* private mode */ }
+  function writeSession(session) {
+    try { if (session) { sessionStorage.setItem(SESSION_KEY, session); } else { sessionStorage.removeItem(SESSION_KEY); } } catch (e) { /* private mode */ }
+  }
+  try { sessionStorage.removeItem("opentag.token"); } catch (e) { /* private mode. It held an API token before there were accounts */ }
+
+  // The session has ended: the page stays as it is, a dialog over it asks for the password (signin.js), and what the page asks of
+  // the engine waits for that. Somebody else who signs in there gets a new page. Resolves when the same account goes on.
+  var asking = null;
+  function signInAgain() {
+    if (!asking) {
+      asking = new Promise(function (done) { window.dispatchEvent(new CustomEvent("opentag:signin", { detail: done })); });
+      asking.then(function () { asking = null; window.dispatchEvent(new Event("opentag:signedin")); });
+    }
+    return asking;
   }
 
   // GETs already in flight, by path (D-657): a poll that comes round while the server is still answering the same GET joins
@@ -40,7 +55,7 @@
   var changes = 0, ownChange = { from: "", to: "" };
   function call(method, path, opts) {
     opts = opts || {};
-    if (method === "GET" && opts.token === undefined && !opts.headers) {
+    if (method === "GET" && opts.session === undefined && !opts.headers) {
       var shared = inflightGets[path];
       if (shared) return shared.then(function (d) { return d === null || typeof d !== "object" ? d : JSON.parse(JSON.stringify(d)); });
       var p = send(method, path, opts);
@@ -57,10 +72,13 @@
       return d;
     }, function (e) { answered(); throw e; });
   }
+  // `opts.session`: another session than that of the page, or "" for none. The page then does nothing about a 401 by itself.
   function send(method, path, opts) {
+    var own = opts.session === undefined;
+    if (own && asking) return asking.then(function () { return send(method, path, opts); });
     var headers = { "X-OpenTag-Client": "ui" };
-    var token = opts.token !== undefined ? opts.token : readToken();
-    if (token) headers.Authorization = "Bearer " + token;
+    var session = own ? readSession() : opts.session;
+    if (session) headers["X-OpenTag-Session"] = session;
     var body;
     if (opts.raw !== undefined) { headers["Content-Type"] = "application/json"; body = opts.raw; }
     else if (opts.body !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(opts.body); }
@@ -70,30 +88,32 @@
       return resp.text().then(function (text) {
         var data = null;
         if (text) { try { data = JSON.parse(text); } catch (e) { data = { detail: text }; } }
-        if (resp.status === 401 && opts.token === undefined) {
-          writeToken("");
-          go("login");
+        if (resp.ok) return data;
+        var e = new ApiError(resp.status, data, resp.headers.get("Retry-After"));
+        if (own && resp.status === 401 && e.reason === "session_ended") {
+          if (readSession() === session) signInAgain();      // else there is another one by now
+          return send(method, path, opts);
         }
-        if (!resp.ok) throw new ApiError(resp.status, data);
-        return data;
+        // the page was read without an account, and now there is one: it begins again, with the login
+        if (own && resp.status === 401 && e.reason === "sign_in" && Alpine.store("app").open) location.reload();
+        throw e;
       });
     });
   }
 
-  // Live values: the WebSocket /api/v1/ws (protocol opentag.v1). A browser cannot set headers on a
-  // WebSocket, so the token goes in the subprotocol "opentag.bearer.<base64url(token)>"; the server
-  // answers with "opentag.v1" and never echoes it.
-  var LIVE_PATH = "/api/v1/ws";
-  function b64url(text) {
-    var bytes = new TextEncoder().encode(text), bin = "";
-    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  }
+  // Live values: the WebSocket /api/v1/ws (protocol opentag.v1). A browser cannot set headers on a WebSocket, so the session goes in
+  // the subprotocol "opentag.session.<session>"; the server answers with "opentag.v1" and never echoes it.
+  var LIVE_PATH = "/api/v1/ws", SESSION_ENDED = 4401;
   function openLive() {
     var origin = BASE || (location.protocol + "//" + location.host);
-    var protocols = ["opentag.v1"], token = readToken();
-    if (token) protocols.push("opentag.bearer." + b64url(token));
-    return new WebSocket(origin.replace(/^http/, "ws") + LIVE_PATH, protocols);
+    var protocols = ["opentag.v1"], session = readSession();
+    if (session) protocols.push("opentag.session." + session);
+    var sock = new WebSocket(origin.replace(/^http/, "ws") + LIVE_PATH, protocols);
+    sock.addEventListener("close", function (ev) {
+      if (ev.code !== SESSION_ENDED || readSession() !== session) return;
+      if (session) signInAgain(); else location.reload();    // without one: the first account was made
+    });
+    return sock;
   }
 
   var STAGED_KEY = "opentag.import";      // a staged import's id, to reopen the review (#33)
@@ -104,10 +124,13 @@
 
   function enc(s) { return encodeURIComponent(String(s)); }
 
+  // somebody may use the page: signed in with a password of their own choice, or reading where there are no accounts yet
+  function isIn() { var s = Alpine.store("app"); return !!s.name && !s.changePassword; }
+
   // The write path's status, for every view: an engine without the write routes answers 404 (null: not built in).
   function loadWritesInfo() {
     var s = Alpine.store("app");
-    if (!s.name) return Promise.resolve(null);
+    if (!isIn()) return Promise.resolve(null);
     return call("GET", "/api/v1/writes/status").then(function (w) { s.writes = w; return w; }).catch(function () { s.writes = null; return null; });
   }
   function newKey() {
@@ -708,10 +731,46 @@
       } else if ((tries += 1) < 50) setTimeout(again, 20);
     })();
   }
+  // The keyboard goes to something that is about to be shown, unless the person was faster and put it somewhere else.
+  function focusWhenShown(selector) {
+    var tries = 0, was = document.activeElement;
+    (function again() {
+      var el = document.querySelector(selector), now = document.activeElement;
+      if (now !== was && now !== document.body) return;
+      if (el && el.getClientRects().length) el.focus();
+      else if ((tries += 1) < 50) setTimeout(again, 20);
+    })();
+  }
+  // A dialog about who is signed in lies over the whole page and over what is open in it: nothing behind it gets a key or a click,
+  // and it all is there again afterwards, with the keyboard where it was. The last one that was opened is on top.
+  var covers = [], keyboardWas = null;
+  function coverOnTop() { return covers.length ? document.getElementById(covers[covers.length - 1]) : null; }
+  function cover(id) {
+    if (!covers.length) keyboardWas = document.activeElement;
+    covers = covers.filter(function (c) { return c !== id; }).concat(id);
+    blockBehind();
+    focusDialog(id);
+  }
+  function uncover(id) {
+    covers = covers.filter(function (c) { return c !== id; });
+    blockBehind();
+    if (covers.length) { focusDialog(covers[covers.length - 1]); return; }
+    if (keyboardWas && keyboardWas.isConnected) keyboardWas.focus();
+    keyboardWas = null;
+  }
+  function blockBehind() {
+    var top = coverOnTop();
+    Array.prototype.forEach.call(document.body.children, function (el) { el.inert = !!top && !el.contains(top); });
+  }
+  // a click on the page behind takes the keyboard away from the dialog: the keys of that page must not work then either
+  window.addEventListener("keydown", function (ev) {
+    var top = coverOnTop();
+    if (top && !top.contains(ev.target)) { ev.stopImmediatePropagation(); if (ev.key !== "Tab") focusDialog(top.id); }
+  }, true);
   function mixin(name, more) {
     var make = window.opentagMixins && window.opentagMixins[name];
     return make ? make(Object.assign({ call: call, tr: tr, hasText: hasText, encId: encId, enc: enc, changed: changed, ApiError: ApiError, DTYPES: DTYPES, go: go, splitTagLine: splitTagLine, tagField: tagField,
-                                       poll: poll, toEditor: toEditor, fromEditor: fromEditor, makeEditorFrame: makeEditorFrame, darkNow: darkNow, focusDialog: focusDialog,
+                                       poll: poll, toEditor: toEditor, fromEditor: fromEditor, makeEditorFrame: makeEditorFrame, darkNow: darkNow, focusDialog: focusDialog, focusWhenShown: focusWhenShown, cover: cover, uncover: uncover,
                                        isAdmin: function () { return Alpine.store("app").role === "admin"; } }, more)) : {};
   }
 
@@ -721,7 +780,9 @@
       var get = utils.evaluateLater(dir.expression);
       utils.effect(function () { get(function (r) { renderRich(el, (r && r.text) || "", r && r.vars); }); });
     });
-    Alpine.store("app", { name: "", role: "", open: false, writable: false, writableReason: "", streamsWritable: false, importWritable: false, ready: false, route: parseHash(), pending: null, pair: null, flash: null, writes: null, setupNeeded: false, setup: null });
+    Alpine.store("app", { name: "", role: "", open: false, writable: false, writableReason: "", streamsWritable: false, importWritable: false, ready: false, route: parseHash(), pending: null, pair: null, flash: null, writes: null,
+                          // auth-info; the first login, where it can be done: what it needs, whether it is shown, whether somebody put it off
+                          info: null, setup: null, setupNeeded: false, setupSkipped: false, changePassword: false });
 
     // ------------------------------------------------------------ shell
     Alpine.data("shell", function () {
@@ -730,37 +791,15 @@
           var self = this;
           window.addEventListener("hashchange", function () { self.route(); });
           window.addEventListener("opentag:changed", function () { self.loadPending(); });
+          window.addEventListener("opentag:entered", function () { self.route(); });
           // the page shows once the strings and the caller are known (no flash of empty labels)
-          Promise.all([this.whoami(), STRINGS_READY]).then(function (r) { self.signIn(r[0]); self.language = strings().lang; self.route(); });
+          STRINGS_READY.then(function () { self.language = strings().lang; return begin(); });
           this.stopPending = poll(function () { self.loadPending(); }, 30000);
           this.stopPair = poll(function () { self.loadPair(); }, 3000);
         },
         app: function () { return Alpine.store("app"); },
         view: function (name) { return Alpine.store("app").ready && Alpine.store("app").route.name === name; },
-        active: function (names) { return names.split(" ").indexOf(Alpine.store("app").route.name) !== -1; },
-        whoami: function () {        // the caller, or null when a login is needed
-          return call("GET", "/api/v1/auth-info", { token: "" }).then(function (info) {
-            if (!info.open) return info;
-            // no token yet: the first login sets one (and the MQTT broker) when this node can write its config
-            return call("GET", "/api/v1/setup", { token: "" }).then(function (st) {
-              if (st && st.needed) { var a = Alpine.store("app"); a.setupNeeded = true; a.setup = st; }
-              return info;
-            }).catch(function () { return info; });
-          }).then(function (info) {
-            if (!info.open && !readToken()) return null;
-            return call("GET", "/api/v1/whoami", { token: readToken() });
-          }).catch(function () { return null; });
-        },
-        signIn: function (me) {
-          var s = Alpine.store("app");
-          if (me) {
-            s.name = me.name; s.role = me.role; s.open = me.open;
-            s.writable = !!me.config_writable; s.writableReason = me.config_writable_reason || ""; s.streamsWritable = !!me.streams_writable; s.importWritable = !!me.import_writable;
-          } else {
-            s.name = ""; s.role = "";
-          }
-          s.ready = true;
-        },
+        active: function (names) { return Alpine.store("app").ready && names.split(" ").indexOf(Alpine.store("app").route.name) !== -1; },
         // language picker (shown when i18n/languages.json lists more than English)
         language: "",
         languageList: function () {
@@ -771,19 +810,21 @@
         pickLanguage: function () { if (this.language && this.language !== strings().lang) chooseLanguage(this.language); },
         route: function () {
           var s = Alpine.store("app");
-          if (!s.ready) return;            // who is here is not known yet: signIn comes first, then this again
+          if (!s.ready) return;            // who is here is not known yet: begin() calls this again
           var r = parseHash();
-          // the store follows at once: a view that is only passed on the way must not open and send its requests without a token
-          if (s.setupNeeded && r.name !== "setup") { s.route = { name: "setup", arg: "" }; go("setup"); return; }
-          if (!s.setupNeeded && r.name === "setup") { go("tree"); return; }
-          if (!s.name && r.name !== "login") { s.route = { name: "login", arg: "" }; go("login"); return; }
+          s.setupNeeded = !!s.setup && (!s.setupSkipped || r.name === "setup");
+          // These three are shown in the place of the page that was asked for. The address stays, so that page opens afterwards. A
+          // password somebody else chose is changed in the dialog of account.js, over an empty page.
+          var first = s.setupNeeded ? "setup" : !s.name ? "login" : s.changePassword ? "password" : "";
+          if (first) { s.route = { name: first, arg: "" }; if (first === "password") window.dispatchEvent(new Event("opentag:password")); return; }
+          if (r.name === "setup" || r.name === "login") { go("tree"); return; }
           s.route = r;
           window.dispatchEvent(new Event("opentag:route"));
-          if (s.name) this.loadPending();
+          this.loadPending();
         },
         loadPending: function () {
           var s = Alpine.store("app");
-          if (!s.name) return;
+          if (!isIn()) return;
           call("GET", "/api/v1/project/pending").then(function (p) { s.pending = p; }).catch(function () { /* keep */ });
           loadWritesInfo();
           this.loadPair();
@@ -791,7 +832,7 @@
         // the node's place in its active and standby pair (RFC 0003), when it has one
         loadPair: function () {
           var s = Alpine.store("app");
-          if (!s.name) return;
+          if (!isIn()) return;
           call("GET", "/api/v1/redundancy").then(function (p) { s.pair = p && p.enabled && p.status ? p : null; }).catch(function () { /* keep */ });
         },
         pairShown: function () { return !!Alpine.store("app").pair; },
@@ -850,13 +891,7 @@
         flashClass: function () { var f = Alpine.store("app").flash; return "flash flash-" + (f ? f.level : "ok"); },
         flashText: function () { var f = Alpine.store("app").flash; return f ? f.message : ""; },
         closeFlash: function () { Alpine.store("app").flash = null; },
-        logout: function () {
-          writeToken("");
-          var s = Alpine.store("app");
-          s.name = ""; s.role = ""; s.pending = null;
-          go("login");
-        },
-        userText: function () { var s = Alpine.store("app"); return s.name + " · " + s.role; },
+        isIn: isIn,
       });
     });
     function shellFlash(message, level) {
@@ -880,71 +915,45 @@
       if (self._stop) self._stop();
     }
 
-    // ------------------------------------------------------------ login
-    Alpine.data("loginView", function () {
-      return Object.assign({}, helpers, {
-        token: "", error: "", busy: false,
-        submit: function () {
-          var self = this;
-          this.busy = true; this.error = "";
-          call("GET", "/api/v1/whoami", { token: this.token.trim() }).then(function (me) {
-            writeToken(self.token.trim());
-            var s = Alpine.store("app");
-            s.name = me.name; s.role = me.role; s.open = me.open;
-            s.writable = !!me.config_writable; s.writableReason = me.config_writable_reason || ""; s.streamsWritable = !!me.streams_writable; s.importWritable = !!me.import_writable;
-            self.token = "";
-            go("tree");
-          }).catch(function (e) {
-            self.error = e.status === 401 ? tr("login.unknown_token") : e.message;
-          }).then(function () { self.busy = false; });
-        },
+    // ------------------------------------------------------------ who is signed in (signin.js, account.js)
+    // What whoami said, or null when nobody is signed in.
+    function enter(me) {
+      var s = Alpine.store("app");
+      me = me || {};
+      s.name = me.name || ""; s.role = me.role || ""; s.open = !!me.open; s.changePassword = !!me.change_password;
+      s.writable = !!me.config_writable; s.writableReason = me.config_writable_reason || ""; s.streamsWritable = !!me.streams_writable; s.importWritable = !!me.import_writable;
+      s.setup = null; s.ready = true;
+    }
+    // Who is here: when the page is loaded, and again while the login page waits for the engine. A session that is still in the tab
+    // goes on, and the first login is offered where it can be done.
+    function begin() {
+      var info = null, setup = null;
+      return call("GET", "/api/v1/auth-info", { session: "" }).then(function (i) {
+        info = i;
+        return info.first_login === "here" ? call("GET", "/api/v1/setup", { session: "" }) : null;
+      }).then(function (st) {
+        if (st && st.needed) setup = st;
+        if (info.open) writeSession("");                              // there is no account it could belong to
+        var session = readSession();
+        return info.open || session ? call("GET", "/api/v1/whoami", { session: session }) : null;
+      }).catch(function (e) {
+        if (e.status === 401) writeSession("");
+        else if (!info || !info.problem) info = null;                 // the engine does not answer as it should
+        return null;
+      }).then(function (me) {
+        enter(me);
+        var s = Alpine.store("app");
+        s.info = info; s.setup = setup;
+        entered();
       });
-    });
-
-    // ------------------------------------------------------------ first-login setup
-    // Shown while the node has no API token: sets the admin token and the MQTT broker (POST /api/v1/setup), then logs in.
-    Alpine.data("setupView", function () {
-      var cur = (Alpine.store("app").setup || {}).mqtt || {};
-      return Object.assign({}, helpers, {
-        token: "", token2: "", reveal: false, error: "", busy: false,
-        host: cur.host || "localhost", port: cur.port || 1883, tls: !!cur.tls,
-        username: cur.username || "", password: "", prefix: cur.topic_prefix || "",
-        minLength: function () { return (Alpine.store("app").setup || {}).min_token_length || 12; },
-        tokenType: function () { return this.reveal ? "text" : "password"; },
-        passwordHint: function () { return cur.password_set ? tr("setup.password_kept") : ""; },
-        generate: function () {
-          var b = new Uint8Array(24), hex = "";
-          window.crypto.getRandomValues(b);
-          for (var i = 0; i < b.length; i++) hex += ("0" + b[i].toString(16)).slice(-2);
-          this.token = hex; this.token2 = hex; this.reveal = true;
-        },
-        skip: function () {            // stay read-only for this visit; the page offers the setup again at the next one
-          Alpine.store("app").setupNeeded = false;
-          go("tree");
-        },
-        submit: function () {
-          var self = this, token = this.token.trim();
-          this.error = "";
-          if (token !== this.token2.trim()) { this.error = tr("setup.mismatch"); return; }
-          if (token.length < this.minLength()) { this.error = tr("setup.too_short", { n: this.minLength() }); return; }
-          var mqtt = { host: this.host.trim(), port: parseInt(this.port, 10), tls: !!this.tls, username: this.username.trim(), topic_prefix: this.prefix.trim() };
-          if (this.password) mqtt.password = this.password;
-          this.busy = true;
-          call("POST", "/api/v1/setup", { token: "", body: { token: token, mqtt: mqtt } }).then(function (r) {
-            return call("GET", "/api/v1/whoami", { token: token }).then(function (me) {
-              writeToken(token);
-              var s = Alpine.store("app");
-              s.name = me.name; s.role = me.role; s.open = me.open;
-              s.writable = !!me.config_writable; s.writableReason = me.config_writable_reason || ""; s.streamsWritable = !!me.streams_writable; s.importWritable = !!me.import_writable;
-              s.setupNeeded = false; s.setup = null;
-              self.token = ""; self.token2 = ""; self.password = "";
-              go("tree");
-              shellFlash(tr(r.mqtt_restart_needed ? "setup.done_restart" : "setup.done"), "ok");
-            });
-          }).catch(function (e) { self.error = e.message; }).then(function () { self.busy = false; });
-        },
-      });
-    });
+    }
+    function entered() { window.dispatchEvent(new Event("opentag:entered")); }
+    var signin = { begin: begin, enter: enter, entered: entered, signInAgain: signInAgain, readSession: readSession, writeSession: writeSession, writeStaged: writeStaged, shellFlash: shellFlash };
+    Alpine.data("loginView", function () { return Object.assign({}, helpers, mixin("login", signin)); });
+    Alpine.data("setupView", function () { return Object.assign({}, helpers, mixin("setup", signin)); });
+    Alpine.data("signInAgain", function () { return Object.assign({}, helpers, mixin("signInAgain", signin)); });
+    Alpine.data("accountMenu", function () { return Object.assign({}, helpers, mixin("accountMenu", signin)); });
+    Alpine.data("ownPassword", function () { return Object.assign({}, helpers, mixin("ownPassword", signin)); });
 
     // ------------------------------------------------------------ dashboard
     Alpine.data("dashboardView", function () {
@@ -1060,7 +1069,7 @@
     var QUICK_ROWS = 1000;          // rows rendered at once; the filter narrows the rest
     Alpine.data("quickView", function () {
       // the socket and the row index live outside Alpine's reactive state (a proxied WebSocket breaks)
-      var sock = null, index = {}, retry = null, failures = 0, everOpen = false, closing = false, stopPoll = null;
+      var sock = null, index = {}, retry = null, failures = 0, everOpen = false, closing = false, stopPoll = null, onSignedIn = null;
       return Object.assign({}, helpers, {
         channels: [], q: "", tq: "", id: "", rows: [], loaded: false, version: 0, unavailable: "", error: "",
         devError: "", busy: false, readNote: "", mode: "connecting", now: Date.now(), config: {},
@@ -1072,10 +1081,14 @@
           this._clock = setInterval(function () { self.now = Date.now(); }, 1000);
           this.select();
           this.connect();
+          // somebody signed in again: the feed does not wait for its next try
+          onSignedIn = function () { if (retry) { clearTimeout(retry); retry = null; self.connect(); } };
+          window.addEventListener("opentag:signedin", onSignedIn);
         },
         destroy: function () {
           closing = true;
           unrouted(this);
+          window.removeEventListener("opentag:signedin", onSignedIn);
           clearInterval(this._clock);
           if (retry) clearTimeout(retry);
           if (stopPoll) stopPoll();
@@ -1863,7 +1876,7 @@
           var self = this;
           return ["dlg", "wr", "gd", "devDlg", "tagDlg", "wz", "br", "gn", "ah", "fc", "dd", "wd", "wp"].some(function (k) { return self[k].open; });
         },
-        // ---- channel changes (D-119 routes): New Channel, Delete, enable/disable. Admin token and a writable config.
+        // ---- channel changes (D-119 routes): New Channel, Delete, enable/disable. For an admin, with a writable config.
         channelEnabled: function (name) { var c = this.cfgChannels[name]; return !c || c.enabled !== false; },
         canDeleteHere: function () { return this.canEdit() && (this.markedCount() > 0 || this.sel.kind === "channel" || this.sel.kind === "device" || (this.sel.kind === "tag" && !!this.tagConf(this.sel.id, this.sel.tag))); },
         // the device the selection stands for (a tag belongs to its device), and the channel a new device would join
@@ -3829,7 +3842,7 @@
           if (this._stopPoll) this._stopPoll();
           if (this._onVisible) document.removeEventListener("visibilitychange", this._onVisible);
         },
-        // GET /api/v1/streams/_status (any token): the loaded configuration's streams and their numbers since the last reload
+        // GET /api/v1/streams/_status (every role): the loaded configuration's streams and their numbers since the last reload
         loadStatus: function () {
           var self = this;
           call("GET", "/api/v1/streams/_status").then(function (r) {
