@@ -190,7 +190,24 @@ async function usersPage(browser, pseudo, n) {
   await shows(vera, "#users-not-admin", "users.for_admins");
   check(!(await vera.isVisible(".nav a[href='#/users']")) && !(await vera.isVisible("#users-table")) && !(await vera.isVisible("#users-add")), "a viewer sees no accounts and no way there");
   await vera.translated("#view-users", "the page Users for a viewer");
-  for (const p of [page, vera]) await p.context().close();
+
+  // ---- an admin who becomes an operator while the page is open
+  check((await http(n.port, "POST", "/api/v1/users", ADMIN, { name: "olga", role: "admin", password: PASSWORD, change_password: false })).status === 201, "olga is an admin too");
+  const olga = await visitor(browser, pseudo, "olga");
+  await olga.goto(n.base + "/ui/#/users");
+  await w.signIn(olga, person("olga"));
+  await visible(olga, "tr[data-user=vera] button");
+  check((await http(n.port, "PATCH", "/api/v1/users/olga", ADMIN, { role: "operator" })).status === 200, "and then an operator");
+  await visible(olga, "#again");
+  await fill(olga, "#again", { password: PASSWORD });
+  await olga.keyboard.press("Enter");
+  await hidden(olga, "#again");
+  await shows(olga, "#users-not-admin", "users.for_admins");
+  const seen = () => olga.locator("#view-users table:visible, #view-users button:visible, #view-users .error:visible").count();
+  check((await seen()) === 0, "the page has no account and no button for her any more");
+  await waitFor(async () => (await olga.locator("tr[data-user]").count()) === 0, "the page to forget the accounts", 15000);
+  check((await seen()) === 0, "and forgets those it had");
+  for (const p of [page, vera, olga]) await p.context().close();
 }
 
 // ---- where the accounts are changed on the command line only, in a pair of two nodes; and for the app, which is an admin without an account

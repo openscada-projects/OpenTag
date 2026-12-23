@@ -2881,7 +2881,7 @@
   <p class="muted" id="users-not-admin" x-show="!isAdmin()" x-text="t('users.for_admins')"></p>
   <p class="error" role="alert" x-show="loadError" x-text="loadError"></p>
   <div class="notice notice-warn" id="users-blocked" x-show="blockedText()" x-text="blockedText()"></div>
-  <div class="notice" id="users-pair" x-show="writable && inPair()" x-text="t('users.pair')"></div>
+  <div class="notice" id="users-pair" x-show="isLoaded() && writable && inPair()" x-text="t('users.pair')"></div>
   <div class="notice" id="users-no-admin" x-show="writable && noAdmin()" x-text="t('users.no_admin')"></div>
   <div x-show="isLoaded()">
     <div class="table-wrap">
