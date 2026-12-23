@@ -255,6 +255,10 @@ main:has(> .ws) { max-width: none; padding: 0; }
 .ws-pane-head, .ws-log-head { display: flex; align-items: baseline; gap: 10px; padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--bg); flex: 0 0 auto; }
 .ws-pane-head { flex-wrap: wrap; }
 .ws-pane-head button { white-space: nowrap; }
+/* the rows below must not move between the two clicks of a double click: what is there only for a chosen tag keeps its room, and the
+   title, which has the name of the tag, takes what is left of the line */
+.ws-pane-head .off { visibility: hidden; }
+.ws-pane-title.still { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-pane-title { font-weight: 600; word-break: break-word; }
 .ws-pane-filter { margin-left: auto; width: 180px; font-size: 12px; padding: 1px 6px; }
 .ws-note { margin: 4px 8px; }

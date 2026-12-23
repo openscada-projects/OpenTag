@@ -208,17 +208,17 @@
     <div class="ws-split v" role="separator" aria-orientation="vertical" tabindex="0" :aria-label="t('ws.resize_tree')" @pointerdown="dragTree($event)" @keydown="splitTreeKey($event)"></div>
     <div class="ws-pane">
       <div class="ws-pane-head">
-        <h2 class="ws-pane-title"><span class="muted small" x-text="kindText()"></span> <span x-text="paneTitle()"></span></h2>
+        <h2 :class="isPane('tags') ? 'ws-pane-title still' : 'ws-pane-title'" :title="paneTitle()"><span class="muted small" x-text="kindText()"></span> <span x-text="paneTitle()"></span></h2>
         <span class="muted small" x-text="paneCountText()"></span>
-        <span class="small picked" x-show="markedCount() > 0" x-text="t('ws.selected_n', {n: markedCount()})"></span>
+        <span :class="markedCount() > 0 ? 'small picked' : 'small picked off'" x-show="isPane('tags') || markedCount() > 0" x-text="t('ws.selected_n', {n: markedCount()})"></span>
         <span class="ws-pane-actions" x-show="isPane('tags') && brDevice()">
           <button type="button" class="small" name="browse-tags" :disabled="!canEdit() || !brCanBrowse()" :title="brBlocked() || brGenBlocked()" @click="openBrowse(false)" x-text="t('browse.menu_browse')"></button>
           <button type="button" class="small" name="auto-generate" :disabled="!canEdit() || !brCanBrowse()" :title="brBlocked() || brGenBlocked()" @click="openBrowse(true)" x-text="t('browse.menu_auto')"></button>
           <button type="button" class="small" name="generate-many" :disabled="!canEdit()" :title="brGenBlocked()" @click="openGenerate()" x-text="t('gen.menu')"></button>
           <button type="button" class="small" name="field-check" :disabled="!fcCanRun()" :title="fcBlocked()" @click="openFieldCheck()" x-text="t('fc.menu')"></button>
         </span>
-        <a class="button small" id="ws-tag-trend" x-show="trTagHref()" :href="trTagHref()" x-text="t('trends.tag_button')"></a>
-        <a class="button small" id="ws-tag-alarms" x-show="alTagHref()" :href="alTagHref()" x-text="t('alarms.tag_button')"></a>
+        <a :class="trTagHref() ? 'button small' : 'button small off'" id="ws-tag-trend" x-show="isPane('tags') || isPane('advanced')" :href="trTagHref()" x-text="t('trends.tag_button')"></a>
+        <a :class="alTagHref() ? 'button small' : 'button small off'" id="ws-tag-alarms" x-show="isPane('tags') || isPane('advanced')" :href="alTagHref()" x-text="t('alarms.tag_button')"></a>
         <button type="button" class="primary small" id="drv-new" x-show="isPane('advanced') && drvMay()" @click="drvNew()" x-text="t('derived.new')"></button>
         <input type="search" class="ws-pane-filter" x-show="isPane('tags') || isPane('channels') || isPane('devices') || isPane('sys') || isPane('advanced')" :placeholder="t('ws.filter_items')" :aria-label="t('ws.filter_items')" x-model="paneFilter">
       </div>

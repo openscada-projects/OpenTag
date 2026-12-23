@@ -12,12 +12,14 @@ const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN;
 // LEVEL and LEVEL_HIGH begin the same; nine tags are one more than the page takes
 const NAMES = ["LEVEL", "LEVEL_HIGH", "T1", "T2", "T3", "T4", "T5", "T6", "T7"];
 
+const LONG = "HEAT_EXCHANGER_OUTLET_TEMPERATURE_OF_LINE_7_IN_THE_BOILER_HOUSE";
+
 function world() {
   const rows = [];
   for (let ago = 2 * HOUR; ago > 0; ago -= MIN) for (const name of NAMES) rows.push([ago, P + name, 20 + (ago / MIN) % 10, null, "good"]);
   return {
-    tags: [...NAMES, "FREE"].map((name) => ({ name, address: "CONST(5)", dtype: "float32", description: "Temperature behind the heat exchanger of line " + name + " in the boiler house" })),
-    groups: [{ id: "all", name: "All values", select: { include: ["**"], exclude: [P + "FREE"] }, trigger: { kind: "interval", every_ms: 60000 }, destination: "db", table: "all" }],
+    tags: [...NAMES, "FREE", LONG].map((name) => ({ name, address: "CONST(5)", dtype: "float32", description: "Temperature behind the heat exchanger of line " + name + " in the boiler house" })),
+    groups: [{ id: "all", name: "All values", select: { include: ["**"], exclude: [P + "FREE", P + LONG] }, trigger: { kind: "interval", every_ms: 60000 }, destination: "db", table: "all" }],
     tables: { all: rows },
   };
 }
@@ -62,7 +64,7 @@ async function scrolled(page, t, node) {
   await t.point("T2", 0.5);
   const tip = await page.locator("#trend-tip").boundingBox(), main = await page.locator("main").boundingBox();
   check(tip.y >= main.y && tip.y + tip.height <= main.y + main.height, `the values are not under the bar at the top: ${tip.y} and ${main.y}`);
-  const time = await page.locator(".tr-tip-time").evaluate((e) => { const b = e.getBoundingClientRect(), at = document.elementFromPoint(b.x + 5, b.y + 5); return !!at && !!at.closest("main"); });
+  const time = await page.evaluate(() => { const b = document.querySelector(".tr-tip-time").getBoundingClientRect(), at = document.elementFromPoint(b.x + 5, b.y + 5); return !!at && !!at.closest("main"); });
   check(time, "and their time can be read");
   await page.setViewportSize({ width: 1280, height: 900 });
 }
@@ -193,6 +195,37 @@ async function legend(page, t) {
   check(member.width > 0.9 * box.width && (await t.member("T1").locator(".tr-about").evaluate((e) => e.scrollWidth <= e.clientWidth)), "one tag has the whole width");
 }
 
+// the tags of a device in the project tree: a double click must meet the row that the first click met
+async function projectTree(page, t, base) {
+  const row = (name) => page.locator("#ws-tags tbody tr").filter({ has: page.getByText(name, { exact: true }) }), top = async () => (await row("T1").boundingBox()).y, moved = [];
+  await page.goto(base + "/ui/#/tree/dev/" + encodeURIComponent("Plant A") + "/PLC1");
+  await row("T1").waitFor();
+  for (let width = 900; width <= 1700; width += 40) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(base + "/ui/#/tree/dev/" + encodeURIComponent("Plant A") + "/PLC1");
+    await page.waitForSelector("#ws-tag-trend", { state: "hidden" });
+    const before = await top();
+    for (const name of ["T1", LONG]) {
+      await row(name).click();
+      await page.waitForSelector("#ws-tag-trend", { state: "visible" });
+      await t.painted();
+      if ((await top()) !== before) moved.push(`${width}: ${Math.round((await top()) - before)}`);
+    }
+  }
+  check(!moved.length, "the rows stay where they are when one is chosen: " + moved.join(", "));
+  for (const width of [1366, 1280, 1000]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(base + "/ui/#/tree/dev/" + encodeURIComponent("Plant A") + "/PLC1");
+    await page.waitForSelector("#ws-tag-trend", { state: "hidden" });
+    await row("T3").getByText("T3", { exact: true }).dblclick();
+    const dialog = page.locator("#ws-dlg");
+    await dialog.waitFor();
+    check(/PLC1 · T3$/.test(await dialog.getAttribute("aria-label")), `a double click opens the tag it was made on at ${width} pixels: ${await dialog.getAttribute("aria-label")}`);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+  }
+}
+
 async function main() {
   w.makeTmp();
   const node = await startNode("use", world()), browser = await w.launch();
@@ -210,6 +243,7 @@ async function main() {
     await back(page, t, node.base);
     await roles(browser, page, t, node.base);
     await legend(page, t);
+    await projectTree(page, t, node.base);
   } finally {
     await browser.close();
   }
