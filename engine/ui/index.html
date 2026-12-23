@@ -377,7 +377,7 @@
     </div>
   </div>
 
-  <div class="ws-modal" x-show="gd.open" x-cloak>
+  <div class="ws-modal" x-show="gd.open" x-cloak @keydown.escape.window="gd.open && closeGd()">
     <div id="ws-gdlg" class="ws-dlg ws-wdlg" role="dialog" aria-modal="true" :aria-label="gdTitle()" tabindex="-1" @keydown.escape="closeGd()">
       <div class="ws-dlg-head"><h2 x-text="gdTitle()"></h2><button type="button" class="link close" @click="closeGd()" :aria-label="t('shell.close')">×</button></div>
       <form class="ws-dlg-body" @submit.prevent="submitGd()">
@@ -979,7 +979,7 @@
     </div>
   </div>
 
-  <div class="ws-modal" x-show="wd.open" x-cloak>
+  <div class="ws-modal" x-show="wd.open" x-cloak @keydown.escape.window="wd.open && closeWrite()">
     <div id="ws-wrdlg" class="ws-dlg ws-ddlg" role="dialog" aria-modal="true" :aria-label="wdTitle()" tabindex="-1" @keydown.escape="closeWrite()">
       <div class="ws-dlg-head"><h2 x-text="wdTitle()"></h2><button type="button" class="link close" @click="closeWrite()" :aria-label="t('shell.close')">×</button></div>
       <form class="ws-dlg-body" @submit.prevent="wdIs('form') ? submitWriteRequest() : confirmWrite()">
@@ -1018,7 +1018,7 @@
     </div>
   </div>
 
-  <div class="ws-modal" x-show="wp.open" x-cloak>
+  <div class="ws-modal" x-show="wp.open" x-cloak @keydown.escape.window="wp.open && closeWrites()">
     <div id="ws-wpdlg" class="ws-dlg ws-ddlg" role="dialog" aria-modal="true" :aria-label="t('writes.panel_title')" tabindex="-1" @keydown.escape="closeWrites()">
       <div class="ws-dlg-head"><h2 x-text="t('writes.panel_title')"></h2><button type="button" class="link close" @click="closeWrites()" :aria-label="t('shell.close')">×</button></div>
       <div class="ws-dlg-body">
@@ -1028,6 +1028,7 @@
             <div class="stack">
               <h3 x-text="t('writes.waiting_title')"></h3>
               <p class="muted small" x-show="!wpWaiting().length" x-text="t('writes.waiting_none')"></p>
+              <p class="muted small" x-show="wpWaiting().length && !wpSelected()" x-text="t('writes.waiting_hint')"></p>
               <table class="grid" id="ws-wp-waiting" x-show="wpWaiting().length"><thead><tr><th x-text="t('writes.row_device')"></th><th x-text="t('writes.row_tag')"></th><th x-text="t('writes.row_requested')"></th><th x-text="t('writes.row_by')"></th></tr></thead>
                 <tbody><template x-for="r in wpWaiting()" :key="r.request_id"><tr tabindex="0" :class="wp.sel === r.request_id ? 'sel' : ''" @click="wpPick(r)" @keydown.enter="wpPick(r)"><td x-text="r.device"></td><td x-text="r.tag"></td><td x-text="wpValue(r)"></td><td x-text="r.requested_by"></td></tr></template></tbody></table>
               <div class="stack" x-show="wpSelected()">
@@ -1326,7 +1327,7 @@
     <fieldset :disabled="!canEdit()">
       <div class="error-box" x-show="has(general)"><strong x-text="t('common.not_saved')"></strong><ul><template x-for="(g, i) in general" :key="i"><li x-text="g"></li></template></ul></div>
       <p class="flash flash-ok inline" x-show="note" x-text="note"></p>
-      <label><span x-text="t('common.name')"></span> <input name="name" x-model="form.name" required><span class="field-error" x-show="err('name')" x-text="err('name')"></span></label>
+      <label><span x-text="t('common.name')"></span> <input name="name" x-model="form.name" disabled :title="t('common.name_fixed')"><span class="field-error" x-show="err('name')" x-text="err('name')"></span></label>
       <div class="field"><label class="check"><input type="checkbox" name="enabled" x-model="form.enabled"> <span x-text="t('channel.enabled_devices_json')"></span></label></div>
       <div class="buttons" x-show="canEdit()"><button type="submit" x-text="t('channel.save_channel')"></button></div>
     </fieldset>
@@ -1386,8 +1387,8 @@
     <fieldset :disabled="!canEdit()">
       <div class="error-box" x-show="has(general)"><strong x-text="t('common.not_saved')"></strong><ul><template x-for="(g, i) in general" :key="i"><li x-text="g"></li></template></ul></div>
       <p class="flash flash-ok inline" x-show="note" x-text="note"></p>
-      <label><span x-text="t('common.name')"></span> <input name="name" x-model="form.name" required><span class="field-error" x-show="err('name')" x-text="err('name')"></span></label>
-      <label><span x-text="t('common.channel')"></span> <select name="channel" x-model="form.channel"><template x-for="c in channels" :key="c"><option :value="c" x-text="c"></option></template></select><span class="field-error" x-show="err('channel')" x-text="err('channel')"></span></label>
+      <label><span x-text="t('common.name')"></span> <input name="name" x-model="form.name" disabled :title="t('common.name_fixed')"><span class="field-error" x-show="err('name')" x-text="err('name')"></span></label>
+      <label><span x-text="t('common.channel')"></span> <select name="channel" x-model="form.channel" disabled :title="t('common.name_fixed')"><template x-for="c in channels" :key="c"><option :value="c" x-text="c"></option></template></select><span class="field-error" x-show="err('channel')" x-text="err('channel')"></span></label>
       <label><span x-text="t('common.driver')"></span> <select name="driver" x-model="form.driver"><template x-for="d in drivers" :key="d"><option :value="d" x-text="d"></option></template></select><span class="field-error" x-show="err('driver')" x-text="err('driver')"></span></label>
       <label><span x-text="t('common.host')"></span> <input name="host" x-model="form.host" required><span class="field-error" x-show="err('host')" x-text="err('host')"></span></label>
       <label><span x-text="t('common.port')"></span> <input name="port" x-model="form.port" inputmode="numeric"><span class="field-error" x-show="err('port')" x-text="err('port')"></span></label>

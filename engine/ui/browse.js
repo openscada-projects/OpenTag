@@ -39,7 +39,7 @@
       },
       brBlocked: function () {
         var id = this.brDevice();
-        if (!this.isAdmin()) return this.editBlockedText() || tr("blocked.viewer");
+        if (!this.isAdmin()) return this.editBlockedText();
         if (!id) return tr("ws.pick_device");
         var info = this.drvInfo[this.brDriverOf(id)];
         if (info && info.supports_browse === false) return tr("browse.driver_no_browse", { driver: info.name });
@@ -54,6 +54,7 @@
         var b = blankBr();
         b.open = true; b.mode = auto ? "auto" : "browse"; b.device = id; b.driver = this.brDriverOf(id);
         this.br = b;
+        ui.focusDialog("ws-brdlg");
         this.ensureDriverInfo(b.driver);
         if (auto) this.brScan(); else this.brLoad("");
       },
@@ -63,6 +64,7 @@
         var b = blankBr();
         b.open = true; b.mode = "browse"; b.device = device.id; b.driver = device.driver; b.unsaved = device; b.onPick = onPick;
         this.br = b;
+        ui.focusDialog("ws-brdlg");
         this.ensureDriverInfo(b.driver);
         this.brLoad("");
       },
@@ -320,6 +322,7 @@
         g.parts = [blankPart("text"), blankPart("range")];
         g.f.dtype = (this.drvInfo[g.driver] && this.drvInfo[g.driver].dtypes && this.drvInfo[g.driver].dtypes[0]) || "int16";
         this.gn = g;
+        ui.focusDialog("ws-gndlg");
         this.ensureDriverInfo(g.driver);
       },
       closeGenerate: function () { this.gn = blankGn(); },
@@ -420,6 +423,7 @@
         if (target === "tag" && this.tagDlg && offered.indexOf(this.tagDlg.f.dtype) !== -1) a.dtype = this.tagDlg.f.dtype;   // the tag being edited
         if (target === "tag" && this.tagDlg && this.tagDlg.f.address) a.address = this.tagDlg.f.address;
         this.ah = a;
+        ui.focusDialog("ws-ahdlg");
         this.ensureDriverInfo(a.driver);
       },
       closeAddressHelp: function () { this.ah = blankAh(); },

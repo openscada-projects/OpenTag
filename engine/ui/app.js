@@ -278,7 +278,7 @@
     canImport: function () { var s = Alpine.store("app"); return s.role === "admin" && s.importWritable; },
     importBlockedText: function () {
       var s = Alpine.store("app");
-      if (s.role !== "admin") return tr(s.open ? "blocked.open" : "blocked.viewer");
+      if (s.role !== "admin") return tr(s.open ? "blocked.open" : "blocked.role", { role: s.role });
       return s.importWritable ? "" : tr("blocked.readonly", { reason: s.writableReason });
     },
     // a tag's scale in words ("linear 0…100 → 0…10 bar, clamped"), for the tag table and the tag's properties
@@ -294,7 +294,7 @@
     },
     editBlockedText: function () {
       var s = Alpine.store("app");
-      if (s.role !== "admin") return tr(s.open ? "blocked.open" : "blocked.viewer");
+      if (s.role !== "admin") return tr(s.open ? "blocked.open" : "blocked.role", { role: s.role });
       return s.writable ? "" : tr("blocked.readonly", { reason: s.writableReason });
     },
     fmt: function (v) {
@@ -684,10 +684,24 @@
   }
   // a field for such a line: quoted when it holds a separator or a quote
   function tagField(v) { v = String(v); return /[,;"\t]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+  // The keyboard goes to a dialog that has just opened: to its first field to type in, or to the dialog when it has none, so that
+  // Enter or Space cannot press what is behind it. A browser focuses nothing that is not shown yet, so this waits for that (D-736).
+  function focusDialog(id) {
+    var tries = 0;
+    (function again() {
+      var box = document.getElementById(id);
+      if (box && box.getClientRects().length) {
+        if (box.contains(document.activeElement)) return;                      // the person was faster
+        var fields = Array.prototype.filter.call(box.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea"),
+          function (f) { return !f.disabled && !f.readOnly && f.getClientRects().length > 0; });
+        (fields[0] || box).focus();
+      } else if ((tries += 1) < 50) setTimeout(again, 20);
+    })();
+  }
   function mixin(name, more) {
     var make = window.opentagMixins && window.opentagMixins[name];
     return make ? make(Object.assign({ call: call, tr: tr, hasText: hasText, encId: encId, enc: enc, changed: changed, ApiError: ApiError, DTYPES: DTYPES, go: go, splitTagLine: splitTagLine, tagField: tagField,
-                                       poll: poll, toEditor: toEditor, fromEditor: fromEditor, makeEditorFrame: makeEditorFrame, darkNow: darkNow,
+                                       poll: poll, toEditor: toEditor, fromEditor: fromEditor, makeEditorFrame: makeEditorFrame, darkNow: darkNow, focusDialog: focusDialog,
                                        isAdmin: function () { return Alpine.store("app").role === "admin"; } }, more)) : {};
   }
 
@@ -747,10 +761,12 @@
         pickLanguage: function () { if (this.language && this.language !== strings().lang) chooseLanguage(this.language); },
         route: function () {
           var s = Alpine.store("app");
+          if (!s.ready) return;            // who is here is not known yet: signIn comes first, then this again
           var r = parseHash();
-          if (s.setupNeeded && r.name !== "setup") { go("setup"); return; }
+          // the store follows at once: a view that is only passed on the way must not open and send its requests without a token
+          if (s.setupNeeded && r.name !== "setup") { s.route = { name: "setup", arg: "" }; go("setup"); return; }
           if (!s.setupNeeded && r.name === "setup") { go("tree"); return; }
-          if (!s.name && r.name !== "login") { go("login"); return; }
+          if (!s.name && r.name !== "login") { s.route = { name: "login", arg: "" }; go("login"); return; }
           s.route = r;
           window.dispatchEvent(new Event("opentag:route"));
           if (s.name) this.loadPending();
@@ -1381,7 +1397,12 @@
             var devs = {}, chs = {};
             (r[0].devices || []).forEach(function (d) { devs[d.id] = d; });
             (r[1].channels || []).forEach(function (c) { chs[c.name] = c; });
-            if ((r[0].revision || "") !== self.cfgRevision) { self.cfg = {}; self.cfgTags = {}; self.cfgRevision = r[0].revision || ""; }
+            var rev = r[0].revision || "", first = !self.cfgRevision, again = Object.keys(self.cfg);
+            if (rev !== self.cfgRevision) {
+              self.cfgRevision = rev;
+              // the first revision makes nothing stale; after a later one the shown devices are asked for again now, not at the next round
+              if (!first) { self.cfg = {}; self.cfgTags = {}; again.slice(0, TREE_REFRESH_DEVICES).forEach(function (id) { self.loadDeviceConfig(id); }); }
+            }
             self.cfgDevices = devs; self.cfgChannels = chs; self.cfgKnown = true;
             self.pruneGone();
           }).catch(function () { /* an engine without the configuration read routes: the tree shows what is polled */ });
@@ -1812,9 +1833,14 @@
           var tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : "";
           var typing = tag === "input" || tag === "select" || tag === "textarea";
           if (e.key === "F5") { e.preventDefault(); this.refreshAll(); this.say(tr("ws.refreshed")); return; }
-          if (typing || this.dlg.open || this.wr.open || this.gd.open || this.devDlg.open || this.wz.open || this.br.open || this.gn.open || this.ah.open || e.ctrlKey || e.metaKey || e.altKey) return;
+          if (typing || this.dialogOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
           if (e.key === "F2" && this.hasProps()) { e.preventDefault(); this.openProps("general"); }
           else if (e.key === "Delete" && this.hasProps()) { e.preventDefault(); if (this.canDeleteHere()) this.openDelete(); else this.say(this.writeBlocked("delete")); }
+        },
+        // a key must not act on the page behind a dialog
+        dialogOpen: function () {
+          var self = this;
+          return ["dlg", "wr", "gd", "devDlg", "tagDlg", "wz", "br", "gn", "ah", "fc", "dd", "wd", "wp"].some(function (k) { return self[k].open; });
         },
         // ---- channel changes (D-119 routes): New Channel, Delete, enable/disable. Admin token and a writable config.
         channelEnabled: function (name) { var c = this.cfgChannels[name]; return !c || c.enabled !== false; },
@@ -1858,7 +1884,7 @@
           }
           this.focusWr();
         },
-        focusWr: function () { setTimeout(function () { var d = document.getElementById("ws-wdlg"); if (d) d.focus(); }, 0); },
+        focusWr: function () { focusDialog("ws-wdlg"); },
         closeWr: function () { this.wr = { open: false, mode: "", what: "channel", name: "", enabled: true, busy: false, error: "", errors: [], fieldError: "", info: "" }; },
         wrTitle: function () { return this.wr.mode === "delete" ? tr(this.wr.what === "tags" ? "ws.delete_tags" : this.wr.what === "tag" ? "ws.delete_tag" : this.wr.what === "device" ? "ws.delete_device" : "ws.delete_channel") : tr("ws.new_channel"); },
         wrOk: function () { return this.wr.mode === "delete" ? tr("ws.delete") : tr("ws.create"); },
@@ -1967,7 +1993,7 @@
           var st = path ? this.groupStat(dev, path) : { tags: 0, groups: 0, description: "", enabled: true, scan_ms: 0 }, cut = path.lastIndexOf(".");
           this.gd = Object.assign({ open: true, mode: mode, device: dev, path: path, parent: cut < 0 ? "" : path.slice(0, cut), name: cut < 0 ? path : path.slice(cut + 1),
                                     description: st.description, enabled: st.enabled, scan: st.scan_ms ? String(st.scan_ms) : "", recursive: false, tags: st.tags, groups: st.groups, busy: false, error: "", errors: [], done: "", notes: [] }, more || {});
-          setTimeout(function () { var d = document.getElementById("ws-gdlg"); if (d) d.focus(); }, 0);
+          focusDialog("ws-gdlg");
         },
         openGroupNew: function (dev, parent) { if (this.canEdit()) this.openGd("new", dev, "", { parent: parent || "", name: "" }); },
         openGroupRename: function (dev, path) { if (this.canEdit()) this.openGd("rename", dev, path); },
@@ -2198,7 +2224,7 @@
           f.dynamic_max = dt.max === undefined || dt.max === null ? "" : String(dt.max);
           f.dynamic_idle_s = dt.idle_s === undefined || dt.idle_s === null ? "" : String(dt.idle_s);
         },
-        focusDv: function () { setTimeout(function () { var d = document.getElementById("ws-ddlg"); if (d) d.focus(); }, 0); },
+        focusDv: function () { focusDialog("ws-ddlg"); },
         closeDv: function () { this.devDlg = { open: false, mode: "", channel: "", id: "", orig: null, f: {}, errors: {}, error: "", busy: false, test: "", testClass: "" }; },
         dvTitle: function () { if (this.devDlg.dup) return tr("ws.duplicate_device_title", { name: this.devDlg.dup, n: (this.devDlg.copyTags || []).length }); return this.devDlg.mode === "edit" ? tr("ws.edit_device_title", { name: this.devDlg.id }) : tr("ws.new_device_title", { channel: this.devDlg.channel }); },
         dvIsNew: function () { return this.devDlg.mode === "new"; },
@@ -2298,10 +2324,10 @@
           d.errors = errs; d.test = ""; d.testClass = "";
           if (Object.keys(errs).length) return;
           vals.name = d.mode === "edit" ? d.f.name : String(d.f.name || "").trim() || "test";
-          vals.channel = d.channel;
+          vals.channel = d.channel || (this.wz.open ? this.wz.channelName.trim() : "");
           // the engine reads the device as a whole (POST /devices/test): its id, and the tags it would poll
-          vals.id = d.channel + "/" + vals.name;
-          vals.tags = d.mode === "edit" && d.orig && Array.isArray(d.orig.tags) ? d.orig.tags : [];
+          vals.id = vals.channel + "/" + vals.name;
+          vals.tags = d.mode === "edit" && d.orig && Array.isArray(d.orig.tags) ? d.orig.tags : this.wz.open ? this.wzTags({}) : [];
           d.test = tr("ws.testing"); d.testClass = "muted";
           call("POST", "/api/v1/devices/test", { body: vals }).then(function (r) {
             var cur = self.devDlg;
@@ -2414,7 +2440,7 @@
           this.tagDlg.bulk = out.join("\n");
           this.say(tr("ws.csv_loaded", { n: n, file: file }));
         },
-        focusTg: function () { setTimeout(function () { var d = document.getElementById("ws-tdlg"); if (d) d.focus(); }, 0); },
+        focusTg: function () { focusDialog("ws-tdlg"); },
         closeTg: function () { this.tagDlg = { open: false, mode: "", device: "", name: "", orig: null, f: {}, bulk: "", errors: {}, error: "", busy: false }; },
         tgTitle: function () {
           var d = this.tagDlg;
@@ -2594,7 +2620,7 @@
           var conf = this.tagConf(id, tag);
           this.wd = { open: true, step: "form", device: id, tag: tag, conf: conf, grant: conf.write, text: "", pick: "", pickAgain: "", again: "", req: null, token: "", busy: false, error: "", errors: {}, left: 0 };
           this.dlg = { open: false, tab: "general", kind: "" };
-          var d = document.getElementById("ws-wrdlg"); setTimeout(function () { var e = document.getElementById("ws-wrdlg"); if (e) e.focus(); }, 0);
+          focusDialog("ws-wrdlg");
         },
         closeWrite: function () {
           var w = this.wd;
@@ -2659,7 +2685,7 @@
           var cur = p.current || {}, rows = [];
           var id = p.device && p.device.identity ? p.device.identity : null;
           rows.push([tr("writes.row_device"), p.device ? p.device.id : this.wd.device]);
-          if (id) rows.push([tr("writes.row_identity"), Object.keys(id).map(function (k) { return k + ": " + id[k]; }).join(", ")]);
+          if (id) rows.push([tr("writes.row_identity"), Object.keys(id).map(function (k) { return k + ": " + id[k]; }).join(", ") || tr("writes.identity_none")]);
           rows.push([tr("writes.row_tag"), p.tag + " (" + p.address + ")"]);
           rows.push([tr("writes.row_current"), this.fmtWrite(cur.value) + (p.units ? " " + p.units : "") + " · " + cur.quality + (cur.age_s !== null && cur.age_s !== undefined ? " · " + tr("writes.age", { s: Math.round(cur.age_s * 10) / 10 }) : "")]);
           rows.push([tr("writes.row_requested"), this.fmtWrite(p.requested) + (p.units ? " " + p.units : "")]);
@@ -2705,7 +2731,7 @@
         openWrites: function () {
           this.wp = { open: true, items: [], loading: true, error: "", sel: "", busy: false, kill: false, reason: "", note: "" };
           this.wpLoad(); this.startWp();
-          setTimeout(function () { var e = document.getElementById("ws-wpdlg"); if (e) e.focus(); }, 0);
+          focusDialog("ws-wpdlg");
         },
         startWp: function () { var self = this; if (this._wpStop) this._wpStop(); this._wpStop = poll(function () { return self.wpLoad(); }, 3000); },
         closeWrites: function () { if (this._wpStop) { this._wpStop(); this._wpStop = null; } this.wp = { open: false, items: [], loading: false, error: "", sel: "", busy: false, kill: false, reason: "", note: "" }; },
@@ -3004,7 +3030,7 @@
           else if (ev.key === "ArrowUp") { ev.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
         },
         // the properties dialog
-        openProps: function (tab) { this.dlg = { open: true, tab: tab || "general", kind: this.sel.kind }; var self = this; setTimeout(function () { var d = document.getElementById("ws-dlg"); if (d) d.focus(); }, 0); },
+        openProps: function (tab) { this.dlg = { open: true, tab: tab || "general", kind: this.sel.kind }; focusDialog("ws-dlg"); },
         closeDlg: function () { this.dlg = { open: false, tab: "general", kind: "" }; },
         dlgTitle: function () { return this.dlg.tab === "about" ? tr("ws.about") : tr("ws.properties_of", { kind: this.kindText(), name: this.title() }); },
         dlgTabs: function () {
@@ -3516,6 +3542,11 @@
       });
     });
 
+    // what is typed in a number field: a number, null when empty; anything else goes to the engine as it is, which says what is wrong
+    function typedNumber(text) {
+      var t = String(text === undefined || text === null ? "" : text).trim();
+      return t === "" ? null : isFinite(Number(t)) ? Number(t) : t;
+    }
     function savedNote(r) {
       if (!r.files || !r.files.length) return tr("saved.no_change");
       var note = tr("saved.files", { files: r.files.join(", ") });
@@ -3545,13 +3576,11 @@
         save: function () {
           var self = this;
           this.errors = {}; this.general = []; this.note = "";
-          var newName = this.form.name;
-          call("PATCH", "/api/v1/channels/" + enc(this.name), { body: { name: newName, enabled: this.form.enabled }, rev: this.rev }).then(function (r) {
+          call("PATCH", "/api/v1/channels/" + enc(this.name), { body: { enabled: this.form.enabled }, rev: this.rev }).then(function (r) {
             self.rev = r.revision;
             return r;
           }).then(function (r) {
             changed();
-            if (newName !== self.name) { location.hash = "#/channel/" + enc(newName); return; }
             self.note = savedNote(r);
             self.load().then(function () { self.note = savedNote(r); });
           }).catch(function (e) { var s = splitErrors(e, ["name", "enabled"]); self.errors = s.fields; self.general = s.general; });
@@ -3567,7 +3596,9 @@
           this.devErrors = {}; this.devGeneral = [];
           var params = parseJsonField(this.dev.params, "params", errs);
           if (params === undefined) { this.devErrors = errs; return; }
-          var body = { name: this.dev.name, driver: this.dev.driver, host: this.dev.host, port: this.dev.port };
+          var body = { name: this.dev.name, driver: this.dev.driver, host: this.dev.host.trim() };
+          var port = typedNumber(this.dev.port);
+          if (port !== null) body.port = port;
           if (params) body.params = params;
           call("POST", "/api/v1/channels/" + enc(this.name) + "/devices", { body: body, rev: this.rev }).then(function (r) {
             changed(); go("edit", r.target);
@@ -3590,7 +3621,8 @@
     }
     function tagBody(f, errs) {
       var body = { name: f.name.trim(), address: f.address.trim(), dtype: f.dtype, enabled: !!f.enabled };
-      if (String(f.scan_ms).trim()) body.scan_ms = String(f.scan_ms).trim();
+      var scan = typedNumber(f.scan_ms);
+      if (scan !== null) body.scan_ms = scan;
       if (f.description.trim()) body.description = f.description;
       var scale = parseJsonField(f.scale, "scale", errs);
       if (scale === undefined) return undefined;
@@ -3657,8 +3689,8 @@
           var params = parseJsonField(this.form.params, "params", errs);
           if (params === undefined) { this.errors = errs; return; }
           var body = {};
-          ["name", "channel", "driver", "host"].forEach(function (k) { body[k] = String(self.form[k]).trim(); });
-          DEVICE_INTS.forEach(function (k) { var v = String(self.form[k]).trim(); body[k] = v === "" ? null : (isFinite(Number(v)) ? Number(v) : v); });
+          ["driver", "host"].forEach(function (k) { body[k] = String(self.form[k]).trim(); });
+          DEVICE_INTS.forEach(function (k) { body[k] = typedNumber(self.form[k]); });
           body.enabled = !!this.form.enabled;
           var dp = mergeDiff(this.dev.params || {}, params || {});
           if (Object.keys(dp).length) body.params = dp;
@@ -3672,7 +3704,6 @@
           if (Object.keys(pd).length) body.publish = pd;
           call("PATCH", "/api/v1/devices/" + encId(this.id), { body: body, rev: this.rev }).then(function (r) {
             changed();
-            if (r.data.id !== self.id) { go("edit", r.data.id); return; }
             return self.reloadDevice().then(function () { self.note = savedNote(r); });
           }).catch(function (e) { var s = splitErrors(e, DEVICE_FIELDS); self.errors = s.fields; self.general = s.general; });
         },
@@ -3697,7 +3728,10 @@
           this.tagErrors = {}; this.tagGeneral = [];
           var body = tagBody(this.tagEdit, errs);
           if (body === undefined) { this.tagErrors = errs; return; }
-          call("PUT", "/api/v1/devices/" + encId(this.id) + "/tags/" + enc(name), { body: body, rev: this.rev }).then(function (r) {
+          // only what changed: a PUT would drop what this form does not show (the size of an array)
+          var old = this.tags.filter(function (t) { return t.name === name; })[0] || {}, shown = { enabled: true };
+          TAG_FIELDS.forEach(function (k) { if (old[k] !== undefined && old[k] !== null) shown[k] = old[k]; });
+          call("PATCH", "/api/v1/devices/" + encId(this.id) + "/tags/" + enc(name), { body: mergeDiff(shown, body), rev: this.rev }).then(function (r) {
             self.editing = ""; self.savedTag = r.data.name; changed();
             return self.reloadDevice();
           }).catch(function (e) { var s = splitErrors(e, TAG_FIELDS); self.tagErrors = s.fields; self.tagGeneral = s.general; });

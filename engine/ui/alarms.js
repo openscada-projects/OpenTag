@@ -314,7 +314,7 @@
         if (!tag) { ed.device = ""; ed.name = ""; ed.tags = []; this.alLoadDevices(); }
         // New alarm is offered on every tab, but the definitions (and the revision a save must quote) load only on the Definitions tab
         if (!this.df.loaded || !this.df.revision) this.alDefinitions();
-        setTimeout(function () { var d = document.getElementById("al-dlg"); if (d) d.focus(); }, 0);
+        ui.focusDialog("al-dlg");
       },
       alClose: function () {
         this.ed.open = false;

@@ -195,6 +195,7 @@
         var self = this;
         this.dd.errors = {}; this.dd.general = []; this.dd.problems = []; this.dd.pv = { busy: false, data: null, note: "" }; this.dd.pick = { device: "", tag: "", name: "", tags: [], loading: false };
         this.dd.open = true;
+        ui.focusDialog("drv-dlg");
         setTimeout(function () { ui.makeEditorFrame("drv-editor-host"); if (self.dd.frameReady) self.drvOpenEditor(); self.drvSchedule(); }, 0);
       },
       drvOpenEditor: function () {

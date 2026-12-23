@@ -18,7 +18,7 @@
     var DEVICE_FIELDS = ["name", "enabled", "driver", "host", "port", "params", "scan_ms", "min_scan_ms", "timeout_ms", "retries", "demote_after", "demote_for_ms", "tags"];
 
     function blankWz() {
-      return { open: false, kind: "", step: 0, channelName: "", channelEnabled: true, tagsText: "", subDeviceId: "", tagDtype: "float32", described: {}, busy: false, error: "", errors: {}, tested: false };
+      return { open: false, kind: "", step: 0, channelName: "", channelEnabled: true, tagsText: "", subDeviceId: "", tagDtype: "float32", described: {}, busy: false, error: "", errors: {}, tested: "" };
     }
     function failText(e) { return e && e.message ? e.message : String(e); }
 
@@ -37,7 +37,7 @@
         this.loadDrivers(); this.ensureDriverInfo(f.driver);
         this.wzFocus();
       },
-      wzFocus: function () { setTimeout(function () { var d = document.getElementById("ws-wzdlg"); if (d) d.focus(); }, 0); },
+      wzFocus: function () { ui.focusDialog("ws-wzdlg"); },
       closeWizard: function () {
         this.wz = blankWz();
         this.devDlg = { open: false, mode: "", channel: "", id: "", orig: null, f: {}, errors: {}, error: "", busy: false, test: "", testClass: "" };
@@ -131,7 +131,9 @@
       },
 
       // ---------------------------------------------------------------- test page
-      wzTest: function () { this.wz.tested = true; this.testDv(); },
+      wzTest: function () { this.wz.tested = this.wzTestedSettings(); this.testDv(); },
+      // what the result is about: with another address or other settings it says nothing any more
+      wzTestedSettings: function () { return JSON.stringify(this.dvValues({})); },
       wzTestText: function () { return this.devDlg.test; },
       wzTestClass: function () { return "wz-test " + this.devDlg.testClass; },
 
@@ -197,7 +199,7 @@
         rows.push({ k: tr("tree.retries"), v: dflt("retries") });
         rows.push({ k: tr("wiz.demotion"), v: dflt("demote_after") + " / " + dflt("demote_for_ms") });
         rows.push({ k: tr("common.tags"), v: String(this.wzTagCount()) });
-        rows.push({ k: tr("wiz.test"), v: w.tested && d.test ? d.test : tr("wiz.not_tested") });
+        rows.push({ k: tr("wiz.test"), v: w.tested === this.wzTestedSettings() && d.test ? d.test : tr("wiz.not_tested") });
         return rows;
       },
       wzSummaryNote: function () { return tr(this.wz.kind === "channel" ? "wiz.note_channel" : "wiz.note_device"); },

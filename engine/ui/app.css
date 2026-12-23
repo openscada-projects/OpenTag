@@ -253,6 +253,8 @@ main:has(> .ws) { max-width: none; padding: 0; }
 .ws-split:hover, .ws-split:focus-visible { background: var(--accent); outline: none; }
 .ws-pane { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; background: var(--panel); }
 .ws-pane-head, .ws-log-head { display: flex; align-items: baseline; gap: 10px; padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--bg); flex: 0 0 auto; }
+.ws-pane-head { flex-wrap: wrap; }
+.ws-pane-head button { white-space: nowrap; }
 .ws-pane-title { font-weight: 600; word-break: break-word; }
 .ws-pane-filter { margin-left: auto; width: 180px; font-size: 12px; padding: 1px 6px; }
 .ws-note { margin: 4px 8px; }
@@ -314,7 +316,8 @@ table.grid code { background: none; padding: 0; }
 .ws-dlg-foot { padding: 8px 12px; border-top: 1px solid var(--line); text-align: right; }
 @media (max-width: 640px) {
   .ws { height: auto; min-height: 0; overflow: visible; }
-  .ws-main { flex-direction: column; }
+  .ws-toolbar { flex-wrap: wrap; }
+  .ws-main { flex-direction: column; flex: 0 0 auto; }
   .ws-tree { flex: 0 0 auto; width: auto; max-height: 40vh; }
   .ws-split.v { display: none; }
   .ws-log { height: auto; max-height: 40vh; flex: 0 0 auto; }
@@ -386,10 +389,12 @@ main > section:not(.ws) { flex: 0 0 auto; margin: 0; padding: 8px 10px 14px; }
 .brand { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; letter-spacing: 0.02em; }
 .brand::before { content: ""; width: 12px; height: 12px; background: var(--accent); border-radius: 2px; box-shadow: inset -4px -4px 0 rgba(255, 255, 255, 0.35); }
 .nav { align-items: flex-end; gap: 2px; flex-wrap: nowrap; }
-.nav a { padding: 5px 14px 4px; border: 1px solid transparent; border-bottom: 0; border-top: 2px solid transparent; border-radius: 2px 2px 0 0; color: var(--text); white-space: nowrap; }
+.nav a { padding: 5px clamp(5px, 0.8vw, 14px) 4px; border: 1px solid transparent; border-bottom: 0; border-top: 2px solid transparent; border-radius: 2px 2px 0 0; color: var(--text); white-space: nowrap; }
 .nav a:hover { text-decoration: none; background: var(--btn-hover); border-color: var(--line); border-top-color: var(--line); }
 .nav a[aria-current="page"] { background: var(--panel); border-color: var(--line-strong); border-top-color: var(--accent); font-weight: 600; margin-bottom: -1px; padding-bottom: 5px; }
-.who { align-self: center; font-size: 12px; }
+.who { align-self: center; font-size: 12px; white-space: nowrap; }
+/* narrower than all the tabs: who is signed in gets a line of its own, not half of one */
+@media (max-width: 1180px) { .top { flex-wrap: wrap; } }
 .lang { align-self: center; }
 .banner { padding: 4px 10px; font-size: 12px; flex: 0 0 auto; }
 #flash { flex: 0 0 auto; max-width: none; padding: 0 10px; }

@@ -518,7 +518,7 @@
         }
         ed.open = true;
         this.dlLoadDevices();
-        setTimeout(function () { var d = document.getElementById("dl-dlg"); if (d) d.focus(); }, 0);
+        ui.focusDialog("dl-dlg");
       },
       dlClose: function () { this.ed.open = false; },
       dlTitle: function () { return this.ed.mode === "edit" ? tr("logger.dlg_edit", { id: this.ed.orig }) : tr("logger.dlg_new"); },
