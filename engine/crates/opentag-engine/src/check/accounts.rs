@@ -27,8 +27,8 @@ pub fn check(config_dir: &Path, api: &ApiCfg, env: &dyn Fn(&str) -> Option<Strin
             Said { error: Some(format!("{problem}. Nobody can sign in")), warning: None }
         };
     }
-    let warning = tokens_left::sentence(config_dir, api, env, accounts.has_converted_tokens(), file);
-    Said { warning, error: None }
+    let of_tokens = tokens_left::all(&accounts, api, env);
+    Said { warning: (!of_tokens.is_empty()).then(|| of_tokens.join(". ")), error: None }
 }
 
 #[cfg(test)]

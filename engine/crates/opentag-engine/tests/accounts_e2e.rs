@@ -113,7 +113,9 @@ fn the_tokens_of_before_are_accounts_after_the_first_start() {
     assert!(said.contains(r#"the API token "default" is the account admin now (admin)"#), "{said}");
     assert!(said.contains(r#"the API token "line 1" is the account line-1 now (operator)"#), "{said}");
     assert!(said.contains(r#"the API token "wall" gets no account, because OF_WALL is not set"#), "{said}");
-    assert!(said.contains("take api.token_env and api.tokens out of node.yaml"), "{said}");
+    assert!(said.contains(r#"the API tokens, but for "wall", are accounts now"#), "{said}");
+    assert!(said.contains(r#"take api.token_env and "line 1" of api.tokens out of node.yaml"#), "{said}");
+    assert!(said.contains("unset OF_ADMIN and OF_LINE_1") && !said.contains("OF_LINE_1 and OF_WALL"), "{said}");
     let log = std::fs::read_to_string(node.dir.join("engine.log")).unwrap();
     assert!(!log.contains("the-token") && !log.contains("$argon2"), "never with a secret");
     let entries = node.audit_lines();
@@ -121,15 +123,18 @@ fn the_tokens_of_before_are_accounts_after_the_first_start() {
     let made: Vec<Value> = made.map(|line| json!([line["who"], line["target"]])).collect();
     assert_eq!(made, [json!(["engine", "admin"]), json!(["engine", "line-1"])]);
 
-    // once only: a token that comes back is nobody's
+    // each once only: a deleted account does not come back, and the token that had no secret is an account as soon as it has one
     user(&node, &["remove", "line-1"], "");
     node.stop();
     node.set_env("OF_WALL", "of the wall");
     node.start();
-    for (name, token) in [("line-1", "short"), ("wall", "of the wall")] {
-        assert_eq!(login(&node, name, token).0, 401, "{name}");
+    assert_eq!(login(&node, "line-1", "short").0, 401);
+    for (name, token) in [("wall", "of the wall"), ("admin", "the-token")] {
+        assert_eq!(login(&node, name, token).0, 200, "{name}");
     }
-    assert_eq!(login(&node, "admin", "the-token").0, 200);
+    assert!(notes(&node).contains("take api.token_env and api.tokens out of node.yaml"), "{}", notes(&node));
+    let left = |node: &Node| std::fs::read_to_string(node.dir.join("cfg/users.json")).unwrap();
+    assert!(!left(&node).contains("tokens_left_out"), "{}", left(&node));
 }
 
 /// For a container, whose environment is all there is.

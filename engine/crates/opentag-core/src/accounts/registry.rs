@@ -146,6 +146,11 @@ impl Accounts {
         state.problem.is_none() && state.start.is_none() && state.users.tokens_converted
     }
 
+    /// The API tokens of which no account was made, because their variable was not set.
+    pub(super) fn tokens_without_account(&self) -> Vec<String> {
+        self.state().users.tokens_left_out.clone()
+    }
+
     /// May the first login of the web UI make an account? Who asks and from where is for the caller to know.
     pub fn offers_first_login(&self) -> bool {
         let state = self.state();
@@ -185,12 +190,12 @@ impl Accounts {
     /// At the start of the engine: makes the accounts of the API tokens and of `OPENTAG_ADMIN_PASSWORD`, and puts into the audit
     /// log what the command line did. An engine of the desktop app calls [`Self::refresh`] only. It hashes, so it takes long.
     pub fn start(&self, api: &ApiCfg, env: &dyn Fn(&str) -> Option<String>, record: Record<'_>) -> Vec<Note> {
-        let plan = Start::plan(api, env, self.users().tokens_converted, self.cost);
+        let plan = Start::plan(api, env, &self.users(), self.cost);
         self.state().start = Some(plan);
         let mut notes = self.settle(self.place.lock_wait(), record);
         if self.overview().problem.is_none() {
-            let (dir, saved) = (self.place.config_dir(), self.has_converted_tokens());
-            notes.extend(tokens_left::sentence(dir, api, env, saved, self.place.file()).map(Note::warning));
+            // what has no account was said just now
+            notes.extend(tokens_left::sentence(self, api, env).map(Note::warning));
         }
         notes
     }

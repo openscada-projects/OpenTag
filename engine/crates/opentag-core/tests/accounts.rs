@@ -530,6 +530,7 @@ fn the_tokens_of_before_are_accounts_from_the_first_start_on() {
     let said = node.start(&engine, &api, &env);
     assert!(said.contains(r#""line 1" is the account line-1 now"#) && said.contains("GONE is not set"), "{said}");
     assert!(said.contains("unset OPENTAG_API_TOKEN and LINE1"), "their secrets are passwords in the clear: {said}");
+    assert!(said.contains(r#"the API tokens, but for "gone", are accounts now"#), "{said}");
     assert!(!said.contains("the old token"));
     assert_eq!(node.audited(), ["user.create admin by engine via engine", "user.create line-1 by engine via engine"]);
     assert!(engine.check("admin", "the old token").is_some_and(|a| a.role == Role::Admin));
@@ -548,6 +549,33 @@ fn the_tokens_of_before_are_accounts_from_the_first_start_on() {
     );
     assert!(next.check("admin", "the old token").is_none());
     assert!(!said.contains("is the account") && said.contains("unset"), "{said}");
+}
+
+/// By hand, say, to see whether the new version runs, and then by the service.
+#[test]
+fn a_start_without_the_environment_of_the_service_costs_no_token_its_account() {
+    let node = Node::new("by-hand");
+    fs::write(node.dir.join("node.yaml"), "api: {token_env: OPENTAG_API_TOKEN}\n").unwrap();
+    let api = api(json!({"tokens": [{"name": "ops", "role": "operator", "token_env": "OPS"}]}));
+    let engine = node.open();
+    let said = node.start(&engine, &api, &[]);
+    for (token, variable) in [("default", "OPENTAG_API_TOKEN"), ("ops", "OPS")] {
+        assert!(said.contains(&format!("{token:?} gets no account, because {variable} is not set")), "{said}");
+    }
+    assert!(!said.contains("accounts now") && !said.contains("unset"), "{said}");
+    assert_eq!(engine.overview().accounts, 0);
+
+    let engine = node.open();
+    let said = node.start(&engine, &api, &[("OPENTAG_API_TOKEN", "the old token"), ("OPS", "of ops")]);
+    assert_eq!(names(&engine), ["admin", "ops"]);
+    assert!(engine.check("admin", "the old token").is_some() && engine.check("ops", "of ops").is_some());
+    assert!(said.contains("the API tokens are accounts now") && !said.contains("gets no account"), "{said}");
+    assert_eq!(node.audited(), ["user.create admin by engine via engine", "user.create ops by engine via engine"]);
+
+    node.delete(&engine, &DESKTOP, "ops").unwrap();
+    let engine = node.open();
+    node.start(&engine, &api, &[("OPS", "of ops")]);
+    assert_eq!(names(&engine), ["admin"], "a deleted account does not come back");
 }
 
 #[test]

@@ -7549,6 +7549,9 @@ before.
 - **The first login is a change over the API.** With `api.manage_users: command_line` it is not offered.
 - **An account the engine makes at its start is in force also when the audit log cannot be written.** It stays in memory, and the engine
   tries again every second to record and to write it. Otherwise a full disk would lock everybody out at the update.
+- **A token without an account waits for its variable.** An engine that is started by hand to see whether the new version runs does not
+  have the environment of the service. With one mark for all tokens, that start would have cost each of them its account, and the log
+  would have asked to unset the only secret there was. So `users.json` names those that were left out, and only them.
 - **Where the file cannot be written,** what the command line did is recorded once by each run of the engine, with the time it was done.
 - **A line of `opentag.ui.env` goes only when its value was the password of that account.** Whoever changed the line by hand keeps it.
   The command line and the engine both write that file as a whole, so a change of it takes a lock on `opentag.ui.env.lock`, for up to 5 s:

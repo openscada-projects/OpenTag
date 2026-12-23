@@ -31,7 +31,7 @@ Pre-releases (`1.1.0-rc.1`) are marked as such and are not `:latest`.
 
 **What the update does.** At its first start the new version makes an account of every API token it finds: the name and the role stay, and the
 password is the token. The token of `OPENTAG_API_TOKEN` (`api.token_env`) becomes the account **`admin`**. The engine's log says which
-account came from which token.
+account came from which token. A token whose variable is not set at that start gets its account at the first start at which it is.
 
 **What you do then,** in most installations: nothing, but sign in with the user name `admin` and the old token as the password. Choose a
 password of your own when it suits you.

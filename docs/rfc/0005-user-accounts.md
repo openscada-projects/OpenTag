@@ -186,20 +186,22 @@ own password, and accounts are made by whoever can log on to the node.
 
 At the start, as long as `users.json` does not say `tokens_converted`, the engine makes an account of every token that `api.tokens` and
 `api.token_env` name and whose variable is set, and then says so in the file. The command line never sets that mark, so an account made
-before the first start of the new version does not cancel the conversion.
+before the first start of the new version does not cancel the conversion. A token whose variable is not set then is named in the file
+(`tokens_left_out`) and gets its account at the first start that has the variable. Each token becomes an account once: one that was
+deleted does not come back.
 
 - The name and the role stay; the password is the token, however short. The token of `api.token_env`, which was called `default`,
   becomes `admin`.
 - Every token gets an account, and nobody loses access. A character that a name cannot have becomes `-`. A name that is reserved then or
   begins with another character gets `user-` in front, and one that another token has already (whatever the case) gets `-2`, `-3`
   behind. The log names the old and the new one. A token whose name had an account before the conversion is left out, and the log says so.
-- A variable that is not set is a warning. It stopped the engine before.
+- A variable that is not set is a warning at each start, until it is set or the token is out of `node.yaml`. It stopped the engine before.
 - The login page says that the old token is the password now, until every such account has a new one. When a password that came from
   `opentag.ui.env`, the engine's own file, is replaced or its account deleted, the engine takes the line out of that file.
 - No admin among the tokens: the log says how to make one.
 
 `api.token_env` and `api.tokens` stay valid in `node.yaml` for this and do nothing else. Once `users.json` is on the disk, `check` and
-the log ask to remove them, and name the variables whose secrets are still set. While the accounts are only in memory they say instead
+the log ask to remove them, and name the variables whose secrets are still set, but not those of a token without an account. While the accounts are only in memory they say instead
 that the tokens are still needed, and that `api.users_file` ends that. `init` does not write `token_env` any more.
 
 **Going back** to an older version: it knows the tokens only. Keep them until you are sure of the update. On a node without them set

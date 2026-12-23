@@ -65,6 +65,8 @@ pub(super) struct Done {
 pub(super) struct Users {
     pub accounts: Vec<Account>,
     pub tokens_converted: bool,
+    /// The API tokens that got no account then, because their variable was not set.
+    pub tokens_left_out: Vec<String>,
     pub done: Vec<Done>,
 }
 
@@ -72,6 +74,11 @@ impl Users {
     /// The account of this name, in whatever case.
     pub fn find(&self, name: &str) -> Option<&Account> {
         self.accounts.iter().find(|a| name::is_same(&a.name, name))
+    }
+
+    /// Is an account still to be made of this API token? That happens once, so that one that was deleted does not come back.
+    pub fn awaits(&self, token: &str) -> bool {
+        !self.tokens_converted || self.tokens_left_out.iter().any(|name| name == token)
     }
 
     pub fn has_admin(&self) -> bool {
@@ -97,6 +104,7 @@ impl Users {
         let document: Document = serde_json::from_str(text).map_err(|e| what_is_wrong(&e))?;
         let mut users = Self {
             tokens_converted: document.tokens_converted,
+            tokens_left_out: document.tokens_left_out,
             done: document.done_by_command_line,
             ..Self::default()
         };
@@ -133,6 +141,7 @@ impl Users {
         let document = Document {
             version: VERSION,
             tokens_converted: self.tokens_converted,
+            tokens_left_out: self.tokens_left_out.clone(),
             users: self.accounts.iter().map(row).collect(),
             done_by_command_line: self.done.clone(),
         };
@@ -146,6 +155,8 @@ struct Document {
     version: u64,
     #[serde(default)]
     tokens_converted: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tokens_left_out: Vec<String>,
     users: Vec<Row>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     done_by_command_line: Vec<Done>,
@@ -203,8 +214,12 @@ mod tests {
             token_env: Some("BEN".into()),
             ..account("ben", Role::Viewer)
         };
-        let users =
-            Users { accounts: vec![account("Anna", Role::Admin), ben], tokens_converted: true, done: vec![done] };
+        let users = Users {
+            accounts: vec![account("Anna", Role::Admin), ben],
+            tokens_converted: true,
+            tokens_left_out: vec!["wall".into()],
+            done: vec![done],
+        };
         assert_eq!(Users::from_text(&users.to_text()).unwrap(), users);
         assert_eq!(Users::from_text(&Users::default().to_text()).unwrap(), Users::default());
         assert_eq!(users.find("aNNa").map(|a| a.name.as_str()), Some("Anna"), "the stored spelling, not the typed one");
