@@ -11,7 +11,7 @@ use std::sync::Arc;
 use opentag_core::config::{DType, Scale, Tag};
 use serde_json::{json, Value};
 
-use crate::client::{Api, Dir, ADMIN};
+use crate::client::{people, Api, Dir, ADMIN, VIEWER};
 use crate::engine::Engine;
 
 /// Served, and not part of the contract: the files of the web UI.
@@ -132,6 +132,32 @@ async fn the_api_serves_every_operation_of_the_contract() {
         }
     }
     assert!(missing.is_empty(), "in api/openapi.json, and not served: {missing:#?}");
+}
+
+/// Where a viewer is refused for the role, the contract has `role` among the reasons of the 403, and nowhere else.
+#[tokio::test]
+async fn the_contract_says_which_operations_need_a_role() {
+    let contract = contract();
+    let people = people();
+    let mut wrong = Vec::new();
+    for (method, path) in documented() {
+        // the pipeline refuses for the role too, and a build without it has none of these
+        if path.starts_with("/api/v1/writes") {
+            continue;
+        }
+        // everybody may read what a device has said it is; to ask it again takes an admin
+        let query = if path.ends_with("/identity") { "?refresh=true" } else { "" };
+        // a session of its own for each: one of the operations signs out
+        let a = Api::bare(Arc::new(Engine::default()), people.clone());
+        let asked = fill(&path.replace("{device_id}", "x/x"), "x") + query;
+        let answer = a.ask(&method.to_uppercase(), &asked).by(VIEWER).await;
+        let refused = answer.body["reason"] == "role";
+        let reasons = contract["paths"][&path][method]["responses"]["403"]["description"].as_str().unwrap_or_default();
+        if refused != reasons.contains("`role`") {
+            wrong.push(format!("{method} {path}: refused for the role: {refused}, the contract: {reasons:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]

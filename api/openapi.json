@@ -11433,7 +11433,7 @@
             }
           },
           "403": {
-            "description": "`role`: this needs the role admin; `change_password`: the account has to choose its password first; `no_accounts`: there is no account yet, and this is not a request to localhost",
+            "description": "`change_password`: the account has to choose its password first; `no_accounts`: there is no account yet, and this is not a request to localhost",
             "content": {
               "application/json": {
                 "schema": {
@@ -14078,7 +14078,7 @@
                 }
               }
             },
-            "description": "`change_password`: the account has to choose its password first; `no_accounts`: there is no account yet, and this is not a request to localhost"
+            "description": "`role`: `refresh` needs the role admin; `change_password`: the account has to choose its password first; `no_accounts`: there is no account yet, and this is not a request to localhost"
           },
           "404": {
             "content": {
@@ -16082,7 +16082,7 @@
                 }
               }
             },
-            "description": "`role`: this needs the role admin; `change_password`: the account has to choose its password first; `no_accounts`: there is no account yet"
+            "description": "`change_password`: the account has to choose its password first; `no_accounts`: there is no account yet, and this is not a request to localhost"
           },
           "429": {
             "$ref": "#/components/responses/TryLater"
@@ -16567,7 +16567,7 @@
                 }
               }
             },
-            "description": "`change_password`: the account has to choose its password first; `no_accounts`: there is no account yet, and this is not a request to localhost"
+            "description": "`role`: this needs the role admin; `change_password`: the account has to choose its password first; `no_accounts`: there is no account yet"
           },
           "404": {
             "content": {
@@ -17558,7 +17558,7 @@
                 }
               }
             },
-            "description": "`role`: this needs the role admin; `change_password`: the account has to choose its password first; `no_accounts`: there is no account yet"
+            "description": "`change_password`: the account has to choose its password first; `no_accounts`: there is no account yet, and this is not a request to localhost"
           },
           "429": {
             "$ref": "#/components/responses/TryLater"
