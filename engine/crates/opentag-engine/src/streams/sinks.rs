@@ -27,22 +27,26 @@ use tokio::runtime::Handle;
 use super::out::Sender;
 use sql::SqlSender;
 
-/// Where a sender finds the user name, the password or the token that is in a variable. An empty one counts as missing.
+/// The user name, the password and the token of a connection, by the name of their variable. A sender keeps what it was made
+/// with for as long as it runs: a secret that changes later may be the one of another server, which the configuration on disk
+/// names already and the running one does not (D-743). An empty one counts as missing.
 #[derive(Clone, Default)]
-pub struct Secrets(Option<Arc<BTreeMap<String, String>>>);
+pub struct Secrets(Arc<BTreeMap<String, String>>);
 
 impl Secrets {
-    /// Those that came with a connection that is only tried. Without them they are what the node has at the time.
     pub fn of(values: BTreeMap<String, String>) -> Self {
-        Self(Some(Arc::new(values)))
+        Self(Arc::new(values))
+    }
+
+    /// What the node has now for the variables that `connection` names.
+    pub fn of_node(connection: &ConnectionCfg) -> Self {
+        let value = |name: &str| Some((name.to_string(), secrets::value(name)?));
+        Self::of(connection.variables().into_iter().filter_map(value).collect())
     }
 
     /// A message waits for one that is missing: the variable is the operator's to set.
     pub fn get(&self, name: &str) -> Result<String, String> {
-        let value = match &self.0 {
-            Some(values) => values.get(name).filter(|value| !value.is_empty()).cloned(),
-            None => secrets::value(name),
-        };
+        let value = self.0.get(name).filter(|value| !value.is_empty()).cloned();
         value.ok_or_else(|| format!("the environment variable {name} is not set"))
     }
 
@@ -138,19 +142,17 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_variable_is_a_missing_one() {
+    fn a_connection_keeps_the_secrets_that_the_node_had_when_it_was_opened() {
+        let connection = json!({"type": "postgres", "host": "127.0.0.1", "database": "d", "user_env": "OPENTAG_TEST_EMPTY_VAR",
+                                "password_env": "OPENTAG_TEST_FULL_VAR"});
         std::env::set_var("OPENTAG_TEST_EMPTY_VAR", "");
-        std::env::set_var("OPENTAG_TEST_FULL_VAR", "x");
+        std::env::set_var("OPENTAG_TEST_FULL_VAR", "of this server");
+        let node = Secrets::of_node(&serde_json::from_value(connection).unwrap());
+        std::env::set_var("OPENTAG_TEST_FULL_VAR", "of the next server");
+        assert_eq!(node.required(&Some("OPENTAG_TEST_FULL_VAR".into())).as_deref(), Ok("of this server"));
         let missing = |name: &str| format!("the environment variable {name} is not set");
-        let node = Secrets::default();
         assert_eq!(node.get("OPENTAG_TEST_EMPTY_VAR"), Err(missing("OPENTAG_TEST_EMPTY_VAR")));
-        assert_eq!(node.get("OPENTAG_TEST_NO_SUCH_VAR"), Err(missing("OPENTAG_TEST_NO_SUCH_VAR")));
-        assert_eq!(node.required(&Some("OPENTAG_TEST_FULL_VAR".into())).as_deref(), Ok("x"));
-        // those of a connection that is tried are its own, whatever the node has
-        let tried = Secrets::of([("A".to_string(), "a".to_string()), ("B".to_string(), String::new())].into());
-        assert_eq!(tried.get("A").as_deref(), Ok("a"));
-        assert_eq!(tried.get("B"), Err(missing("B")));
-        assert_eq!(tried.get("OPENTAG_TEST_FULL_VAR"), Err(missing("OPENTAG_TEST_FULL_VAR")));
+        assert_eq!(node.get("PATH"), Err(missing("PATH")), "a variable that the connection does not name");
     }
 
     #[test]

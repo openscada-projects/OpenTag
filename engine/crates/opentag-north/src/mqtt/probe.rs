@@ -5,15 +5,16 @@ use rumqttc::{AsyncClient, ConnectReturnCode, ConnectionError, Event, Outgoing, 
 
 use opentag_core::config::MqttCfg;
 
-use super::{credentials_missing_with, options_with, set_nodelay};
+use super::{client_options, credentials_missing, password_with, set_nodelay};
 
 /// Log in with the password that `env` has. `client_id` is one that nobody uses, or the broker throws out whoever does. There
 /// is no limit on the time; an error is a text for a person.
 pub async fn log_in(cfg: &MqttCfg, client_id: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
-    if credentials_missing_with(cfg, env) {
+    let password = password_with(cfg, env);
+    if credentials_missing(cfg, password.as_deref()) {
         return Err("there is a user name and no password, and the engine sends nothing without one".into());
     }
-    let (client, mut events) = AsyncClient::new(options_with(cfg, client_id, env)?, 1);
+    let (client, mut events) = AsyncClient::new(client_options(cfg, client_id, password.as_deref())?, 1);
     set_nodelay(&mut events, None);
     loop {
         match events.poll().await {

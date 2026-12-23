@@ -62,6 +62,8 @@ struct State {
     acks: Acks,
     /// CONNECTs answered so far.
     connects: usize,
+    /// What each CONNECT said, without its fixed header.
+    logins: Vec<Vec<u8>>,
     conns: BTreeMap<usize, Conn>,
     /// Cut the connection a message arrives on when `received.len()` reaches this.
     cut_at: Option<usize>,
@@ -88,6 +90,7 @@ impl FakeBroker {
             acked: Vec::new(),
             acks: Acks::Immediate,
             connects: 0,
+            logins: Vec::new(),
             conns: BTreeMap::new(),
             cut_at: None,
             refuse: false,
@@ -133,6 +136,12 @@ impl FakeBroker {
     /// CONNECTs answered so far.
     pub fn connects(&self) -> usize {
         lock(&self.state).connects
+    }
+
+    /// Whether each CONNECT so far has `text` in it: its client id, its user, its password or its will.
+    pub fn logins_with(&self, text: &str) -> Vec<bool> {
+        let has = |said: &Vec<u8>| said.windows(text.len()).any(|part| part == text.as_bytes());
+        lock(&self.state).logins.iter().map(has).collect()
     }
 
     /// Send the PUBACK of each of these messages (by [`Received::index`]), in the order given. A message that is gone
@@ -307,6 +316,7 @@ async fn serve(stream: TcpStream, state: Arc<Mutex<State>>) {
                 let mut st = lock(&state);
                 let n = st.connects;
                 st.connects += 1;
+                st.logins.push(body);
                 st.conns.insert(n, Conn { out: out_tx.clone(), cancel: cancel.clone() });
                 id = Some(n);
                 let _ = out_tx.send(Out::Write(Instant::now(), vec![0x20, 0x02, 0x00, 0x00]));

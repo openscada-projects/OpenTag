@@ -232,7 +232,7 @@ impl Link {
         } else {
             let pause = |ms: i64| Duration::from_millis(ms.max(10) as u64);
             let out = StreamOut::new(name, connection.kind(), outbox.clone(), &node.instance);
-            let sender = sender_for(connection, &Secrets::default())?;
+            let sender = sender_for(connection, &Secrets::of_node(connection))?;
             let stop = CancellationToken::new();
             let task = tokio::spawn(out.clone().run(sender, (pause(first), pause(last)), stop.clone()));
             (Via::Out(out, stop), task)

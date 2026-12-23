@@ -174,7 +174,7 @@ message stays at the head of its connection's outbox and is tried again with the
 token or a busy service costs time, not data (the RFC rejects `401` and `403` for good; this build does not, so a rotated
 token does not turn the backlog into dead letters). Any other `4xx` and a redirect (never followed: it would leave the
 one host the stream may reach) **reject** the message for good: it becomes a dead letter and the stream goes on. The
-token or password is looked up at each request and never written to a log or an answer. HTTPS uses the bundled web PKI roots
+token or password is read when the connection is opened and never written to a log or an answer. HTTPS uses the bundled web PKI roots
 (a private CA is not supported yet); the `Authorization` header and `Idempotency-Key` cannot be set in `headers`.
 
 **File.** `rotate` is `{"by": "none"}` (the default, one file), `{"by": "size", "max_bytes": 10485760}`, `{"by": "hourly"}`
@@ -321,7 +321,7 @@ next is taken, so a partition receives its records in the order of the outbox.
   it kept up with 500 messages a second and, offered 3000, sent about 1100 a second while the outbox grew and then drained, with nothing lost or
   out of order. Over a network each record costs a round trip: a stream that makes thousands a second uses a `batch` trigger.
 - **Login.** `sasl: plain`, `scram_sha_256` and `scram_sha_512` take the user and the password from the environment variables `user_env` and
-  `password_env`, read at each connect and never stored. `plain` sends the password as it is, so the load refuses it without `tls: true`; SCRAM sends a
+  `password_env`, read when the connection is opened and never stored. `plain` sends the password as it is, so the load refuses it without `tls: true`; SCRAM sends a
   proof, not the password. TLS (`tls: true`) verifies the brokers' certificates against `ca_file` or the system's authorities. A plaintext connection
   (the default) is for a closed network.
 - Tested against Apache Kafka 3.9.2 (KRaft) with the broker stopped and restarted, the engine killed, a topic made late, a record the broker
@@ -349,7 +349,7 @@ could not be told from one that was delivered.
 - **Order.** Each message is published and acknowledged before the next, so the stream stores them in the outbox's order.
 - **Waits:** a server that is away, a timeout, a refused login, a subject no stream stores, a full or failing stream, no acknowledgement in time.
   **Dead letters:** a message the server's `max_payload` or the stream's `max_msg_size` cannot take.
-- **Login.** `auth: token_env` (the token) or `auth: user_env` (a user and a password), from environment variables read at each connect. The server
+- **Login.** `auth: token_env` (the token) or `auth: user_env` (a user and a password), from environment variables read when the connection is opened. The server
   gets them as they are, so the load refuses them without TLS (`tls: true`, or `tls://` addresses). TLS verifies the server against `ca_file` or the
   system's authorities. NKeys, credentials files and client certificates are not supported yet.
 - **Durability.** The acknowledgement says the stream has written the message, not that the server's disk has it: JetStream syncs its files every two

@@ -179,7 +179,8 @@ mod tests {
     }
 
     fn with(connection: serde_json::Value) -> HttpSender {
-        HttpSender::new(&read(connection), Secrets::default())
+        let secrets = Secrets::of([("ERP_TOKEN".to_string(), "s3cret".to_string())].into());
+        HttpSender::new(&read(connection), secrets)
     }
 
     fn sink() -> SinkSpec {
@@ -249,20 +250,19 @@ mod tests {
     }
 
     #[test]
-    fn bearer_and_basic_auth_come_from_the_environment_never_the_config() {
+    fn bearer_and_basic_auth_come_from_the_variable_never_the_config() {
         let (base, seen) = server(vec![200]);
         let bearer = |variable: &str| {
             with(json!({"base_url": base, "auth": "bearer_env", "token_env": variable}))
                 .send(&Item::sample("p", b"x"), &sink())
         };
-        let e = bearer("OPENTAG_TEST_NO_SUCH_TOKEN_VAR").unwrap_err();
-        assert!(matches!(&e, SendError::Retry(m) if m.contains("OPENTAG_TEST_NO_SUCH_TOKEN_VAR is not set")), "{e:?}");
+        let e = bearer("OTHER_TOKEN").unwrap_err();
+        assert!(matches!(&e, SendError::Retry(m) if m.contains("OTHER_TOKEN is not set")), "{e:?}");
         assert!(seen.lock().unwrap().is_empty(), "nothing was sent without the token");
-        std::env::set_var("OPENTAG_TEST_TOKEN_VAR", "s3cret");
-        bearer("OPENTAG_TEST_TOKEN_VAR").unwrap();
+        bearer("ERP_TOKEN").unwrap();
         assert!(seen.lock().unwrap()[0].to_lowercase().contains("authorization: bearer s3cret"));
         let basic = json!({"base_url": base, "auth": "basic_env", "username": "u",
-                           "password_env": "OPENTAG_TEST_TOKEN_VAR"});
+                           "password_env": "ERP_TOKEN"});
         with(basic).send(&Item::sample("p", b"x"), &sink()).unwrap();
         assert!(seen.lock().unwrap()[1].contains("Basic dTpzM2NyZXQ="), "u:s3cret");
     }
@@ -288,7 +288,6 @@ mod tests {
 
     #[test]
     fn a_header_from_a_message_cannot_add_a_second_authorization_or_key() {
-        std::env::set_var("OPENTAG_TEST_TOKEN_VAR2", "real");
         let (base, seen) = server(vec![200]);
         let mut item = Item::sample("p", b"x");
         item.env.content_type = Some("text/plain".into());
@@ -300,11 +299,11 @@ mod tests {
         ]
         .map(|(k, v)| (k.into(), v.into()))
         .into();
-        let bearer = json!({"base_url": base, "auth": "bearer_env", "token_env": "OPENTAG_TEST_TOKEN_VAR2"});
+        let bearer = json!({"base_url": base, "auth": "bearer_env", "token_env": "ERP_TOKEN"});
         with(bearer).send(&item, &sink()).unwrap();
         let low = seen.lock().unwrap()[0].to_lowercase();
         assert_eq!(low.matches("authorization:").count(), 1, "{low}");
-        assert!(low.contains("authorization: bearer real") && low.contains("idempotency-key: s:node:7"), "{low}");
+        assert!(low.contains("authorization: bearer s3cret") && low.contains("idempotency-key: s:node:7"), "{low}");
         assert!(
             low.contains("content-type: text/plain") && !low.contains("forged") && low.contains("x-ok: 1"),
             "{low}"

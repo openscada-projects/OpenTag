@@ -14,7 +14,7 @@
 //! - What waits: a server that is away, a timeout, a refused login, a subject no stream stores, a full or failing stream.
 //!   What is rejected for good (a dead letter): a message the server's `max_payload` or the stream's `max_msg_size` cannot take.
 //! - TLS (rustls with ring, certificates verified against `ca_file` or the system's authorities), a token or a user and
-//!   password from environment variables. The credentials are read at each connect and never stored or logged.
+//!   password from environment variables. The credentials are read when the connection is opened and never stored or logged.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

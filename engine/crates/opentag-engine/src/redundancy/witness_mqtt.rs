@@ -64,7 +64,8 @@ impl MqttWitness {
     ) -> Result<MqttWitness, String> {
         let topic = format!("{}/_pair/{pair}/lease", cfg.topic_prefix);
         let client_id = format!("{}-pair", opentag_core::config::slug(node));
-        let mut opts = opentag_north::mqtt::client_options(cfg, &client_id)?;
+        let password = opentag_north::mqtt::password_of(cfg);
+        let mut opts = opentag_north::mqtt::client_options(cfg, &client_id, password.as_deref())?;
         opts.set_keep_alive(Duration::from_secs(5));
         let (client, mut eventloop) = rumqttc::AsyncClient::new(opts, 16);
         let state = Arc::new(Mutex::new(BrokerState::default()));

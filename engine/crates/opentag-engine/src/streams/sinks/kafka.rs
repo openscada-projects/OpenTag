@@ -18,7 +18,7 @@
 //! - **What is rejected for good** (a dead letter, and the stream goes on): a record the broker says is too large, corrupt or
 //!   invalid, a topic name that is not one, a timestamp the topic refuses.
 //! - The sink creates no topic. TLS is rustls with ring, verified against `ca_file` or the system's authorities; SASL PLAIN,
-//!   SCRAM-SHA-256 and SCRAM-SHA-512 take the user and the password from environment variables, read at each connect.
+//!   SCRAM-SHA-256 and SCRAM-SHA-512 take the user and the password from environment variables, read when the connection is opened.
 //! - Delivery is **at least once**: a request whose answer was lost is sent again (rskafka has no idempotent producer). Every
 //!   record carries the header `idempotency-key`, the same at every retry, for a consumer that wants to drop repeats.
 

@@ -7551,6 +7551,9 @@ the MQTT link, the data logger, the OPC UA server's users and the drivers ask th
   says nothing about the value and may stand in a log.
 - `pending_reload` is true while the file has a secret that a connection uses and the engine does not know yet.
 - The password of the node's own MQTT broker and the API tokens still count from the next start (D-028).
+- Whoever logs in keeps the secret it was made with and does not look it up again to reconnect: the node's MQTT link, the Sparkplug node
+  and every connection of a stream. What the file holds may belong to a server that `node.yaml` names already and the running
+  configuration does not, and would go to the old one.
 
 ### D-744 The connections of the streams are edited over the API, and their secrets stay where they are
 
