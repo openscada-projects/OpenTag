@@ -6,7 +6,7 @@ mod common;
 use std::net::TcpListener;
 use std::sync::atomic::Ordering;
 
-use common::{engine_with_olga, serve, Server, ACCOUNTS, ENDED, FINE};
+use common::{engine_with_olga, olga, serve, Server, ACCOUNTS, ENDED, FINE};
 use opentag_desktop_core::check::{Checker, Entry, Health};
 
 const ILL: &str =
@@ -39,6 +39,31 @@ fn a_check_says_how_the_engine_is_and_who_one_is_there() {
     // to keep no password here is a choice, and nothing is wrong with the engine
     let (health, text) = check(&server, "olga", None);
     assert!(health == Health::Fine && text.ends_with("it asks for the password when it is opened"), "{text}");
+}
+
+/// The app drops what it holds when an entry is saved. A check that is still running then may bring it back.
+#[test]
+fn a_session_is_only_for_the_address_and_the_account_it_was_made_for() {
+    let (server, other, checker) = (engine_with_olga(), engine_with_olga(), Checker::default());
+    let entry = |address: &str, user: &str, password: &str| {
+        let password = Ok(Some(password.to_owned()));
+        Entry { id: "a".into(), address: address.into(), user: user.into(), password }
+    };
+    assert_eq!(checker.check(&entry(&server.address, "olga", "good password")).1.as_deref(), Some("s1"));
+    server.asked();
+
+    other.now("/api/v1/login olga:good password", 200, &olga("s7"));
+    assert_eq!(checker.check(&entry(&other.address, "olga", "good password")).1.as_deref(), Some("s7"));
+    assert_eq!(
+        other.asked(),
+        ["/health", "/api/v1/auth-info", "/api/v1/login olga:good password"],
+        "nothing was sent there"
+    );
+    assert_eq!(server.asked().len(), 0);
+
+    assert_eq!(checker.check(&entry(&other.address, "olga", "bad password")).1, None);
+    assert_eq!(checker.check(&entry(&other.address, "otto", "bad password")).1, None);
+    assert_eq!(other.logins(), ["olga:bad password", "otto:bad password"]);
 }
 
 #[test]
