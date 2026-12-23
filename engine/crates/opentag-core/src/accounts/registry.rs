@@ -41,7 +41,8 @@ struct State {
     problem: Option<String>,
     /// The file as it was when it was read.
     seen: Seen,
-    /// Counts what was put into `users`, so that somebody who read the file before does not put an older content there.
+    /// Counts what was put into `users`, so that somebody who read the file before does not put an older content there. An account that
+    /// is another one by it has the number as its [`Account::person`].
     generation: u64,
     /// The accounts the engine made at its start, as long as they are not in the file, and why they are not.
     start: Option<Start>,
@@ -164,7 +165,12 @@ impl Accounts {
 
     /// May somebody who was let in as `who` go on? Not when the account is gone, disabled, or has another role or password.
     pub fn is_current(&self, who: &Account) -> bool {
-        self.state().users.find(&who.name).is_some_and(|now| who.is_unchanged(now) && now.enabled)
+        self.current(who).is_some()
+    }
+
+    /// The account of somebody who was let in as `who` and may go on, as it is in force.
+    pub fn current(&self, who: &Account) -> Option<Account> {
+        self.state().users.find(&who.name).filter(|now| who.is_unchanged(now) && now.enabled).cloned()
     }
 
     /// At the start of the engine: makes the accounts of the API tokens and of `OPENTAG_ADMIN_PASSWORD`, and puts into the audit
@@ -374,8 +380,9 @@ impl Accounts {
         }
         let was = users.find(name).cloned();
         let Some(deed) = work(&mut users)? else {
-            self.state().put(Ok(users), seen);
-            return Ok(Edited { account: was, is_changed: false, notes: Vec::new() });
+            let mut state = self.state();
+            state.put(Ok(users), seen);
+            return Ok(Edited { account: state.users.find(name).cloned(), is_changed: false, notes: Vec::new() });
         };
 
         users.done.retain(|done| !taken.contains(done));
@@ -392,12 +399,12 @@ impl Accounts {
         }
         prepared.put().map_err(|e| self.place.not_written(&e))?;
 
-        let account = users.find(name).cloned();
-        let notes = self.forget_token(was.as_ref(), account.as_ref()).into_iter().collect();
+        let notes = self.forget_token(was.as_ref(), users.find(name)).into_iter().collect();
         let mut state = self.state();
         state.is_saved();
         state.again = !users.done.is_empty();
         state.put(Ok(users), None);
+        let account = state.users.find(name).cloned();
         // whoever changed it knows; what else was new in the file is still to be told
         state.changed.retain(|changed| !name::is_same(changed, name));
         Ok(Edited { account, is_changed: true, notes })
@@ -452,10 +459,15 @@ fn record_all(
 
 impl State {
     fn put(&mut self, read: Result<Users, String>, seen: Seen) {
-        let (users, problem) = match read {
+        let (mut users, problem) = match read {
             Ok(users) => (users, None),
             Err(why) => (Users::default(), Some(why)),
         };
+        self.generation += 1;
+        for now in users.accounts.iter_mut().filter(|now| now.person == 0) {
+            let same = self.users.find(&now.name).filter(|before| before.is_unchanged(now));
+            now.person = same.map_or(self.generation, |before| before.person);
+        }
         for before in std::mem::replace(&mut self.users, users).accounts {
             let is_other = self.users.find(&before.name).is_none_or(|now| !before.is_unchanged(now));
             if is_other && !self.changed.contains(&before.name) {
@@ -464,7 +476,6 @@ impl State {
         }
         self.problem = problem;
         self.seen = seen;
-        self.generation += 1;
     }
 
     /// The file has everything that is in force.

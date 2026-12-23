@@ -43,16 +43,18 @@ pub const CLOCK_SKEW_S: i64 = 60;
 /// Finished requests kept for `GET /writes` (the audit log has them all).
 const KEEP_FINISHED: usize = 500;
 
-/// Who asks: the name of the account as it is stored, its role (`operator` or `admin`) and where from.
+/// Who asks: the name of the account as it is stored, which of those who had that name one after the other
+/// ([`Account::person`](crate::accounts::Account::person)), its role (`operator` or `admin`) and where from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Principal {
     pub name: String,
+    pub person: u64,
     pub role: String,
     pub client: String,
 }
 
-/// Is there an account of this name that is enabled, has this role and does not have to choose its password first? It is asked
-/// right before a write is sent, so the answer comes from the accounts as they are now (RFC 0005 section 6).
+/// Is there an account of this name that is still the same person, is enabled, has this role and does not have to choose its password
+/// first? It is asked right before a write is sent, so the answer comes from the accounts as they are now (RFC 0005 section 6).
 pub type People = Arc<dyn Fn(&Principal) -> bool + Send + Sync>;
 
 /// Why the waiting requests of somebody were cancelled whose account was deleted or changed by somebody else.
@@ -330,7 +332,7 @@ impl WriteService {
     }
 
     fn system_principal() -> Principal {
-        Principal { name: "system".into(), role: "system".into(), client: "-".into() }
+        Principal { name: "system".into(), person: 0, role: "system".into(), client: "-".into() }
     }
 
     // --- the checks -------------------------------------------------------------
@@ -683,7 +685,8 @@ impl WriteService {
         // whoever took the account away during these checks has already looked for its waiting requests
         if confirm != Confirm::None {
             if let Err(gone) = self.have_accounts([who]) {
-                self.cancel_of(&who.name, ACCOUNT_CHANGED);
+                // only this one: there can be a new account of the name, with requests of its own
+                self.cancel_where(ACCOUNT_CHANGED, |record| record.id == id);
                 return Err(gone);
             }
         }
@@ -883,13 +886,16 @@ impl WriteService {
         });
     }
 
-    /// Everybody a write needs still has the account and the role they had when they asked or approved.
+    /// Everybody a write needs still has the account they asked or approved with, and its role.
     fn have_accounts<'a>(&self, people: impl IntoIterator<Item = &'a Principal>) -> Result<(), Refusal> {
         match people.into_iter().find(|who| !(self.people)(who)) {
             None => Ok(()),
             Some(who) => refuse(
                 Code::Account,
-                format!("{} has no enabled account with the role {} any more", who.name, who.role),
+                format!(
+                    "{} has no enabled account with the role {} any more, or somebody else has changed it meanwhile",
+                    who.name, who.role
+                ),
             ),
         }
     }

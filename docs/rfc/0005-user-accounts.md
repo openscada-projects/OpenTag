@@ -173,7 +173,8 @@ An account that has to choose its password cannot ask for a write or approve one
 
 **A write needs its people until it is sent.** When an account is deleted or disabled or gets another role or a password from somebody
 else, its waiting requests are cancelled and that is audited. Right before a write is sent, requester and approver are looked up again:
-both must be enabled and have the role they had.
+both must be enabled, have the role they had, and be the same person: an account that somebody else changed or made anew in the meantime
+is not the one that asked, whatever it looks like by then.
 
 **Who makes accounts.** An admin can make two operators and be both, and so get past the two-person rule, or past a grant that leaves
 admins out. With tokens that took access to the environment of the service. The audit log shows the accounts being made. Whoever needs

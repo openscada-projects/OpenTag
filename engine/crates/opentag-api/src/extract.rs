@@ -34,6 +34,9 @@ pub(crate) struct Caller {
     /// The name of the account, as it is stored.
     pub name: String,
     pub role: Role,
+    /// Of the account, which the write pipeline looks up again: [`Account::person`](opentag_core::accounts::Account::person).
+    #[cfg_attr(not(feature = "writes"), allow(dead_code))]
+    pub person: u64,
     /// `ui` for the web UI, else `api`.
     pub via: &'static str,
     /// The address the request came from: the write pipeline records it.
@@ -43,11 +46,12 @@ pub(crate) struct Caller {
 
 impl Caller {
     pub fn new(who: &Who, client: &Client) -> Self {
-        Self { name: who.name().into(), role: who.role(), via: client.via, client: client.address.text() }
+        let person = who.account().map_or(0, |account| account.person);
+        Self { name: who.name().into(), role: who.role(), person, via: client.via, client: client.address.text() }
     }
 
     fn nobody() -> Self {
-        Self { name: UNKNOWN.into(), role: Role::Viewer, via: "api", client: UNKNOWN.into() }
+        Self { name: UNKNOWN.into(), role: Role::Viewer, person: 0, via: "api", client: UNKNOWN.into() }
     }
 
     /// 403 with this text for everybody but an admin. A read is for every role; a few reads ask a device, and those are not.

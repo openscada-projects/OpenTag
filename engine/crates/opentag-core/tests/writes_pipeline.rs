@@ -172,10 +172,10 @@ struct Rig {
 }
 
 fn operator(name: &str) -> Principal {
-    Principal { name: name.into(), role: "operator".into(), client: "192.0.2.50".into() }
+    Principal { name: name.into(), person: 1, role: "operator".into(), client: "192.0.2.50".into() }
 }
 fn admin(name: &str) -> Principal {
-    Principal { name: name.into(), role: "admin".into(), client: "192.0.2.51".into() }
+    Principal { name: name.into(), person: 1, role: "admin".into(), client: "192.0.2.51".into() }
 }
 
 fn dir(name: &str) -> PathBuf {
@@ -368,10 +368,7 @@ async fn two_person_needs_a_second_principal() {
     // the same person with another token is another name: allowed only if that name is another person,
     // but one name can never approve itself
     assert_eq!(code(r.svc.approve(&Principal { role: "admin".into(), ..op.clone() }, &id).await), Code::SamePrincipal);
-    assert_eq!(
-        code(r.svc.approve(&Principal { name: "v".into(), role: "viewer".into(), client: "-".into() }, &id).await),
-        Code::Role
-    );
+    assert_eq!(code(r.svc.approve(&Principal { role: "viewer".into(), ..operator("v") }, &id).await), Code::Role);
     assert_eq!(r.sends(), 0);
     let done = r.svc.approve(&admin("ada"), &id).await.unwrap();
     assert_eq!(done["state"], "written");

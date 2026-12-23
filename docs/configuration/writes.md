@@ -140,7 +140,7 @@ curl -s -u olga -XPOST localhost:8080/api/v1/writes/$ID/confirm -d '{"token":"..
 
 **A write needs its people until it is sent.** When an account is deleted, disabled, or gets another role or a password from somebody else, its
 waiting requests are cancelled. Right before a value goes to the PLC, requester and approver are looked up once more; a write whose people are
-not what they were is refused with `write.account`.
+not what they were is refused with `write.account`, also when an account of the same name and role is there again.
 
 | `confirm` | What happens |
 |---|---|

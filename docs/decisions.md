@@ -7575,6 +7575,9 @@ before.
   password of their own, since an account without one can neither ask nor approve. It is done twice: before the line `write.sending`, so
   that the log does not name a write that is not sent, and once more right before the frame, since that line may take a while on a
   slow disk. A write that is stopped has the reason `write.account`, which is new.
+- **A write belongs to a person and not to a name.** An account that somebody else gave another password, or that was disabled and enabled
+  again, or deleted and made again, has the same name and role as before. The engine tells the two apart, in its memory: a write that
+  waited for its device all that time is not sent, nor does a request that was still in its checks begin to wait for the new one.
 - **The feed of nobody ends when the first account is made, whoever makes it,** also with the command line.
 - **`POST /api/v1/logout` with Basic is a 200 that does nothing.** There is no session to end.
 - **The first login keeps the header `X-OpenTag-Client: ui`** it had, so that a page of another site cannot send it: 403 `origin` without it.

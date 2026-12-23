@@ -108,6 +108,7 @@ impl Start {
                 change_password: false,
                 password: password.clone(),
                 token_env: Some(env.clone()),
+                person: 0,
             });
             deeds.push(Deed::new(
                 "user.create",
@@ -133,6 +134,7 @@ fn make_admin(users: &mut Users, password: &Hash) -> Deed {
         change_password: false,
         password: password.clone(),
         token_env: None,
+        person: 0,
     };
     if let Some(there) = users.accounts.iter_mut().find(|a| name::is_same(&a.name, ADMIN)) {
         *there = admin(there.name.clone());
@@ -181,7 +183,7 @@ mod tests {
 
     fn existing(name: &str, role: Role) -> Account {
         let password = Hash::of("its own password", Cost::FOR_TESTS);
-        Account { name: name.into(), role, enabled: true, change_password: false, password, token_env: None }
+        Account { name: name.into(), role, enabled: true, change_password: false, password, token_env: None, person: 0 }
     }
 
     #[test]

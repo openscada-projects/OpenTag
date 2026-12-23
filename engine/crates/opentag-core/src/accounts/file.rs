@@ -26,6 +26,10 @@ pub struct Account {
     pub(super) password: Hash,
     /// The environment variable of the token that is its password still.
     pub(super) token_env: Option<String>,
+    /// Which of those who had this name one after the other. Somebody else's change makes another person of the account, and so does a
+    /// new one of an old name; whoever chooses their own password stays the same. It counts in memory, and is 0 as long as the
+    /// account is not in force.
+    pub person: u64,
 }
 
 impl Account {
@@ -111,6 +115,7 @@ impl Users {
                 change_password: row.change_password,
                 password,
                 token_env: row.token_env,
+                person: 0,
             });
         }
         Ok(users)
@@ -180,7 +185,7 @@ mod tests {
 
     fn account(name: &str, role: Role) -> Account {
         let password = Hash::of("some password", Cost::FOR_TESTS);
-        Account { name: name.into(), role, enabled: true, change_password: false, password, token_env: None }
+        Account { name: name.into(), role, enabled: true, change_password: false, password, token_env: None, person: 0 }
     }
 
     #[test]

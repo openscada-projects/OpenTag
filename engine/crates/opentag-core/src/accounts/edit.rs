@@ -161,6 +161,7 @@ impl Users {
             change_password,
             password,
             token_env: None,
+            person: 0,
         });
         self.keeps_an_admin(before)?;
         let detail = json!({"role": new.role.as_str(), "change_password": change_password});
@@ -219,13 +220,14 @@ impl Users {
         Ok(Some(deed))
     }
 
-    /// Somebody chose their own password.
+    /// Somebody chose their own password, and is the same person after it.
     pub fn choose_password(&mut self, who: &Account, password: Hash) -> Result<Deed, Refused> {
         let at = self.position(&who.name)?;
         let account = &mut self.accounts[at];
         account.password = password;
         account.change_password = false;
         account.token_env = None;
+        account.person = who.person;
         Ok(Deed::new("user.password", &account.name, json!({"fields": ["password"], "change_password": false})))
     }
 
@@ -262,6 +264,7 @@ mod tests {
             change_password: false,
             password,
             token_env: Some("X".into()),
+            person: 0,
         }
     }
 

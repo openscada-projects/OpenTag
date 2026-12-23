@@ -273,15 +273,15 @@ impl Auth {
         }
     }
 
-    /// The account of a session that has not ended.
+    /// The account of a session that has not ended, as it is in force.
     async fn account_of(&self, key: &Digest) -> Option<Account> {
-        let account = self.sessions.account(key)?;
-        if self.accounts.is_current(&account) {
-            return Some(account);
+        let now = self.accounts.current(&self.sessions.account(key)?);
+        if now.is_some() {
+            return now;
         }
         // it may be the session that gives its account another password at this moment
         let _done = self.own_password.lock().await;
-        self.sessions.account(key).filter(|account| self.accounts.is_current(account))
+        self.accounts.current(&self.sessions.account(key)?)
     }
 
     /// Is this still so? The answer is who asks as they are now: 401 when the session, the account or its role is not what it was.
@@ -291,7 +291,7 @@ impl Auth {
                 let account = self.account_of(&key).await;
                 account.map(|account| Who::Session { key, account }).ok_or_else(session_ended)
             }
-            Who::Basic(account) if !self.accounts.is_current(&account) => Err(session_ended()),
+            Who::Basic(account) => self.accounts.current(&account).map(Who::Basic).ok_or_else(session_ended),
             Who::Anonymous if !self.is_open() => Err(unauthorized("sign_in", "there are accounts by now: sign in")),
             who => Ok(who),
         }
