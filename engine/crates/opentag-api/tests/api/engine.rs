@@ -9,6 +9,7 @@ use serde_json::{json, Map, Value};
 use opentag_api::{
     BrowseFailure, BrowseTarget, DerivedFailure, EngineView, FieldCheckFailure, FieldCheckRequest, ReadOnceError,
 };
+use opentag_core::config::connection_edit::Trial;
 use opentag_core::config::DType;
 use opentag_core::driver::{BrowseNode, BrowseRequest, BrowseResult};
 use opentag_core::eventlog::{EventQuery, EventRing};
@@ -136,6 +137,14 @@ impl EngineView for Engine {
             return Err("device: unknown driver".into());
         }
         Ok(json!({"ok": true, "echo": device["host"]}))
+    }
+
+    /// Busy with a folder; of the rest it says with how many secrets it was asked.
+    async fn test_connection(&self, trial: Trial) -> Result<Value, String> {
+        match trial.connection.kind() {
+            "file" => Err("other connections are being tried right now".into()),
+            kind => Ok(json!({"ok": false, "message": kind, "elapsed_ms": 1, "secrets": trial.secrets.len()})),
+        }
     }
 
     async fn browse_device(&self, target: BrowseTarget, request: BrowseRequest) -> Result<BrowseResult, BrowseFailure> {

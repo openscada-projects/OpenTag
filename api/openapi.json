@@ -5422,6 +5422,244 @@
           }
         }
       },
+      "ConnectionBody": {
+        "title": "ConnectionBody",
+        "type": "object",
+        "description": "The settings of one kind of connection as `node.yaml` has them (`schema/node.schema.json`), with the secrets in plain text in place of the names of variables. A `user_env`, `password_env` or `token_env` is refused. A secret that is left out is kept only while the address and the protection of the connection stay what they are; else it has to be typed in again (422).",
+        "required": [
+          "type"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "maxLength": 40,
+            "description": "a slug, which never changes: needed to create a connection; in a test, the saved connection whose secrets are used"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "mqtt",
+              "http",
+              "postgres",
+              "mysql",
+              "sqlserver",
+              "kafka",
+              "nats",
+              "file"
+            ]
+          },
+          "host": {
+            "type": "string",
+            "description": "mqtt, postgres, mysql, sqlserver"
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "mqtt (1883), postgres (5432), mysql (3306), sqlserver (1433)"
+          },
+          "database": {
+            "type": "string",
+            "description": "postgres, mysql, sqlserver"
+          },
+          "base_url": {
+            "type": "string",
+            "description": "http: `http://` or `https://` with a host, no user name, query or fragment"
+          },
+          "brokers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "kafka: `host` or `host:port`"
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "nats: `nats://host[:port]` or `tls://host[:port]`"
+          },
+          "directory": {
+            "type": "string",
+            "description": "file: a folder below one of `file_dirs`, or the one the saved connection has"
+          },
+          "auth": {
+            "type": "string",
+            "description": "http: `none`, `bearer_env` (a token), `basic_env` (`username` and a password); nats: `none`, `token_env`, `user_env` (a user name and a password)"
+          },
+          "sasl": {
+            "type": "string",
+            "enum": [
+              "none",
+              "plain",
+              "scram_sha_256",
+              "scram_sha_512"
+            ],
+            "description": "kafka"
+          },
+          "username": {
+            "type": "string",
+            "description": "mqtt, http: a user name that is no secret"
+          },
+          "client_id": {
+            "type": "string",
+            "description": "mqtt; `<instance>-<name>` without it"
+          },
+          "tls": {
+            "type": "boolean",
+            "description": "mqtt, postgres, mysql, sqlserver, kafka, nats"
+          },
+          "ca_file": {
+            "type": "string",
+            "description": "postgres, mysql, sqlserver, kafka, nats: a file on the node with the authorities to verify the server with"
+          },
+          "trust_server_certificate": {
+            "type": "boolean",
+            "description": "mysql, sqlserver"
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "description": "http, kafka, nats"
+          },
+          "statement_timeout_ms": {
+            "type": "integer",
+            "description": "postgres, mysql, sqlserver"
+          },
+          "user": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "writeOnly": true,
+            "description": "the user name itself (postgres, mysql, sqlserver, kafka, nats). It is stored apart from the settings and never answered. Left out or empty: the one there is stays; null: it is taken away"
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "writeOnly": true,
+            "description": "the password itself (mqtt, http, postgres, mysql, sqlserver, kafka, nats). It is stored apart from the settings and never answered. Left out or empty: the one there is stays; null: it is taken away"
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "writeOnly": true,
+            "description": "the token itself (http, nats). It is stored apart from the settings and never answered. Left out or empty: the one there is stays; null: it is taken away"
+          }
+        }
+      },
+      "ConnectionSecret": {
+        "title": "ConnectionSecret",
+        "type": "object",
+        "required": [
+          "set",
+          "kept_by"
+        ],
+        "properties": {
+          "set": {
+            "type": "boolean"
+          },
+          "kept_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ui",
+              "environment",
+              null
+            ],
+            "description": "`ui`: typed in over the API (`opentag.ui.env` on the node); `environment`: a variable of the engine's own environment, until somebody types one in; null: there is none"
+          }
+        }
+      },
+      "Connection": {
+        "title": "Connection",
+        "type": "object",
+        "required": [
+          "revision",
+          "name",
+          "type",
+          "settings",
+          "secrets",
+          "used_by",
+          "file_dirs"
+        ],
+        "properties": {
+          "revision": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "mqtt",
+              "http",
+              "postgres",
+              "mysql",
+              "sqlserver",
+              "kafka",
+              "nats",
+              "file"
+            ]
+          },
+          "settings": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "the settings, `type` and the defaults included, without the secrets and the names of their variables; one that is not there is off or not set"
+          },
+          "secrets": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ConnectionSecret"
+            },
+            "description": "for each secret the connection can have (`user`, `password`, `token`)"
+          },
+          "used_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "ids of the streams that send to it"
+          },
+          "file_dirs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the folders below which a `file` connection of the API may write (`streams.file_dirs` in `node.yaml`)"
+          }
+        }
+      },
+      "ConnectionTestResult": {
+        "title": "ConnectionTestResult",
+        "type": "object",
+        "required": [
+          "ok",
+          "message",
+          "elapsed_ms"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string",
+            "description": "what was found or what is wrong, for a person; no secret is in it"
+          },
+          "elapsed_ms": {
+            "type": "integer"
+          }
+        }
+      },
       "StreamPreviewRequest": {
         "title": "StreamPreviewRequest",
         "type": "object",
@@ -8391,7 +8629,7 @@
   "info": {
     "description": "Admin and configuration API of opentag (contract: api/README.md).",
     "title": "opentag",
-    "version": "2.1.0"
+    "version": "2.2.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -10320,7 +10558,7 @@
       "get": {
         "operationId": "list_connections_api_v1_connections_get",
         "summary": "List Connections",
-        "description": "The named connections of the node (`node.yaml`) that streams send to: name, type and the streams that use each. No host, user or secret. Connections are per node and are not part of the project.",
+        "description": "The named connections of the node (`node.yaml`) that streams send to: name, type and the streams that use each. No host, user or secret. Connections are per node and are not part of the project. `file_dirs` (since 2.2.0) are the folders a `file` connection can be given.",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -10352,6 +10590,590 @@
           },
           "403": {
             "description": "the token's role may not do this (viewer: GET only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "the API runs without a config directory",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_connection_api_v1_connections_post",
+        "summary": "Create Connection",
+        "description": "Add a connection to the `connections` of `node.yaml`; the rest of the file stays as it is. Each node of a redundant pair has its own, so a standby takes this too. A secret goes into `opentag.ui.env` on the node and is in no answer. Admin. Audited as `connection.create`, without secrets. Takes effect at the next reload.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "description": "the revision of your last read (a missing one is 428, a stale one 412)",
+            "schema": {
+              "type": "string",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "the connection was created; `Location` names it, `data` is the connection as `GET` answers it without `revision`, `used_by` and `file_dirs`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteResult"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "the config revision, quoted",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong token (`WWW-Authenticate: Bearer`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "the token's role may not do this (admin only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "a connection of this name exists, the environment of the engine sets the variable that the secret would get, or a file of the configuration must be repaired by hand first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match does not match: the config changed since your read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "body too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "the connection is invalid; `detail` lists each problem with its `loc` (`[\"body\", field]`); nothing was written. Also: the name of a variable in the body, a `directory` outside `file_dirs`, and a secret that has to be typed in again because the address or the protection of the connection has changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "the API runs without a config directory, or the change cannot be written to the audit log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/{name}": {
+      "get": {
+        "operationId": "get_connection_api_v1_connections__name__get",
+        "summary": "Get Connection",
+        "description": "One connection with its settings. Of each secret the answer has only whether it is set and who keeps it. Admin.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            },
+            "description": "the name of the connection, a slug [a-z0-9-]"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connection"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "the config revision, quoted",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong token (`WWW-Authenticate: Bearer`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "the token's role may not do this (admin only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "unknown connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`node.yaml` must be repaired by hand first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "the API runs without a config directory",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_connection_api_v1_connections__name__put",
+        "summary": "Replace Connection",
+        "description": "Replace the settings of a connection (`name` in the body is optional and must equal the path). A secret that is left out is kept. Never creates: an unknown name is 404. Admin. Audited as `connection.update`. A new secret alone changes no revision; the connection is opened again at the next reload all the same.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            },
+            "description": "the name of the connection, a slug [a-z0-9-]"
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "description": "the revision of your last read (a missing one is 428, a stale one 412)",
+            "schema": {
+              "type": "string",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteResult"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "the config revision, quoted",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong token (`WWW-Authenticate: Bearer`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "the token's role may not do this (admin only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "unknown connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "the environment of the engine sets the variable that the secret would get, or a file of the configuration must be repaired by hand first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match does not match: the config changed since your read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "body too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "the connection is invalid; `detail` lists each problem with its `loc` (`[\"body\", field]`); nothing was written. Also: the name of a variable in the body, a `directory` outside `file_dirs`, and a secret that has to be typed in again because the address or the protection of the connection has changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "the API runs without a config directory, or the change cannot be written to the audit log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_connection_api_v1_connections__name__delete",
+        "summary": "Delete Connection",
+        "description": "Delete a connection and the secrets that were typed in for it. Admin. Audited as `connection.delete`.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            },
+            "description": "the name of the connection, a slug [a-z0-9-]"
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "description": "the revision of your last read (a missing one is 428, a stale one 412)",
+            "schema": {
+              "type": "string",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteResult"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "the config revision, quoted",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong token (`WWW-Authenticate: Bearer`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "the token's role may not do this (admin only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "unknown connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "streams use it: the text and `detail` name them; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match does not match: the config changed since your read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "body too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "the API runs without a config directory, or the change cannot be written to the audit log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/_test": {
+      "post": {
+        "operationId": "test_connection_api_v1_connections__test_post",
+        "summary": "Test Connection",
+        "description": "Try the settings of a connection that need not be saved. No data is sent and nothing is changed: MQTT logs in and out with a client id of its own, HTTP asks the base address with HEAD (any answer but 401 and 403 is good), a database logs in and runs a SELECT, Kafka asks for the metadata, NATS logs in, and a folder is written to and left as it was. With the `name` of a saved connection the secrets that the body leaves out are its own, under the rules of a change. The answer comes within a few seconds. Admin.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "whether it works; that it does not is no error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionTestResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong token (`WWW-Authenticate: Bearer`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "the token's role may not do this (admin only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "two connections are being tried already, or `node.yaml` must be repaired by hand first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "body too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "the connection is invalid; `detail` lists each problem with its `loc` (`[\"body\", field]`). Also: the name of a variable in the body, a `directory` outside `file_dirs`, and a secret that has to be typed in again because the address or the protection of the connection has changed",
             "content": {
               "application/json": {
                 "schema": {
