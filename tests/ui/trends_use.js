@@ -67,6 +67,20 @@ async function scrolled(page, t, node) {
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
+// the search with the keyboard
+async function search(page, t) {
+  const field = page.locator("#trend-add"), list = page.locator(".tr-options"), names = () => page.locator("#trend-options .tr-option-tag").allInnerTexts();
+  await t.open(t.query("T1"));
+  await field.pressSequentially("LEVEL");
+  await waitFor(async () => (await names()).length === 2, "the list");
+  await page.keyboard.press("Escape");
+  await new Promise((r) => setTimeout(r, 600)); // a search begins 0.2 s after the last key
+  check(!(await list.isVisible()) && (await field.inputValue()) === "LEVEL", "Escape closes the list and leaves what was typed");
+  await page.keyboard.press("Escape");
+  await new Promise((r) => setTimeout(r, 600));
+  check(!(await list.isVisible()) && (await field.inputValue()) === "", "and once more empties the field");
+}
+
 async function main() {
   w.makeTmp();
   const node = await startNode("use", world()), browser = await w.launch();
@@ -78,6 +92,7 @@ async function main() {
     await page.setViewportSize({ width: 1280, height: 900 });
     await fingers(page, t, node);
     await scrolled(page, t, node);
+    await search(page, t);
   } finally {
     await browser.close();
   }

@@ -278,7 +278,13 @@
       },
       onSearchKey: function (ev) {
         var n = this.options.length;
-        if (ev.key === "Escape" && this.open) { ev.stopPropagation(); this.closeOptions(); return; }
+        // Escape closes the list, and once more empties the field; the browser would do both and the page then list every tag
+        if (ev.key === "Escape") {
+          ev.preventDefault(); ev.stopPropagation();
+          if (!this.open) this.q = "";
+          this.closeOptions();
+          return;
+        }
         if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
           ev.preventDefault();
           if (!this.open) { this.search(); return; }
