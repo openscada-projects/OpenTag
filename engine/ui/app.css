@@ -388,7 +388,9 @@ main > section:not(.ws) { flex: 0 0 auto; margin: 0; padding: 8px 10px 14px; }
 .top { flex: 0 0 auto; gap: 0 14px; padding: 0 10px 0 8px; min-height: 30px; background: linear-gradient(var(--title-top), var(--title-bot)); border-bottom: 1px solid var(--line-strong); align-items: stretch; }
 .brand { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; letter-spacing: 0.02em; }
 .brand::before { content: ""; width: 12px; height: 12px; background: var(--accent); border-radius: 2px; box-shadow: inset -4px -4px 0 rgba(255, 255, 255, 0.35); }
-.nav { align-items: flex-end; gap: 2px; flex-wrap: nowrap; }
+.nav { align-items: flex-end; gap: 2px; }
+/* narrower than all the tabs: they take two lines beside who is signed in */
+@media (min-width: 641px) and (max-width: 960px) { .nav { flex: 1 1 calc(100% - 300px); } }
 .nav a { padding: 5px clamp(5px, 0.6vw, 14px) 4px; border: 1px solid transparent; border-bottom: 0; border-top: 2px solid transparent; border-radius: 2px 2px 0 0; color: var(--text); white-space: nowrap; }
 .nav a:hover { text-decoration: none; background: var(--btn-hover); border-color: var(--line); border-top-color: var(--line); }
 .nav a[aria-current="page"] { background: var(--panel); border-color: var(--line-strong); border-top-color: var(--accent); font-weight: 600; margin-bottom: -1px; padding-bottom: 5px; }

@@ -6,7 +6,7 @@
 process.argv.splice(3, 0, "unused");
 const w = require("./live_world.js");
 const { P, startNode, trendPage, ranged } = require("./trend_page.js");
-const { check, watch, waitFor, problems } = w;
+const { check, shot, watch, waitFor, problems } = w;
 
 const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN;
 // LEVEL and LEVEL_HIGH begin the same; nine tags are one more than the page takes
@@ -162,6 +162,15 @@ async function roles(browser, page, t, base) {
   watch(viewer, "viewer");
   await w.login(viewer, base, w.VIEWER);
   await v.open(v.query("FREE"));
+  const outside = [];
+  for (let width = 641; width <= 1401; width += 20) {
+    await viewer.setViewportSize({ width, height: 800 });
+    const right = await viewer.locator(".top a, .top button").evaluateAll((all) => Math.max(...all.map((e) => e.getBoundingClientRect().right)));
+    if (right > width) outside.push(`${width}: ${Math.round(right)}`);
+  }
+  await viewer.setViewportSize({ width: 800, height: 800 });
+  await shot(viewer, "trends-narrow");
+  check(!outside.length, "nothing of the bar at the top is outside a window from 641 to 1401 pixels: " + outside.join(", "));
   check(!(await link(viewer).isVisible()) && (await v.notes()).includes("An administrator can let a log group"), "a viewer is told who can do it: " + (await v.notes()));
   await ctx.close();
 }
@@ -175,7 +184,7 @@ async function legend(page, t) {
       const middle = (c) => { const b = h.querySelector(c).getBoundingClientRect(); return b.top + b.height / 2; };
       return Math.max(...[".tr-tag", ".tr-now", ".tr-remove"].map(middle)) - Math.min(...[".tr-tag", ".tr-now", ".tr-remove"].map(middle));
     }));
-    if (width === 1280) await w.shot(page, "trends-legend");
+    if (width === 1280) await shot(page, "trends-legend");
     check(rows.length === 8 && rows.every((r) => r < 8), `the legend of eight tags has a row for each at ${width} pixels: ${rows.map(Math.round)}`);
   }
   await page.setViewportSize({ width: 1280, height: 900 });
