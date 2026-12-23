@@ -17,6 +17,10 @@ return a job to poll (p. 214–219). The section ends with the list of response 
 poll mechanism (p. 219–220).
 
 ## OpenTag today
+> Written on 2026-11-18 and out of date (note of 2026-12-23). The engine in Python is gone, and the Rust engine serves all of
+> `/api/v1` with its audit log. User accounts with the roles `viewer`, `operator` and `admin` replaced the named bearer tokens of
+> `api.tokens` (RFC 0005, D-741 to D-744): see API-02 and API-26 below. With no account the API is read-only and loopback-only.
+
 - **Python engine (reference):** a configuration REST API under `/api/v1`, merged in #63 (closes #75),
   decisions D-039 to D-044. Routes in `src/opentag/api/config_api.py`; the read-modify-write layer is
   `src/opentag/config/store.py` (`ConfigStore`); app wiring, open routes and error handlers in
