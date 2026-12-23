@@ -1,16 +1,15 @@
 // Browser test of the Trends page (docs/ui/screens.md), against a real engine with a simulator device only:
 //   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/trends.js <opentag-engine binary> [screenshot-dir]
-// The history of 30 days is written into the SQLite file before the engine starts (python3 has the SQLite that Node may not have):
-// invented values with a peak shorter than a bucket, a stretch of bad quality and a gap. What is new comes from the simulator.
+// The history of 30 days is written into the SQLite file before the engine starts (trend_page.js): invented values with a peak
+// shorter than a bucket, a stretch of bad quality and a gap. What is new comes from the simulator.
 "use strict";
 // live_world.js reads <engine> <simulator> [shots]; this test needs no Logix simulator
 process.argv.splice(3, 0, "unused");
-const { execFileSync } = require("child_process");
 const w = require("./live_world.js");
-const { fs, path, check, shot, watch, waitFor, http, ADMIN, VIEWER, problems } = w;
+const { P, startNode, trendPage, ranged } = require("./trend_page.js");
+const { fs, check, shot, watch, waitFor, http, ADMIN, VIEWER, problems } = w;
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
-const P = "Plant A/PLC1/";
 const tags = [
   { name: "LEVEL", address: "SINE(20000, 20, 80)", dtype: "float32", description: "Tank level", scale: { type: "linear", raw_lo: 0, raw_hi: 100, eng_lo: 0, eng_hi: 100, units: "%" } },
   { name: "TEMP", address: "SINE(60000, 58, 64)", dtype: "float32", description: "Tank temperature", scale: { type: "linear", raw_lo: 0, raw_hi: 100, eng_lo: 0, eng_hi: 100, units: "°C" } },
@@ -57,76 +56,6 @@ function past() {
   [[10 * DAY, "Red 100"], [4 * DAY, "Blue 7"], [50 * MIN, "=Green 12"], [20 * MIN, "Red 101"]].forEach(([ago, text]) => tables.changes.push([ago, P + "BATCH", null, text, "good"]));
   return tables;
 }
-const WRITE = `
-import json, sqlite3, sys
-from datetime import datetime, timedelta, timezone
-db, now = sqlite3.connect(sys.argv[1]), datetime.fromtimestamp(int(sys.argv[2]) / 1000, timezone.utc)
-for table, rows in json.load(sys.stdin).items():
-    db.execute(f'CREATE TABLE "{table}" ("time" TEXT, "tag" TEXT, "value" REAL, "text" TEXT, "quality" TEXT)')
-    stamp = lambda ago: (now - timedelta(milliseconds=ago)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-    db.executemany(f'INSERT INTO "{table}" VALUES (?,?,?,?,?)', [[stamp(r[0])] + r[1:] for r in rows])
-db.commit()
-`;
-
-async function startNode(name, withGroups, seeded) {
-  const port = await w.freePort();
-  const dir = w.nodeConfig(name, port, [{ id: "Plant A/PLC1", driver: "simulator", host: "sim", port: 0, params: { memory: { K1: "Red 102" } }, tags }], "");
-  fs.appendFileSync(path.join(dir, "node.yaml"), `logger:\n  outbox_dir: '${dir}/outbox'\n  destinations:\n    db: {type: sqlite, path: '${dir}/log.sqlite'}\n`);
-  const file = path.join(dir, "project.json"), project = JSON.parse(fs.readFileSync(file, "utf8"));
-  project.channels[0].devices[0].scan_ms = 250;
-  if (withGroups) project.log_groups = groups;
-  fs.writeFileSync(file, JSON.stringify(project));
-  const now = Date.now();
-  if (seeded) execFileSync("python3", ["-c", WRITE, path.join(dir, "log.sqlite"), String(now)], { input: JSON.stringify(past()) });
-  w.startEngine(name, dir);
-  await waitFor(async () => (await http(port, "GET", "/health/ready")).status === 200, "the engine");
-  return { port, base: `http://127.0.0.1:${port}`, now };
-}
-
-// ---- the page, as its user finds it
-function trendPage(page, base) {
-  const card = (tag) => page.locator(".tr-card", { has: page.locator(`.tr-member[data-tag="${P + tag}"]`) });
-  const box = async (locator) => { const b = await locator.boundingBox(); return { left: b.x, right: b.x + b.width, top: b.y, width: b.width, height: b.height }; };
-  const self = {
-    card,
-    svg: (tag) => card(tag).locator("svg"),
-    member: (tag) => page.locator(`.tr-member[data-tag="${P + tag}"]`),
-    query: (...names) => names.map((n) => "tag=" + encodeURIComponent(P + n)).join("&"),
-    // the page at an address; what is drawn is up to date when no strip is loading
-    open: async (query) => { await page.goto(base + "/ui/#/trends" + (query ? "?" + query : "")); await page.waitForSelector("#view-trends"); await self.settled(); },
-    settled: async () => {
-      await self.painted();
-      await waitFor(async () => (await page.locator(".tr-member").count()) === (page.url().match(/tag=/g) || []).length && (await page.locator(".tr-loading").count()) === 0, "the charts");
-      await self.painted();
-    },
-    // what was clicked is on the screen after two frames
-    painted: () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))),
-    mode: (text) => waitFor(async () => (await page.innerText("#trend-mode")) === text, "the state " + text),
-    path: (tag, kind) => card(tag).locator(".tr-" + kind).first().getAttribute("d"),
-    label: (tag) => self.svg(tag).getAttribute("aria-label"),
-    range: () => page.innerText("#trend-span"),
-    notes: async () => (await page.locator(".tr-note:visible").allInnerTexts()).join(" "),
-    // the plot between its margins: the first tick of the value axis ends at its left side
-    plot: async (tag) => {
-      const b = await box(self.svg(tag)), clip = await self.svg(tag).locator("clipPath rect").evaluate((r) => ["x", "width"].map((k) => Number(r.getAttribute(k))));
-      return { left: b.left + clip[0], width: clip[1], top: b.top, height: b.height };
-    },
-    // the pointer over the plot of a tag, at a part of its width
-    point: async (tag, part) => { const b = await self.plot(tag); await page.mouse.move(b.left + 1, b.top + b.height / 2); await page.mouse.move(b.left + b.width * part, b.top + b.height / 2); },
-    tip: () => page.innerText("#trend-tip"),
-    drag: async (tag, a, b) => {
-      const p = await self.plot(tag), y = p.top + p.height / 2;
-      await page.mouse.move(p.left + p.width * a, y); await page.mouse.down();
-      await page.mouse.move(p.left + p.width * (a + b) / 2, y); await page.mouse.move(p.left + p.width * b, y);
-    },
-    // the colour of a tag: the number of its slot
-    slot: async (tag) => /tr-s(\d)/.exec(await self.member(tag).locator(".tr-key").getAttribute("class"))[1],
-    add: async (text) => { await page.fill("#trend-add", text); await page.waitForSelector("#trend-options li"); },
-  };
-  return self;
-}
-const ranged = (from, to) => `from=${new Date(from).toISOString()}&to=${new Date(to).toISOString()}`;
-
 async function choosing(page, t, translated) {
   // ---- no tag chosen, and the search
   await page.click('.nav a[href="#/trends"]');
@@ -448,7 +377,7 @@ async function withoutHistory(browser, bare, pseudo) {
 
 async function main() {
   w.makeTmp();
-  const node = await startNode("trends", true, true), bare = await startNode("bare", false, false);
+  const node = await startNode("trends", { tags, groups, tables: past() }), bare = await startNode("bare", { tags });
   await waitFor(async () => ((await http(node.port, "GET", "/api/v1/history/tags", VIEWER)).json || {}).total === 6, "the tags with a history");
   const browser = await w.launch();
   try {

@@ -21,7 +21,7 @@ tests="browse_dialogs:logix_browse_sim wizards:logix_browse_sim bacnet:bacnet_si
 # a test that nobody lists would never run. Not tests: a measurement, and what the tests share
 for file in "$here"/*.js; do
   name="$(basename "$file" .js)"
-  case " $tests explore_large: live_world: " in *" $name:"*) ;; *) echo "$name.js is not in the list of $0" >&2; exit 2 ;; esac
+  case " $tests explore_large: live_world: trend_page: " in *" $name:"*) ;; *) echo "$name.js is not in the list of $0" >&2; exit 2 ;; esac
 done
 failed=""; ran=0
 for entry in $tests; do
