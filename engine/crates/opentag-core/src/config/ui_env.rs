@@ -81,6 +81,11 @@ impl<'a> UiEnv<'a> {
         Ok(Self { _one: one, dir, new: old.clone().unwrap_or_default(), old })
     }
 
+    /// The variables after the edit.
+    pub fn all(&self) -> BTreeMap<String, String> {
+        parse_env(&self.new).into_iter().collect()
+    }
+
     /// Set a variable: in the place of its line, or at the end.
     pub fn set(&mut self, name: &str, value: &str) -> Result<(), String> {
         let new = env_line(name, value)?;
@@ -94,6 +99,17 @@ impl<'a> UiEnv<'a> {
         }
         self.new = lines.join("\n") + "\n";
         Ok(())
+    }
+
+    pub fn remove(&mut self, name: &str) {
+        if self.new.lines().any(|line| key_of(line) == Some(name)) {
+            let lines: Vec<&str> = self.new.lines().filter(|line| key_of(line) != Some(name)).collect();
+            self.new = lines.join("\n") + "\n";
+        }
+    }
+
+    pub fn is_changed(&self) -> bool {
+        self.old.as_deref().unwrap_or_default() != self.new
     }
 
     pub fn write(&self) -> io::Result<()> {
@@ -174,9 +190,11 @@ mod tests {
         let d = dir("edit");
         let text = || fs::read_to_string(d.join(UI_ENV_FILE)).unwrap();
         let mut env = UiEnv::read(&d).unwrap();
+        env.remove("A");
+        assert!(!env.is_changed());
         env.set("A", "p w#d").unwrap();
         env.set("B", " x ").unwrap();
-        assert!(env.set("C", "two\nlines").is_err());
+        assert!(env.is_changed() && env.set("C", "two\nlines").is_err());
         env.write().unwrap();
         #[cfg(unix)]
         {
@@ -191,8 +209,10 @@ mod tests {
         fs::write(d.join(UI_ENV_FILE), "# mine\nexport A=1\nB=2\n").unwrap();
         let mut env = UiEnv::read(&d).unwrap();
         env.set("A", "3").unwrap();
+        env.remove("B");
+        assert_eq!(env.all(), BTreeMap::from([("A".to_string(), "3".to_string())]));
         env.write().unwrap();
-        assert_eq!(text(), "# mine\nA=3\nB=2\n");
+        assert_eq!(text(), "# mine\nA=3\n");
         env.undo();
         assert_eq!(text(), "# mine\nexport A=1\nB=2\n");
         fs::remove_dir_all(&d).unwrap();

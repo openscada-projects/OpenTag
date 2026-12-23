@@ -51,6 +51,11 @@ pub(super) fn with_block(text: &str, key: &str, block: &Settings) -> Result<Stri
     }
 }
 
+/// Is there a comment in the lines of the top-level `key`? It is gone when the block is written again.
+pub(super) fn has_comments_in(text: &str, key: &str) -> bool {
+    lines_of(text, key).is_some_and(|lines| has_comments(&text[lines]))
+}
+
 /// Does YAML text have a comment (a `#` at the start of a word, outside quotes)?
 pub(super) fn has_comments(yaml: &str) -> bool {
     yaml.lines().any(|line| {
@@ -158,5 +163,14 @@ mod tests {
         assert!(edited("instance: [\n").is_err(), "no YAML");
         assert!(block("connections: 3\n", "connections").unwrap_err().contains("not a mapping"));
         assert_eq!(block("instance: t\n", "connections").unwrap(), Settings::new());
+    }
+
+    #[test]
+    fn a_comment_in_the_block_is_seen() {
+        let has = |text: &str| has_comments_in(text, "connections");
+        assert!(has("connections:\n  a: {type: file, directory: y} # why\n"));
+        assert!(has("connections:\n# why\n  a: {type: file, directory: y}\n"));
+        assert!(!has("# mine\nconnections:\n  a: {type: file, directory: \"y # no comment\"}\n# the next\napi:\n"));
+        assert!(!has("# mine\ninstance: t\n"));
     }
 }

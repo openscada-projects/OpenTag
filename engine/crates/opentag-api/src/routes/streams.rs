@@ -11,9 +11,9 @@ use axum::routing::{get, post};
 use axum::Router;
 use serde_json::{json, Value};
 
+use opentag_core::config::connection_edit::read_connections;
 use opentag_core::config::load_config;
 use opentag_core::config::loader::from_json;
-use opentag_core::config::stream_edit::read_connections;
 use opentag_core::config::streams::StreamSpec;
 use opentag_streams::catalog::{Catalog, CatalogTag};
 use opentag_streams::preview::{preview as dry_run, LiveValue, PreviewInput};

@@ -5412,6 +5412,13 @@
                 }
               }
             }
+          },
+          "file_dirs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the folders below which a `file` connection of the API may write (`streams.file_dirs` in `node.yaml`; since 2.2.0)"
           }
         }
       },

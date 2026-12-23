@@ -2,8 +2,9 @@
 //! to, one struct with its own rules for each kind. A stream names a connection and never a host, and a connection names the
 //! environment variables of its secrets and never holds one.
 //!
-//! A new kind is a struct with a `check`, its variant of [`ConnectionCfg`] and a line in `kind`, `secrets` and `check`; the
-//! engine makes its sender in `streams::sinks::sender_for`.
+//! A new kind is a struct with a `check`, its variant of [`ConnectionCfg`], a line in `kind`, `secrets` and `check`, and one
+//! in `logins` of `connection_edit/draft.rs`; the engine makes its sender in `streams::sinks::sender_for`. No message repeats
+//! an address: somebody may have put a password into it.
 
 use std::collections::BTreeMap;
 
@@ -267,7 +268,7 @@ impl HttpConnection {
         });
         if bad || base_url.len() > 2048 {
             return Err(format!(
-                "{at}.base_url: must be http:// or https:// with a host, no user name, query or fragment (got {base_url:?})"
+                "{at}.base_url: must be http:// or https:// with a host, no user name, query or fragment"
             ));
         }
         check_env(at, "token_env", &self.token_env)?;
@@ -474,9 +475,7 @@ impl KafkaConnection {
         }
         for (i, b) in self.brokers.iter().enumerate() {
             if !broker_address_ok(b) {
-                return Err(format!(
-                    "{at}.brokers[{i}]: must be host or host:port, without scheme or path (got {b:?})"
-                ));
+                return Err(format!("{at}.brokers[{i}]: must be host or host:port, without scheme or path"));
             }
         }
         check_ca_path(at, &self.ca_file)?;
@@ -568,7 +567,7 @@ impl NatsConnection {
         for (i, a) in self.servers.iter().enumerate() {
             if !nats_address_ok(a) {
                 return Err(format!(
-                    "{at}.servers[{i}]: must be nats://host[:port] or tls://host[:port], with no user name, password or path (got {a:?})"
+                    "{at}.servers[{i}]: must be nats://host[:port] or tls://host[:port], with no user name, password or path"
                 ));
             }
         }
