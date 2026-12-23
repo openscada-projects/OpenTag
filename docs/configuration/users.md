@@ -36,7 +36,8 @@ Make the first account in one of these ways. It is an admin.
 
 ## Managing accounts
 
-**In the web UI** an admin adds, changes, disables and deletes accounts. Everybody can change their own password there.
+**In the web UI** an admin adds, changes, disables and deletes accounts on the page **Users**. Everybody changes their own password in the
+menu that opens on their name at the top.
 
 **On the command line,** whether the engine runs or not. A running engine takes a change over within a second. `--config` is the
 configuration folder of the engine:
