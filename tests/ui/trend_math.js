@@ -372,16 +372,16 @@ test("the crosshair stands on a value and tells what is known there", () => {
 // ------------------------------------------------------------------ the file
 test("the file has the names of the columns, ISO times and what a bucket says", () => {
   const list = [
-    { tag: "Plant A/PLC1/LEVEL", points: math.fromBuckets([bucket(0, 1.5, { min: 1, max: 2, not_good: 1 }), bucket(60, null, { quality: "stale", not_good: 3 })], 60), bool: false },
+    { tag: "Plant A/PLC1/LEVEL", points: math.fromBuckets([bucket(0, 1.5, { min: 1, max: 2, count: 2, not_good: 58 }), bucket(60, null, { quality: "stale", not_good: 3 })], 60), bool: false },
     { tag: 'Plant A/PLC1/"Batch", old', points: rows(row(-5, null, "good", "before"), row(30, null, "good", "=1+1")), bool: false },
     { tag: "Plant A/PLC1/RUN", points: [math.fromLive(at(0), true, "good")], bool: true },
   ];
   assert.strictEqual(math.csv(list, at(0), at(120)), [
-    "time,tag,value,min,max,quality,interval_s,source",
-    "2026-03-01T10:00:00.000Z,Plant A/PLC1/LEVEL,1.5,1,2,good,60,history",
-    "2026-03-01T10:00:00.000Z,Plant A/PLC1/RUN,1,,,good,,live",
-    "2026-03-01T10:00:30.000Z,\"Plant A/PLC1/\"\"Batch\"\", old\",'=1+1,,,good,,history",
-    "2026-03-01T10:01:00.000Z,Plant A/PLC1/LEVEL,,,,stale,60,history",
+    "time,tag,value,min,max,quality,interval_s,source,count,not_good",
+    "2026-03-01T10:00:00.000Z,Plant A/PLC1/LEVEL,1.5,1,2,good,60,history,2,58",
+    "2026-03-01T10:00:00.000Z,Plant A/PLC1/RUN,1,,,good,,live,,",
+    "2026-03-01T10:00:30.000Z,\"Plant A/PLC1/\"\"Batch\"\", old\",'=1+1,,,good,,history,,",
+    "2026-03-01T10:01:00.000Z,Plant A/PLC1/LEVEL,,,,stale,60,history,0,3",
     ""].join("\r\n"));
 });
 

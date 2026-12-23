@@ -291,7 +291,7 @@ async function valuesOf(page, t, node) {
   const [download] = await Promise.all([page.waitForEvent("download"), page.click("#trend-csv")]);
   const lines = fs.readFileSync(await download.path(), "utf8").trimEnd().split("\r\n");
   check(/^trend-\d{8}T\d{6}-\d{8}T\d{6}\.csv$/.test(download.suggestedFilename()), "the file has the range in its name: " + download.suggestedFilename());
-  check(lines[0] === "time,tag,value,min,max,quality,interval_s,source", "its first line names the columns");
+  check(lines[0] === "time,tag,value,min,max,quality,interval_s,source,count,not_good", "its first line names the columns");
   const peak = lines.map((l) => l.split(",")).filter((c) => c[4] === "180");
   check(peak.length === 1 && peak[0][1] === P + "TEMP" && peak[0][6] === "7200" && /^\d{4}-\d\d-\d\dT\d\d:00:00\.000Z$/.test(peak[0][0]), "the bucket of the peak, with an ISO time: " + peak[0]);
   check(lines.some((l) => l.includes(P + "BATCH,'=Green 12,")), "a text that a spreadsheet would run is made harmless");

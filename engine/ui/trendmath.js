@@ -447,7 +447,7 @@
     return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
 
-  var CSV_COLUMNS = ["time", "tag", "value", "min", "max", "quality", "interval_s", "source"];
+  var CSV_COLUMNS = ["time", "tag", "value", "min", "max", "quality", "interval_s", "source", "count", "not_good"];
 
   // Every value of `from` to `to` in the order of time, and what held when the range began, with the time it was written.
   // `list`: [{ tag, points, how, until }], `until`: up to when something is known of the tag.
@@ -459,16 +459,18 @@
         if (p.lost || p.t > to || (i !== held && (p.e < from || (p.e === p.t && p.t < from)))) return;
         var bucket = p.e > p.t;
         rows.push({ t: p.t, order: order, tag: s.tag, value: p.text !== undefined ? p.text : p.v, lo: bucket ? p.lo : null, hi: bucket ? p.hi : null,
-                    q: p.q, bad: p.bad, interval_s: bucket ? (p.e - p.t) / S : null, live: !!p.live });
+                    q: p.q, n: p.n, bad: p.bad, interval_s: bucket ? (p.e - p.t) / S : null, live: !!p.live });
       });
     });
     return rows.sort(function (a, b) { return a.t - b.t || a.order - b.order; });
   }
 
-  // The names of the columns are for programs and the same in every language.
+  // The names of the columns are for programs and the same in every language. `count` and `not_good` are of the rows of a bucket: with a
+  // number, and with a quality that is not good; `quality` is that of its last row alone.
   function csv(list, from, to) {
     var rows = rowsOf(list, from, to).map(function (r) {
-      return [new Date(r.t).toISOString(), r.tag, r.value, r.lo, r.hi, r.q || "not good", r.interval_s, r.live ? "live" : "history"];
+      return [new Date(r.t).toISOString(), r.tag, r.value, r.lo, r.hi, r.q || "not good", r.interval_s, r.live ? "live" : "history",
+              r.interval_s ? r.n : null, r.interval_s ? r.bad : null];
     });
     return [CSV_COLUMNS].concat(rows).map(function (r) { return r.map(cell).join(","); }).join("\r\n") + "\r\n";
   }

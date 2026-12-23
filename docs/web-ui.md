@@ -275,7 +275,8 @@ The **Trends** tab shows how up to eight tags went over the last minutes, hours 
 - **Live:** while the range ends now, new values come in and the axis moves along. **Pause** holds it.
 - **Values as a table** lists the values, and **Save as CSV** saves those of the chosen range: the rows, or the averages (on change
   the last values) with their lowest and highest value when the range is long. The value of a tag that is written on change and that
-  held when the range began is among them, with the time it was written.
+  held when the range began is among them, with the time it was written. For an average the file says in `count` of how many rows it
+  is, and in `not_good` how many rows had a quality that is not good; `quality` is that of the last of them.
 - The address of the page holds the tags and the range. Bookmark it, or open it in a second window.
 
 **Trends of the past need a log group** that writes the narrow table (the default) to a **SQLite** destination; see
