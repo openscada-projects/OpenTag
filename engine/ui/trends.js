@@ -264,7 +264,7 @@
         }
         function show(tags, total) {
           self.options = options(tags); self.open = true; self.active = -1; self.error = "";
-          self.optionsNote = !tags.length ? tr("trends.none_found") : total > tags.length ? tr("trends.more_found", { shown: tags.length, n: total }) : "";
+          self.optionsNote = !self.options.length ? tr("trends.none_found") : total > tags.length ? tr("trends.more_found", { shown: tags.length, n: total }) : "";
         }
         return call("GET", path).then(function (d) {
           if (asked !== mine) return;

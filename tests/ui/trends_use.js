@@ -79,6 +79,9 @@ async function search(page, t) {
   await page.keyboard.press("Escape");
   await new Promise((r) => setTimeout(r, 600));
   check(!(await list.isVisible()) && (await field.inputValue()) === "", "and once more empties the field");
+  await field.fill("T1");
+  await list.waitFor();
+  check((await names()).length === 0 && (await list.innerText()).includes("No other tag"), "a tag that is on the page already is not found again, and the list says so: " + (await list.innerText()));
 }
 
 async function main() {
