@@ -866,6 +866,35 @@ fn accounts_that_cannot_be_written_work_and_are_made_again_at_each_start() {
     assert!(engine.why_fixed().is_none() && node.text().contains(r#""ops": "ops""#));
 }
 
+/// They were made with the command line, from where the configuration can be written. The start has nothing of its own but what it
+/// would note in the file.
+#[test]
+fn accounts_that_are_in_the_file_are_not_called_in_memory_only() {
+    let node = Node::new("in-the-file");
+    node.add(&node.open(), &CLI, "anna", Role::Admin).unwrap();
+    *node.audit_fails.borrow_mut() = true;
+    let said = node.start(&node.open(), &no_tokens(), &[]);
+    assert_eq!(
+        said,
+        format!(
+            "what the command line did is not in the audit log yet: {}\n",
+            Refused::NotRecorded("the disk is full".into())
+        )
+    );
+    *node.audit_fails.borrow_mut() = false;
+
+    let held = FileLock::take(&node.dir.join("users.json.lock")).unwrap().unwrap();
+    assert_eq!(node.start(&node.open(), &no_tokens(), &[]), "", "the next look writes it");
+    drop(held);
+
+    node.make_read_only();
+    let said = node.start(&node.open(), &no_tokens(), &[]);
+    assert!(said.contains("nobody can change the accounts in the web UI") && said.contains("api.users_file"), "{said}");
+    assert!(!said.contains("in memory"), "{said}");
+    let said = node.start(&node.open(), &no_tokens(), &[("OPENTAG_API_TOKEN", "the old token")]);
+    assert!(said.contains("the accounts made at the start are in memory only: "), "{said}");
+}
+
 /// The disk was full at the start, say, and has room again.
 #[test]
 fn accounts_that_could_not_be_written_at_the_start_are_written_as_soon_as_they_can() {

@@ -14,7 +14,7 @@ use super::note::Note;
 use super::password::{self, Cost, Hash};
 use super::place::{Place, Seen};
 use super::refused::Refused;
-use super::start::{decided, in_memory, Start};
+use super::start::{decided, not_in_the_file, Start};
 use super::tokens_left;
 use crate::config::audit::{Actor, Change};
 use crate::config::ui_env::forget_env;
@@ -274,11 +274,12 @@ impl Accounts {
             Ok(()) => state.is_saved(),
             Err(why) => {
                 (state.recorded, state.taken) = (recorded, taken);
-                if start.is_some() {
-                    notes.push(in_memory(&why, !users.accounts.is_empty()));
-                    state.not_saved = Some(why);
-                } else if matches!(why, Refused::NotRecorded(_)) {
+                if deeds.is_empty() && matches!(why, Refused::NotRecorded(_)) {
                     notes.push(Note::warning(format!("what the command line did is not in the audit log yet: {why}")));
+                }
+                if start.is_some() {
+                    notes.extend(not_in_the_file(&why, !deeds.is_empty(), !users.accounts.is_empty()));
+                    state.not_saved = Some(why);
                 }
             }
         }

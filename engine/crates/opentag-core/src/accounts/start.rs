@@ -171,18 +171,26 @@ fn make_admin(users: &mut Users, password: &Hash) -> Deed {
     Deed::new("user.create", ADMIN, detail)
 }
 
-/// Why the file does not have what the engine made, for the log. It is in force all the same, and the engine goes on trying.
-pub(super) fn in_memory(why: &Refused, has_accounts: bool) -> Note {
+/// Why the file does not have what the start would write there, for the log. The engine goes on trying. `is_made`: there are accounts
+/// among it, which are in force all the same.
+pub(super) fn not_in_the_file(why: &Refused, is_made: bool, has_accounts: bool) -> Option<Note> {
     let elsewhere = "api.users_file in node.yaml puts the accounts where the engine can write";
     let passes = matches!(why, Refused::Busy(_) | Refused::NotRecorded(_));
-    Note::warning(match (passes, has_accounts) {
-        (true, _) => format!("the accounts made at the start are in memory only until the engine can keep them: {why}"),
-        (false, true) => format!(
-            "the accounts are in memory only: until the engine can write them they are made again at each start, and nobody can \
-             change them. {why}. {elsewhere}"
+    let text = match (is_made, passes) {
+        (true, true) => {
+            format!("the accounts made at the start are in memory only until the engine can keep them: {why}")
+        }
+        (true, false) => format!(
+            "the accounts made at the start are in memory only: until the engine can write them they are made again at each start, and \
+             nobody can change them. {why}. {elsewhere}"
         ),
+        (false, true) => return None,
+        (false, false) if has_accounts => {
+            format!("nobody can change the accounts in the web UI until the engine can write them: {why}. {elsewhere}")
+        }
         (false, false) => format!("nobody can make an account until the engine can write it: {why}. {elsewhere}"),
-    })
+    };
+    Some(Note::warning(text))
 }
 
 #[cfg(test)]
