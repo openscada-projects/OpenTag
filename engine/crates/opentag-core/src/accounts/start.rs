@@ -37,23 +37,33 @@ struct Token {
     account: String,
     role: Role,
     env: String,
-    /// `None` when the variable is not set.
+    /// By `node.yaml`. The variable of the default token has a name also when nobody ever had one.
+    is_named: bool,
+    /// `None` when the variable is not set, or is of no interest any more.
     password: Option<Hash>,
 }
 
 impl Start {
     /// `env` is the environment of the engine; a variable that is empty is not set. The tokens that already became accounts of
     /// `users` are of no interest.
-    pub fn plan(api: &ApiCfg, env: &dyn Fn(&str) -> Option<String>, users: &Users, cost: Cost) -> Self {
+    pub fn plan(
+        api: &ApiCfg,
+        env: &dyn Fn(&str) -> Option<String>,
+        users: &Users,
+        config_dir: &Path,
+        cost: Cost,
+    ) -> Self {
         let secret = |name: &str| env(name).filter(|value| !value.is_empty());
-        let token = |name: &str, account: String, role, env: &str| {
-            users.awaits(name).then(|| {
-                let password = secret(env).map(|token| Hash::of(&token, cost));
-                Token { name: name.into(), account, role, env: env.into(), password }
+        let token = |name: &str, role, env: &str, is_named| {
+            let is_awaited = users.awaits(name, is_named);
+            (is_awaited || is_named && !users.is_account(name)).then(|| {
+                let password = is_awaited.then(|| secret(env)).flatten().map(|token| Hash::of(&token, cost));
+                Token { name: name.into(), account: account_of(name), role, env: env.into(), is_named, password }
             })
         };
-        let listed = api.tokens.iter().map(|t| token(&t.name, name::of_token(&t.name), t.role, &t.token_env));
-        let default = token(DEFAULT_TOKEN, ADMIN.into(), Role::Admin, &api.token_env);
+        let listed = api.tokens.iter().map(|t| token(&t.name, t.role, &t.token_env, true));
+        let is_named = tokens_left::names_the_default_token(config_dir);
+        let default = token(DEFAULT_TOKEN, Role::Admin, &api.token_env, is_named);
         let tokens = std::iter::once(default).chain(listed).flatten().collect();
         let hash = |password: String| password::check(&password, ADMIN).map(|()| Hash::of(&password, cost));
         Self { tokens, admin: secret(ADMIN_PASSWORD_ENV).map(hash) }
@@ -62,7 +72,7 @@ impl Start {
     /// Makes the accounts that are missing, and says what it did.
     pub fn apply(&self, users: &mut Users, config_dir: &Path) -> (Vec<Deed>, Vec<Note>) {
         let (mut deeds, mut notes) = (Vec::new(), Vec::new());
-        self.convert(users, config_dir, &mut deeds, &mut notes);
+        self.convert(users, &mut deeds, &mut notes);
         if !users.has_admin() {
             match &self.admin {
                 Some(Ok(password)) => {
@@ -80,26 +90,19 @@ impl Start {
         (deeds, notes)
     }
 
-    fn convert(&self, users: &mut Users, config_dir: &Path, deeds: &mut Vec<Deed>, notes: &mut Vec<Note>) {
+    fn convert(&self, users: &mut Users, deeds: &mut Vec<Deed>, notes: &mut Vec<Note>) {
         let of_before = users.accounts.iter().filter(|a| a.token_env.is_none());
         let before: Vec<String> = of_before.map(|a| a.name.clone()).collect();
-        let mut left_out = Vec::new();
-        for token in self.tokens.iter().filter(|token| users.awaits(&token.name)).collect::<Vec<_>>() {
-            let Token { name: old, account, role, env, .. } = token;
-            let Some(password) = &token.password else {
-                left_out.push(old.clone());
-                // the variable of the default token has a name also when nobody ever had one
-                if old != DEFAULT_TOKEN || tokens_left::names_the_default_token(config_dir) {
-                    notes.push(Note::warning(tokens_left::has_no_account(old, env)));
-                }
-                continue;
-            };
-            if let Some(there) = before.iter().find(|b| name::is_same(b, account)) {
-                notes.push(Note::warning(format!(
-                    "the API token {old:?} is not valid any more: there was an account {there} already, with a password of its own"
-                )));
+        let mut dealt_with = users.tokens.clone().unwrap_or_default();
+        for Token { name: old, account, role, env, is_named, password } in &self.tokens {
+            if !users.awaits(old, *is_named) {
                 continue;
             }
+            if (*is_named || password.is_some()) && before.iter().any(|b| name::is_same(b, account)) {
+                dealt_with.insert(old.clone(), None);
+                continue;
+            }
+            let Some(password) = password else { continue };
             let mut names = (1..).map(|n| name::numbered(account, n));
             let new = names.find(|name| users.find(name).is_none()).expect("there are more numbers than accounts");
             users.accounts.push(Account {
@@ -120,9 +123,30 @@ impl Start {
                 "the API token {old:?} is the account {new} now ({}): its password is the token",
                 role.as_str()
             )));
+            dealt_with.insert(old.clone(), Some(new));
         }
-        users.tokens_converted = true;
-        users.tokens_left_out = left_out;
+        users.tokens = Some(dealt_with);
+        let without = self.tokens.iter().filter(|token| token.is_named || token.password.is_some());
+        let why = without.filter_map(|token| tokens_left::why_none(users, &token.name, &token.env, token.is_named));
+        notes.extend(why.map(Note::warning));
+    }
+}
+
+/// The name that the account of an API token should have.
+pub(super) fn account_of(token: &str) -> String {
+    if token == DEFAULT_TOKEN {
+        ADMIN.into()
+    } else {
+        name::of_token(token)
+    }
+}
+
+/// Somebody made or deleted the account `name`: no API token of `node.yaml` that waits for its variable makes one of that name any
+/// more. Before the first start nothing is known of the tokens yet.
+pub(super) fn decided(users: &mut Users, name: &str, config_dir: &Path) {
+    let Some(dealt_with) = &mut users.tokens else { return };
+    for token in tokens_left::named(config_dir).into_iter().filter(|token| name::is_same(&account_of(token), name)) {
+        dealt_with.entry(token).or_insert(None);
     }
 }
 
@@ -171,15 +195,24 @@ mod tests {
         serde_json::from_value(json!({"tokens": tokens.iter().map(row).collect::<Vec<_>>()})).unwrap()
     }
 
+    /// There is no `node.yaml`, so nothing names the default token.
+    fn plan(api: &ApiCfg, env: &dyn Fn(&str) -> Option<String>, users: &Users) -> Start {
+        Start::plan(api, env, users, Path::new("no such folder"), Cost::FOR_TESTS)
+    }
+
     /// Every variable is set to its own name, `except` for these.
     fn start(api: &ApiCfg, except: &[&str]) -> Start {
-        let env = |name: &str| (!except.contains(&name)).then(|| name.to_string());
-        Start::plan(api, &env, &Users::default(), Cost::FOR_TESTS)
+        plan(api, &|name| (!except.contains(&name)).then(|| name.to_string()), &Users::default())
     }
 
     fn apply(start: &Start, users: &mut Users) -> (Vec<Deed>, String) {
         let (deeds, notes) = start.apply(users, Path::new("/etc/opentag"));
         (deeds, notes.iter().map(|n| n.text.clone() + "\n").collect())
+    }
+
+    /// What became of the tokens, as the file has it.
+    fn tokens(users: &Users) -> serde_json::Value {
+        json!(users.tokens)
     }
 
     fn names(users: &Users) -> Vec<&str> {
@@ -195,7 +228,7 @@ mod tests {
     fn every_token_becomes_an_account_whose_password_is_the_token() {
         let mut users = Users::default();
         let (deeds, said) = apply(&start(&api(&[("ops", "operator"), ("wall", "viewer")]), &[]), &mut users);
-        assert!(users.tokens_converted);
+        assert_eq!(tokens(&users), json!({"default": "admin", "ops": "ops", "wall": "wall"}));
         assert_eq!(names(&users), ["admin", "ops", "wall"]);
         let roles: Vec<Role> = users.accounts.iter().map(|a| a.role).collect();
         assert_eq!(roles, [Role::Admin, Role::Operator, Role::Viewer]);
@@ -261,13 +294,15 @@ mod tests {
     #[test]
     fn a_secret_of_one_character_is_a_password_and_an_empty_one_is_not_set() {
         let env = |name: &str| (name == "T_ops").then(|| "x".to_string()).or(Some(String::new()));
-        let start =
-            Start::plan(&api(&[("ops", "admin"), ("wall", "viewer")]), &env, &Users::default(), Cost::FOR_TESTS);
+        let start = plan(&api(&[("ops", "admin"), ("wall", "viewer")]), &env, &Users::default());
         let mut users = Users::default();
         let (_, said) = apply(&start, &mut users);
         assert_eq!(names(&users), ["ops"]);
         assert!(users.accounts[0].password.is_of("x"));
-        assert!(said.contains(r#"the API token "wall" gets no account, because T_wall is not set"#), "{said}");
+        assert!(
+            said.contains(r#""wall" has no account. It gets one at the first start of the engine with T_wall"#),
+            "{said}"
+        );
         assert!(!said.contains("default"), "the variable of the default token need not be set: {said}");
     }
 
@@ -281,7 +316,7 @@ mod tests {
         assert_eq!((names(&users), deeds.len(), said.as_str()), (vec!["admin"], 0, ""));
 
         let env = |name: &str| (name != ADMIN_PASSWORD_ENV).then(|| panic!("{name} is not looked at any more"));
-        assert!(Start::plan(&api, &env, &users, Cost::FOR_TESTS).tokens.is_empty());
+        assert!(plan(&api, &env, &users).tokens.is_empty());
     }
 
     /// The engine was started once by hand, say, without the environment of the service.
@@ -289,42 +324,56 @@ mod tests {
     fn a_token_whose_variable_was_missing_becomes_an_account_as_soon_as_it_is_set() {
         let (listed, mut users) = (api(&[("ops", "operator"), ("wall", "viewer")]), Users::default());
         let (_, said) = apply(&start(&listed, &["OPENTAG_API_TOKEN", "T_wall", ADMIN_PASSWORD_ENV]), &mut users);
-        assert_eq!(
-            (names(&users), users.tokens_left_out.clone()),
-            (vec!["ops"], vec!["default".into(), "wall".into()])
-        );
-        assert!(said.contains(r#"the API token "wall" gets no account, because T_wall is not set"#), "{said}");
+        assert_eq!((names(&users), tokens(&users)), (vec!["ops"], json!({"ops": "ops"})));
+        assert!(said.contains(r#"the API token "wall" has no account"#), "{said}");
         users.accounts = vec![existing("anna", Role::Admin)]; // somebody deleted ops
 
         // it is said at each start until something is done about it
         let still = |users: &Users| {
             let env = |name: &str| (name == "T_ops").then(|| panic!("ops had its account"));
-            Start::plan(&listed, &env, users, Cost::FOR_TESTS)
+            plan(&listed, &env, users)
         };
         let before = users.clone();
-        assert!(apply(&still(&users), &mut users).1.contains(r#""wall" gets no account"#));
+        assert!(apply(&still(&users), &mut users).1.contains(r#""wall" has no account"#));
         assert_eq!(users, before);
 
+        // it is there now, and so is one that nobody ever named: only the first start would have made an account of it
         let env = |name: &str| Some(name.to_string());
-        let (deeds, said) = apply(&Start::plan(&listed, &env, &users, Cost::FOR_TESTS), &mut users);
-        assert_eq!((names(&users), deeds.len()), (vec!["anna", "admin", "wall"], 2), "{said}");
-        assert!(users.accounts[1].password.is_of("OPENTAG_API_TOKEN") && users.accounts[2].password.is_of("T_wall"));
-        assert!(users.tokens_left_out.is_empty() && !said.contains("gets no account"), "{said}");
+        let (deeds, said) = apply(&plan(&listed, &env, &users), &mut users);
+        assert_eq!((names(&users), deeds.len()), (vec!["anna", "wall"], 1), "{said}");
+        assert!(users.accounts[1].password.is_of("T_wall"));
+        assert_eq!(tokens(&users), json!({"ops": "ops", "wall": "wall"}));
+        assert!(!said.contains("has no account") && !said.contains("default"), "{said}");
         users.accounts.truncate(1);
-        assert_eq!(apply(&Start::plan(&listed, &env, &users, Cost::FOR_TESTS), &mut users).0, [], "once");
+        assert_eq!(apply(&plan(&listed, &env, &users), &mut users).0, [], "once");
 
         // and one that is taken out of node.yaml is waited for no longer
-        let mut users = before;
-        let none = Start::plan(&api(&[]), &|_| None, &users, Cost::FOR_TESTS);
-        assert_eq!(apply(&none, &mut users).1, "");
-        assert_eq!(users.tokens_left_out, ["default"]);
+        let mut users = before.clone();
+        assert_eq!(apply(&plan(&api(&[]), &|_| None, &users), &mut users).1, "");
+        assert_eq!(users, before);
+    }
+
+    /// The configuration of an old node is copied into a new one, say.
+    #[test]
+    fn a_token_that_comes_into_node_yaml_later_becomes_an_account_too() {
+        let mut users = Users::default();
+        apply(&start(&api(&[]), &["OPENTAG_API_TOKEN", ADMIN_PASSWORD_ENV]), &mut users);
+        let listed = api(&[("ops", "operator")]);
+        assert!(apply(&plan(&listed, &|_| None, &users), &mut users).1.contains(r#""ops" has no account"#));
+        let env = |name: &str| (name == "T_ops").then(|| "of ops".to_string());
+        let (deeds, said) = apply(&plan(&listed, &env, &users), &mut users);
+        assert_eq!((names(&users), deeds.len()), (vec!["ops"], 1), "{said}");
+        assert!(
+            users.accounts[0].password.is_of("of ops") && said.contains(r#""ops" is the account ops now"#),
+            "{said}"
+        );
     }
 
     #[test]
     fn also_without_a_token_the_file_says_that_there_was_nothing_to_convert() {
         let mut users = Users::default();
         let (deeds, said) = apply(&start(&api(&[]), &["OPENTAG_API_TOKEN", ADMIN_PASSWORD_ENV]), &mut users);
-        assert!(users.tokens_converted && users.accounts.is_empty() && deeds.is_empty());
+        assert!(tokens(&users) == json!({}) && users.accounts.is_empty() && deeds.is_empty());
         assert_eq!(said, "");
     }
 
@@ -343,6 +392,14 @@ mod tests {
             said.contains(r#"the API token "ops" is not valid any more: there was an account OPS already"#),
             "{said}"
         );
+        assert_eq!(tokens(&users), json!({"ops": null, "wall": "wall", "Wall": "Wall-3"}));
+        // it is said as long as node.yaml names it, and its variable is of no interest
+        let env = |name: &str| (name != ADMIN_PASSWORD_ENV).then(|| panic!("{name} is not looked at any more"));
+        let (deeds, said) = apply(&plan(&listed, &env, &users), &mut users);
+        assert!(
+            deeds.is_empty() && said.contains(r#""ops" is not valid any more: there was an account OPS"#),
+            "{said}"
+        );
     }
 
     #[test]
@@ -357,7 +414,7 @@ mod tests {
     #[test]
     fn the_password_of_the_environment_makes_an_admin_when_there_is_none() {
         let env = |name: &str| (name == ADMIN_PASSWORD_ENV).then(|| "from the environment".to_string());
-        let plan = |tokens: &[(&str, &str)]| Start::plan(&api(tokens), &env, &Users::default(), Cost::FOR_TESTS);
+        let plan = |tokens: &[(&str, &str)]| plan(&api(tokens), &env, &Users::default());
 
         let mut nobody = Users::default();
         let (deeds, _) = apply(&plan(&[]), &mut nobody);
@@ -393,7 +450,7 @@ mod tests {
     fn a_password_of_the_environment_that_breaks_the_rules_is_not_used_and_not_shown() {
         let env = |name: &str| (name == ADMIN_PASSWORD_ENV).then(|| "tooshort".to_string());
         let mut users = Users::default();
-        let (deeds, said) = apply(&Start::plan(&api(&[]), &env, &Users::default(), Cost::FOR_TESTS), &mut users);
+        let (deeds, said) = apply(&plan(&api(&[]), &env, &Users::default()), &mut users);
         assert!(users.accounts.is_empty() && deeds.is_empty());
         assert!(said.contains("OPENTAG_ADMIN_PASSWORD is not used: a password has 10 to 256 characters"), "{said}");
         assert!(!said.contains("tooshort"));

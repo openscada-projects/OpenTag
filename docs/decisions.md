@@ -7550,9 +7550,14 @@ before.
 - **An account the engine makes at its start is in force also when the audit log cannot be written.** It stays in memory, and the engine
   tries again every second to record and to write it. Otherwise a full disk would lock everybody out at the update. It does so whatever
   the reason is why `users.json` cannot be written: one look a second costs nothing, and what was in the way can go without a restart.
-- **A token without an account waits for its variable.** An engine that is started by hand to see whether the new version runs does not
-  have the environment of the service. With one mark for all tokens, that start would have cost each of them its account, and the log
-  would have asked to unset the only secret there was. So `users.json` names those that were left out, and only them.
+- **`users.json` says of each token what became of it, and one that `node.yaml` names waits for its variable.** An engine that is started by
+  hand to see whether the new version runs does not have the environment of the service, and an old `node.yaml` can come into a new
+  installation. With one mark for all tokens, or a list of those that were left out at the first start, such a token had no account, and
+  the log asked to unset the only secret there was. So the file names those that are dealt with, `node.yaml` those there are, and the
+  difference waits. What a person did counts as well: whoever makes or deletes the account `ops` has decided about the token `ops`.
+- **The variable `OPENTAG_API_TOKEN` alone counts at the first start only,** when `node.yaml` does not name it. Every node would wait for it
+  otherwise, also one that never had a token, and get an admin at the start at which somebody sets it. Whoever has nothing but the
+  variable and started the new version without it makes the account by hand, or writes `api.token_env` into `node.yaml`.
 - **Where the file cannot be written,** what the command line did is recorded once by each run of the engine, with the time it was done.
 - **A line of `opentag.ui.env` goes only when its value was the password of that account.** Whoever changed the line by hand keeps it.
   The command line and the engine both write that file as a whole, so a change of it takes a lock on `opentag.ui.env.lock`, for up to 5 s:

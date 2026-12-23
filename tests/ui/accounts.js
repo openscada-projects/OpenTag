@@ -16,7 +16,7 @@ const basic = (who) => ({ Authorization: "Basic " + Buffer.from(who).toString("b
 function writeAccounts(dir, people) {
   const users = Object.entries(people).map(([name, is]) =>
     Object.assign({ name, role: is, enabled: true, change_password: false, password: HASH }, typeof is === "string" ? {} : is));
-  fs.writeFileSync(path.join(dir, "users.json"), JSON.stringify({ version: 1, tokens_converted: true, users }, null, 2), { mode: 0o600 });
+  fs.writeFileSync(path.join(dir, "users.json"), JSON.stringify({ version: 1, tokens: {}, users }, null, 2), { mode: 0o600 });
 }
 
 // on the login page

@@ -112,7 +112,12 @@ fn the_tokens_of_before_are_accounts_after_the_first_start() {
     let said = notes(&node);
     assert!(said.contains(r#"the API token "default" is the account admin now (admin)"#), "{said}");
     assert!(said.contains(r#"the API token "line 1" is the account line-1 now (operator)"#), "{said}");
-    assert!(said.contains(r#"the API token "wall" gets no account, because OF_WALL is not set"#), "{said}");
+    assert!(
+        said.contains(
+            r#"the API token "wall" has no account. It gets one at the first start of the engine with OF_WALL set"#
+        ),
+        "{said}"
+    );
     assert!(said.contains(r#"the API tokens, but for "wall", are accounts now"#), "{said}");
     assert!(said.contains(r#"take api.token_env and "line 1" of api.tokens out of node.yaml"#), "{said}");
     assert!(said.contains("unset OF_ADMIN and OF_LINE_1") && !said.contains("OF_LINE_1 and OF_WALL"), "{said}");
@@ -133,8 +138,9 @@ fn the_tokens_of_before_are_accounts_after_the_first_start() {
         assert_eq!(login(&node, name, token).0, 200, "{name}");
     }
     assert!(notes(&node).contains("take api.token_env and api.tokens out of node.yaml"), "{}", notes(&node));
-    let left = |node: &Node| std::fs::read_to_string(node.dir.join("cfg/users.json")).unwrap();
-    assert!(!left(&node).contains("tokens_left_out"), "{}", left(&node));
+    let left = std::fs::read_to_string(node.dir.join("cfg/users.json")).unwrap();
+    let tokens = serde_json::from_str::<Value>(&left).unwrap()["tokens"].clone();
+    assert_eq!(tokens, json!({"default": "admin", "line 1": "line-1", "wall": "wall"}));
 }
 
 /// For a container, whose environment is all there is.

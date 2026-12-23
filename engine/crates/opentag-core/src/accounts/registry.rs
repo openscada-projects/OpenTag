@@ -14,7 +14,7 @@ use super::note::Note;
 use super::password::{self, Cost, Hash};
 use super::place::{Place, Seen};
 use super::refused::Refused;
-use super::start::{in_memory, Start};
+use super::start::{decided, in_memory, Start};
 use super::tokens_left;
 use crate::config::audit::{Actor, Change};
 use crate::config::ui_env::forget_env;
@@ -115,7 +115,7 @@ impl Accounts {
     }
 
     /// A copy, so that nothing else is asked while the state is locked.
-    fn users(&self) -> Users {
+    pub(super) fn users(&self) -> Users {
         self.state().users().clone()
     }
 
@@ -145,12 +145,7 @@ impl Accounts {
     /// Are the accounts made of the API tokens in the file? Only then can the tokens be taken away.
     pub fn has_converted_tokens(&self) -> bool {
         let state = self.state();
-        state.start.is_none() && state.users().tokens_converted
-    }
-
-    /// The API tokens of which no account was made, because their variable was not set.
-    pub(super) fn tokens_without_account(&self) -> Vec<String> {
-        self.state().users().tokens_left_out.clone()
+        state.start.is_none() && state.users().tokens.is_some()
     }
 
     /// The account whose password still is the token of this variable.
@@ -200,7 +195,7 @@ impl Accounts {
     /// At the start of the engine: makes the accounts of the API tokens and of `OPENTAG_ADMIN_PASSWORD`, and puts into the audit
     /// log what the command line did. An engine of the desktop app calls [`Self::refresh`] only. It hashes, so it takes long.
     pub fn start(&self, api: &ApiCfg, env: &dyn Fn(&str) -> Option<String>, record: Record<'_>) -> Vec<Note> {
-        let plan = Start::plan(api, env, &self.users(), self.cost);
+        let plan = Start::plan(api, env, &self.users(), self.place.config_dir(), self.cost);
         self.state().start = Some(plan);
         let mut notes = self.settle(self.place.lock_wait(), record);
         if self.overview().problem.is_none() {
@@ -421,6 +416,9 @@ impl Accounts {
             return Ok(Edited { account: state.known.find(name).cloned(), is_changed: false, notes: Vec::new() });
         };
 
+        if users.find(name).is_some() != was.is_some() {
+            decided(&mut users, name, self.place.config_dir());
+        }
         users.done.retain(|done| !taken.contains(done));
         if let By::CommandLine { user, now } = by {
             users.done.push(Done::new(deed.clone(), user, *now));
@@ -496,8 +494,7 @@ fn record_all(
 impl State {
     /// What is in force. Nobody at all while the file cannot be read.
     fn users(&self) -> &Users {
-        static NOBODY: Users =
-            Users { accounts: Vec::new(), tokens_converted: false, tokens_left_out: Vec::new(), done: Vec::new() };
+        static NOBODY: Users = Users { accounts: Vec::new(), tokens: None, done: Vec::new() };
         if self.problem.is_some() {
             &NOBODY
         } else {

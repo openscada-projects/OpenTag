@@ -95,7 +95,7 @@ fn accounts_are_made_changed_listed_and_removed() {
 
     let users = node.users();
     let names: Vec<_> = users["users"].as_array().unwrap().iter().map(|u| u["name"].as_str().unwrap()).collect();
-    assert_eq!((names, &users["tokens_converted"]), (vec!["Anna", "ben"], &json!(false)));
+    assert_eq!((names, users.get("tokens")), (vec!["Anna", "ben"], None), "no engine has started yet");
     assert!(users["users"][0]["password"].as_str().unwrap().starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
     // what the engine will write to its audit log, and nothing for the change that was none
     let done: Vec<_> = users["done_by_command_line"].as_array().unwrap().iter().collect();
@@ -214,7 +214,7 @@ fn check_says_what_is_left_of_the_tokens_and_fails_when_the_accounts_cannot_be_r
         "{out}"
     );
 
-    let converted = json!({"version": 1, "tokens_converted": true, "users": []}).to_string();
+    let converted = json!({"version": 1, "tokens": {"default": "admin"}, "users": []}).to_string();
     fs::write(node.0.join("cfg/users.json"), converted).unwrap();
     let (code, out, _) = check();
     // one part at a time: Windows shows a path with the separator that was typed

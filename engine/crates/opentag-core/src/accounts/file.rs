@@ -1,8 +1,10 @@
-//! What `users.json` holds: the accounts, whether the tokens of before became accounts, and what the command line did that is not in
-//! the audit log yet (RFC 0005 sections 1, 5 and 7).
+//! What `users.json` holds: the accounts, what became of the tokens of before, and what the command line did that is not in the audit
+//! log yet (RFC 0005 sections 1, 5 and 7).
 //!
 //! A file that says something this code does not know is refused as a whole. Taking the part it knows for all there is could give
 //! somebody back what was taken from them.
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
@@ -70,9 +72,9 @@ pub(super) struct Done {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct Users {
     pub accounts: Vec<Account>,
-    pub tokens_converted: bool,
-    /// The API tokens that got no account then, because their variable was not set.
-    pub tokens_left_out: Vec<String>,
+    /// What became of the API tokens, by their names: the account made of one, or none, because somebody had made or deleted one of
+    /// that name. One that is not in here waits for its variable. `None` until an engine has started with this file.
+    pub tokens: Option<BTreeMap<String, Option<String>>>,
     pub done: Vec<Done>,
 }
 
@@ -82,9 +84,15 @@ impl Users {
         self.accounts.iter().find(|a| name::is_same(&a.name, name))
     }
 
-    /// Is an account still to be made of this API token? That happens once, so that one that was deleted does not come back.
-    pub fn awaits(&self, token: &str) -> bool {
-        !self.tokens_converted || self.tokens_left_out.iter().any(|name| name == token)
+    /// Is an account still to be made of this API token? That happens once, so that one that was deleted does not come back. A token
+    /// that `node.yaml` does not name is looked for at the first start only.
+    pub fn awaits(&self, token: &str, is_named: bool) -> bool {
+        self.tokens.as_ref().is_none_or(|dealt_with| is_named && !dealt_with.contains_key(token))
+    }
+
+    /// Was an account made of this API token? It may be deleted by now.
+    pub fn is_account(&self, token: &str) -> bool {
+        self.tokens.as_ref().and_then(|dealt_with| dealt_with.get(token)).is_some_and(Option::is_some)
     }
 
     pub fn has_admin(&self) -> bool {
@@ -108,12 +116,7 @@ impl Users {
             return Err(format!("its version is {version}, and there is only {VERSION}"));
         }
         let document: Document = serde_json::from_str(text).map_err(|e| what_is_wrong(&e))?;
-        let mut users = Self {
-            tokens_converted: document.tokens_converted,
-            tokens_left_out: document.tokens_left_out,
-            done: document.done_by_command_line,
-            ..Self::default()
-        };
+        let mut users = Self { tokens: document.tokens, done: document.done_by_command_line, ..Self::default() };
         for row in document.users {
             name::check(&row.name).map_err(|why| format!("users[{}]: {why}", users.accounts.len()))?;
             if users.find(&row.name).is_some() {
@@ -146,8 +149,7 @@ impl Users {
         };
         let document = Document {
             version: VERSION,
-            tokens_converted: self.tokens_converted,
-            tokens_left_out: self.tokens_left_out.clone(),
+            tokens: self.tokens.clone(),
             users: self.accounts.iter().map(row).collect(),
             done_by_command_line: self.done.clone(),
         };
@@ -159,10 +161,8 @@ impl Users {
 #[serde(deny_unknown_fields)]
 struct Document {
     version: u64,
-    #[serde(default)]
-    tokens_converted: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    tokens_left_out: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tokens: Option<BTreeMap<String, Option<String>>>,
     users: Vec<Row>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     done_by_command_line: Vec<Done>,
@@ -222,8 +222,7 @@ mod tests {
         };
         let users = Users {
             accounts: vec![account("Anna", Role::Admin), ben],
-            tokens_converted: true,
-            tokens_left_out: vec!["wall".into()],
+            tokens: Some(BTreeMap::from([("line 1".into(), Some("line-1".into())), ("wall".into(), None)])),
             done: vec![done],
         };
         assert_eq!(Users::from_text(&users.to_text()).unwrap(), users);

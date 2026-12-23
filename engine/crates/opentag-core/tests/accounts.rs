@@ -649,7 +649,7 @@ fn the_tokens_of_before_are_accounts_from_the_first_start_on() {
     let env = [("OPENTAG_API_TOKEN", "the old token"), ("LINE1", "x")];
     let engine = node.open();
     let said = node.start(&engine, &api, &env);
-    assert!(said.contains(r#""line 1" is the account line-1 now"#) && said.contains("GONE is not set"), "{said}");
+    assert!(said.contains(r#""line 1" is the account line-1 now"#) && said.contains("with GONE set"), "{said}");
     assert!(said.contains("unset OPENTAG_API_TOKEN and LINE1"), "their secrets are passwords in the clear: {said}");
     assert!(said.contains(r#"the API tokens, but for "gone", are accounts now"#), "{said}");
     assert!(!said.contains("the old token"));
@@ -672,6 +672,65 @@ fn the_tokens_of_before_are_accounts_from_the_first_start_on() {
     assert!(!said.contains("is the account") && said.contains("unset"), "{said}");
 }
 
+/// The configuration of an old node is copied into a new one, say.
+#[test]
+fn a_token_that_comes_into_node_yaml_after_the_first_start_becomes_an_account_too() {
+    let node = Node::new("later");
+    let engine = node.open();
+    assert_eq!(node.start(&engine, &no_tokens(), &[]), "");
+    node.add(&engine, &DESKTOP, "anna", Role::Admin).unwrap();
+    // a variable that nobody named did not make one at the first start, and makes none now
+    let env = [("OPENTAG_API_TOKEN", "the old token"), ("OPS", "of ops")];
+    assert_eq!(node.start(&node.open(), &no_tokens(), &env), "");
+    assert_eq!(names(&node.open()), ["anna"]);
+
+    let old = "api:\n  token_env: OPENTAG_API_TOKEN\n  tokens: [{name: ops, role: operator, token_env: OPS}]\n";
+    fs::write(node.dir.join("node.yaml"), old).unwrap();
+    let old = api(json!({"tokens": [{"name": "ops", "role": "operator", "token_env": "OPS"}]}));
+    let said = node.start(&node.open(), &old, &[]);
+    assert!(said.contains(r#""default" has no account"#) && said.contains(r#""ops" has no account"#), "{said}");
+    assert!(!said.contains("accounts now") && !said.contains("unset"), "{said}");
+    node.audited();
+    let engine = node.open();
+    let said = node.start(&engine, &old, &env);
+    assert!(
+        said.contains(r#""ops" is the account ops now"#) && said.contains("the API tokens are accounts now"),
+        "{said}"
+    );
+    assert_eq!(node.audited(), ["user.create admin by engine via engine", "user.create ops by engine via engine"]);
+    assert!(engine.check("admin", "the old token").is_some() && engine.check("ops", "of ops").is_some());
+}
+
+/// Whoever made or deleted an account of that name knows of no token that waits for its variable.
+#[test]
+fn a_token_makes_no_account_of_a_name_that_somebody_has_decided_about() {
+    let node = Node::new("decided");
+    let text = "api:\n  token_env: T\n  tokens: [{name: line 1, role: admin, token_env: L}, {name: ops, role: admin, token_env: O}]\n";
+    fs::write(node.dir.join("node.yaml"), text).unwrap();
+    let api = api(json!({"token_env": "T", "tokens": [
+        {"name": "line 1", "role": "admin", "token_env": "L"}, {"name": "ops", "role": "admin", "token_env": "O"}]}));
+    node.start(&node.open(), &api, &[]);
+    // one is made and stays, one is deleted again, one by the engine and one by the command line
+    let engine = node.open();
+    node.start(&engine, &api, &[]);
+    node.add(&engine, &DESKTOP, "admin", Role::Admin).unwrap();
+    node.add(&engine, &DESKTOP, "Line-1", Role::Viewer).unwrap();
+    node.delete(&engine, &DESKTOP, "line-1").unwrap();
+    node.add(&node.open(), &CLI, "OPS", Role::Admin).unwrap();
+    node.delete(&node.open(), &CLI, "admin").unwrap();
+
+    for _ in 0..2 {
+        let engine = node.open();
+        let said = node.start(&engine, &api, &[("T", "a token"), ("L", "a token"), ("O", "a token")]);
+        assert_eq!(names(&engine), ["OPS"], "{said}");
+        for (token, account) in [("default", "admin"), ("line 1", "line-1"), ("ops", "OPS")] {
+            let line = format!("{token:?} is not valid any more: there was an account {account} already");
+            assert!(said.contains(&line), "{said}");
+        }
+        assert!(!said.contains("accounts now"), "{said}");
+    }
+}
+
 /// By hand, say, to see whether the new version runs, and then by the service.
 #[test]
 fn a_start_without_the_environment_of_the_service_costs_no_token_its_account() {
@@ -681,7 +740,8 @@ fn a_start_without_the_environment_of_the_service_costs_no_token_its_account() {
     let engine = node.open();
     let said = node.start(&engine, &api, &[]);
     for (token, variable) in [("default", "OPENTAG_API_TOKEN"), ("ops", "OPS")] {
-        assert!(said.contains(&format!("{token:?} gets no account, because {variable} is not set")), "{said}");
+        assert!(said.contains(&format!("{token:?} has no account")), "{said}");
+        assert!(said.contains(&format!("at the first start of the engine with {variable} set")), "{said}");
     }
     assert!(!said.contains("accounts now") && !said.contains("unset"), "{said}");
     assert_eq!(engine.overview().accounts, 0);
@@ -690,7 +750,7 @@ fn a_start_without_the_environment_of_the_service_costs_no_token_its_account() {
     let said = node.start(&engine, &api, &[("OPENTAG_API_TOKEN", "the old token"), ("OPS", "of ops")]);
     assert_eq!(names(&engine), ["admin", "ops"]);
     assert!(engine.check("admin", "the old token").is_some() && engine.check("ops", "of ops").is_some());
-    assert!(said.contains("the API tokens are accounts now") && !said.contains("gets no account"), "{said}");
+    assert!(said.contains("the API tokens are accounts now") && !said.contains("has no account"), "{said}");
     assert_eq!(node.audited(), ["user.create admin by engine via engine", "user.create ops by engine via engine"]);
 
     node.delete(&engine, &DESKTOP, "ops").unwrap();
@@ -703,12 +763,16 @@ fn a_start_without_the_environment_of_the_service_costs_no_token_its_account() {
 fn an_account_made_before_the_first_start_does_not_cancel_the_conversion() {
     let node = Node::new("before");
     node.add(&node.open(), &CLI, "admin", Role::Admin).unwrap();
-    assert!(node.text().contains(r#""tokens_converted": false"#));
+    assert!(!node.text().contains("tokens"), "no engine has started yet");
     let engine = node.open();
     let api = api(json!({"tokens": [{"name": "ops", "role": "operator", "token_env": "OPS"}]}));
     let said = node.start(&engine, &api, &[("OPENTAG_API_TOKEN", "the old token"), ("OPS", "of ops")]);
     assert_eq!(names(&engine), ["admin", "ops"]);
     assert!(said.contains(r#"the API token "default" is not valid any more"#), "{said}");
+    assert!(
+        said.contains("so none is made of the token: unset OPENTAG_API_TOKEN"),
+        "node.yaml has nothing of it: {said}"
+    );
     assert!(engine.check("admin", "the old token").is_none() && engine.check("ops", "of ops").is_some());
     assert_eq!(node.audited(), ["user.create admin by root via cli", "user.create ops by engine via engine"]);
 }
@@ -783,7 +847,7 @@ fn accounts_that_cannot_be_written_work_and_are_made_again_at_each_start() {
     node.add(&engine, &DESKTOP, "ben", Role::Viewer).unwrap();
     assert_eq!(names(&node.open()), ["admin", "ben", "ops"]);
     assert_eq!(node.audited(), ["user.create ben by desktop via ui"], "the others are recorded already");
-    assert!(engine.why_fixed().is_none() && node.text().contains(r#""tokens_converted": true"#));
+    assert!(engine.why_fixed().is_none() && node.text().contains(r#""ops": "ops""#));
 }
 
 /// The disk was full at the start, say, and has room again.

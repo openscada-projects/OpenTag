@@ -6,7 +6,10 @@ use std::borrow::Borrow;
 use std::fmt::Display;
 use std::path::Path;
 
-use super::start::DEFAULT_TOKEN;
+use serde_json::Value as Json;
+
+use super::file::Users;
+use super::start::{account_of, DEFAULT_TOKEN};
 use super::Accounts;
 use crate::config::loader::{read_yaml, NODE_FILE};
 use crate::config::ui_env::{self, UI_ENV_FILE};
@@ -22,31 +25,47 @@ type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
 /// Everything there is to say about them, for `check`: the engine that made the accounts is another program.
 pub fn all(accounts: &Accounts, api: &ApiCfg, env: Env<'_>) -> Vec<String> {
     let mut said = Vec::from_iter(sentence(accounts, api, env));
+    let users = accounts.users();
     if accounts.has_converted_tokens() {
-        let left_out = accounts.tokens_without_account();
-        for (token, variable) in left_out_of(api, &left_out, accounts.place().config_dir(), env) {
-            said.push(format!(
-                "the API token {token:?} has no account, because {variable} was not set when the engine started last: {}",
-                what_to_do(token)
-            ));
-        }
+        let named = named_of(api, accounts.place().config_dir());
+        said.extend(named.filter_map(|(token, variable)| why_none(&users, token, variable, true)));
     }
     said
 }
 
-/// For the log of the engine that would have made the account.
-pub(super) fn has_no_account(token: &str, variable: &str) -> String {
-    format!("the API token {token:?} gets no account, because {variable} is not set: {}", what_to_do(token))
-}
-
-fn what_to_do(token: &str) -> String {
-    let setting = if token == DEFAULT_TOKEN { "api.token_env" } else { "it" };
-    format!("set it and start the engine again, or take {setting} out of {NODE_FILE}")
+/// Why no account was made of this API token, for the log and for `check`. `None` when one was.
+pub(super) fn why_none(users: &Users, token: &str, variable: &str, is_named: bool) -> Option<String> {
+    let it = if token == DEFAULT_TOKEN { TOKEN_ENV } else { "it" };
+    if users.is_account(token) {
+        None
+    } else if users.awaits(token, is_named) {
+        Some(format!(
+            "the API token {token:?} has no account. It gets one at the first start of the engine with {variable} set; if nobody \
+             needs it, take {it} out of {NODE_FILE}"
+        ))
+    } else {
+        let wanted = account_of(token);
+        let there = users.find(&wanted).map_or(wanted.as_str(), |account| &account.name);
+        let what_to_do = if is_named { format!("take {it} out of {NODE_FILE}") } else { format!("unset {variable}") };
+        Some(format!(
+            "the API token {token:?} is not valid any more: there was an account {there} already, so none is made of the token: \
+             {what_to_do}"
+        ))
+    }
 }
 
 /// Is `api.token_env` written in `node.yaml`? The variable has a name also when it is not.
 pub(super) fn names_the_default_token(config_dir: &Path) -> bool {
     settings(config_dir).contains(&TOKEN_ENV)
+}
+
+/// The names of the API tokens that are written in `node.yaml`.
+pub(super) fn named(config_dir: &Path) -> Vec<String> {
+    let node = read_yaml(&config_dir.join(NODE_FILE)).unwrap_or_default();
+    let rows = node.get("api").and_then(|api| api.get("tokens")).and_then(Json::as_array);
+    let listed = rows.into_iter().flatten().filter_map(|token| token.get("name")?.as_str());
+    let default = names_the_default_token(config_dir).then_some(DEFAULT_TOKEN);
+    default.into_iter().chain(listed).map(String::from).collect()
 }
 
 /// The tokens of `api` and their variables.
@@ -55,16 +74,10 @@ fn tokens(api: &ApiCfg) -> impl Iterator<Item = (&str, &str)> {
     std::iter::once((DEFAULT_TOKEN, api.token_env.as_str())).chain(listed)
 }
 
-/// Those of `left_out` that somebody has asked for.
-fn left_out_of<'a>(
-    api: &'a ApiCfg,
-    left_out: &'a [String],
-    config_dir: &Path,
-    env: Env<'a>,
-) -> impl Iterator<Item = (&'a str, &'a str)> {
-    let default = names_the_default_token(config_dir) || is_set(env, &api.token_env);
-    let is_asked_for = move |name: &str| default || name != DEFAULT_TOKEN;
-    tokens(api).filter(move |(name, _)| is_asked_for(name) && left_out.iter().any(|left| left == name))
+/// Those of them that are written in `node.yaml`.
+fn named_of<'a>(api: &'a ApiCfg, config_dir: &Path) -> impl Iterator<Item = (&'a str, &'a str)> {
+    let default = names_the_default_token(config_dir);
+    tokens(api).filter(move |(name, _)| default || *name != DEFAULT_TOKEN)
 }
 
 fn is_set(env: Env<'_>, variable: &str) -> bool {
@@ -87,8 +100,8 @@ pub(super) fn sentence(accounts: &Accounts, api: &ApiCfg, env: Env<'_>) -> Optio
             )
         });
     }
-    let left_out = accounts.tokens_without_account();
-    let is_account = |name: &str| !left_out.iter().any(|left| left == name);
+    let users = accounts.users();
+    let is_account = |name: &str| users.is_account(name);
     let quoted = |names: Vec<&str>| names.iter().map(|name| format!("{name:?}")).collect::<Vec<_>>();
     let mut settings: Vec<String> = Vec::new();
     if written.contains(&TOKEN_ENV) && is_account(DEFAULT_TOKEN) {
@@ -125,7 +138,8 @@ pub(super) fn sentence(accounts: &Accounts, api: &ApiCfg, env: Env<'_>) -> Optio
             None => format!("take the line of {name} out of {}", file.display()),
         });
     }
-    let others: Vec<&str> = left_out_of(api, &left_out, place.config_dir(), env).map(|(name, _)| name).collect();
+    let named = named_of(api, place.config_dir()).map(|(name, _)| name);
+    let others: Vec<&str> = named.filter(|name| !is_account(name)).collect();
     let but = if others.is_empty() { String::new() } else { format!(", but for {},", list(&quoted(others))) };
     (!to_do.is_empty()).then(|| {
         format!("the API tokens{but} are accounts now. When you are sure of the update, {}", to_do.join(", and "))
@@ -173,13 +187,13 @@ mod tests {
 
     /// The sentence for a node with these lines under `api:` and these variables. `saved`: the engine made the accounts.
     fn said(name: &str, api: &str, set: &[&str], saved: bool) -> Option<String> {
-        let mut said = said_of(name, api, set, saved.then_some(&[]));
+        let mut said = said_of(name, api, set, saved.then(|| json!({"default": "admin", "ops": "ops"})));
         assert!(said.len() <= 1, "{said:?}");
         said.pop()
     }
 
-    /// The same when these tokens got no account then.
-    fn said_of(name: &str, api: &str, set: &[&str], left_out: Option<&[&str]>) -> Vec<String> {
+    /// The same when this became of the tokens.
+    fn said_of(name: &str, api: &str, set: &[&str], tokens: Option<Json>) -> Vec<String> {
         let dir = std::env::temp_dir().join(format!("opentag-tokens-left-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -187,8 +201,8 @@ mod tests {
         std::fs::write(dir.join(NODE_FILE), &text).unwrap();
         let node = node_from_text(&text).unwrap();
         let env = |name: &str| set.contains(&name).then(|| "a secret".to_string());
-        if let Some(left_out) = left_out {
-            let users = json!({"version": 1, "tokens_converted": true, "tokens_left_out": left_out, "users": []});
+        if let Some(tokens) = tokens {
+            let users = json!({"version": 1, "tokens": tokens, "users": []});
             std::fs::write(dir.join("users.json"), users.to_string()).unwrap();
         }
         let accounts = Accounts::open(Place::new(&dir, None), ManageUsers::Api, Cost::FOR_TESTS);
@@ -236,24 +250,37 @@ mod tests {
 
     #[test]
     fn a_token_without_an_account_is_not_called_one_and_may_stay() {
-        // the engine was started once without its environment
-        let all = said_of("nothing", BOTH, &["MY_TOKEN", "OPS_TOKEN"], Some(&["default", "ops"]));
+        // the engine was started without its environment, or the tokens came into node.yaml later
+        let all = said_of("nothing", BOTH, &["MY_TOKEN", "OPS_TOKEN"], Some(json!({})));
         let [default, ops] = &all[..] else { panic!("{all:?}") };
-        assert!(default.contains(r#""default" has no account, because MY_TOKEN was not set when"#), "{default}");
-        assert!(default.contains("start the engine again, or take api.token_env out of node.yaml"), "{default}");
-        assert!(ops.contains(r#""ops" has no account, because OPS_TOKEN was not set"#), "{ops}");
+        assert!(default.contains(r#""default" has no account. It gets one at the first start"#), "{default}");
+        assert!(default.contains("with MY_TOKEN set") && default.contains("take api.token_env out of"), "{default}");
+        assert!(ops.contains(r#""ops" has no account"#) && ops.contains("with OPS_TOKEN set"), "{ops}");
 
         let two = BOTH.to_string() + "    - {name: wall, role: viewer, token_env: WALL_TOKEN}\n";
-        let all = said_of("one", &two, &["MY_TOKEN", "OPS_TOKEN"], Some(&["wall"]));
+        let made = json!({"default": "admin", "ops": "ops"});
+        let all = said_of("one", &two, &["MY_TOKEN", "OPS_TOKEN", "WALL_TOKEN"], Some(made));
         let [accounts, wall] = &all[..] else { panic!("{all:?}") };
         assert!(accounts.contains(r#"the API tokens, but for "wall", are accounts now"#), "{accounts}");
         assert!(accounts.contains(r#"take api.token_env and "ops" of api.tokens out of node.yaml"#), "{accounts}");
         assert!(accounts.contains("unset MY_TOKEN and OPS_TOKEN") && !accounts.contains("WALL_TOKEN"), "{accounts}");
-        assert!(wall.contains(r#""wall" has no account, because WALL_TOKEN was not set"#), "{wall}");
+        assert!(wall.contains(r#""wall" has no account"#) && wall.contains("with WALL_TOKEN set"), "{wall}");
 
-        // a node that never had a token: the default one was not there either
-        assert_eq!(said_of("new", "", &[], Some(&["default"])), [""; 0]);
-        let set = said_of("new", "", &["OPENTAG_API_TOKEN"], Some(&["default"]));
-        assert!(set.len() == 1 && set[0].contains("start the engine again"), "{set:?}");
+        // a node that never named a token waits for none, whatever is set by now
+        for set in [&[][..], &["OPENTAG_API_TOKEN"]] {
+            assert_eq!(said_of("new", "", set, Some(json!({}))), [""; 0]);
+        }
+    }
+
+    #[test]
+    fn a_token_that_somebodys_account_stood_in_the_way_of_is_not_valid_and_not_called_an_account() {
+        let all = said_of("taken", BOTH, &["MY_TOKEN", "OPS_TOKEN"], Some(json!({"default": "admin", "ops": null})));
+        let [accounts, ops] = &all[..] else { panic!("{all:?}") };
+        assert!(
+            accounts.contains(r#"but for "ops", are accounts now"#) && !accounts.contains("OPS_TOKEN"),
+            "{accounts}"
+        );
+        assert!(ops.contains(r#""ops" is not valid any more: there was an account ops already"#), "{ops}");
+        assert!(ops.contains("take it out of node.yaml") && !ops.contains("gets one"), "{ops}");
     }
 }

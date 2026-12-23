@@ -188,18 +188,32 @@ own password, and accounts are made by whoever can log on to the node.
 
 ## 7. From tokens to accounts
 
-At the start, as long as `users.json` does not say `tokens_converted`, the engine makes an account of every token that `api.tokens` and
-`api.token_env` name and whose variable is set, and then says so in the file. The command line never sets that mark, so an account made
-before the first start of the new version does not cancel the conversion. A token whose variable is not set then is named in the file
-(`tokens_left_out`) and gets its account at the first start that has the variable. Each token becomes an account once: one that was
-deleted does not come back.
+At its start the engine makes an account of every token that `api.tokens` and `api.token_env` name, once, at the first start at which
+the variable of the token is set. `users.json` keeps by name what became of each token, so that an account that was deleted does not come
+back, and one that is not in there waits:
+
+```json
+"tokens": { "default": "admin", "line 1": "line-1", "ops": null }
+```
+
+- **A token that comes into `node.yaml` later** becomes an account in the same way: an old configuration copied into a new
+  installation, for example.
+- **`null` is a token that gets no account,** because somebody made or deleted an account of the name it would have had. No account
+  appears by surprise that a person has decided about.
+- **Without `api.token_env` in `node.yaml`** the variable of the default token, `OPENTAG_API_TOKEN`, is looked at by the first start of all,
+  the one that finds no `tokens` in the file. Who never named a token does not get an admin because the variable is set one day.
+- The command line never writes `tokens` into a file without it, so an account made before the first start of the new version does not
+  cancel the conversion of the other tokens.
+
+What the accounts are like:
 
 - The name and the role stay; the password is the token, however short. The token of `api.token_env`, which was called `default`,
   becomes `admin`.
 - Every token gets an account, and nobody loses access. A character that a name cannot have becomes `-`. A name that is reserved then or
   begins with another character gets `user-` in front, and one that another token has already (whatever the case) gets `-2`, `-3`
-  behind. The log names the old and the new one. A token whose name had an account before the conversion is left out, and the log says so.
-- A variable that is not set is a warning at each start, until it is set or the token is out of `node.yaml`. It stopped the engine before.
+  behind. The log names the old and the new one.
+- A token in `node.yaml` that has no account is a warning at each start and in `check`, whether its variable is not set or somebody's
+  account stood in the way, until it has one or is out of `node.yaml`. A variable that was not set stopped the engine before.
 - The login page says that the old token is the password now, until every such account has a new one. When a password that came from
   `opentag.ui.env`, the engine's own file, is replaced or its account deleted, the engine takes the line out of that file.
 - No admin among the tokens: the log says how to make one.
