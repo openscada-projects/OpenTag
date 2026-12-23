@@ -17602,7 +17602,7 @@
                 }
               }
             },
-            "description": "`change_password`: the account has to choose its password first; `no_accounts`: there is no account yet, and this is not a request to localhost"
+            "description": "`no_accounts`: there is no account yet, and this is not a request to localhost"
           },
           "404": {
             "content": {
