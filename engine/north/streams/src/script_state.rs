@@ -1,8 +1,7 @@
 //! The persisted `ctx.state` of stream scripts (RFC 0006 section 9.4, docs/configuration/streams.md).
 //!
 //! A stream whose shape is `{"kind": "script", "persist": true}` keeps `ctx.state` in one small file per stream,
-//! `<streams.outbox_dir>/script-state/<stream id>.json`, written the way the totalizers' file is (D-571): a temporary
-//! file in the same directory, `fsync`, rename, `fsync` of the directory. The plugin writes a stream's file every
+//! `<streams.outbox_dir>/script-state/<stream id>.json`, written the way the totalizers' file is (D-571). The plugin writes a stream's file every
 //! `derived.persist_interval_s` seconds when its state changed, and once more at a clean stop or reload; the file is read
 //! once, when the stream is built.
 //!
@@ -22,7 +21,9 @@ use std::time::Duration;
 use serde_json::{json, Value as Json};
 use tracing::{error, info, warn};
 
-use crate::derived::state::write_atomic;
+use opentag_core::files;
+
+use crate::state_file;
 
 /// The version of the file's layout.
 pub const FORMAT: i64 = 1;
@@ -85,38 +86,16 @@ pub fn load(path: &Path, stream: &str) -> Restored {
             Restored { state: Some(state), problem: None }
         }
         Err(why) => {
-            let aside = aside_name(path);
-            let moved = std::fs::rename(path, &aside).is_ok();
-            let problem = format!(
-                "the state file {} cannot be used ({why}); {} the state starts empty",
-                path.display(),
-                if moved {
-                    format!("it was moved to {};", aside.display())
-                } else {
-                    "it could not be moved aside;".into()
-                }
-            );
+            let (moved, problem) = state_file::set_aside(path, &why, "the state starts empty");
             error!(stream, file = %path.display(), reason = %why, moved, "stream.state_corrupt");
             none(Some(problem))
         }
     }
 }
 
-fn aside_name(path: &Path) -> PathBuf {
-    let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    path.with_file_name(format!("{name}.corrupt"))
-}
-
 fn parse(raw: &[u8]) -> Result<String, String> {
-    let raw = raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(raw);
-    let doc: Json = serde_json::from_slice(raw).map_err(|e| format!("not JSON: {e}"))?;
-    let obj = doc.as_object().ok_or("not a JSON object")?;
-    match obj.get("format").and_then(Json::as_i64) {
-        Some(FORMAT) => {}
-        Some(other) => return Err(format!("format {other}, this version reads {FORMAT}")),
-        None => return Err("no format number".into()),
-    }
-    let state = obj.get("state").filter(|s| s.is_object()).ok_or("no state object")?;
+    let doc = state_file::parse(raw, FORMAT)?;
+    let state = doc.get("state").filter(|s| s.is_object()).ok_or("no state object")?;
     let text = state.to_string();
     if text.len() > MAX_STATE_BYTES {
         return Err(format!("the state is {} bytes, the limit is {MAX_STATE_BYTES}", text.len()));
@@ -151,7 +130,7 @@ pub fn save(path: &Path, stream: &str, state: &str, saved_at: &str) -> Result<()
     }
     let state: Json = serde_json::from_str(state).map_err(|e| SaveError::Io(format!("the state is not JSON: {e}")))?;
     let doc = json!({"format": FORMAT, "stream": stream, "saved_at": saved_at, "state": state});
-    write_atomic(path, &doc.to_string()).map_err(|e| {
+    files::replace(path, doc.to_string()).map_err(|e| {
         warn!(stream, file = %path.display(), error = %e, "stream.state_write_failed");
         SaveError::Io(e.to_string())
     })

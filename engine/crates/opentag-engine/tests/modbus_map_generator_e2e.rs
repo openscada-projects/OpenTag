@@ -4,15 +4,12 @@
 
 #![cfg(unix)]
 
-use std::io::{Read, Write};
-use std::net::TcpStream;
 use std::process::Command;
-use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 mod common;
-use common::{free_port, Node};
+use common::{free_port, modbus::Client, until, Node};
 
 fn project() -> Value {
     json!({"version": 2, "revision": 1, "name": "modbus-map-e2e",
@@ -33,37 +30,6 @@ fn project() -> Value {
 
 fn engine(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_opentag-engine")).args(args).output().unwrap()
-}
-
-fn ask(s: &mut TcpStream, tid: u16, pdu: &[u8]) -> Vec<u8> {
-    let mut f = Vec::new();
-    f.extend(tid.to_be_bytes());
-    f.extend([0, 0]);
-    f.extend(((pdu.len() + 1) as u16).to_be_bytes());
-    f.push(1);
-    f.extend(pdu);
-    s.write_all(&f).unwrap();
-    let mut head = [0u8; 7];
-    s.read_exact(&mut head).unwrap();
-    let mut body = vec![0u8; u16::from_be_bytes([head[4], head[5]]) as usize - 1];
-    s.read_exact(&mut body).unwrap();
-    body
-}
-
-fn connect(port: u16) -> TcpStream {
-    let until = Instant::now() + Duration::from_secs(30);
-    loop {
-        match TcpStream::connect(("127.0.0.1", port)) {
-            Ok(s) => {
-                s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-                return s;
-            }
-            Err(e) => {
-                assert!(Instant::now() < until, "no Modbus server on {port}: {e}");
-                std::thread::sleep(Duration::from_millis(100));
-            }
-        }
-    }
 }
 
 #[test]
@@ -129,31 +95,17 @@ fn a_generated_map_loads_checks_and_is_served_with_its_quality_block() {
     assert!(String::from_utf8_lossy(&note.stderr).contains("already has a modbus_server map of 6 entries"));
 
     n.start();
-    let mut c = connect(port);
-    // values: wait until the simulator has been read
-    let t0 = Instant::now();
-    let mut tid = 0u16;
-    loop {
-        tid += 1;
-        if ask(&mut c, tid, &[4, 0, 1, 0, 2]) == [4, 4, 0, 1, 0, 2] {
-            break;
-        }
-        assert!(t0.elapsed() < Duration::from_secs(45), "the simulator values never arrived");
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    assert_eq!(
-        ask(&mut c, 100, &[4, 0, 1, 0, 5]),
-        [4, 10, 0, 1, 0, 2, 0x41, 0x48, 0, 0, 0xFF, 0xD8],
-        "Count, Flow, Temp"
-    );
-    assert_eq!(ask(&mut c, 101, &[2, 0, 0, 0, 2]), [2, 1, 0b10], "Alarm false, Run true");
+    let mut c = Client::connect(port);
+    until("the values of the simulator", 45, || c.ask(&[4, 0, 1, 0, 2]) == [4, 4, 0, 1, 0, 2]);
+    assert_eq!(c.ask(&[4, 0, 1, 0, 5]), [4, 10, 0, 1, 0, 2, 0x41, 0x48, 0, 0, 0xFF, 0xD8], "Count, Flow, Temp");
+    assert_eq!(c.ask(&[2, 0, 0, 0, 2]), [2, 1, 0b10], "Alarm false, Run true");
     // the unreachable device: its value is exception 04 ...
-    assert_eq!(ask(&mut c, 102, &[4, 0, 0, 0, 1]), [0x84, 4]);
+    assert_eq!(c.ask(&[4, 0, 0, 0, 1]), [0x84, 4]);
     // ... and the quality block says so: bit 0 set, the rest clear, nothing is an exception
-    assert_eq!(ask(&mut c, 103, &[4, 0xEA, 0x60, 0, 1]), [4, 2, 0, 1]);
+    assert_eq!(c.ask(&[4, 0xEA, 0x60, 0, 1]), [4, 2, 0, 1]);
     // the block is read-only like everything else
-    assert_eq!(ask(&mut c, 104, &[6, 0xEA, 0x60, 0, 0]), [0x86, 1]);
-    assert_eq!(ask(&mut c, 105, &[16, 0xEA, 0x60, 0, 1, 2, 0, 0]), [0x90, 1]);
+    assert_eq!(c.ask(&[6, 0xEA, 0x60, 0, 0]), [0x86, 1]);
+    assert_eq!(c.ask(&[16, 0xEA, 0x60, 0, 1, 2, 0, 0]), [0x90, 1]);
     n.stop();
 }
 

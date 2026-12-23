@@ -2,8 +2,8 @@
 //! of every information object, which interrogations were answered, and counters. Pure over the clock (time is
 //! passed in); the connection task applies every ASDU that arrives.
 //!
-//! The scan sees the latest report of an object, so changes between two reads are coalesced (the driver contract
-//! has no event stream yet).
+//! The scan sees the latest report of an object, so changes between two reads are coalesced: this driver does not use
+//! the push path of the driver contract (`Driver::subscribe`, D-460).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,7 +11,8 @@ use chrono::{DateTime, Duration, NaiveDate, Utc};
 use chrono_tz::Tz;
 
 use opentag_core::config::DType;
-use opentag_core::value::{iso_utc, Quality, TagValue, Value};
+use opentag_core::decode::{float, instant, integer, whole};
+use opentag_core::value::{Quality, TagValue, Value};
 use opentag_iec104::asdu::{self, Asdu, Body, Element, Family, Time};
 use opentag_iec104::time::{Cp24, Cp56};
 
@@ -208,10 +209,6 @@ impl Station {
         self.refused.insert(common_address, cause);
     }
 
-    pub fn is_interrogated(&self, common_address: u16) -> bool {
-        self.interrogated.contains(&common_address)
-    }
-
     pub fn refused(&self, common_address: u16) -> Option<u8> {
         self.refused.get(&common_address).copied()
     }
@@ -304,29 +301,20 @@ impl Station {
         if address.family.is_some_and(|f| f != point.family) {
             return TagValue::bad(Quality::BadDecode, Some(ts));
         }
+        let tag_value = |value: Option<Value>| match value {
+            Some(v) => TagValue::good(v, ts),
+            None => TagValue::bad(Quality::BadDecode, Some(ts)),
+        };
         match address.attribute {
             Attribute::Value => match quality_of(point) {
-                Quality::Good => match convert(point.value, dtype) {
-                    Some(v) => TagValue::good(v, ts),
-                    None => TagValue::bad(Quality::BadDecode, Some(ts)),
-                },
+                Quality::Good => tag_value(convert(point.value, dtype)),
                 bad => TagValue::bad(bad, Some(ts)),
             },
-            Attribute::Flags => match integer(i128::from(point.flags), dtype) {
-                Some(v) => TagValue::good(v, ts),
-                None => TagValue::bad(Quality::BadDecode, Some(ts)),
-            },
-            Attribute::Flag(flag) => TagValue::good(Value::Bool(point.flags & flag.mask() != 0), ts),
+            Attribute::Flags => tag_value(integer(point.flags.into(), dtype).ok()),
+            Attribute::Flag(flag) => tag_value(Some(Value::Bool(point.flags & flag.mask() != 0))),
             Attribute::Time => match point.device_time {
                 None => TagValue::bad(Quality::Stale, None),
-                Some(t) => match dtype {
-                    DType::String => TagValue::good(Value::Str(iso_utc(t)), ts),
-                    DType::Date => TagValue::good(opentag_core::dtypes::date_value(t), ts),
-                    DType::Float64 => TagValue::good(Value::Float(t.timestamp_millis() as f64), ts),
-                    DType::Int64 => TagValue::good(Value::Int(t.timestamp_millis()), ts),
-                    DType::Uint64 => TagValue::good(Value::from_u64(t.timestamp_millis().unsigned_abs()), ts),
-                    _ => TagValue::bad(Quality::BadDecode, Some(ts)),
-                },
+                Some(t) => tag_value(instant(t, dtype).ok()),
             },
         }
     }
@@ -348,48 +336,19 @@ pub fn quality_of(point: &Point) -> Quality {
     }
 }
 
-fn integer(n: i128, dtype: DType) -> Option<Value> {
-    let (lo, hi): (i128, i128) = match dtype {
-        DType::Int8 => (i128::from(i8::MIN), i128::from(i8::MAX)),
-        DType::Uint8 => (0, i128::from(u8::MAX)),
-        DType::Int16 => (i128::from(i16::MIN), i128::from(i16::MAX)),
-        DType::Uint16 => (0, i128::from(u16::MAX)),
-        DType::Int32 => (i128::from(i32::MIN), i128::from(i32::MAX)),
-        DType::Uint32 => (0, i128::from(u32::MAX)),
-        DType::Int64 => (i128::from(i64::MIN), i128::from(i64::MAX)),
-        DType::Uint64 => (0, i128::from(u64::MAX)),
-        _ => return None,
-    };
-    if n < lo || n > hi {
-        return None;
-    }
-    i64::try_from(n).ok().map(Value::Int).or_else(|| u64::try_from(n).ok().map(Value::from_u64))
-}
-
 /// A point's value as the tag's data type; `None` when it does not fit (out of range, a fraction for an integer
 /// tag, an intermediate or indeterminate double point for a bool, a number for a bool).
 pub fn convert(value: PointValue, dtype: DType) -> Option<Value> {
     match (value, dtype) {
         (PointValue::Bool(b), DType::Bool) => Some(Value::Bool(b)),
-        (PointValue::Bool(b), _) => integer(i128::from(b), dtype),
-        (PointValue::Double(s), DType::Bool) => match s {
-            1 => Some(Value::Bool(false)),
-            2 => Some(Value::Bool(true)),
-            _ => None,
-        },
-        (PointValue::Double(s), _) => integer(i128::from(s), dtype),
-        (PointValue::Int(_), DType::Bool | DType::String) => None,
+        (PointValue::Bool(b), _) => integer(b.into(), dtype).ok(),
+        (PointValue::Double(1), DType::Bool) => Some(Value::Bool(false)),
+        (PointValue::Double(2), DType::Bool) => Some(Value::Bool(true)),
+        (PointValue::Double(state), _) => integer(state.into(), dtype).ok(),
         (PointValue::Int(n), DType::Float32 | DType::Float64) => Some(Value::Float(n as f64)),
-        (PointValue::Int(n), _) => integer(i128::from(n), dtype),
-        (PointValue::Float(_), DType::Bool | DType::String) => None,
-        (PointValue::Float(x), DType::Float32) => {
-            let narrow = x as f32;
-            narrow.is_finite().then(|| Value::Float(f64::from(narrow)))
-        }
-        (PointValue::Float(x), DType::Float64) => Some(Value::Float(x)),
-        (PointValue::Float(x), _) => {
-            (x.is_finite() && x.fract() == 0.0 && x.abs() < 9.2e18).then_some(x as i128).and_then(|n| integer(n, dtype))
-        }
+        (PointValue::Int(n), _) => integer(n.into(), dtype).ok(),
+        (PointValue::Float(x), DType::Float32 | DType::Float64) => float(x, dtype).ok(),
+        (PointValue::Float(x), _) => integer(whole(x)?, dtype).ok(),
     }
 }
 

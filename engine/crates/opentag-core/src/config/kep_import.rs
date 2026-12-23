@@ -1,20 +1,23 @@
-//! KEPServerEX `project.json` importer (the port of the Python `config/kep_import.py`, python-removal step 1).
+//! KEPServerEX `project.json` importer.
 //!
-//! [`import_kep`] reads a raw KEPServerEX JSON export and maps every channel, device and tag onto the
-//! models in [`super::models`]. [`write_outputs`] writes:
+//! [`import_kep`] reads a raw KEPServerEX JSON export and maps every channel, device, tag and log group onto the
+//! models in [`super::models`] and [`super::logger`]. It writes nothing. [`write_outputs_v2`] makes a new project of
+//! the result, in a config directory that has none:
 //!
-//! - `config/devices.json`      overwritten on every import
-//! - `config/devices_map.yaml`  never rewritten: stub entries are appended for new device ids
-//! - `config/overrides.yaml`    template, written only when the file is missing
-//! - `reports/same_address.csv` tags that read the same address, for manual review
-//! - `reports/import_summary.json`
+//! - `config/project.json`         the project
+//! - `config/node.yaml`            empty settings, written only when the file is missing
+//! - `config/.import-base.json`    the import as it was written, the base of the next import's merge (D-412)
+//! - `reports/same_address.csv`    tags that read the same address, for manual review
+//! - `reports/import_summary.json` counts, what was left out and why, and every problem
+//!
+//! An import into a project that exists is a merge and is in [`super::import_project`].
 //!
 //! Nothing site-specific lives here: every value comes from the export. Credentials in the export (OPC UA
 //! user and password) are never copied; OPC UA devices get the *names* of environment variables instead.
 //! **No write grant is ever created** by an import (RFC 0002 §14.2): the models carry none and this module
 //! has no way to build one.
 //!
-//! Mapping notes (the same as the Python importer; docs/import/index.md):
+//! Mapping notes (docs/import/index.md; `tests/conformance/kep_import/` pins the result for the sample export):
 //! - "Attempts Before Timeout" counts the first request, so `retries = attempts - 1`.
 //! - Char, Byte, BCD, LBCD and Date become int8, uint8, bcd16, bcd32 and date where the device's driver reads the type
 //!   ([`super::dtype_support`], D-470). Where it does not: Char -> int16, Byte -> uint16 (widened, reported); BCD, LBCD
@@ -22,7 +25,7 @@
 //!   different number.
 //! - Same-address pairs are counted per (device, address) shared by n tags as n - 1 pairs.
 //! - "Allen-Bradley DF1" devices become `ab_df1` with `transport: unmapped` (host = the COM port name):
-//!   they are skipped until a device with the transport, host and port that reach the COM port is added.
+//!   the engine skips them until `params.transport`, `host` and `port` in the project say how to reach the COM port.
 
 use std::collections::{BTreeMap, HashSet};
 use std::io;
@@ -36,14 +39,16 @@ use unicode_normalization::UnicodeNormalization;
 use super::dtype_support::{kep_code_dtype, KepTypeNote};
 use super::kep_arrays::array_type_name;
 use super::kep_arrays::{element_code, split_array_address};
+use super::loader::{LEGACY_FILES, NODE_FILE, PROJECT_FILE};
 use super::models::TagGroup;
 use super::models::{
     reserved_word, Channel, DType, Device, DeviceDefaults, DevicesFile, ExcludedDevice, Scale, ScaleType, Tag,
     RESERVED_CHANNEL_NAMES, RESERVED_DEVICE_NAMES, RESERVED_TAG_GROUPS,
 };
 use super::reader::without_nulls;
-use super::writes::devices_json_text;
-use crate::pyfmt::{py_repr_json, py_repr_str};
+use crate::files::replace;
+use crate::pyfmt::{py_repr_json, py_repr_str, py_str, py_truthy};
+use crate::text::csv_field;
 
 type Obj = Map<String, Json>;
 
@@ -117,59 +122,6 @@ fn excluded_driver_reason(driver: &str) -> Option<&'static str> {
         // report, with the reason, instead of the generic "unsupported driver"
         d if d.to_ascii_lowercase().contains("advanced tags") => Some(REASON_ADVANCED),
         _ => None,
-    }
-}
-
-#[cfg(test)]
-mod dnp3_import_tests {
-    use super::*;
-
-    fn object(v: Json) -> Obj {
-        v.as_object().unwrap().clone()
-    }
-
-    #[test]
-    fn an_ethernet_master_maps_with_the_channel_destination_and_the_link_addresses() {
-        assert!(driver_mapper("DNP Client Ethernet").is_some() && driver_mapper("DNP Master Ethernet").is_some());
-        let ch = object(json!({"dnp.CHANNEL_DESTINATION_HOST": "192.0.2.40", "dnp.CHANNEL_DESTINATION_PORT": 20001}));
-        let dev = object(json!({
-            "dnp.DEVICE_SERVER_ADDRESS": 10,
-            "tags": [{"common.ALLTYPES_NAME": "A", "servermain.TAG_ADDRESS": "30.0.1.Explicit"},
-                     {"common.ALLTYPES_NAME": "B", "servermain.TAG_ADDRESS": "10.0.0.Operate"}],
-        }));
-        let m = map_dnp3(&ch, &dev, "C/D").ok().unwrap();
-        assert_eq!((m.driver, m.host.as_str(), m.port), ("dnp3", "192.0.2.40", 20001));
-        assert_eq!(
-            Json::Object(m.params),
-            json!({"master_address": 3, "outstation_address": 10, "integrity_interval_s": 3600})
-        );
-        assert!(m.problems.iter().any(|p| p.contains("not verified")));
-        assert!(m.problems.iter().any(|p| p.contains("1 DNP3 tags use .Explicit")));
-        assert!(m.problems.iter().any(|p| p.contains("1 DNP3 tags operate outputs")));
-    }
-
-    #[test]
-    fn serial_udp_and_a_missing_host_are_excluded_with_the_reason() {
-        assert_eq!(excluded_driver_reason("DNP Client Serial"), Some(REASON_DNP3_SERIAL));
-        let reason = |ch: Json| match map_dnp3(&object(ch), &Obj::new(), "C/D") {
-            Err(e) => e.0,
-            Ok(_) => panic!("mapped"),
-        };
-        assert!(reason(json!({"x.CHANNEL_PROTOCOL": "UDP", "x.CHANNEL_DESTINATION_HOST": "192.0.2.1"})).contains("UDP"));
-        assert!(reason(json!({})).contains("no destination host"));
-        assert!(reason(json!({"x.CHANNEL_DESTINATION_HOST": "255.255.255.255"})).contains("no destination host"));
-    }
-}
-
-#[cfg(test)]
-mod advanced_tags_tests {
-    use super::*;
-
-    #[test]
-    fn the_advanced_tags_plugin_is_reported_by_name_and_other_unknown_drivers_stay_generic() {
-        assert!(excluded_driver_reason("Advanced Tags").unwrap().contains("derived tag"));
-        assert!(excluded_driver_reason("advanced tags").is_some());
-        assert_eq!(excluded_driver_reason("Profibus DP"), None);
     }
 }
 
@@ -407,9 +359,6 @@ impl ImportResult {
                     .unwrap_or_else(|| "none".into())
             ));
         }
-        if let Some(out) = s["outputs"]["devices_map"].as_str() {
-            lines.push(format!("  devices_map.yaml: {out}"));
-        }
         lines.push(format!(
             "  problems: {}{}",
             self.problems.len(),
@@ -432,44 +381,21 @@ fn excl(reason: impl Into<String>) -> Exclude {
     Exclude(reason.into())
 }
 
-// --- Python-shaped helpers -----------------------------------------------------------
-
-/// Python `str()` of a JSON value (None -> "None", True -> "True").
-fn pystr(v: &Json) -> String {
-    match v {
-        Json::String(s) => s.clone(),
-        Json::Null => "None".into(),
-        Json::Bool(b) => if *b { "True" } else { "False" }.into(),
-        Json::Number(n) => n.to_string(),
-        other => py_repr_json(other),
-    }
-}
+// --- lenient reads of an export's values ----------------------------------------------
 
 fn str_or_none(v: Option<&Json>) -> String {
-    v.map_or_else(|| "None".to_string(), pystr)
+    v.map_or_else(|| "None".to_string(), py_str)
 }
 
-/// Python truthiness.
-fn truthy(v: &Json) -> bool {
-    match v {
-        Json::Null => false,
-        Json::Bool(b) => *b,
-        Json::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Json::String(s) => !s.is_empty(),
-        Json::Array(a) => !a.is_empty(),
-        Json::Object(o) => !o.is_empty(),
-    }
-}
-
-/// `bool(_get(d, key, default))`: a missing or null key gives the default.
+/// A missing or null key gives the default; of the rest, zero and whatever is empty are false.
 fn bool_of(o: &Obj, key: &str, default: bool) -> bool {
     match o.get(key) {
         None | Some(Json::Null) => default,
-        Some(v) => truthy(v),
+        Some(v) => py_truthy(v),
     }
 }
 
-/// `_int`: None and booleans give the default; numbers truncate; a numeric string parses.
+/// Null and booleans give the default; numbers truncate; a numeric string parses.
 fn int(v: Option<&Json>, default: Option<i64>) -> Option<i64> {
     match v {
         None | Some(Json::Null) | Some(Json::Bool(_)) => default,
@@ -483,7 +409,7 @@ fn int(v: Option<&Json>, default: Option<i64>) -> Option<i64> {
     }
 }
 
-/// `_get`: the default for a missing or null key.
+/// The default for a missing or null key.
 fn get<'a>(o: &'a Obj, key: &str, default: &'a Json) -> &'a Json {
     match o.get(key) {
         None | Some(Json::Null) => default,
@@ -581,7 +507,7 @@ fn tags_of(dev: &Obj) -> Vec<(String, &Obj)> {
 }
 
 fn str_or_empty(v: Option<&Json>) -> String {
-    v.map_or_else(String::new, pystr)
+    v.map_or_else(String::new, py_str)
 }
 
 fn default_data_type(dev: &Obj) -> Option<i64> {
@@ -633,7 +559,8 @@ fn numbered_copy(a: &str, b: &str) -> bool {
     is_digits(tail) && !short.chars().last().is_some_and(|c| c.is_ascii_digit())
 }
 
-/// Is a pair on one address an alias or a suspected addressing error? (Heuristic of the Python importer.)
+/// Is a pair on one address an alias or a suspected addressing error? A guess from the names and types, for a person to
+/// review: nothing is left out of the import because of it.
 pub fn classify_pair(a: &str, b: &str, dtype_a: &str, dtype_b: &str) -> (&'static str, String) {
     if dtype_a != dtype_b {
         return ("suspect", format!("dtype differs ({dtype_a} vs {dtype_b})"));
@@ -889,7 +816,7 @@ fn enum_name(
     }
 }
 
-/// The parts of an URL as Python's `urlsplit` gives them, for the OPC UA endpoint.
+/// The parts of the OPC UA endpoint's URL.
 struct UrlParts {
     scheme: String,
     hostname: String,
@@ -963,7 +890,7 @@ fn map_opcua(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
     let mut problems = Vec::new();
     let p = "opcuaclient.";
     let url =
-        ch.get(&format!("{p}CHANNEL_UA_SERVER_ENDPOINT_URL")).filter(|v| truthy(v)).map_or_else(String::new, pystr);
+        ch.get(&format!("{p}CHANNEL_UA_SERVER_ENDPOINT_URL")).filter(|v| py_truthy(v)).map_or_else(String::new, py_str);
     let parts = urlsplit(url.trim());
     if parts.hostname.is_empty() {
         return Err(excl("no OPC UA endpoint URL on the channel"));
@@ -976,8 +903,8 @@ fn map_opcua(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
     let scheme = if parts.scheme.is_empty() { "opc.tcp" } else { &parts.scheme };
     let endpoint = urlunsplit(scheme, &netloc, &parts.path, &parts.query, &parts.fragment);
     let (user_env, pass_env) = opcua_env_names(&str_or_empty(ch.get(K_NAME)));
-    let has_user = ch.get(&format!("{p}CHANNEL_AUTHENTICATION_USERNAME")).is_some_and(truthy);
-    let has_pass = ch.get(&format!("{p}CHANNEL_AUTHENTICATION_PASSWORD")).is_some_and(truthy);
+    let has_user = ch.get(&format!("{p}CHANNEL_AUTHENTICATION_USERNAME")).is_some_and(py_truthy);
+    let has_pass = ch.get(&format!("{p}CHANNEL_AUTHENTICATION_PASSWORD")).is_some_and(py_truthy);
     let policy = enum_name(
         opcua_security_policy,
         ch.get(&format!("{p}CHANNEL_UA_SERVER_SECURITY_POLICY")),
@@ -1153,7 +1080,7 @@ fn df1_parity(raw: Option<&Json>, dev_id: &str, problems: &mut Vec<String>) -> &
 fn map_df1(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
     static LINK: OnceLock<Regex> = OnceLock::new();
     let mut problems = Vec::new();
-    let raw_id = dev.get(K_ID).filter(|v| truthy(v)).map_or_else(String::new, pystr).trim().to_string();
+    let raw_id = dev.get(K_ID).filter(|v| py_truthy(v)).map_or_else(String::new, py_str).trim().to_string();
     let station = raw_id.parse::<i64>().ok().filter(|s| is_digits(&raw_id) && (0..=254).contains(s));
     let Some(station) = station else {
         return Err(excl(format!(
@@ -1191,7 +1118,7 @@ fn map_df1(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
     let df1 = df1_keys(ch, dev);
     let link = re(&LINK, r"(?i)(DUPLEX|LINK_PROTOCOL|PROTOCOL_MODE|_PROTOCOL$)");
     for (key, value) in &df1 {
-        if link.is_match(after_dot(key)) && pystr(value).to_uppercase().contains("HALF") {
+        if link.is_match(after_dot(key)) && py_str(value).to_uppercase().contains("HALF") {
             problems.push(format!(
                 "{dev_id}: KEPServer uses DF1 half-duplex ({key}={}); ab_df1 speaks full duplex only: the device will not answer until the link is full duplex",
                 py_repr_json(value)
@@ -1274,11 +1201,11 @@ fn dnp_prop<'a>(ch: &'a Obj, dev: &'a Obj, suffixes: &[&str]) -> Option<&'a Json
 
 fn map_dnp3(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
     let mut problems = Vec::new();
-    if dnp_prop(ch, dev, &["_PROTOCOL"]).is_some_and(|v| pystr(v).to_uppercase().contains("UDP")) {
+    if dnp_prop(ch, dev, &["_PROTOCOL"]).is_some_and(|v| py_str(v).to_uppercase().contains("UDP")) {
         return Err(excl(REASON_DNP3_UDP));
     }
     let host = dnp_prop(ch, dev, &["DESTINATION_HOST", "DESTINATION_IP_ADDRESS", "_HOST_NAME"])
-        .map(|v| pystr(v).trim().to_string())
+        .map(|v| py_str(v).trim().to_string())
         .filter(|h| !h.is_empty() && h != "255.255.255.255" && h != "None")
         .ok_or_else(|| excl(REASON_DNP3_NO_HOST))?;
     let port =
@@ -1300,7 +1227,7 @@ fn map_dnp3(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
     ));
     let addresses: Vec<String> = tags_of(dev)
         .into_iter()
-        .filter_map(|(_, raw)| raw.get(K_TAG_ADDR).map(|a| pystr(a).to_ascii_lowercase()))
+        .filter_map(|(_, raw)| raw.get(K_TAG_ADDR).map(|a| py_str(a).to_ascii_lowercase()))
         .collect();
     let explicit = addresses.iter().filter(|a| a.ends_with(".explicit")).count();
     if explicit > 0 {
@@ -1324,7 +1251,7 @@ fn map_dnp3(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
 /// address: the device is mapped with `discover`. The BACnet properties' keys are not verified against a real export,
 /// so what concerns the port and a BBMD is kept in `source` for the operator, not guessed into settings.
 fn map_bacnet(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
-    let raw = dev.get(K_ID).map_or_else(String::new, pystr).trim().to_string();
+    let raw = dev.get(K_ID).map_or_else(String::new, py_str).trim().to_string();
     let instance = raw.parse::<i64>().ok().filter(|i| is_digits(&raw) && (0..=4_194_302).contains(i));
     let Some(instance) = instance else {
         return Err(excl(format!(
@@ -1362,7 +1289,7 @@ fn map_snmp(_ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
     let (host, rest) = host_and_rest(dev, dev_id, &mut problems)?;
     ignored_rest(&rest, dev_id, &mut problems);
     let by_suffix = |suffix: &str| dev.iter().find(|(k, _)| k.to_uppercase().ends_with(suffix)).map(|(_, v)| v);
-    let version = match by_suffix("SNMP_VERSION").or_else(|| by_suffix("_VERSION")).map(pystr) {
+    let version = match by_suffix("SNMP_VERSION").or_else(|| by_suffix("_VERSION")).map(py_str) {
         Some(v) if v.contains('3') => Some("3"),
         Some(v) if v.contains("2") => Some("2c"),
         Some(v) if v.contains('1') => Some("1"),
@@ -1431,9 +1358,9 @@ fn map_ads(_ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
 /// known here. Timers and windows are left at the standard values.
 fn map_iec104(ch: &Obj, dev: &Obj, dev_id: &str) -> Result<Mapped, Exclude> {
     let mut problems = Vec::new();
-    let id = dev.get(K_ID).map_or_else(String::new, pystr).trim().to_string();
+    let id = dev.get(K_ID).map_or_else(String::new, py_str).trim().to_string();
     let host = dnp_prop(ch, dev, &["DESTINATION_HOST", "DESTINATION_IP_ADDRESS", "_HOST_NAME", "IP_ADDRESS"])
-        .map(|v| pystr(v).trim().to_string())
+        .map(|v| py_str(v).trim().to_string())
         .filter(|h| !h.is_empty() && h != "None")
         .or_else(|| id.parse::<std::net::Ipv4Addr>().ok().map(|_| id.clone()))
         .ok_or_else(|| excl(REASON_NO_HOST))?;
@@ -1491,7 +1418,7 @@ fn map_scale(raw: &Obj, dev_id: &str, name: &str, problems: &mut Vec<String>) ->
         problems.push(format!("{dev_id}: tag {}: unknown scaling type {kind}; scaling ignored", py_repr_str(name)));
         return None;
     }
-    let units = raw.get(&key("UNITS")).filter(|v| truthy(v)).map(pystr);
+    let units = raw.get(&key("UNITS")).filter(|v| py_truthy(v)).map(py_str);
     let f = |s: &str, d: f64| float_of(get(raw, &key(s), &Json::from(d)), d);
     let b = |s: &str| bool_of(raw, &key(s), false);
     let scale = Scale {
@@ -1625,7 +1552,7 @@ fn map_tags(dev: &Obj, driver: &str, dev_id: &str, per_tag_scan: bool, problems:
         }
         let address = match raw.get(K_TAG_ADDR) {
             None | Some(Json::Null) => String::new(),
-            Some(v) => pystr(v).trim().to_string(),
+            Some(v) => py_str(v).trim().to_string(),
         };
         if address.is_empty() {
             problems.push(format!("{dev_id}: tag {} has no address; tag skipped", py_repr_str(&name)));
@@ -1641,7 +1568,7 @@ fn map_tags(dev: &Obj, driver: &str, dev_id: &str, per_tag_scan: bool, problems:
         }
         seen.insert(name.clone());
         let scan = if per_tag_scan { int(raw.get(K_TAG_SCAN), None) } else { None };
-        let desc = raw.get(K_DESC).filter(|v| truthy(v)).map(pystr);
+        let desc = raw.get(K_DESC).filter(|v| py_truthy(v)).map(py_str);
         let scale = map_scale(raw, dev_id, &name, problems);
         tags.push(Tag {
             name,
@@ -1714,7 +1641,7 @@ fn map_groups(dev: &Obj, dev_id: &str, tags: &[Tag], problems: &mut Vec<String>)
         if !seen.insert(path.clone()) {
             continue; // the same group twice: the first one's description stands
         }
-        out.push(TagGroup { description: g.get(K_DESC).filter(|v| truthy(v)).map(pystr), ..TagGroup::new(&path) });
+        out.push(TagGroup { description: g.get(K_DESC).filter(|v| py_truthy(v)).map(py_str), ..TagGroup::new(&path) });
     }
     out
 }
@@ -1746,9 +1673,9 @@ fn build_device(
     let dev_id = format!("{channel_name}/{device_name}");
     let kep_driver = dev
         .get(K_DRIVER)
-        .filter(|v| truthy(v))
-        .or_else(|| ch.get(K_DRIVER).filter(|v| truthy(v)))
-        .map_or_else(String::new, pystr);
+        .filter(|v| py_truthy(v))
+        .or_else(|| ch.get(K_DRIVER).filter(|v| py_truthy(v)))
+        .map_or_else(String::new, py_str);
     let Some(mapper) = driver_mapper(&kep_driver) else {
         return Err(excl(
             excluded_driver_reason(&kep_driver)
@@ -1756,7 +1683,7 @@ fn build_device(
         ));
     };
     let mapped = mapper(ch, dev, &dev_id)?;
-    if !dev.get(K_COLLECT).is_none_or(truthy) {
+    if !dev.get(K_COLLECT).is_none_or(py_truthy) {
         return Err(excl(REASON_DISABLED));
     }
     problems.extend(mapped.problems);
@@ -1822,11 +1749,11 @@ fn build_device(
 }
 
 fn same_address_rows(channel_name: &str, device_name: &str, dev: &Obj, included: bool) -> Vec<SameAddressRow> {
-    // insertion-ordered groups, as a Python dict
+    // the groups in the order the export first names each address
     let mut order: Vec<String> = Vec::new();
     let mut by_addr: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     for (name, raw) in tags_of(dev) {
-        let address = raw.get(K_TAG_ADDR).map_or_else(String::new, pystr);
+        let address = raw.get(K_TAG_ADDR).map_or_else(String::new, py_str);
         if !by_addr.contains_key(&address) {
             order.push(address.clone());
         }
@@ -1881,7 +1808,7 @@ pub fn import_kep(project_path: &Path, defaults: &DeviceDefaults) -> Result<Impo
     for ch_val in &channels_raw {
         let Some(ch) = ch_val.as_object() else { continue };
         let channel_name = str_or_empty(ch.get(K_NAME));
-        let kep_driver = ch.get(K_DRIVER).filter(|v| truthy(v)).map_or_else(String::new, pystr);
+        let kep_driver = ch.get(K_DRIVER).filter(|v| py_truthy(v)).map_or_else(String::new, py_str);
         let devices_raw: Vec<&Json> =
             ch.get("devices").and_then(Json::as_array).map(|a| a.iter().collect()).unwrap_or_default();
         src_by_driver.entry(kep_driver.clone()).or_default().channels += 1;
@@ -1941,11 +1868,14 @@ pub fn import_kep(project_path: &Path, defaults: &DeviceDefaults) -> Result<Impo
                     excluded.push(ExcludedDevice {
                         channel: channel_name.clone(),
                         device: device_name.clone(),
-                        kep_driver: dev.get(K_DRIVER).filter(|v| truthy(v)).map_or_else(|| kep_driver.clone(), pystr),
+                        kep_driver: dev
+                            .get(K_DRIVER)
+                            .filter(|v| py_truthy(v))
+                            .map_or_else(|| kep_driver.clone(), py_str),
                         tags: n_tags,
                         reason: reason.clone(),
                     });
-                    if reason != REASON_DISABLED && !dev.get(K_COLLECT).is_none_or(truthy) {
+                    if reason != REASON_DISABLED && !dev.get(K_COLLECT).is_none_or(py_truthy) {
                         dev_problems.push(format!(
                             "{dev_id}: excluded ({reason}); data collection is also disabled in KEPServer"
                         ));
@@ -1989,7 +1919,7 @@ pub fn import_kep(project_path: &Path, defaults: &DeviceDefaults) -> Result<Impo
     for (sid, n) in &stub_ids {
         if *n > 1 {
             problems.push(format!(
-                "stub SubDeviceId {} would be used by {n} devices; fix devices_map.yaml",
+                "stub SubDeviceId {} would be used by {n} devices; give each its own publish.sub_device_id in project.json",
                 py_repr_str(sid)
             ));
         }
@@ -2007,7 +1937,7 @@ pub fn import_kep(project_path: &Path, defaults: &DeviceDefaults) -> Result<Impo
         c.0 += 1;
         c.1 += d.tags.len() as i64;
     }
-    let micro: Vec<&&Device> = all_devices.iter().filter(|d| d.params.get("micro800").is_some_and(truthy)).collect();
+    let micro: Vec<&&Device> = all_devices.iter().filter(|d| d.params.get("micro800").is_some_and(py_truthy)).collect();
     let mut by_reason: BTreeMap<&str, (i64, i64)> = BTreeMap::new();
     for e in &devices_file.excluded {
         let c = by_reason.entry(e.reason.as_str()).or_default();
@@ -2116,21 +2046,6 @@ fn not_imported_parts(project: &Obj) -> Map<String, Json> {
 
 // --- outputs --------------------------------------------------------------------------------
 
-fn atomic_write(path: &Path, text: &str) -> io::Result<()> {
-    let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().to_string());
-    let tmp = path.with_file_name(format!(".{name}.tmp"));
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
-}
-
-fn csv_cell(s: &str) -> String {
-    if s.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s.to_string()
-    }
-}
-
 /// `same_address.csv`: suspect groups of included devices first.
 pub fn same_address_csv_text(rows: &[SameAddressRow]) -> String {
     let mut out = format!("{}\n", CSV_FIELDS.join(","));
@@ -2149,17 +2064,17 @@ pub fn same_address_csv_text(rows: &[SameAddressRow]) -> String {
         ))
     });
     for r in sorted {
-        out.push_str(&r.csv_row().iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(","));
+        out.push_str(&r.csv_row().iter().map(|c| csv_field(c)).collect::<Vec<_>>().join(","));
         out.push('\n');
     }
     out
 }
 
-// --- project v2 output ----------------------------------------------------------------------
+// --- the import as a project ----------------------------------------------------------------
 
-/// An import in the shape of a project v2: the devices as a v1 load would run them (the stub SubDeviceIds of
-/// `devices_map.yaml` applied), as `project.json` holds them. Streams, write grants and node settings are not part
-/// of an import and are never touched by it.
+/// An import in the shape of a project: the devices with their stub SubDeviceIds, and the log groups, as `project.json`
+/// holds them. Streams, alarms, derived tags, write grants and node settings are not part of an import and are never
+/// touched by it.
 #[derive(Debug, Clone)]
 pub struct V2Import {
     pub project: super::models::ProjectV2,
@@ -2167,9 +2082,9 @@ pub struct V2Import {
     pub stubs: Vec<String>,
 }
 
-/// `result` as a project v2: `publish.sub_device_id` is the stub id the v1 flow writes into `devices_map.yaml`,
-/// default topics and unmapped serial devices stay for the load, tags carry no
-/// `write` block, so an import can never create a grant.
+/// `result` as a project: a device without a `publish.sub_device_id` gets a stub made of its names
+/// ([`stub_sub_device_id`]), to be replaced by the id the consumer knows. Default topics and unmapped serial devices
+/// are left to the load. Tags carry no `write` block, so an import can never create a grant.
 pub fn v2_from_import(result: &ImportResult) -> V2Import {
     let mut stubs = Vec::new();
     let mut channels = result.devices_file.channels.clone();
@@ -2201,14 +2116,15 @@ pub fn v2_from_import(result: &ImportResult) -> V2Import {
 
 /// `project.json` text (pretty JSON, one tag per line).
 pub fn project_v2_text(project: &super::models::ProjectV2) -> String {
-    devices_json_text(&without_nulls(serde_json::to_value(project).unwrap_or(Json::Null)))
+    super::project_doc::text(without_nulls(serde_json::to_value(project).unwrap_or(Json::Null)))
 }
 
 /// `opentag-engine import-kep` into an **empty** config directory: writes `project.json` (and a `node.yaml` when
-/// there is none) and the review reports. A directory that holds a project or files of the old layout is refused:
-/// re-importing is the merge (`import-kep --into <dir>`, the API; D-412).
+/// there is none), the base of the next import and the review reports. A directory that holds a project, or a file of
+/// the old layout, is refused: re-importing is the merge
+/// (`import-kep --into <dir>`, the API; D-412).
 pub fn write_outputs_v2(result: &mut ImportResult, config_dir: &Path, reports_dir: &Path) -> io::Result<Vec<PathBuf>> {
-    for name in ["project.json", "devices.json", "devices_map.yaml", "overrides.yaml"] {
+    for name in [PROJECT_FILE].into_iter().chain(LEGACY_FILES) {
         if config_dir.join(name).exists() {
             return Err(io::Error::other(format!(
                 "{} exists: an import writes a new project into an empty directory (to import into a project use `--into <dir>`, or the API)",
@@ -2221,19 +2137,16 @@ pub fn write_outputs_v2(result: &mut ImportResult, config_dir: &Path, reports_di
     let v2 = v2_from_import(result);
     let mut written = Vec::new();
     let mut outputs = Map::new();
-    if !config_dir.join("node.yaml").exists() && !config_dir.join("poller.yaml").exists() {
-        let node = config_dir.join("node.yaml");
-        atomic_write(
-            &node,
-            "# node.yaml (project v2): this node's settings. Written by `opentag-engine import-kep --format v2`.\n{}\n",
-        )?;
+    let node = config_dir.join(NODE_FILE);
+    if !node.exists() {
+        replace(&node, "# node.yaml: this node's settings. Written by `opentag-engine import-kep`.\n{}\n")?;
         written.push(node);
         outputs.insert("node".into(), json!("written"));
     } else {
         outputs.insert("node".into(), json!("existing file kept"));
     }
-    let project = config_dir.join("project.json");
-    atomic_write(&project, &project_v2_text(&v2.project))?;
+    let project = config_dir.join(PROJECT_FILE);
+    replace(&project, project_v2_text(&v2.project))?;
     written.push(project);
     outputs.insert("project_json".into(), json!("written"));
     // the base of the next import into this project (three-way merge, D-412): the import as it was written
@@ -2265,11 +2178,59 @@ pub fn write_review_reports(
 ) -> io::Result<Vec<PathBuf>> {
     std::fs::create_dir_all(reports_dir)?;
     let csv_path = reports_dir.join("same_address.csv");
-    atomic_write(&csv_path, &same_address_csv_text(&result.same_address))?;
+    replace(&csv_path, same_address_csv_text(&result.same_address))?;
     result.summary["outputs"] = Json::Object(outputs);
     let summary_path = reports_dir.join("import_summary.json");
     let mut doc = result.summary.clone();
     doc["problems"] = json!(result.problems);
-    atomic_write(&summary_path, &format!("{}\n", serde_json::to_string_pretty(&doc).unwrap_or_default()))?;
+    replace(&summary_path, format!("{}\n", serde_json::to_string_pretty(&doc).unwrap_or_default()))?;
     Ok(vec![csv_path, summary_path])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn object(v: Json) -> Obj {
+        v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn an_ethernet_master_maps_with_the_channel_destination_and_the_link_addresses() {
+        assert!(driver_mapper("DNP Client Ethernet").is_some() && driver_mapper("DNP Master Ethernet").is_some());
+        let ch = object(json!({"dnp.CHANNEL_DESTINATION_HOST": "192.0.2.40", "dnp.CHANNEL_DESTINATION_PORT": 20001}));
+        let dev = object(json!({
+            "dnp.DEVICE_SERVER_ADDRESS": 10,
+            "tags": [{"common.ALLTYPES_NAME": "A", "servermain.TAG_ADDRESS": "30.0.1.Explicit"},
+                     {"common.ALLTYPES_NAME": "B", "servermain.TAG_ADDRESS": "10.0.0.Operate"}],
+        }));
+        let m = map_dnp3(&ch, &dev, "C/D").ok().unwrap();
+        assert_eq!((m.driver, m.host.as_str(), m.port), ("dnp3", "192.0.2.40", 20001));
+        assert_eq!(
+            Json::Object(m.params),
+            json!({"master_address": 3, "outstation_address": 10, "integrity_interval_s": 3600})
+        );
+        assert!(m.problems.iter().any(|p| p.contains("not verified")));
+        assert!(m.problems.iter().any(|p| p.contains("1 DNP3 tags use .Explicit")));
+        assert!(m.problems.iter().any(|p| p.contains("1 DNP3 tags operate outputs")));
+    }
+
+    #[test]
+    fn serial_udp_and_a_missing_host_are_excluded_with_the_reason() {
+        assert_eq!(excluded_driver_reason("DNP Client Serial"), Some(REASON_DNP3_SERIAL));
+        let reason = |ch: Json| match map_dnp3(&object(ch), &Obj::new(), "C/D") {
+            Err(e) => e.0,
+            Ok(_) => panic!("mapped"),
+        };
+        assert!(reason(json!({"x.CHANNEL_PROTOCOL": "UDP", "x.CHANNEL_DESTINATION_HOST": "192.0.2.1"})).contains("UDP"));
+        assert!(reason(json!({})).contains("no destination host"));
+        assert!(reason(json!({"x.CHANNEL_DESTINATION_HOST": "255.255.255.255"})).contains("no destination host"));
+    }
+
+    #[test]
+    fn the_advanced_tags_plugin_is_reported_by_name_and_other_unknown_drivers_stay_generic() {
+        assert!(excluded_driver_reason("Advanced Tags").unwrap().contains("derived tag"));
+        assert!(excluded_driver_reason("advanced tags").is_some());
+        assert_eq!(excluded_driver_reason("Profibus DP"), None);
+    }
 }

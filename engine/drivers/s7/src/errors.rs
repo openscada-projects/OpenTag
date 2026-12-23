@@ -1,4 +1,4 @@
-//! S7 protocol-level error texts (python-snap7 `S7_PROTOCOL_ERROR_CODES`, generated).
+//! S7 protocol-level error texts, taken from python-snap7's table `S7_PROTOCOL_ERROR_CODES`.
 
 pub fn protocol_error_text(code: u16) -> Option<&'static str> {
     Some(match code {

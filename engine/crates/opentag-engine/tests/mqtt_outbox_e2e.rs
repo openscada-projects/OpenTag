@@ -23,8 +23,6 @@
 #![cfg(unix)]
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -34,123 +32,13 @@ use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
 use serde_json::json;
 
 mod common;
-use common::Node;
+use common::mosquitto::{one_at_a_time, Mosquitto};
+use common::{until, Node};
 
 const ROWS: u32 = 20_000;
 /// `mqtt.max_inflight` the engine runs with (the default, written out so a change of the default shows here).
 const MAX_INFLIGHT: u32 = 64;
 const TOPIC: &str = "e2e/seq";
-
-/// The tests measure the machine and each starts a broker and an engine: one at a time, whatever `--test-threads` says.
-static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-
-fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
-    ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Where a program name resolves on the PATH (or itself, when it is a path).
-fn which_exe(name: &str) -> Option<PathBuf> {
-    let p = Path::new(name);
-    if p.components().count() > 1 {
-        return p.is_file().then(|| p.to_path_buf());
-    }
-    std::env::var_os("PATH").and_then(|paths| std::env::split_paths(&paths).map(|d| d.join(name)).find(|c| c.is_file()))
-}
-
-struct Broker {
-    child: Option<Child>,
-    port: u16,
-    conf: PathBuf,
-    exe: PathBuf,
-}
-
-impl Broker {
-    fn find() -> Option<PathBuf> {
-        which_exe(&std::env::var("OPENTAG_TEST_MOSQUITTO").unwrap_or_else(|_| "mosquitto".into()))
-    }
-
-    fn start(exe: &Path, port: u16, dir: &Path) -> Broker {
-        std::fs::create_dir_all(dir.join("db")).unwrap();
-        // Mosquitto started as root drops to its own user before it writes its queues at SIGTERM: without room to write, it
-        // loses them ("Error: Permission denied" in its log) and the check "every row arrives" fails for the broker's sake
-        std::fs::set_permissions(dir.join("db"), std::os::unix::fs::PermissionsExt::from_mode(0o777)).unwrap();
-        let conf = dir.join("mosquitto.conf");
-        // the defaults, plus what makes "every message arrives" checkable: the broker keeps its queues over a restart, and a
-        // slow subscriber's queue is not cut at 1000 messages
-        std::fs::write(
-            &conf,
-            format!(
-                "listener {port} 127.0.0.1\nallow_anonymous true\npersistence true\npersistence_location {}/\n\
-                 max_queued_messages 1000000\nlog_type error\nlog_type warning\n",
-                dir.join("db").display()
-            ),
-        )
-        .unwrap();
-        // a private copy of the program: a distribution may confine `/usr/sbin/mosquitto` by its path (see redundancy_mqtt_e2e)
-        let private = dir.join("mosquitto-test-copy");
-        let exe = std::fs::copy(exe, &private).map(|_| private).unwrap_or_else(|_| exe.to_path_buf());
-        let mut b = Broker { child: None, port, conf, exe };
-        b.up();
-        b
-    }
-
-    fn up(&mut self) {
-        let log = self.conf.with_file_name("mosquitto.log");
-        let sink = std::fs::OpenOptions::new().create(true).append(true).open(&log).expect("the mosquitto log");
-        // "Text file busy": another thread forked while this one had the private copy open for writing; it lets go in a moment
-        let mut tries = 0;
-        let child = loop {
-            let spawned = Command::new(&self.exe)
-                .arg("-c")
-                .arg(&self.conf)
-                .stdout(Stdio::from(sink.try_clone().unwrap()))
-                .stderr(Stdio::from(sink.try_clone().unwrap()))
-                .spawn();
-            match spawned {
-                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 => {
-                    tries += 1;
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                other => break other.expect("start mosquitto"),
-            }
-        };
-        self.child = Some(child);
-        let t = Instant::now();
-        while std::net::TcpStream::connect(("127.0.0.1", self.port)).is_err() {
-            assert!(
-                t.elapsed() < Duration::from_secs(10),
-                "the broker did not start on port {}; its output:\n{}",
-                self.port,
-                std::fs::read_to_string(&log).unwrap_or_default()
-            );
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
-
-    /// SIGTERM: Mosquitto disconnects everybody and writes its queues to disk, like a service restart.
-    fn terminate(&mut self) {
-        let Some(mut c) = self.child.take() else { return };
-        let _ = Command::new("kill").arg("-TERM").arg(c.id().to_string()).status();
-        let t = Instant::now();
-        while c.try_wait().ok().flatten().is_none() {
-            if t.elapsed() > Duration::from_secs(15) {
-                let _ = c.kill();
-                let _ = c.wait();
-                panic!("mosquitto did not stop on SIGTERM");
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
-}
-
-impl Drop for Broker {
-    fn drop(&mut self) {
-        if let Some(mut c) = self.child.take() {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
-    }
-}
 
 /// What the subscriber saw of `e2e/seq`.
 #[derive(Default)]
@@ -236,16 +124,8 @@ impl Drop for Subscriber {
     }
 }
 
-fn until(what: &str, secs: u64, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(secs), "timed out after {secs} s waiting for {what}");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
 struct Rig {
-    broker: Broker,
+    broker: Mosquitto,
     sub: Subscriber,
     node: Node,
 }
@@ -253,24 +133,17 @@ struct Rig {
 /// A node with no device (so nothing but the test's rows is in its outbox), its MQTT pointed at a real Mosquitto, and
 /// `ROWS` rows `e2e/seq` = `<six digits>|<padding>` in its outbox. The engine is not started.
 fn rig(name: &str) -> Option<Rig> {
-    let Some(exe) = Broker::find() else {
+    let Some(exe) = Mosquitto::find() else {
         eprintln!("mosquitto is not installed (set OPENTAG_TEST_MOSQUITTO): {name} skipped");
         return None;
     };
     let node =
         Node::prepare(name, json!({"version": 2, "revision": 1, "name": "mqtt-outbox-e2e", "channels": []}), false);
     let port = common::free_port();
-    let yaml = node.dir.join("cfg/node.yaml");
-    let text = std::fs::read_to_string(&yaml).unwrap();
-    assert!(text.contains("port: 1, client_id: e2e"), "the node file changed: {text}");
-    std::fs::write(
-        &yaml,
-        text.replace(
-            "port: 1, client_id: e2e",
-            &format!("port: {port}, client_id: e2e-out, max_inflight: {MAX_INFLIGHT}"),
-        ),
-    )
-    .unwrap();
+    node.change_yaml(
+        "port: 1, client_id: e2e",
+        &format!("port: {port}, client_id: e2e-out, max_inflight: {MAX_INFLIGHT}"),
+    );
     let mut outbox = StoreAndForward::open(node.dir.join("saf.sqlite"), 4 << 30).unwrap();
     for i in 0..ROWS {
         outbox.put(TOPIC, format!("{i:06}|{}", "x".repeat(90)).as_bytes(), 1, false).unwrap();
@@ -278,7 +151,14 @@ fn rig(name: &str) -> Option<Rig> {
     assert_eq!(outbox.count(), i64::from(ROWS));
     outbox.close();
     drop(outbox);
-    let broker = Broker::start(&exe, port, &node.dir.join("broker"));
+    // the defaults, plus what makes "every message arrives" checkable: the broker keeps its queues over a restart, and a
+    // slow subscriber's queue is not cut at 1000 messages
+    let dir = node.dir.join("broker");
+    let settings = format!(
+        "persistence true\npersistence_location {}/\nmax_queued_messages 1000000\nlog_type error\nlog_type warning\n",
+        dir.join("db").display()
+    );
+    let broker = Mosquitto::start(&exe, port, &dir, &settings);
     let sub = Subscriber::start(port);
     until("the subscriber to be subscribed", 20, || sub.seen.lock().unwrap().subscribed);
     Some(Rig { broker, sub, node })

@@ -7,7 +7,7 @@
 //! quality and CP56Time2a time tags, optionally cyclic (cause 1) and background (cause 2) data. **Every command a master
 //! sends** (single, double and regulating-step commands, set points, bitstrings, clock synchronisation, reset process,
 //! parameters, file transfer) **is answered with a negative confirmation** and goes nowhere: this crate has no write path
-//! to the tag store, to a driver or to a PLC (ADR-0008, `tests/no_write_path.rs`).
+//! to the tag store, to a driver or to a PLC (ADR-0008, `no_write_path.rs` of `opentag-north`).
 //!
 //! Pure parts, testable without a socket: [`value`] (tag value to information element), [`time`] (CP56Time2a),
 //! [`points`] (the point map), [`station`] (one master request to the ASDUs that answer it), [`refuse`] (the
@@ -23,7 +23,3 @@ pub mod time;
 pub mod value;
 
 pub use server::{Counters, Iec104North, Iec104Status};
-pub use station::TagSource;
-
-/// The agent name and plugin kind.
-pub const KIND: &str = "iec104";

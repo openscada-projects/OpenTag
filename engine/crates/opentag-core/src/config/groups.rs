@@ -14,7 +14,7 @@
 
 use indexmap::IndexMap;
 
-use super::models::{reserved_word, Channel, Device, Tag, TagGroup, RESERVED_GROUP, RESERVED_TAG_GROUPS};
+use super::models::{reserved_word, Channel, Device, TagGroup, RESERVED_GROUP, RESERVED_TAG_GROUPS};
 use crate::pyfmt::{py_repr_list, py_repr_str};
 
 /// The proper dotted prefixes of a name, shortest first: `A.B.T` -> `A`, `A.B`.
@@ -188,29 +188,6 @@ pub fn fold_channels(channels: &[Channel]) -> Vec<Channel> {
         .collect()
 }
 
-/// Where a tag's scan rate comes from (D-512): its own, the nearest group above it that sets one, or the device.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct RateSource {
-    pub scan_ms: i64,
-    /// `tag`, `group` or `device`.
-    pub source: &'static str,
-    /// The group that sets it (`source: group`).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub group: Option<String>,
-}
-
-/// The rate a tag is asked for before the device's `min_scan_ms` raises it, and where it comes from.
-pub fn rate_source(dev: &Device, tag: &Tag) -> RateSource {
-    if let Some(v) = tag.scan_ms.filter(|v| *v != 0) {
-        return RateSource { scan_ms: v, source: "tag", group: None };
-    }
-    let by_path: ByPath = dev.groups.iter().map(|g| (g.path.as_str(), g)).collect();
-    match rate_from(&by_path, &tag.name) {
-        Some((v, g)) => RateSource { scan_ms: v, source: "group", group: Some(g.to_string()) },
-        None => RateSource { scan_ms: dev.scan_ms, source: "device", group: None },
-    }
-}
-
 /// Tag names that are also a group because another tag lies below them (`Pump` next to `Pump.Speed`), in file order.
 /// Such a project loaded before group objects existed, so this is a warning, not an error: the OPC UA server gives
 /// the tag a node and leaves out the tags below it. (A group *object* with the name of a tag is an error.)
@@ -332,11 +309,6 @@ pub fn group_info(dev: &Device, path: &str) -> Option<GroupInfo> {
     group_infos(dev).into_iter().find(|g| g.path == path)
 }
 
-/// The description of the group at `path`, when a group object gives it one.
-pub fn description<'a>(groups: &'a [TagGroup], path: &str) -> Option<&'a str> {
-    groups.iter().find(|g| g.path == path).and_then(|g| g.description.as_deref()).filter(|d| !d.is_empty())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -437,7 +409,5 @@ mod tests {
         assert_eq!((row("Spare").explicit, row("Spare").groups, row("Spare.Deep").explicit), (false, 1, true));
         assert_eq!(row("Spare.Deep").total_tags, 0);
         assert!(group_info(&d, "Nope").is_none());
-        assert_eq!(description(&d.groups, "Pump"), Some("Raw water pump"));
-        assert_eq!(description(&d.groups, "Spare.Deep"), None);
     }
 }

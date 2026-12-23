@@ -544,14 +544,14 @@ async fn browse_lists_programs_structures_and_arrays() {
     };
     let counter = by("MAIN.nCounter");
     assert_eq!(
-        (counter.name.as_str(), counter.address.as_deref(), counter.dtype.as_deref(), counter.description.as_deref()),
-        ("nCounter", Some("MAIN.nCounter"), Some("uint32"), Some("UDINT: scan counter"))
+        (counter.name.as_str(), counter.address.as_deref(), counter.dtype, counter.description.as_deref()),
+        ("nCounter", Some("MAIN.nCounter"), Some(DType::Uint32), Some("UDINT: scan counter"))
     );
-    assert_eq!(by("MAIN.stPump.rSpeed").dtype.as_deref(), Some("float32"));
-    assert_eq!(by("MAIN.stPump.bOn").dtype.as_deref(), Some("bool"));
-    assert_eq!(by("MAIN.aLevels[3]").dtype.as_deref(), Some("int16"));
+    assert_eq!(by("MAIN.stPump.rSpeed").dtype, Some(DType::Float32));
+    assert_eq!(by("MAIN.stPump.bOn").dtype, Some(DType::Bool));
+    assert_eq!(by("MAIN.aLevels[3]").dtype, Some(DType::Int16));
     assert_eq!(by("MAIN.aLevels[3]").name, "[3]");
-    assert_eq!(by("GVL.sName").dtype.as_deref(), Some("string"));
+    assert_eq!(by("GVL.sName").dtype, Some(DType::String));
     assert_eq!(by("MAIN.stPump").note.as_deref(), Some("structure ST_Pump"));
     assert!(!all.truncated);
     // a folder of its own, one level
@@ -567,11 +567,7 @@ async fn browse_lists_programs_structures_and_arrays() {
         .iter()
         .filter(|n| n.selectable())
         .map(|n| {
-            Tag::new(
-                &n.id.replace(['.', '['], "_").replace(']', ""),
-                n.address.as_deref().unwrap(),
-                DType::parse(n.dtype.as_deref().unwrap()).unwrap(),
-            )
+            Tag::new(&n.id.replace(['.', '['], "_").replace(']', ""), n.address.as_deref().unwrap(), n.dtype.unwrap())
         })
         .collect();
     assert!(tags.len() >= 10);

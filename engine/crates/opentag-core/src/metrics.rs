@@ -1,9 +1,10 @@
-//! Prometheus metrics: the same names, labels and buckets as `src/opentag/metrics.py`,
-//! in the classic text exposition format (`text/plain; version=0.0.4`).
+//! Prometheus metrics in the classic text exposition format (`text/plain; version=0.0.4`). Dashboards and alert rules
+//! are written against the names, labels and buckets: renaming one breaks them.
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, RwLock};
 
+use crate::sync::{rlock, wlock};
 use prometheus::{
     Encoder, GaugeVec, Histogram, HistogramOpts, HistogramVec, IntCounter, IntCounterVec, IntGauge, IntGaugeVec, Opts,
     Registry, TextEncoder,
@@ -70,6 +71,20 @@ pub struct StreamGauges {
     pub rate_per_second: GaugeVec,
     /// 1 for the stream's current state (`state` label), 0 elsewhere.
     pub state: IntGaugeVec,
+}
+
+impl StreamGauges {
+    /// Forget every stream (before the streams that exist now are set again).
+    pub fn reset(&self) {
+        for gauge in [&self.published, &self.dropped, &self.skipped, &self.script_errors, &self.rejected] {
+            gauge.reset();
+        }
+        for gauge in [&self.outbox_messages, &self.outbox_bytes, &self.state] {
+            gauge.reset();
+        }
+        self.lag_seconds.reset();
+        self.rate_per_second.reset();
+    }
 }
 
 /// The gauges of one outbox (`north_backlog_*`, `saf_*`), labelled by agent.
@@ -392,10 +407,10 @@ static COUNTS: LazyLock<RwLock<HashMap<String, Arc<DeviceCounts>>>> = LazyLock::
 
 /// The counters of one device (`Plant A/PLC1`), created on first use.
 pub fn device_counts(device: &str) -> Arc<DeviceCounts> {
-    if let Some(c) = COUNTS.read().unwrap_or_else(|e| e.into_inner()).get(device) {
+    if let Some(c) = rlock(&COUNTS).get(device) {
         return c.clone();
     }
-    let mut map = COUNTS.write().unwrap_or_else(|e| e.into_inner());
+    let mut map = wlock(&COUNTS);
     map.entry(device.to_string()).or_insert_with(|| Arc::new(DeviceCounts::new(device))).clone()
 }
 
@@ -410,8 +425,6 @@ pub fn render() -> String {
     TextEncoder::new().encode(&METRICS.registry.gather(), &mut buf).expect("text encoding cannot fail");
     String::from_utf8(buf).expect("prometheus text is UTF-8")
 }
-
-pub const CONTENT_TYPE: &str = "text/plain; version=0.0.4";
 
 #[cfg(test)]
 mod tests {

@@ -10,6 +10,7 @@ use opcua::types::{
     ObjectId, ReadValueId, ReferenceTypeId, TimestampsToReturn, Variant,
 };
 
+use opentag_core::config::DType;
 use opentag_core::driver::{
     BrowseKind, BrowseNode, BrowseRequest, BrowseResult, BrowseSink, DriverError, BROWSE_MAX_DEPTH,
 };
@@ -18,22 +19,22 @@ use opentag_core::driver::{
 const READ_CHUNK: usize = 400;
 
 /// The dtype of a built-in data type (namespace 0 numeric id). `None` = opentag cannot read it as a tag.
-pub fn dtype_of_data_type(id: &NodeId) -> Option<&'static str> {
+pub fn dtype_of_data_type(id: &NodeId) -> Option<DType> {
     if id.namespace != 0 {
         return None;
     }
     let opcua::types::Identifier::Numeric(n) = &id.identifier else { return None };
     Some(match n {
-        1 => "bool",
-        2 | 4 => "int16",  // SByte, Int16
-        3 | 5 => "uint16", // Byte, UInt16
-        6 | 29 => "int32", // Int32, Enumeration
-        7 => "uint32",
-        8 => "int64",
-        9 => "uint64",
-        10 => "float32",
-        11 => "float64",
-        12 => "string",
+        1 => DType::Bool,
+        2 | 4 => DType::Int16,  // SByte, Int16
+        3 | 5 => DType::Uint16, // Byte, UInt16
+        6 | 29 => DType::Int32, // Int32, Enumeration
+        7 => DType::Uint32,
+        8 => DType::Int64,
+        9 => DType::Uint64,
+        10 => DType::Float32,
+        11 => DType::Float64,
+        12 => DType::String,
         _ => return None,
     })
 }
@@ -91,7 +92,7 @@ async fn variable_types(
     nodes: &[NodeId],
     per_call: Duration,
     where_: &str,
-) -> Result<Vec<(Option<&'static str>, bool)>, DriverError> {
+) -> Result<Vec<(Option<DType>, bool)>, DriverError> {
     let mut out = Vec::with_capacity(nodes.len());
     for chunk in nodes.chunks(READ_CHUNK) {
         let mut items = Vec::with_capacity(chunk.len() * 2);
@@ -211,11 +212,11 @@ mod tests {
     #[test]
     fn built_in_data_types_map_to_dtypes() {
         let id = |n: u32| NodeId::new(0, n);
-        assert_eq!(dtype_of_data_type(&id(1)), Some("bool"));
-        assert_eq!(dtype_of_data_type(&id(6)), Some("int32"));
-        assert_eq!(dtype_of_data_type(&id(10)), Some("float32"));
-        assert_eq!(dtype_of_data_type(&id(11)), Some("float64"));
-        assert_eq!(dtype_of_data_type(&id(12)), Some("string"));
+        assert_eq!(dtype_of_data_type(&id(1)), Some(DType::Bool));
+        assert_eq!(dtype_of_data_type(&id(6)), Some(DType::Int32));
+        assert_eq!(dtype_of_data_type(&id(10)), Some(DType::Float32));
+        assert_eq!(dtype_of_data_type(&id(11)), Some(DType::Float64));
+        assert_eq!(dtype_of_data_type(&id(12)), Some(DType::String));
         assert_eq!(dtype_of_data_type(&id(13)), None, "DateTime");
         assert_eq!(dtype_of_data_type(&id(24)), None, "BaseDataType");
         assert_eq!(dtype_of_data_type(&NodeId::new(2, 6u32)), None, "a type of another namespace");

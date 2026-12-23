@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use opentag_core::config::DType;
 use opentag_core::value::Value;
 use opentag_driver_snmp::conn::parse_reply;
 use opentag_driver_snmp::{decode, parse_snmp_address, Raw};
@@ -106,7 +107,8 @@ fn every_address_vector_matches() {
 #[test]
 fn every_value_vector_matches() {
     check("values", "decode.json", 35, |input| {
-        match decode(&raw(&input["raw"]), input["dtype"].as_str().expect("dtype")) {
+        let dtype = DType::parse(input["dtype"].as_str().expect("dtype")).expect("a dtype");
+        match decode(&raw(&input["raw"]), dtype) {
             Ok(v) => json!({"value": value_json(&v)}),
             Err(r) => json!({"quality": r.quality.as_str()}),
         }

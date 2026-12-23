@@ -11,6 +11,8 @@
 //! - an Opaque that holds a float or a double (net-snmp's `9f78` and `9f79` forms) is that number.
 
 use chrono::{DateTime, Utc};
+use opentag_core::config::DType;
+use opentag_core::decode::{float, integer, whole, DecodeError};
 use opentag_core::value::{Quality, TagValue, Value};
 
 use crate::names;
@@ -133,30 +135,11 @@ pub fn as_text(raw: &Raw) -> Option<String> {
     })
 }
 
-/// Why a value is not a tag value.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Rejected {
-    pub quality: Quality,
-    pub reason: String,
-}
-
-fn rejected(quality: Quality, reason: impl Into<String>) -> Rejected {
-    Rejected { quality, reason: reason.into() }
-}
-
-fn fits(n: i128, lo: i128, hi: i128, dtype: &str, raw: &Raw) -> Result<Value, Rejected> {
-    if (lo..=hi).contains(&n) {
-        Ok(if n >= 0 { Value::from_u64(n as u64) } else { Value::Int(n as i64) })
-    } else {
-        Err(rejected(Quality::BadDecode, format!("{} {n} does not fit {dtype}", raw.type_name())))
-    }
-}
-
 /// Why a dtype has no SNMP reading at all (D-470), found when the tags are planned.
-pub fn no_snmp_form(dtype: &str) -> Option<&'static str> {
+pub fn no_snmp_form(dtype: DType) -> Option<&'static str> {
     match dtype {
-        "bcd16" | "bcd32" => Some("SNMP numbers are binary, not BCD: use an integer dtype"),
-        "date" => Some(
+        DType::Bcd16 | DType::Bcd32 => Some("SNMP numbers are binary, not BCD: use an integer dtype"),
+        DType::Date => Some(
             "an SNMP DateAndTime is an octet string whose form depends on the agent: read it with dtype string (TimeTicks reads as uint32)",
         ),
         _ => None,
@@ -165,76 +148,60 @@ pub fn no_snmp_form(dtype: &str) -> Option<&'static str> {
 
 /// The tag value a GET reply and a notification both give for `raw` read as `dtype`, stamped `ts`: good, or the quality
 /// [`decode`] gives it (D-362, D-500).
-pub fn to_tag_value(raw: &Raw, dtype: &str, ts: DateTime<Utc>) -> TagValue {
+pub fn to_tag_value(raw: &Raw, dtype: DType, ts: DateTime<Utc>) -> TagValue {
     match decode(raw, dtype) {
         Ok(v) => TagValue::good(v, ts),
-        Err(r) => {
-            tracing::debug!(reason = %r.reason, quality = r.quality.as_str(), "snmp decode");
-            TagValue::bad(r.quality, Some(ts))
+        Err(e) => {
+            tracing::debug!(reason = %e, quality = e.quality.as_str(), "snmp decode");
+            TagValue::bad(e.quality, Some(ts))
         }
     }
 }
 
 /// The tag value of `raw` read as `dtype`.
-pub fn decode(raw: &Raw, dtype: &str) -> Result<Value, Rejected> {
+pub fn decode(raw: &Raw, dtype: DType) -> Result<Value, DecodeError> {
     if raw.is_missing() {
-        return Err(rejected(Quality::BadConfig, format!("the agent has no such object ({})", raw.type_name())));
+        let why = format!("the agent has no such object ({})", raw.type_name());
+        return Err(DecodeError::new(Quality::BadConfig, why));
     }
     if matches!(raw, Raw::Null | Raw::Other) {
-        return Err(rejected(Quality::BadDecode, format!("the agent sent {}", raw.type_name())));
+        return Err(format!("the agent sent {}", raw.type_name()).into());
     }
-    if dtype == "string" {
-        return as_text(raw).map(Value::Str).ok_or_else(|| rejected(Quality::BadDecode, "no text form"));
+    if dtype == DType::String {
+        return Ok(Value::Str(as_text(raw).ok_or("no text form")?));
     }
-    let Some(n) = raw.number() else {
-        return Err(rejected(Quality::BadDecode, format!("{} cannot be read as {dtype}", raw.type_name())));
+    let number = raw.number().ok_or_else(|| format!("{} cannot be read as {dtype}", raw.type_name()))?;
+    if matches!(dtype, DType::Float32 | DType::Float64) {
+        return Ok(match number {
+            Num::Int(n) => float(n as f64, dtype),
+            Num::Float(f) => float(f, dtype),
+        }?);
+    }
+    let n = match number {
+        Num::Int(n) => n,
+        Num::Float(f) => whole(f).ok_or_else(|| format!("{f} is not a whole number for {dtype}"))?,
     };
-    let int = |n: Num, what: &str| match n {
-        Num::Int(i) => Ok(i),
-        Num::Float(f) if f.fract() == 0.0 && f.abs() < 1e18 => Ok(f as i128),
-        Num::Float(f) => Err(rejected(Quality::BadDecode, format!("{f} is not a whole number for {what}"))),
-    };
-    match dtype {
-        "bool" => match int(n, dtype)? {
-            0 | 2 => Ok(Value::Bool(false)),
-            1 => Ok(Value::Bool(true)),
-            other => Err(rejected(Quality::BadDecode, format!("{other} is not 0, 1 or 2 for bool"))),
-        },
-        "int8" => fits(int(n, dtype)?, i8::MIN.into(), i8::MAX.into(), dtype, raw),
-        "uint8" => fits(int(n, dtype)?, 0, u8::MAX.into(), dtype, raw),
-        "int16" => fits(int(n, dtype)?, i16::MIN.into(), i16::MAX.into(), dtype, raw),
-        "uint16" => fits(int(n, dtype)?, 0, u16::MAX.into(), dtype, raw),
-        "int32" => fits(int(n, dtype)?, i32::MIN.into(), i32::MAX.into(), dtype, raw),
-        "uint32" => fits(int(n, dtype)?, 0, u32::MAX.into(), dtype, raw),
-        "int64" => fits(int(n, dtype)?, i64::MIN.into(), i64::MAX.into(), dtype, raw),
-        "uint64" => fits(int(n, dtype)?, 0, u64::MAX.into(), dtype, raw),
-        "float32" | "float64" => {
-            let f = match n {
-                Num::Int(i) => i as f64,
-                Num::Float(f) => f,
-            };
-            if dtype == "float32" && f.is_finite() && f.abs() > f64::from(f32::MAX) {
-                return Err(rejected(Quality::BadDecode, format!("{f} does not fit float32")));
-            }
-            Ok(Value::Float(if dtype == "float32" { f64::from(f as f32) } else { f }))
-        }
-        other => Err(rejected(Quality::BadConfig, format!("unknown dtype {other}"))),
+    match (dtype, n) {
+        (DType::Bool, 0 | 2) => Ok(Value::Bool(false)),
+        (DType::Bool, 1) => Ok(Value::Bool(true)),
+        (DType::Bool, _) => Err(format!("{n} is not 0, 1 or 2 for bool").into()),
+        _ => integer(n, dtype).map_err(|e| format!("{} {e}", raw.type_name()).into()),
     }
 }
 
 /// The dtype a browse proposes for a value, `None` for a value no tag can hold.
-pub fn dtype_of(raw: &Raw) -> Option<&'static str> {
+pub fn dtype_of(raw: &Raw) -> Option<DType> {
     match raw {
-        Raw::Integer(_) => Some("int32"),
-        Raw::Counter32(_) | Raw::Gauge32(_) | Raw::TimeTicks(_) => Some("uint32"),
-        Raw::Counter64(_) => Some("uint64"),
-        Raw::Octets(_) | Raw::IpAddress(_) | Raw::Oid(_) => Some("string"),
+        Raw::Integer(_) => Some(DType::Int32),
+        Raw::Counter32(_) | Raw::Gauge32(_) | Raw::TimeTicks(_) => Some(DType::Uint32),
+        Raw::Counter64(_) => Some(DType::Uint64),
+        Raw::Octets(_) | Raw::IpAddress(_) | Raw::Oid(_) => Some(DType::String),
         Raw::Opaque(b) => Some(match b.as_slice() {
-            [0x9f, 0x78, ..] => "float32",
-            [0x9f, 0x79, ..] => "float64",
-            _ => "string",
+            [0x9f, 0x78, ..] => DType::Float32,
+            [0x9f, 0x79, ..] => DType::Float64,
+            _ => DType::String,
         }),
-        Raw::Boolean(_) => Some("bool"),
+        Raw::Boolean(_) => Some(DType::Bool),
         _ => None,
     }
 }
@@ -249,76 +216,76 @@ mod tests {
 
     #[test]
     fn numbers_fit_or_are_refused() {
-        assert_eq!(decode(&Raw::Integer(-5), "int16"), Ok(Value::Int(-5)));
-        assert_eq!(decode(&Raw::Counter32(4_000_000_000), "uint32"), Ok(Value::Int(4_000_000_000)));
-        assert_eq!(decode(&Raw::Counter32(4_000_000_000), "int32").unwrap_err().quality, Quality::BadDecode);
-        assert_eq!(decode(&Raw::Integer(-1), "uint16").unwrap_err().quality, Quality::BadDecode);
-        assert_eq!(decode(&Raw::Counter64(u64::MAX), "uint64"), Ok(Value::UInt(u64::MAX)));
-        assert_eq!(decode(&Raw::Counter64(u64::MAX), "int64").unwrap_err().quality, Quality::BadDecode);
-        assert_eq!(decode(&Raw::TimeTicks(100), "float64"), Ok(Value::Float(100.0)));
-        assert_eq!(decode(&Raw::Integer(7), "float32"), Ok(Value::Float(7.0)));
+        assert_eq!(decode(&Raw::Integer(-5), DType::Int16), Ok(Value::Int(-5)));
+        assert_eq!(decode(&Raw::Counter32(4_000_000_000), DType::Uint32), Ok(Value::Int(4_000_000_000)));
+        assert_eq!(decode(&Raw::Counter32(4_000_000_000), DType::Int32).unwrap_err().quality, Quality::BadDecode);
+        assert_eq!(decode(&Raw::Integer(-1), DType::Uint16).unwrap_err().quality, Quality::BadDecode);
+        assert_eq!(decode(&Raw::Counter64(u64::MAX), DType::Uint64), Ok(Value::UInt(u64::MAX)));
+        assert_eq!(decode(&Raw::Counter64(u64::MAX), DType::Int64).unwrap_err().quality, Quality::BadDecode);
+        assert_eq!(decode(&Raw::TimeTicks(100), DType::Float64), Ok(Value::Float(100.0)));
+        assert_eq!(decode(&Raw::Integer(7), DType::Float32), Ok(Value::Float(7.0)));
     }
 
     #[test]
     fn text_that_is_a_number() {
-        assert_eq!(decode(&text("21.5"), "float32"), Ok(Value::Float(21.5)));
-        assert_eq!(decode(&text(" 42 "), "int32"), Ok(Value::Int(42)));
-        assert_eq!(decode(&text("4.0"), "int32"), Ok(Value::Int(4)));
-        assert_eq!(decode(&text("4.5"), "int32").unwrap_err().quality, Quality::BadDecode);
-        assert_eq!(decode(&text("warm"), "float32").unwrap_err().quality, Quality::BadDecode);
-        assert_eq!(decode(&text("nan"), "float32").unwrap_err().quality, Quality::BadDecode);
+        assert_eq!(decode(&text("21.5"), DType::Float32), Ok(Value::Float(21.5)));
+        assert_eq!(decode(&text(" 42 "), DType::Int32), Ok(Value::Int(42)));
+        assert_eq!(decode(&text("4.0"), DType::Int32), Ok(Value::Int(4)));
+        assert_eq!(decode(&text("4.5"), DType::Int32).unwrap_err().quality, Quality::BadDecode);
+        assert_eq!(decode(&text("warm"), DType::Float32).unwrap_err().quality, Quality::BadDecode);
+        assert_eq!(decode(&text("nan"), DType::Float32).unwrap_err().quality, Quality::BadDecode);
     }
 
     #[test]
     fn booleans_follow_truth_value() {
         for (raw, want) in [(0, false), (1, true), (2, false)] {
-            assert_eq!(decode(&Raw::Integer(raw), "bool"), Ok(Value::Bool(want)));
+            assert_eq!(decode(&Raw::Integer(raw), DType::Bool), Ok(Value::Bool(want)));
         }
-        assert_eq!(decode(&Raw::Integer(3), "bool").unwrap_err().quality, Quality::BadDecode);
+        assert_eq!(decode(&Raw::Integer(3), DType::Bool).unwrap_err().quality, Quality::BadDecode);
     }
 
     #[test]
     fn strings() {
-        assert_eq!(decode(&text("Linux box"), "string"), Ok(Value::Str("Linux box".into())));
+        assert_eq!(decode(&text("Linux box"), DType::String), Ok(Value::Str("Linux box".into())));
         assert_eq!(
-            decode(&Raw::Octets(vec![0, 0x1b, 0x21, 0x3c, 0x4d, 0x5e]), "string"),
+            decode(&Raw::Octets(vec![0, 0x1b, 0x21, 0x3c, 0x4d, 0x5e]), DType::String),
             Ok(Value::Str("00:1b:21:3c:4d:5e".into()))
         );
-        assert_eq!(decode(&Raw::IpAddress([192, 0, 2, 7]), "string"), Ok(Value::Str("192.0.2.7".into())));
+        assert_eq!(decode(&Raw::IpAddress([192, 0, 2, 7]), DType::String), Ok(Value::Str("192.0.2.7".into())));
         assert_eq!(
-            decode(&Raw::Oid(vec![1, 3, 6, 1, 4, 1, 8072]), "string"),
+            decode(&Raw::Oid(vec![1, 3, 6, 1, 4, 1, 8072]), DType::String),
             Ok(Value::Str("1.3.6.1.4.1.8072".into()))
         );
-        assert_eq!(decode(&Raw::Integer(3), "string"), Ok(Value::Str("3".into())));
-        assert_eq!(decode(&Raw::Octets(vec![0xff, 0xfe]), "string"), Ok(Value::Str("ff:fe".into())));
-        assert_eq!(decode(&Raw::Oid(vec![1, 3]), "int32").unwrap_err().quality, Quality::BadDecode);
+        assert_eq!(decode(&Raw::Integer(3), DType::String), Ok(Value::Str("3".into())));
+        assert_eq!(decode(&Raw::Octets(vec![0xff, 0xfe]), DType::String), Ok(Value::Str("ff:fe".into())));
+        assert_eq!(decode(&Raw::Oid(vec![1, 3]), DType::Int32).unwrap_err().quality, Quality::BadDecode);
     }
 
     #[test]
     fn missing_objects_are_a_configuration_fault() {
         for raw in [Raw::NoSuchObject, Raw::NoSuchInstance, Raw::EndOfMibView] {
-            assert_eq!(decode(&raw, "int32").unwrap_err().quality, Quality::BadConfig);
-            assert_eq!(decode(&raw, "string").unwrap_err().quality, Quality::BadConfig);
+            assert_eq!(decode(&raw, DType::Int32).unwrap_err().quality, Quality::BadConfig);
+            assert_eq!(decode(&raw, DType::String).unwrap_err().quality, Quality::BadConfig);
         }
-        assert_eq!(decode(&Raw::Null, "int32").unwrap_err().quality, Quality::BadDecode);
+        assert_eq!(decode(&Raw::Null, DType::Int32).unwrap_err().quality, Quality::BadDecode);
     }
 
     #[test]
     fn opaque_floats() {
         let f = Raw::Opaque([&[0x9f, 0x78, 0x04][..], &21.5f32.to_be_bytes()].concat());
-        assert_eq!(decode(&f, "float32"), Ok(Value::Float(21.5)));
-        assert_eq!(dtype_of(&f), Some("float32"));
+        assert_eq!(decode(&f, DType::Float32), Ok(Value::Float(21.5)));
+        assert_eq!(dtype_of(&f), Some(DType::Float32));
         let d = Raw::Opaque([&[0x9f, 0x79, 0x08][..], &(-0.25f64).to_be_bytes()].concat());
-        assert_eq!(decode(&d, "float64"), Ok(Value::Float(-0.25)));
-        assert_eq!(decode(&Raw::Opaque(vec![1, 2]), "float32").unwrap_err().quality, Quality::BadDecode);
+        assert_eq!(decode(&d, DType::Float64), Ok(Value::Float(-0.25)));
+        assert_eq!(decode(&Raw::Opaque(vec![1, 2]), DType::Float32).unwrap_err().quality, Quality::BadDecode);
     }
 
     #[test]
     fn browse_dtypes() {
-        assert_eq!(dtype_of(&Raw::Integer(1)), Some("int32"));
-        assert_eq!(dtype_of(&Raw::TimeTicks(1)), Some("uint32"));
-        assert_eq!(dtype_of(&Raw::Counter64(1)), Some("uint64"));
-        assert_eq!(dtype_of(&text("x")), Some("string"));
+        assert_eq!(dtype_of(&Raw::Integer(1)), Some(DType::Int32));
+        assert_eq!(dtype_of(&Raw::TimeTicks(1)), Some(DType::Uint32));
+        assert_eq!(dtype_of(&Raw::Counter64(1)), Some(DType::Uint64));
+        assert_eq!(dtype_of(&text("x")), Some(DType::String));
         assert_eq!(dtype_of(&Raw::Null), None);
         assert_eq!(dtype_of(&Raw::NoSuchObject), None);
     }

@@ -1,4 +1,4 @@
-//! Tag values, qualities and timestamps (Python `opentag.core.cache.TagValue`).
+//! Tag values, qualities and timestamps.
 
 use std::fmt;
 use std::sync::OnceLock;
@@ -9,8 +9,8 @@ use serde_json::Value as Json;
 
 use crate::pyfmt::{py_float_repr, py_repr_str};
 
-/// A decoded tag value. Python ints are unbounded; here a value that fits `i64` is always
-/// `Int`, `UInt` is only used above `i64::MAX` (uint64 registers).
+/// A decoded tag value. A whole number that fits `i64` is always `Int`; `UInt` is only used above `i64::MAX` (uint64
+/// registers). A whole number so has one form, and equal ones are `==` ([`Value::from_u64`] keeps the rule).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Bool(bool),
@@ -26,10 +26,20 @@ impl Value {
         i64::try_from(u).map(Value::Int).unwrap_or(Value::UInt(u))
     }
 
-    /// True for int and float values (not bool), like Python's
-    /// `isinstance(v, (int, float)) and not isinstance(v, bool)`.
+    /// True for whole numbers and floats. A bool is not a number here.
     pub fn is_number(&self) -> bool {
         matches!(self, Value::Int(_) | Value::UInt(_) | Value::Float(_))
+    }
+
+    /// What kind of value it is, for the text of an error.
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Value::Bool(_) => "bool",
+            Value::Int(_) | Value::UInt(_) => "int",
+            Value::Float(_) => "float",
+            Value::Str(_) => "str",
+            Value::List(_) => "list",
+        }
     }
 
     pub fn as_f64(&self) -> Option<f64> {
@@ -41,7 +51,27 @@ impl Value {
         }
     }
 
-    /// Python `repr()` of the equivalent object (used by `opentag-engine read`).
+    /// The number a value stands for: [`Value::as_f64`], and a bool as 0 or 1.
+    pub fn number(&self) -> Option<f64> {
+        match self {
+            Value::Bool(b) => Some(f64::from(u8::from(*b))),
+            other => other.as_f64(),
+        }
+    }
+
+    /// Whether a value is on: a bool as it is, a number when it is not 0. NaN, text and lists are neither on nor off.
+    pub fn truth(&self) -> Option<bool> {
+        match self {
+            Value::Bool(b) => Some(*b),
+            Value::Int(i) => Some(*i != 0),
+            Value::UInt(u) => Some(*u != 0),
+            Value::Float(f) => (!f.is_nan()).then_some(*f != 0.0),
+            Value::Str(_) | Value::List(_) => None,
+        }
+    }
+
+    /// The value as Python's `repr()` writes it (`True`, `1.0`, `'text'`, `[1, 2]`): the form `opentag-engine read`
+    /// prints and the texts of refusals and decode errors quote.
     pub fn py_repr(&self) -> String {
         match self {
             Value::Bool(b) => if *b { "True" } else { "False" }.into(),
@@ -114,8 +144,8 @@ impl TagValue {
         Self { value, quality, source_ts, server_ts: None }
     }
 
-    /// Same value, quality and `source_ts` (the Python `TagValue` fields); `server_ts` is
-    /// ignored.
+    /// Same value, quality and `source_ts`. `server_ts` is ignored: it says when the store took the reading, not what
+    /// was read.
     pub fn same_reading(&self, other: &TagValue) -> bool {
         self.quality == other.quality && self.source_ts == other.source_ts && self.value == other.value
     }
@@ -128,7 +158,7 @@ impl TagValue {
         Self::new(None, quality, ts)
     }
 
-    /// `{"value", "quality", "source_ts"}` as the Python API's `tag_value_json()` returns it.
+    /// `{"value", "quality", "source_ts"}`: a tag value in the JSON of the admin API.
     pub fn to_api_json(&self) -> Json {
         serde_json::json!({
             "value": self.value.as_ref().map(Value::to_json).unwrap_or(Json::Null),
@@ -141,27 +171,27 @@ impl TagValue {
 /// Source of "now" for timestamps (tests inject a fixed clock).
 pub type Clock = std::sync::Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 
-/// Current UTC time truncated to microseconds (Python `datetime` precision), so both engines
-/// report the same timestamps.
+/// Current UTC time truncated to microseconds, the precision of [`py_isoformat`]: a time and the text the API shows for
+/// it are the same instant.
 pub fn now_utc() -> DateTime<Utc> {
     let now = Utc::now();
     let micros = now.nanosecond() / 1_000 * 1_000;
     now.with_nanosecond(micros).unwrap_or(now)
 }
 
-/// Monotonic seconds since the first call (Python `time.monotonic()`; only differences matter).
+/// Monotonic seconds since the first call; only differences matter.
 pub fn mono() -> f64 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_secs_f64()
 }
 
-/// Python `iso_utc()`: ISO-8601 UTC with milliseconds and `Z`, e.g. `2026-11-16T10:15:00.123Z`.
+/// ISO-8601 UTC with milliseconds (truncated, not rounded) and `Z`, e.g. `2026-11-16T10:15:00.123Z`.
 pub fn iso_utc(ts: DateTime<Utc>) -> String {
     ts.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
-/// Python `datetime.isoformat()` of a UTC datetime: microseconds only when non-zero,
-/// `+00:00` offset.
+/// ISO-8601 UTC as Python's `datetime.isoformat()` writes it: microseconds only when non-zero, `+00:00` and not `Z`. It
+/// is the form of `source_ts` in the admin API ([`TagValue::to_api_json`]), so clients depend on it.
 pub fn py_isoformat(ts: DateTime<Utc>) -> String {
     let micros = ts.nanosecond() / 1_000;
     if micros == 0 {
@@ -182,7 +212,7 @@ mod tests {
         assert_eq!(iso_utc(t), "2026-11-16T10:15:00.000Z");
         assert_eq!(py_isoformat(t), "2026-11-16T10:15:00+00:00");
         let t2 = t.with_nanosecond(123_456_789).unwrap();
-        assert_eq!(iso_utc(t2), "2026-11-16T10:15:00.123Z"); // truncated, as Python's timespec
+        assert_eq!(iso_utc(t2), "2026-11-16T10:15:00.123Z"); // truncated, not rounded
         assert_eq!(py_isoformat(t2), "2026-11-16T10:15:00.123456+00:00");
     }
 
@@ -192,5 +222,24 @@ mod tests {
         assert_eq!(v.py_repr(), "[True, 1.0, 'x']");
         assert_eq!(Value::from_u64(u64::MAX), Value::UInt(u64::MAX));
         assert_eq!(Value::from_u64(5), Value::Int(5));
+    }
+
+    #[test]
+    fn a_value_as_a_number_and_as_on_or_off() {
+        let nan = f64::NAN;
+        for (value, number, truth) in [
+            (Value::Bool(true), Some(1.0), Some(true)),
+            (Value::Bool(false), Some(0.0), Some(false)),
+            (Value::Int(-3), Some(-3.0), Some(true)),
+            (Value::UInt(u64::MAX), Some(u64::MAX as f64), Some(true)),
+            (Value::Float(-0.0), Some(0.0), Some(false)),
+            (Value::Float(f64::INFINITY), Some(f64::INFINITY), Some(true)),
+            (Value::Str("1".into()), None, None),
+            (Value::List(vec![Value::Int(1)]), None, None),
+        ] {
+            assert_eq!((value.number(), value.truth()), (number, truth), "{value:?}");
+        }
+        assert!(Value::Float(nan).number().is_some_and(f64::is_nan));
+        assert_eq!(Value::Float(nan).truth(), None);
     }
 }

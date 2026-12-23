@@ -1,24 +1,18 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "opentag-desktop",
-  "version": "1.0.1",
   "identifier": "org.opentag.desktop",
   "build": {
-    "frontendDist": "../launcher"
+    "frontendDist": [
+      "../launcher/index.html",
+      "../launcher/launcher.css",
+      "../launcher/launcher.js",
+      "../../engine/ui/tokens.css"
+    ]
   },
   "app": {
     "withGlobalTauri": true,
-    "windows": [
-      {
-        "label": "main",
-        "title": "opentag",
-        "width": 960,
-        "height": 680,
-        "minWidth": 360,
-        "minHeight": 480,
-        "url": "index.html"
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
     }
@@ -28,8 +22,9 @@
     "targets": "all",
     "category": "Utility",
     "shortDescription": "opentag desktop: manage and open opentag engines",
-    "longDescription": "Connection profiles for local and remote opentag engines (read-only PLC connectivity servers), with the engine's web UI in a native window. Tokens are kept in the OS keychain.",
+    "longDescription": "Runs an opentag engine (a PLC connectivity server) on this computer and opens the web UI of this and other engines in windows of their own. Tokens are kept in the keychain of the system.",
     "copyright": "opentag contributors, Apache-2.0",
+    "resources": { "../../LICENSE": "LICENSE", "../../NOTICE": "NOTICE" },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -41,7 +36,8 @@
       "deb": { "depends": [] }
     },
     "windows": {
-      "webviewInstallMode": { "type": "embedBootstrapper" }
+      "webviewInstallMode": { "type": "embedBootstrapper" },
+      "wix": { "upgradeCode": "8d8f1714-93f7-5d76-bac3-57e226ba69f0" }
     }
   }
 }

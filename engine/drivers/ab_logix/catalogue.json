@@ -1,0 +1,71 @@
+{
+  "transport": "tcp (EtherNet/IP)",
+  "supports_identity": true,
+  "supports_browse": true,
+  "address_examples": [
+    "Pump1_Speed",
+    "Program:MainProgram.Counter",
+    "Recipe[3]",
+    "Motor1.Status.Running",
+    "Flags.5"
+  ],
+  "params_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": true,
+    "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/.",
+    "properties": {
+      "batching": {
+        "default": "auto",
+        "description": "Multiple Service Packet batching (Micro800): auto probes on connect",
+        "enum": [
+          "auto",
+          "on",
+          "off",
+          true,
+          false
+        ],
+        "type": [
+          "string",
+          "boolean"
+        ]
+      },
+      "connection_size": {
+        "description": "CIP connection size in bytes (wire estimate)",
+        "minimum": 1,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "max_batch": {
+        "default": 40,
+        "description": "tags per read call",
+        "minimum": 1,
+        "type": "integer"
+      },
+      "micro800": {
+        "default": false,
+        "description": "the device is a Micro800 (no backplane, no tag-list upload)",
+        "type": "boolean"
+      },
+      "path": {
+        "description": "CIP route after the IP address, as port,link pairs, e.g. 1,0",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "slot": {
+        "description": "backplane slot of the controller",
+        "maximum": 255,
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      }
+    },
+    "title": "ab_logix params",
+    "type": "object"
+  }
+}

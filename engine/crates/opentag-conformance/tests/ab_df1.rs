@@ -2,10 +2,10 @@
 
 use serde_json::{json, Map, Value as Json};
 
-use opentag_conformance::{encode_decode_error, encode_value, run_area};
+use opentag_conformance::{encode_decoded, encode_value, run_area};
 use opentag_core::config::Tag;
 use opentag_core::driver::{Block, Plan};
-use opentag_driver_ab_df1::frame::{encode_frame, hex, Check, FrameDecoder};
+use opentag_driver_ab_df1::frame::{encode_frame, Check, FrameDecoder};
 use opentag_driver_ab_df1::params::Df1Params;
 use opentag_driver_ab_df1::request::{as_sequence, pccc_values, typed_read_function};
 use opentag_driver_ab_pccc::{decode_block, plan_pccc, PcccBlock, PcccParams};
@@ -89,19 +89,7 @@ fn ab_df1_values() {
         let data = unhex(input["reply"].as_str().ok_or("reply")?)?;
         let raw = pccc_values(b, &data);
         let seq = as_sequence(&raw);
-        let values: Map<String, Json> = decode_block(b, seq.as_deref())
-            .iter()
-            .map(|(k, r)| {
-                (
-                    k.clone(),
-                    match r {
-                        Ok(v) => encode_value(Some(v)),
-                        Err(e) => encode_decode_error(&e.0),
-                    },
-                )
-            })
-            .collect();
-        let _ = hex;
+        let values = encode_decoded(&decode_block(b, seq.as_deref()));
         Ok(json!({"raw": encode_value(raw.as_ref()), "values": values}))
     });
 }

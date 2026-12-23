@@ -23,6 +23,8 @@ use std::fmt;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use opentag_core::config::streams::ContentType;
+use opentag_core::pyfmt::py_truthy;
+use opentag_core::text::csv_field;
 use serde_json::{json, Map, Value as Json};
 
 use crate::units;
@@ -618,17 +620,6 @@ struct Renderer {
     content: ContentType,
 }
 
-fn truthy(v: &Json) -> bool {
-    match v {
-        Json::Null => false,
-        Json::Bool(b) => *b,
-        Json::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Json::String(s) => !s.is_empty(),
-        Json::Array(a) => !a.is_empty(),
-        Json::Object(o) => !o.is_empty(),
-    }
-}
-
 fn num(v: &Json) -> Option<f64> {
     v.as_f64()
 }
@@ -852,7 +843,7 @@ impl Renderer {
             })
         };
         Ok(match c {
-            Cond::Truthy(e) => truthy(&val(self, e)?),
+            Cond::Truthy(e) => py_truthy(&val(self, e)?),
             Cond::Not(c) => !self.cond(scopes, c, at)?,
             Cond::And(a, b) => self.cond(scopes, a, at)? && self.cond(scopes, b, at)?,
             Cond::Or(a, b) => self.cond(scopes, a, at)? || self.cond(scopes, b, at)?,
@@ -887,13 +878,7 @@ impl Renderer {
                 let q = serde_json::to_string(s).unwrap_or_default();
                 q[1..q.len() - 1].to_string()
             }
-            ContentType::Csv => {
-                if s.contains([',', '"', '\n', '\r']) {
-                    format!("\"{}\"", s.replace('"', "\"\""))
-                } else {
-                    s.to_string()
-                }
-            }
+            ContentType::Csv => csv_field(s).into_owned(),
         }
     }
 

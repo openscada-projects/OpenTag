@@ -2,10 +2,13 @@
 //! on the sanitised real-shape fixture, with the operator's edits, additions and write grants in the project and a
 //! changed export (device added, removed, renamed, an address changed).
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use opentag_core::config::audit::{Actor, AuditLog};
+use common::{actor, empty_directory, repo};
+use opentag_core::config::audit::AuditLog;
 use opentag_core::config::import_merge::Prefer;
 use opentag_core::config::import_project::BASE_FILE;
 use opentag_core::config::import_stage::STAGING_DIR;
@@ -14,19 +17,8 @@ use opentag_core::config::writes::ConfigWriter;
 use opentag_core::config::{config_revision, load_config, PollerConfig};
 use serde_json::{json, Value};
 
-fn repo(p: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(p)
-}
-
-fn actor() -> Actor {
-    Actor { who: "ops".into(), role: "admin".into(), via: "api".into() }
-}
-
 fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("opentag-import-project-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
-    d
+    empty_directory(&format!("import-project-{name}"))
 }
 
 fn fixture() -> Value {

@@ -1,4 +1,5 @@
-//! PCCC data-table addresses (Python `parse_pccc_address`, `check_dtype`).
+//! PCCC data-table addresses (`N7:0`, `B3:1/4`, `T4:2.ACC`) and the dtypes each file type can be read as. The
+//! conformance vectors `ab_pccc/plan` pin the grammar and the error texts.
 
 use std::sync::LazyLock;
 
@@ -230,13 +231,14 @@ fn dtype_class(addr: &PcccAddress) -> &'static str {
     }
 }
 
-fn allowed(class: &str) -> &'static [&'static str] {
+fn allowed(class: &str) -> &'static [DType] {
+    use DType::*;
     match class {
-        "bit" => &["bool", "float32", "float64", "int16", "int32", "int64", "uint16", "uint32", "uint64"],
-        "word" => &["bool", "float32", "float64", "int16", "uint16", "bcd16"],
-        "L" => &["bool", "float32", "float64", "int32", "int64", "uint32", "uint64", "bcd32"],
-        "F" => &["float32", "float64"],
-        _ => &["string"],
+        "bit" => &[Bool, Float32, Float64, Int16, Int32, Int64, Uint16, Uint32, Uint64],
+        "word" => &[Bool, Float32, Float64, Int16, Uint16, Bcd16],
+        "L" => &[Bool, Float32, Float64, Int32, Int64, Uint32, Uint64, Bcd32],
+        "F" => &[Float32, Float64],
+        _ => &[String],
     }
 }
 
@@ -244,7 +246,7 @@ fn allowed(class: &str) -> &'static [&'static str] {
 pub fn check_dtype(addr: &PcccAddress, dtype: DType) -> Result<(), String> {
     let cls = dtype_class(addr);
     let list = allowed(cls);
-    if list.contains(&dtype.as_str()) {
+    if list.contains(&dtype) {
         return Ok(());
     }
     let what = match cls {
@@ -256,6 +258,6 @@ pub fn check_dtype(addr: &PcccAddress, dtype: DType) -> Result<(), String> {
         "dtype {} is not supported on {what} ({}); allowed: {}",
         dtype.as_str(),
         addr.canonical(),
-        list.join(", ")
+        list.iter().map(DType::as_str).collect::<Vec<_>>().join(", ")
     ))
 }

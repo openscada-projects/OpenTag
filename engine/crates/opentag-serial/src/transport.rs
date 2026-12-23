@@ -41,12 +41,11 @@ pub async fn open_stream(endpoint: &Endpoint, timeout: Duration) -> Result<Box<d
                 Ok(Ok(Ok(port))) => Ok(Box::new(port)),
             }
         }
-        Kind::Rfc2217 => Err("RFC 2217 is not supported by the Rust engine yet".into()),
     }
 }
 
 /// The serial library's settings. It knows no mark/space parity and no 1.5 stop bits
-/// (both valid in the config, as in Python): such a port cannot be opened from this engine.
+/// (the settings accept both, D-070): a local port that needs one cannot be opened, and the error names the setting.
 fn serial_builder(path: &str, s: &SerialSettings) -> Result<tokio_serial::SerialPortBuilder, String> {
     use tokio_serial::{DataBits, FlowControl, StopBits};
     let data_bits = match s.bytesize {

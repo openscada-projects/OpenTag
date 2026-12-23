@@ -28,25 +28,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use opentag_core::config::dnp3_server::Dnp3PointType;
-use opentag_core::store::{ChangeBatch, TagStoreReader};
+use opentag_core::store::ChangeBatch;
 use opentag_core::value::TagValue;
 use opentag_dnp3::encode::{self, flags, Builder, Control, Iin, Part, RESPONSE};
 use opentag_dnp3::request::{self, function, Block, Range, RequestHeader};
+use opentag_north::server::TagSource;
 
 use crate::events::EventBuffer;
 use crate::map::{kind_of_group, PointMap};
 use crate::value::{report, Reported};
-
-/// Where a request gets a tag's value.
-pub trait TagSource: Send + Sync {
-    fn get(&self, device: &str, tag: &str) -> Option<TagValue>;
-}
-
-impl TagSource for TagStoreReader {
-    fn get(&self, device: &str, tag: &str) -> Option<TagValue> {
-        TagStoreReader::get(self, device, tag)
-    }
-}
 
 #[derive(Debug, Clone, Copy)]
 pub struct SessionConfig {

@@ -10,7 +10,7 @@ authors.workspace = true
 publish.workspace = true
 
 # Read-only toward PLCs (ADR-0008): this crate reads the tag store and depends on no driver crate, on `opentag-plctag-sys`
-# or on the `writes` feature. `tests/no_write_path.rs` walks `cargo metadata` and fails otherwise.
+# or on the `writes` feature. `no_write_path.rs` of `opentag-north` fails otherwise.
 [dependencies]
 opentag-core.workspace = true
 opentag-north.workspace = true
@@ -21,6 +21,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+opentag-testkit = { path = "../../crates/opentag-testkit" }
 tokio-modbus.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "io-util"] }
 

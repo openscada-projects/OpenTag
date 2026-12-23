@@ -1,4 +1,4 @@
-//! Importing a KEPServerEX export into an existing project v2 (D-412; ADR-0013 steps 2 and 3): the three-way merge of
+//! Importing a KEPServerEX export into an existing project (D-412, ADR-0013): the three-way merge of
 //! [`import_merge`](super::import_merge) wired to the project, its recorded base and the normal write path.
 //!
 //! * **theirs** is the new import as a project (`kep_import::v2_from_import`), **ours** the `project.json` on disk,
@@ -6,13 +6,14 @@
 //! * **Where the base lives, and what is in it.** Next to `project.json`, not inside it: the project file is what the
 //!   operator edits and what the API validates, the base is the importer's own memory. It holds the channels, devices
 //!   and tags of the last import exactly as the importer produced them (hosts, addresses, the stub SubDeviceIds, the
-//!   *names* of the environment variables that carry credentials, never a credential: the importer never reads one)
-//!   and the excluded list. It is written `0600` on Unix, is outside [`config_revision`](super::config_revision) (the
-//!   revision covers `project.json` and `node.yaml`) and is replaced as a whole on every applied import; deleting it
-//!   only makes the next import a "no previous import" one (the project wins everywhere).
-//! * **Streams, derived tags, alarms, log groups, the project's name and title, the node file and every write grant are
-//!   not part of an import and are never read for writing**: the new `project.json` is the old document with `channels`,
-//!   `excluded`, `revision` (+1) and `generated_*` replaced. Devices that did not change keep their text.
+//!   *names* of the environment variables that carry credentials, never a credential: the importer never reads one),
+//!   the log groups and the excluded list. It is written `0600` on Unix, is outside
+//!   [`config_revision`](super::config_revision) and is replaced as a whole on every applied import; deleting it only
+//!   makes the next import a "no previous import" one (the project wins everywhere).
+//! * **Streams, derived tags, alarms, the project's name and title, the node file and every write grant are not part of
+//!   an import and are never read for writing**: the new `project.json` is the old document with `channels`,
+//!   `excluded`, `log_groups` (added or updated, never removed, D-572), `revision` (+1) and `generated_*` replaced.
+//!   Devices and log groups that did not change keep their text.
 //! * **Writing** is the normal one: `If-Match` (428/412), one lock, the new file validated by loading the whole directory
 //!   with it in place, an atomic write that keeps `project.json.bak`, an audit entry (`config.import_kep`); an unaudited
 //!   or half-written import is put back. The base is written after the project and the project is put back when that
@@ -20,20 +21,24 @@
 //!   loses an edit) but never a new base with an old project.
 
 use std::fs;
-use std::io::Write as _;
 use std::path::Path;
 
 use serde_json::{json, Value as Json};
 
 use super::audit::{Actor, AuditLog, Change};
+use super::change::record;
 use super::config_revision;
 use super::import_merge::{merge_import_with, MergeOptions, Merged, Prefer, Protect, Side};
 use super::import_stage::{iso, now_s, Kep};
 use super::loader::{from_json, PROJECT_FILE};
 use super::models::{Channel, ExcludedDevice, ProjectV2};
+use super::project_doc;
 use super::reader::without_nulls;
 use super::writer::{check_if_match, write_files};
-use super::writes::{devices_json_text, ConfigWriter, WriteFailure};
+use super::writes::{ConfigWriter, WriteFailure};
+use crate::files::replace_private;
+use crate::sync::lock;
+use crate::text::hex;
 
 /// The importer's memory: the last import, as it was written.
 pub const BASE_FILE: &str = ".import-base.json";
@@ -79,7 +84,7 @@ pub fn base_text(
     at: &str,
     log_groups: &[super::logger::LogGroup],
 ) -> String {
-    let doc = without_nulls(json!({
+    project_doc::text(without_nulls(json!({
         "format": BASE_FORMAT,
         "note": "The last KEPServerEX import, kept so that the next one can be merged with the project (three-way merge, ADR-0013). Written by opentag; do not edit. Deleting it makes the next import keep the project as it is.",
         "imported_at": at,
@@ -87,8 +92,7 @@ pub fn base_text(
         "channels": channels,
         "excluded": excluded,
         "log_groups": log_groups,
-    }));
-    devices_json_text(&doc)
+    })))
 }
 
 pub fn read_base(dir: &Path) -> BaseState {
@@ -124,37 +128,15 @@ pub fn read_base(dir: &Path) -> BaseState {
     }
 }
 
-/// Write the base next to the project: a temporary file, then a rename, `0600` on Unix.
+/// Write the base next to the project, for the engine's user only.
 pub fn write_base(dir: &Path, text: &str) -> std::io::Result<()> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static SEQ: AtomicU64 = AtomicU64::new(0);
-    let tmp = dir.join(format!("{BASE_FILE}.{}-{}.tmp", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
-    let result = (|| {
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
-        }
-        fs::rename(&tmp, dir.join(BASE_FILE))
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result
+    replace_private(&dir.join(BASE_FILE), text)
 }
 
 fn sha(text: Option<&str>) -> String {
     match text {
         None => "none".into(),
-        Some(t) => ring::digest::digest(&ring::digest::SHA256, t.as_bytes())
-            .as_ref()
-            .iter()
-            .take(8)
-            .map(|b| format!("{b:02x}"))
-            .collect(),
+        Some(t) => hex(&ring::digest::digest(&ring::digest::SHA256, t.as_bytes()).as_ref()[..8]),
     }
 }
 
@@ -255,10 +237,7 @@ impl ConfigWriter {
     /// The merge of `kep` into the project on disk, the new `project.json` text and the new base. Writes nothing.
     pub(super) fn plan_project_import(&self, kep: &Kep, prefer: Prefer) -> Result<Plan, WriteFailure> {
         let v2 = kep.v2.as_ref().ok_or_else(|| WriteFailure::new(500, "the import has no project form"))?;
-        let old_text = fs::read_to_string(self.dir.join(PROJECT_FILE))
-            .map_err(|e| WriteFailure::new(503, format!("cannot read {PROJECT_FILE}: {e}")))?;
-        let old_doc: Json = serde_json::from_str(old_text.strip_prefix('\u{feff}').unwrap_or(&old_text))
-            .map_err(|e| WriteFailure::new(409, format!("{PROJECT_FILE} is invalid; fix it by hand first: {e}")))?;
+        let (old_text, old_doc) = project_doc::read(&self.dir)?;
         let project: ProjectV2 = from_json(old_doc.clone())
             .map_err(|e| WriteFailure::new(409, format!("{PROJECT_FILE} is invalid; fix it by hand first: {e}")))?;
         let base = read_base(&self.dir);
@@ -295,8 +274,9 @@ impl ConfigWriter {
         merged.notes.extend(log_merge.notes.iter().cloned());
         let logs_changed = log_merge.merged != project.log_groups;
         let project_changed = ours_doc != merged_doc || logs_changed;
-        let mut new_doc = old_doc.clone();
+        let mut new_text = old_text.clone();
         if project_changed {
+            let mut new_doc = old_doc.clone();
             let raw_channels = old_doc.get("channels").and_then(Json::as_array).cloned().unwrap_or_default();
             if let Some(o) = new_doc.as_object_mut() {
                 o.insert("channels".into(), Json::Array(keep_unchanged(&raw_channels, &merged.channels)));
@@ -305,7 +285,7 @@ impl ConfigWriter {
                     let raw = old_doc.get("log_groups").and_then(Json::as_array).cloned().unwrap_or_default();
                     let groups = keep_unchanged_groups(&raw, &log_merge.merged);
                     if groups.is_empty() {
-                        o.remove("log_groups");
+                        o.shift_remove("log_groups");
                     } else {
                         o.insert("log_groups".into(), Json::Array(groups));
                     }
@@ -316,14 +296,14 @@ impl ConfigWriter {
                 {
                     match v {
                         Some(v) => o.insert(k.into(), json!(v)),
-                        None => o.remove(k),
+                        None => o.shift_remove(k),
                     };
                 }
             }
-        }
-        let new_text = if project_changed { devices_json_text(&without_nulls(new_doc)) } else { old_text.clone() };
-        if project_changed && merged.errors.is_empty() {
-            warnings.extend(self.probe_project("channels", &new_text, "project")?);
+            new_text = project_doc::text(without_nulls(new_doc));
+            if merged.errors.is_empty() {
+                warnings.extend(self.load_with(&new_text, "channels", "project")?.warnings);
+            }
         }
         let old_base_text = fs::read_to_string(self.dir.join(BASE_FILE)).ok();
         let at = iso(now_s());
@@ -430,7 +410,7 @@ impl ConfigWriter {
         if_match: Option<&str>,
         staged_base: Option<&str>,
     ) -> Result<Json, WriteFailure> {
-        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = lock(&self.lock);
         let current = config_revision(&self.dir);
         check_if_match(if_match, &current)?;
         if let Some(fp) = staged_base {
@@ -511,13 +491,7 @@ impl ConfigWriter {
                 "log_groups_added": plan.log_groups.added.len(), "log_groups_updated": plan.log_groups.updated.len(),
             })),
         };
-        if let Err(e) = audit.record(actor, &entry) {
-            put_back(&self.dir);
-            return Err(WriteFailure::new(
-                503,
-                format!("the audit log cannot be written, so the change was not made: {e}"),
-            ));
-        }
+        record(audit, actor, &entry, || put_back(&self.dir))?;
         report["revision"] = json!(revision);
         Ok(report)
     }

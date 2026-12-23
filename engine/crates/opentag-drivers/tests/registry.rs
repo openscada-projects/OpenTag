@@ -1,7 +1,9 @@
-//! The driver registry lists exactly the driver crates compiled into this build (#67).
-//! Run once with the default features and once with `--no-default-features`.
+//! The driver registry lists exactly the driver crates compiled into this build (#67), and a driver is added everywhere it
+//! has to be: these tests name the place that was forgotten. Run once with the default features and once with
+//! `--no-default-features`.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use opentag_core::config::{Device, KNOWN_DRIVERS};
 use opentag_drivers::{compiled_in, create_driver, DRIVERS};
@@ -11,9 +13,15 @@ fn enabled_features() -> BTreeSet<&'static str> {
     env!("OPENTAG_DRIVER_FEATURES").split(',').filter(|f| !f.is_empty()).collect()
 }
 
-/// (`driver-*` feature names, `default` feature list) from this crate's Cargo.toml.
-fn manifest_features() -> (BTreeSet<String>, BTreeSet<String>) {
-    let text = include_str!("../Cargo.toml");
+/// A text of the repository, with the line ends it has there: Git may write others on Windows.
+fn repo(path: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(path);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())).replace("\r\n", "\n")
+}
+
+/// The `driver-*` features a manifest declares and the ones in its `default` list.
+fn manifest_features(manifest: &str) -> (BTreeSet<String>, BTreeSet<String>) {
+    let text = repo(manifest);
     let section = text.split("[features]").nth(1).expect("[features] section");
     let section = section.split("\n[").next().unwrap();
     let declared = section
@@ -22,7 +30,7 @@ fn manifest_features() -> (BTreeSet<String>, BTreeSet<String>) {
         .map(|(name, _)| format!("driver-{}", name.trim()))
         .collect();
     let default = section.split("default").nth(1).expect("default feature").split(']').next().unwrap();
-    let default = default.split('"').skip(1).step_by(2).map(str::to_owned).collect();
+    let default = default.split('"').filter(|f| f.starts_with("driver-")).map(str::to_owned).collect();
     (declared, default)
 }
 
@@ -39,17 +47,38 @@ fn the_registry_lists_exactly_the_compiled_in_features() {
 }
 
 #[test]
-fn every_driver_feature_has_one_table_entry_and_is_a_default() {
-    let (declared, default) = manifest_features();
+fn the_registry_and_the_driver_table_name_the_same_drivers() {
+    let mut crates: Vec<&str> = DRIVERS.iter().map(|e| e.name).collect();
+    let mut rows = KNOWN_DRIVERS.to_vec();
+    crates.sort_unstable();
+    rows.sort_unstable();
+    assert_eq!(crates, rows, "opentag-drivers/src/lib.rs against opentag-core/src/config/drivers.rs");
+}
+
+#[test]
+fn every_driver_is_a_default_feature_of_the_registry_and_of_the_engine() {
     let table: BTreeSet<String> = DRIVERS.iter().map(|e| e.feature.to_owned()).collect();
     assert_eq!(table.len(), DRIVERS.len(), "one entry per feature");
-    assert_eq!(declared, table, "Cargo.toml [features] vs the DRIVERS table");
-    assert_eq!(default, table, "`default` = every driver that exists");
-    let names: BTreeSet<&str> = DRIVERS.iter().map(|e| e.name).collect();
-    assert_eq!(names.len(), DRIVERS.len(), "one entry per driver name");
+    for manifest in ["engine/crates/opentag-drivers/Cargo.toml", "engine/crates/opentag-engine/Cargo.toml"] {
+        let (declared, default) = manifest_features(manifest);
+        assert_eq!(declared, table, "[features] of {manifest} against the registry");
+        assert_eq!(default, table, "`default` of {manifest}: every driver that exists");
+    }
     for e in DRIVERS {
-        assert!(KNOWN_DRIVERS.contains(&e.name), "{} is not a config driver name", e.name);
         assert_eq!(e.feature, format!("driver-{}", e.name.replace('_', "-")), "feature naming");
+    }
+}
+
+/// A driver's page, and the three lists a user finds it in.
+#[test]
+fn every_driver_is_in_the_docs() {
+    let (readme, index, nav) = (repo("README.md"), repo("docs/drivers/index.md"), repo("mkdocs.yml"));
+    for name in KNOWN_DRIVERS {
+        let page = format!("{}/index.md", name.replace('_', "-"));
+        assert!(!repo(&format!("docs/drivers/{page}")).is_empty());
+        assert!(nav.contains(&format!(" drivers/{page}\n")), "mkdocs.yml: no entry for drivers/{page}");
+        assert!(index.contains(&format!("]({page})")), "docs/drivers/index.md: no link to {page}");
+        assert!(readme.contains(&format!("\n| `{name}` |")), "README.md: no row for {name}");
     }
 }
 
@@ -63,14 +92,6 @@ fn a_driver_whose_feature_is_off_is_reported_not_compiled_in() {
         } else {
             assert_eq!(err, format!("driver '{}' is not compiled in (build with Cargo feature {})", e.name, e.feature));
         }
-    }
-}
-
-#[test]
-fn a_known_driver_without_a_crate_is_not_implemented_yet() {
-    for name in KNOWN_DRIVERS.iter().filter(|n| !DRIVERS.iter().any(|e| e.name == **n)) {
-        let err = create_driver(&device(name)).err().expect("no crate, no driver");
-        assert_eq!(err, format!("driver '{name}' is not implemented yet in the Rust engine"));
     }
     assert_eq!(create_driver(&device("nope")).err().unwrap(), "unknown driver 'nope'");
 }

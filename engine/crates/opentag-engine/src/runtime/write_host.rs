@@ -1,0 +1,78 @@
+//! What the write pipeline (RFC 0002, feature `writes`) needs of the engine: the config that runs, the tag store and the wire of
+//! the device's channel.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use serde_json::{Map, Value};
+
+use opentag_core::config::grants::WritesCfg;
+use opentag_core::config::{Device, Tag};
+use opentag_core::sync::rlock;
+use opentag_core::value::TagValue;
+use opentag_core::writes::service::WriteService;
+use opentag_core::writes::{Code, Refusal, WriteFrame, WriteHost, WriteOutcome};
+
+use super::Poller;
+
+impl Poller {
+    /// The `writes` section of `node.yaml` as it runs.
+    pub fn writes_cfg(&self) -> WritesCfg {
+        rlock(&self.loaded).poller.writes.clone()
+    }
+
+    /// Give the engine its write pipeline, once: a reload hands it the new settings from then on.
+    pub fn set_write_service(&self, service: Arc<WriteService>) {
+        let _ = self.write_service.set(service);
+    }
+}
+
+#[async_trait]
+impl WriteHost for Poller {
+    fn is_active(&self) -> bool {
+        Poller::is_active(self)
+    }
+
+    fn device(&self, id: &str) -> Option<Device> {
+        rlock(&self.channels).registry.device(id).cloned()
+    }
+
+    fn tag_value(&self, device: &str, tag: &str) -> Option<TagValue> {
+        self.store.get(device, tag)
+    }
+
+    fn config_revision(&self) -> String {
+        self.loaded_revision()
+    }
+
+    async fn identity(&self, device: &str) -> Option<Map<String, Value>> {
+        let worker = self.worker_for(device)?;
+        worker.identity(device).await.ok().flatten()
+    }
+
+    /// A tag the driver cannot write (a bit in a word, an array, no `Writer` at all): asked of a driver built from the
+    /// device's config, which opens no connection.
+    fn address_refusal(&self, device: &Device, tag: &Tag) -> Option<Refusal> {
+        let mut driver = match (self.factory)(device) {
+            Ok(d) => d,
+            Err(e) => return Some(Refusal::new(Code::NoWriter, format!("the device's driver cannot be built: {e}"))),
+        };
+        let Some(writer) = driver.as_writer() else {
+            return Some(Refusal::new(Code::NoWriter, format!("the {} driver has no write capability", device.driver)));
+        };
+        writer.refusal(tag).map(|why| Refusal::new(Code::BitInWord, why))
+    }
+
+    async fn send(&self, device: &str, frame: &WriteFrame) -> WriteOutcome {
+        match self.worker_for(device) {
+            Some(worker) => worker.write(device, frame).await,
+            None => WriteOutcome::NotSent { reason: format!("device {device} is not polled") },
+        }
+    }
+
+    async fn read_back(&self, device: &str, tag: &str) -> Option<TagValue> {
+        let worker = self.worker_for(device)?;
+        worker.read_once(device).await.ok()?;
+        self.store.get(device, tag)
+    }
+}

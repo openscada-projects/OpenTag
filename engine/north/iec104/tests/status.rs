@@ -6,7 +6,6 @@ mod rig;
 
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
@@ -16,17 +15,10 @@ use opentag_core::health::{HealthStatus, State};
 use opentag_core::store::TagStore;
 use opentag_core::value::Value;
 use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
-use opentag_north_iec104::{Iec104North, Iec104Status};
+use opentag_north::server::{Server, ServerReport};
+use opentag_north_iec104::Iec104North;
+use opentag_testkit::wait::eventually;
 use rig::*;
-
-/// Wait until `f` holds: the server updates its status after it has answered, so a read right after a reply may be early.
-async fn until(what: &str, f: impl Fn() -> bool) {
-    let t0 = Instant::now();
-    while !f() {
-        assert!(t0.elapsed() < Duration::from_secs(5), "timed out waiting for {what}");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
 
 fn gi(send: u16, recv: u16) -> Vec<u8> {
     i_frame(send, recv, "64 01 06 00 01 00 00 00 00 14")
@@ -35,7 +27,7 @@ fn gi(send: u16, recv: u16) -> Vec<u8> {
 #[tokio::test]
 async fn the_status_says_it_listens_which_points_it_serves_and_which_it_could_not_resolve() {
     let r = rig(|_| {}).await;
-    until("the server to listen", || r.status.core().running()).await;
+    eventually("the server to listen", 5, || r.status.core().running()).await;
     let v = r.status.snapshot();
     assert_eq!(
         (v["name"].clone(), v["enabled"].clone(), v["running"].clone()),
@@ -62,7 +54,7 @@ async fn a_master_is_listed_with_its_startdt_state_and_its_requests_are_counted(
     let mut c = Raw::connect(r.port).await;
     // connected, data transfer not started yet
     let core = r.status.core().clone();
-    until("the connection", || core.connections() == 1).await;
+    eventually("the connection", 5, || core.connections() == 1).await;
     let v = r.status.snapshot();
     let conn = &v["connections"]["listed"][0];
     assert!(conn["peer"].as_str().is_some_and(|p| p.starts_with("127.0.0.1:")), "{conn}");
@@ -73,7 +65,7 @@ async fn a_master_is_listed_with_its_startdt_state_and_its_requests_are_counted(
     assert_eq!(c.frame().await, STARTDT_CON.to_vec());
     c.send(&gi(0, 0)).await;
     let _ = c.asdus(6).await;
-    until("the interrogation to be counted", || core.answered() == 1).await;
+    eventually("the interrogation to be counted", 5, || core.answered() == 1).await;
     let v = r.status.snapshot();
     assert_eq!(v["connections"]["listed"][0]["started"], true, "STARTDT is confirmed");
     assert_eq!(v["data_transfer_started"], 1);
@@ -87,9 +79,9 @@ async fn a_master_is_listed_with_its_startdt_state_and_its_requests_are_counted(
 
     c.send(&STOPDT_ACT).await;
     assert_eq!(c.frame().await, STOPDT_CON.to_vec());
-    until("STOPDT", || r.status.snapshot()["connections"]["listed"][0]["started"] == false).await;
+    eventually("STOPDT", 5, || r.status.snapshot()["connections"]["listed"][0]["started"] == false).await;
     drop(c);
-    until("the connection to leave", || core.connections() == 0).await;
+    eventually("the connection to leave", 5, || core.connections() == 0).await;
     let v = r.status.snapshot();
     assert_eq!(v["connections"]["total"], 1);
     assert_eq!(v["data_transfer_started"], 0);
@@ -111,7 +103,7 @@ async fn commands_are_refused_and_counted_on_their_own_and_a_negative_answer_is_
     // a read of one object: answered
     c.send(&i_frame(5, 0, "66 01 05 00 01 00 E9 03 00")).await;
     let core = r.status.core().clone();
-    until("six requests", || core.answered() + core.refused() == 6).await;
+    eventually("six requests", 5, || core.answered() + core.refused() == 6).await;
     let v = r.status.snapshot();
     assert_eq!(v["requests"], json!({"answered": 1, "refused": 5, "refused_commands": 3}));
     assert_eq!(v["unknown_types"], 1);
@@ -134,7 +126,7 @@ async fn spontaneous_asdus_are_counted() {
     r.set("Run", Value::Bool(false));
     let got = c.asdus(2).await;
     assert!(got.iter().all(|a| a[2] & 0x3F == 3), "cause 3: {got:?}");
-    until("two spontaneous ASDUs", || r.status.counters.spontaneous_asdus.load(Relaxed) >= 2).await;
+    eventually("two spontaneous ASDUs", 5, || r.status.counters.spontaneous_asdus.load(Relaxed) >= 2).await;
     let v = r.status.snapshot();
     assert!(v["spontaneous"]["asdus"].as_u64().unwrap() >= 2, "{v}");
     assert!(v["spontaneous"]["objects"].as_u64().unwrap() >= 2);
@@ -150,7 +142,7 @@ async fn a_link_error_is_the_last_error_and_names_the_master() {
     c.send(&gi(0, 0)).await; // an I frame before STARTDT: the connection is closed
     assert!(c.closed().await);
     let core = r.status.core().clone();
-    until("the link error", || core.last_error().is_some()).await;
+    eventually("the link error", 5, || core.last_error().is_some()).await;
     let v = r.status.snapshot();
     assert!(v["last_error"].as_str().unwrap().starts_with("127.0.0.1:"), "{v}");
     assert_eq!(v["link_errors"], 1);
@@ -194,7 +186,7 @@ async fn a_server_that_cannot_bind_says_why_and_is_not_running() {
 #[tokio::test]
 async fn a_status_made_for_a_server_that_is_off_has_the_settings_and_zeros() {
     let cfg: Iec104ServerCfg = serde_json::from_value(json!({"enabled": false, "port": 12404})).unwrap();
-    let status = Iec104Status::new(&cfg);
+    let status = Iec104North::off(&cfg);
     let v = status.snapshot();
     assert_eq!(
         (v["enabled"].clone(), v["running"].clone(), v["port"].clone()),

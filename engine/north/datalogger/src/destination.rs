@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::Utc;
@@ -13,6 +13,7 @@ use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
+use opentag_core::sync::lock;
 use opentag_core::value::iso_utc;
 use opentag_north::plugin::Outbox;
 use opentag_north::saf::{OutMsg, SafOptions, StoreAndForward};
@@ -65,10 +66,6 @@ pub struct Destination {
     prune: Arc<PruneStats>,
     /// How long the writer waits with nothing to write before it does its housekeeping (`IDLE`; tests shorten it).
     idle_ms: AtomicU64,
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The random name kept inside the outbox file itself: a new file gets a new name.

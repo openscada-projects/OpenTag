@@ -39,7 +39,7 @@ Recorded when PR #431 (redundancy, SQL stream sinks, JS shapes, crash harness) w
   has an inherent same-instant claim race (best effort by design).
 - SQL Server and MariaDB sinks were tested against one server version each (SQL Server 2022-class container build, MariaDB). The INSERT that
   OpenTag writes for a named table (D-684) was run against PostgreSQL 16, MariaDB 10.11 and SQL Server 2025, never against MySQL 8.
-- Browser suite covers the UI flows listed in `tests/ui`; the standby banner and switch-over button are covered, the translated
+- Browser suite covers the UI flows listed in `tests/ui` and in its checklist, `tests/ui/checklist.yaml`; the standby banner and switch-over button are covered, the translated
   (non-English) layouts are not.
 
 ## Not built

@@ -5,9 +5,10 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use chrono_tz::Tz;
-use serde_json::{Map, Value as Json};
+use serde_json::Value as Json;
 
 use opentag_core::config::Device;
+use opentag_core::params::Params;
 use opentag_core::pyfmt::py_repr_json;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -37,102 +38,69 @@ pub struct Iec104Params {
     pub use_device_time: bool,
 }
 
-fn get<'a>(p: &'a Map<String, Json>, key: &str) -> Option<&'a Json> {
-    p.get(key).filter(|v| !v.is_null())
-}
-
-fn int(p: &Map<String, Json>, key: &str, lo: i64, hi: i64, default: i64) -> Result<i64, String> {
-    match get(p, key) {
-        None => Ok(default),
-        Some(v) => match v.as_i64() {
-            Some(n) if (lo..=hi).contains(&n) => Ok(n),
-            Some(n) => Err(format!("iec104 param {key}={n}: must be {lo}..{hi}")),
-            None => Err(format!("iec104 param {key}={}: expected an integer", py_repr_json(v))),
-        },
-    }
-}
-
 /// Seconds, whole or fractional. The standard allows 1..=255 (t3 up to 172800); a fraction down to 0.05 is for tests.
-fn seconds(p: &Map<String, Json>, key: &str, hi: f64, default: f64) -> Result<Duration, String> {
-    let s = match get(p, key) {
+fn seconds(p: &Params, key: &str, max: f64, default: f64) -> Result<Duration, String> {
+    let s = match p.get(key) {
         None => default,
-        Some(v) => {
-            v.as_f64().ok_or_else(|| format!("iec104 param {key}={}: expected a number of seconds", py_repr_json(v)))?
-        }
+        Some(v) => v.as_f64().ok_or_else(|| p.bad(key, "expected a number of seconds"))?,
     };
-    if !(0.05..=hi).contains(&s) {
-        return Err(format!("iec104 param {key}={s}: must be 0.05..{hi} seconds"));
+    if !(0.05..=max).contains(&s) {
+        return Err(p.bad(key, format!("must be 0.05..{max} seconds")));
     }
     Ok(Duration::from_secs_f64(s))
 }
 
-fn boolean(p: &Map<String, Json>, key: &str, default: bool) -> Result<bool, String> {
-    match get(p, key) {
-        None => Ok(default),
-        Some(Json::Bool(b)) => Ok(*b),
-        Some(v) => Err(format!("iec104 param {key}={}: expected true or false", py_repr_json(v))),
-    }
+fn common_addresses(p: &Params) -> Result<Vec<u16>, String> {
+    let list = match p.get("common_addresses") {
+        None => return Ok(vec![1]),
+        Some(Json::Array(list)) => list,
+        Some(_) => return Err(p.bad("common_addresses", "expected a list of numbers")),
+    };
+    let address = |v: &Json| {
+        let n = v.as_u64().and_then(|n| u16::try_from(n).ok()).filter(|n| (1..=65_534).contains(n));
+        n.ok_or_else(|| {
+            format!("iec104 param common_addresses: {} is not a common address (1..65534)", py_repr_json(v))
+        })
+    };
+    let mut out = list.iter().map(address).collect::<Result<Vec<_>, _>>()?;
+    out.sort_unstable();
+    out.dedup();
+    Ok(out)
 }
 
 impl Iec104Params {
     pub fn from_device(device: &Device) -> Result<Self, String> {
-        let p = &device.params;
-        let common_addresses = match get(p, "common_addresses") {
-            None => vec![1],
-            Some(Json::Array(a)) => {
-                let mut out = Vec::new();
-                for v in a {
-                    match v.as_i64() {
-                        Some(n) if (1..=65534).contains(&n) => out.push(n as u16),
-                        _ => {
-                            return Err(format!(
-                                "iec104 param common_addresses: {} is not a common address (1..65534)",
-                                py_repr_json(v)
-                            ))
-                        }
-                    }
-                }
-                out.sort_unstable();
-                out.dedup();
-                out
-            }
-            Some(v) => {
-                return Err(format!("iec104 param common_addresses={}: expected a list of numbers", py_repr_json(v)))
-            }
-        };
-        let k = int(p, "k", 1, 32767, 12)? as u16;
-        let w = int(p, "w", 1, 32767, 8)? as u16;
+        let p = Params::new("iec104", &device.params);
+        let common_addresses = common_addresses(&p)?;
+        let k = p.int("k", 1..=32_767)?.unwrap_or(12);
+        let w = p.int("w", 1..=32_767)?.unwrap_or(8);
         if w > k {
             return Err(format!("iec104: w={w} is larger than k={k}: the station would never be acknowledged in time"));
         }
-        let t1 = seconds(p, "t1_s", 255.0, 15.0)?;
-        let t2 = seconds(p, "t2_s", 255.0, 10.0)?;
+        let t1 = seconds(&p, "t1_s", 255.0, 15.0)?;
+        let t2 = seconds(&p, "t2_s", 255.0, 10.0)?;
         if t2 >= t1 {
             return Err(format!("iec104: t2_s={} must be smaller than t1_s={}", t2.as_secs_f64(), t1.as_secs_f64()));
         }
-        let time_zone = match get(p, "time_zone") {
-            None => Tz::UTC,
-            Some(v) => v.as_str().and_then(|s| Tz::from_str(s).ok()).ok_or_else(|| {
-                format!(
-                    "iec104 param time_zone={}: not an IANA zone name such as UTC or Europe/Berlin",
-                    py_repr_json(v)
-                )
-            })?,
-        };
+        let time_zone = p.get("time_zone").map(|v| {
+            v.as_str()
+                .and_then(|s| Tz::from_str(s).ok())
+                .ok_or_else(|| p.bad("time_zone", "not an IANA zone name such as UTC or Europe/Berlin"))
+        });
         Ok(Self {
             common_addresses,
-            originator: int(p, "originator_address", 0, 255, 0)? as u8,
+            originator: p.int("originator_address", 0..=u8::MAX)?.unwrap_or(0),
             k,
             w,
-            t0: seconds(p, "t0_s", 255.0, 30.0)?,
+            t0: seconds(&p, "t0_s", 255.0, 30.0)?,
             t1,
             t2,
-            t3: seconds(p, "t3_s", 172_800.0, 20.0)?,
-            gi_interval_s: int(p, "gi_interval_s", 0, 2_592_000, 3600)? as u32,
-            counter_interval_s: int(p, "counter_interval_s", 0, 2_592_000, 0)? as u32,
-            gi_timeout: seconds(p, "gi_timeout_s", 3600.0, 30.0)?,
-            time_zone,
-            use_device_time: boolean(p, "use_device_time", true)?,
+            t3: seconds(&p, "t3_s", 172_800.0, 20.0)?,
+            gi_interval_s: p.int("gi_interval_s", 0..=2_592_000)?.unwrap_or(3600),
+            counter_interval_s: p.int("counter_interval_s", 0..=2_592_000)?.unwrap_or(0),
+            gi_timeout: seconds(&p, "gi_timeout_s", 3600.0, 30.0)?,
+            time_zone: time_zone.transpose()?.unwrap_or(Tz::UTC),
+            use_device_time: p.flag("use_device_time", true)?,
         })
     }
 }
@@ -167,7 +135,7 @@ mod tests {
             (json!({"common_addresses": [0]}), "common_addresses"),
             (json!({"common_addresses": 3}), "list"),
             (json!({"time_zone": "Mars/Base"}), "time_zone"),
-            (json!({"use_device_time": 1}), "use_device_time"),
+            (json!({"use_device_time": "yes"}), "use_device_time"),
             (json!({"originator_address": 256}), "originator_address"),
         ] {
             let e = Iec104Params::from_device(&device(params.clone())).unwrap_err();

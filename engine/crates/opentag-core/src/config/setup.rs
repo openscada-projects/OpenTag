@@ -8,13 +8,13 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value as Json};
 
 use super::loader::{load_node, NODE_FILE};
 use super::models::MqttCfg;
+use crate::files::replace_private;
 
 /// The env file the setup writes (and the engine reads at start), in the config directory.
 pub const UI_ENV_FILE: &str = "opentag.ui.env";
@@ -24,8 +24,8 @@ const MAX_TOKEN_LEN: usize = 256;
 /// The password variable written when `node.yaml` names none.
 const DEFAULT_PASSWORD_ENV: &str = "OPENTAG_MQTT_PASSWORD";
 
-/// The `KEY=VALUE` lines of an environment file: `#` comments, blank lines, an optional `export `, and one pair of
-/// single or double quotes. Malformed lines are skipped.
+/// The `KEY=VALUE` lines of an environment file, this module's own and the one the Windows service reads: `#` comments,
+/// blank lines, an optional `export `, and one pair of single or double quotes. Malformed lines are skipped.
 pub fn parse_env(text: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for line in text.trim_start_matches('\u{feff}').lines() {
@@ -69,13 +69,14 @@ fn env_line(key: &str, value: &str) -> Result<String, SetupError> {
     }
 }
 
-/// Put the variables of `<dir>/opentag.ui.env` into this process's environment, those not already set. Call it
-/// once, before the engine starts its threads. Returns how many it set.
+/// Put the variables of `<dir>/opentag.ui.env` into this process's environment, those not already set. One that is set to
+/// nothing (`OPENTAG_API_TOKEN=` in an env file somebody was to fill in) is not set: the engine takes it so, and the login made
+/// in the web UI would be gone after a restart. Call it once, before the engine starts its threads. Returns how many it set.
 pub fn load_ui_env(dir: &Path) -> usize {
     let Ok(text) = fs::read_to_string(dir.join(UI_ENV_FILE)) else { return 0 };
     let mut set = 0;
     for (key, value) in parse_env(&text) {
-        if std::env::var_os(&key).is_none() {
+        if std::env::var_os(&key).is_none_or(|set| set.is_empty()) {
             std::env::set_var(&key, value);
             set += 1;
         }
@@ -89,14 +90,6 @@ pub enum SetupError {
     Invalid(String),
     /// The files could not be written (500).
     Io(String),
-}
-
-impl SetupError {
-    pub fn message(&self) -> &str {
-        match self {
-            SetupError::Invalid(m) | SetupError::Io(m) => m,
-        }
-    }
 }
 
 /// The broker settings the setup page sets. `None` leaves a field as `node.yaml` has it.
@@ -231,14 +224,14 @@ pub fn apply(dir: &Path, req: &SetupRequest) -> Result<SetupOutcome, SetupError>
     let old_env = fs::read_to_string(&env_path).ok();
     if !env_updates.is_empty() {
         let text = upsert_env(old_env.as_deref().unwrap_or(""), &env_updates)?;
-        write_private(&env_path, &text).map_err(|e| SetupError::Io(format!("cannot write {UI_ENV_FILE}: {e}")))?;
+        replace_private(&env_path, &text).map_err(|e| SetupError::Io(format!("cannot write {UI_ENV_FILE}: {e}")))?;
         files.push(env_path.clone());
     }
     if let Some(text) = new_node {
         if let Err(e) = super::writer::write_files(dir, &[(NODE_FILE, &text)]) {
             match &old_env {
                 Some(old) if !env_updates.is_empty() => {
-                    let _ = write_private(&env_path, old);
+                    let _ = replace_private(&env_path, old);
                 }
                 None if !env_updates.is_empty() => {
                     let _ = fs::remove_file(&env_path);
@@ -325,28 +318,6 @@ fn upsert_env(text: &str, updates: &[(String, String)]) -> Result<String, SetupE
     Ok(s)
 }
 
-/// Write `text` to `path` through a temporary file in the same directory, mode 0600 where the platform has modes.
-fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    let mut opts = fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let result = (|| {
-        let mut f = opts.open(&tmp)?;
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
-        fs::rename(&tmp, path)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -410,6 +381,19 @@ mod tests {
     }
 
     #[test]
+    fn the_secrets_of_the_login_are_set_where_the_environment_has_none() {
+        let d = dir("load");
+        assert_eq!(load_ui_env(&d), 0, "no login yet");
+        fs::write(d.join(UI_ENV_FILE), "OPENTAG_LOAD_A=new\nOPENTAG_LOAD_B=new\nOPENTAG_LOAD_C=new\n").unwrap();
+        std::env::set_var("OPENTAG_LOAD_B", "the admin's own");
+        std::env::set_var("OPENTAG_LOAD_C", "");
+        assert_eq!(load_ui_env(&d), 2);
+        let now = ["A", "B", "C"].map(|name| std::env::var(format!("OPENTAG_LOAD_{name}")).unwrap());
+        assert_eq!(now, ["new", "the admin's own", "new"]);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn a_refused_value_writes_nothing() {
         let d = dir("refuse");
         fs::write(d.join("node.yaml"), NODE).unwrap();
@@ -457,6 +441,13 @@ mod tests {
         let n = load_node(&d.join("node.yaml")).unwrap();
         assert_eq!((n.mqtt.host.as_str(), n.mqtt.username), ("10.0.0.5", None));
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn an_environment_file_is_read_line_by_line() {
+        let text = "\u{feff}# secrets\nOPENTAG_API_TOKEN=abc123\n\nexport OPENTAG_MQTT_PASSWORD=\"p w=d\"\nQ='x'\nbad line\n=novalue\nEMPTY=\n";
+        let want = [("OPENTAG_API_TOKEN", "abc123"), ("OPENTAG_MQTT_PASSWORD", "p w=d"), ("Q", "x"), ("EMPTY", "")];
+        assert_eq!(parse_env(text), want.map(|(key, value)| (key.to_string(), value.to_string())));
     }
 
     #[test]

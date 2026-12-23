@@ -5,19 +5,13 @@
 
 #![cfg(unix)]
 
-use std::net::UdpSocket;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
 mod common;
-use common::Node;
-
-const SECRET: &str = "pair-secret-for-tests";
-
-fn free_udp() -> u16 {
-    UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
-}
+use common::pair::{free_udp, role, start, status, Member};
+use common::{until, Node};
 
 fn project() -> Value {
     json!({"version": 2, "revision": 1, "name": "pair-alarms-e2e",
@@ -29,53 +23,19 @@ fn project() -> Value {
                {"id": "level", "tag": "Sim/S1/LEVEL", "type": "limit", "limits": {"hi": {"value": 80}}}]})
 }
 
-fn node(name: &str, primary: bool, mine: u16, theirs: u16) -> Node {
-    let mut n = Node::prepare(name, project(), false);
-    let yaml = n.dir.join("cfg/node.yaml");
-    let mut text = std::fs::read_to_string(&yaml).unwrap();
-    text.push_str(&format!(
-        "redundancy:\n  enabled: true\n  pair: plant-a\n  priority: {}\n  peer: 127.0.0.1:{theirs}\n  listen: 127.0.0.1:{mine}\n  secret_env: PAIR_SECRET\n  heartbeat_ms: 200\n  takeover_ms: 1000\n  witness: {{kind: none, i_accept_split_brain: true}}\n",
-        if primary { "primary" } else { "secondary" }
-    ));
-    std::fs::write(&yaml, text).unwrap();
-    n.set_env("PAIR_SECRET", SECRET);
-    n
-}
-
-fn health(n: &Node) -> Value {
-    n.try_http("GET", "/health", None, &[], None).map(|(_, v)| v).unwrap_or(Value::Null)
-}
-
-fn role(n: &Node) -> String {
-    health(n)["role"].as_str().unwrap_or("?").to_string()
-}
-
-fn until(what: &str, secs: u64, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(secs), "timed out after {secs} s waiting for {what}");
-        std::thread::sleep(Duration::from_millis(100));
-    }
-}
-
 fn alarm(n: &Node, key: &str) -> Option<Value> {
     let (code, body) = n.http("GET", "/api/v1/alarms", "vera", None);
     assert_eq!(code, 200, "{body}");
     body["items"].as_array().unwrap().iter().find(|a| a["key"] == key).cloned()
 }
 
-fn status(n: &Node) -> Value {
-    n.http("GET", "/api/v1/redundancy", "vera", None).1["status"].clone()
-}
-
 #[test]
 fn an_alarm_acknowledged_on_the_active_node_stays_acknowledged_after_a_takeover() {
     let (pa, pb) = (free_udp(), free_udp());
-    let mut a = node("alarm-a", true, pa, pb);
-    let mut b = node("alarm-b", false, pb, pa);
-    a.start();
-    b.start();
-    until("a active, b standby", 30, || (role(&a), role(&b)) == ("active".into(), "standby".into()));
+    let mut a = Member { project: project(), listen: pa, peer: pb, ..Default::default() }.prepare("alarm-a");
+    let mut b =
+        Member { project: project(), primary: false, listen: pb, peer: pa, ..Default::default() }.prepare("alarm-b");
+    start(&mut a, &mut b);
 
     // the alarm is raised on the active node; the standby does not evaluate and shows nothing yet or what it was told
     until("the alarm on a", 20, || alarm(&a, "stuck:hihi").is_some_and(|x| x["state"] == "active"));

@@ -114,7 +114,7 @@ pub fn classify_comm(text: &str) -> &'static str {
     }
 }
 
-/// The code for a driver error: its Python class name (`DriverError::class_name`) and text.
+/// The code for a driver error, from its class name (`DriverError::class_name`) and its text.
 pub fn classify(class: &str, text: &str) -> &'static str {
     match class {
         "BlockConfigError" => "address_rejected",

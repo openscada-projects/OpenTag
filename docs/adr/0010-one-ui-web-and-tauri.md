@@ -57,3 +57,9 @@ side as commands, still sharing the UI).
   are bound to the address they were saved for (`token_origin`), so changing a profile's address drops the token.
 - Installers: deb, AppImage and an unsigned MSI built in CI with `--locked`. The MSI downloads WebView2 only when it
   is missing. Offline-capable installers are part of #58. The `desktop/` licence gate is #90.
+
+## As built (D-732, 2026-12-22)
+- The app is two crates: `opentag-desktop-core` knows and does everything and has no window, `opentag-desktop` draws it. What the
+  engine and the app do the same way is in `opentag-shared` (ADR-0023).
+- The bundled engine is a child that stops with the app. It is not an entry of the list any more, and its token is in memory only.
+- The launcher has three commands and may listen to events, not `core:default`.

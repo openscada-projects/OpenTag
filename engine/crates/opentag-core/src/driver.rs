@@ -1,19 +1,22 @@
-//! Driver interface (Python `opentag.drivers.base`).
+//! Driver interface.
 //!
 //! Every protocol lives behind [`Driver`]. The core only sees `plan()` and `read()`.
 //! `plan()` is pure (no I/O) so `check` and unit tests can build block plans without a
-//! socket. The engine is READ-ONLY: the trait has no write method at all, so a driver
-//! cannot be asked to write to a PLC.
+//! socket. The trait has no method that writes a value to a device. A driver that can write
+//! says so with `Driver::as_writer`, a separate capability that takes only frames the write
+//! pipeline approved and exists only in a build with the `writes` feature (RFC 0002 section 10).
 //!
-//! Error classes are the Python ones:
-//! - [`DriverError::Comm`] (Python `CommError`): one attempt failed (timeout, transient
-//!   device error). The worker retries.
-//! - [`DriverError::ConnectionLost`] (`ConnectionLost(CommError)`): the connection is gone.
-//!   The worker closes the driver and reconnects with backoff.
+//! Errors, and what the worker does with each (in brackets the name in `last_error`, see
+//! [`DriverError::class_name`]):
+//! - [`DriverError::Comm`] (`CommError`): one attempt failed (timeout, transient device
+//!   error). The worker retries.
+//! - [`DriverError::ConnectionLost`] (`ConnectionLost`): the connection is gone. The worker
+//!   closes the driver and reconnects with backoff.
 //! - [`DriverError::BlockConfig`] (`BlockConfigError`): the device permanently rejects
 //!   the block. Tags -> `bad_config`, block skipped until reload.
-//! - [`DriverError::NotImplemented`]: the driver I/O does not exist (device not polled).
-//! - [`DriverError::Other`]: anything else (counted as `error`, retried).
+//! - [`DriverError::NotImplemented`] (`NotImplementedError`): the driver I/O does not exist (device
+//!   not polled).
+//! - [`DriverError::Other`] (`Exception`): anything else (counted as `error`, retried).
 //!
 //! Values between scans (D-460): a driver may also deliver values when the device sends them, through
 //! the [`PushSink`] it gets in [`Driver::subscribe`]. Subscribing is a read-side service; the sink only takes
@@ -28,7 +31,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{Map, Value as Json};
 
-use crate::config::{Device, Tag};
+use crate::config::{DType, Device, Tag};
 pub use crate::push::{PushSink, PushUpdate};
 use crate::value::TagValue;
 
@@ -83,8 +86,9 @@ pub enum DriverError {
 }
 
 impl DriverError {
-    /// The Python exception class name, for `last_error` texts identical to Python's
-    /// `f"{type(exc).__name__}: {exc}"`.
+    /// The name of the error's class in front of its text in `last_error` (`CommError: timed out`). The reason code of
+    /// a device is found in that text ([`crate::reasons::of_last_error`]), which looks for `BlockConfigError` and
+    /// `NotImplementedError`: renaming one of those two changes the codes that alerts look for.
     pub fn class_name(&self) -> &'static str {
         match self {
             DriverError::Comm(_) => "CommError",
@@ -103,10 +107,21 @@ impl DriverError {
             format!("{}: {}", self.class_name(), text)
         }
     }
+}
 
-    pub fn is_comm(&self) -> bool {
-        matches!(self, DriverError::Comm(_) | DriverError::ConnectionLost(_))
-    }
+/// The text of a socket error in an error of a driver: its kind by a name that is the same on every system, then the
+/// system's own words.
+pub fn io_error_text(e: &std::io::Error) -> String {
+    use std::io::ErrorKind as K;
+    let class = match e.kind() {
+        K::ConnectionRefused => "ConnectionRefusedError",
+        K::ConnectionReset => "ConnectionResetError",
+        K::ConnectionAborted => "ConnectionAbortedError",
+        K::BrokenPipe => "BrokenPipeError",
+        K::TimedOut => "TimeoutError",
+        _ => "OSError",
+    };
+    format!("{class}: {e}")
 }
 
 /// What a node of a device's address space is.
@@ -132,7 +147,7 @@ pub struct BrowseNode {
     pub address: Option<String>,
     /// The opentag dtype the node reads as; `None` = a tag opentag cannot read (see `note`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub dtype: Option<String>,
+    pub dtype: Option<DType>,
     /// The node has children to list.
     pub has_children: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -162,7 +177,7 @@ impl BrowseNode {
         parent: Option<String>,
         name: impl Into<String>,
         address: impl Into<String>,
-        dtype: Option<&str>,
+        dtype: Option<DType>,
     ) -> Self {
         Self {
             id: id.into(),
@@ -170,7 +185,7 @@ impl BrowseNode {
             name: name.into(),
             kind: BrowseKind::Tag,
             address: Some(address.into()),
-            dtype: dtype.map(str::to_string),
+            dtype,
             has_children: false,
             description: None,
             note: None,
@@ -302,7 +317,7 @@ pub trait Driver: Send {
         false
     }
 
-    /// True if `connected()` is meaningful (Python: the class overrides `connected`). The
+    /// True if `connected()` is meaningful: a driver that overrides `connected()` overrides this too. The
     /// worker then reopens a closed connection before the first attempt of a block.
     fn reports_connection(&self) -> bool {
         false

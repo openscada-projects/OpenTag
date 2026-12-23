@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/opentag-shared",          # what the engine and the desktop app both use (ADR-0023): no tokio, no opentag-core
     "crates/opentag-core",
     "crates/opentag-drivers",
     "crates/opentag-north",
@@ -9,18 +10,18 @@ members = [
     "crates/opentag-serial",
     "crates/opentag-bacnet",          # BACnet/IP codec, no I/O, read services only (ADR-0016)
     "crates/opentag-dnp3",            # DNP3 codec, no I/O (ADR-0015)
-    "crates/opentag-iec104",          # IEC 60870-5-104 codec, no I/O, read-only controlling station (ADR-0017)
+    "crates/opentag-iec104",          # IEC 60870-5-104 codec, no I/O, for the client and the read-only server (ADR-0017)
     "crates/opentag-plctag-sys",      # vendored libplctag, read-only FFI (ADR-0018)
     "crates/opentag-ab-server",       # libplctag ab_server simulator, test tool only
     "crates/opentag-conformance",     # shared conformance-vector harness (#40, ADR-0014)
-    "crates/opentag-testkit",         # test tools: a Modbus slave and a counting TCP proxy (RFC 0002, dev-dependency only)
-    "drivers/*",                      # one crate per driver (#67): see README "How to add a driver crate"
+    "crates/opentag-testkit",         # test tools: simulated devices, a small MQTT broker, a counting TCP proxy (dev-dependency only)
+    "drivers/*",                      # one crate per driver (#67): see CONTRIBUTING.md "How to add a driver"
     "north/*",                        # one crate per north protocol (Sparkplug B: #51)
     "vendor/webpki-roots-empty",      # an empty trust-anchor list under the name webpki-roots (D-602), see [patch.crates-io]
 ]
 
 [workspace.package]
-version = "1.1.0"          # FirmVersion in the payload is "opentag-<version>", same as the Python engine
+version = "1.1.0"          # FirmVersion in the payload is "opentag-<version>"
 edition = "2021"
 rust-version = "1.85"
 license = "Apache-2.0"
@@ -29,6 +30,7 @@ authors = ["opentag contributors"]
 publish = false            # not published to crates.io; internal path dependencies
 
 [workspace.dependencies]
+opentag-shared = { path = "crates/opentag-shared" }
 opentag-core = { path = "crates/opentag-core" }
 opentag-drivers = { path = "crates/opentag-drivers", default-features = false }   # drivers chosen by opentag-engine features
 opentag-north = { path = "crates/opentag-north" }
@@ -43,16 +45,10 @@ opentag-iec104 = { path = "crates/opentag-iec104" }
 opentag-driver-modbus-tcp = { path = "drivers/modbus_tcp" }
 opentag-driver-melsec-mc = { path = "drivers/melsec_mc" }
 opentag-driver-s7 = { path = "drivers/s7" }
-opentag-driver-simulator = { path = "drivers/simulator" }
 opentag-driver-ab-logix = { path = "drivers/ab_logix" }
 opentag-driver-ab-pccc = { path = "drivers/ab_pccc" }
 opentag-driver-ab-df1 = { path = "drivers/ab_df1" }
 opentag-driver-ab-pccc-eip = { path = "drivers/ab_pccc_eip" }
-opentag-driver-bacnet-ip = { path = "drivers/bacnet_ip" }
-opentag-driver-snmp = { path = "drivers/snmp" }
-opentag-driver-ads = { path = "drivers/ads" }
-opentag-driver-enip = { path = "drivers/enip" }
-opentag-driver-iec104 = { path = "drivers/iec104" }
 opentag-plctag-sys = { path = "crates/opentag-plctag-sys" }
 
 anyhow = "1"
@@ -64,6 +60,8 @@ chrono-tz = "0.10"
 clap = { version = "4", features = ["derive"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }   # MIT, and the two below (MIT OR Apache-2.0): the API's accept loop (D-728); axum brings all three
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 indexmap = { version = "2", features = ["serde"] }
 prometheus = { version = "0.14", default-features = false }
 odbc-api = { version = "30", default-features = false, features = ["odbc_version_3_80"] }   # data logger ODBC destination (feature `odbc`); links libodbc
@@ -74,9 +72,11 @@ rumqttc = { version = "0.25", default-features = false, features = ["use-rustls-
 rusqlite = { version = "0.41", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 serde = { version = "1", features = ["derive"] }
+flate2 = { version = "1", default-features = false, features = ["zlib"] }   # MIT OR Apache-2.0: the web UI is sent compressed; the zlib is the one mysql_async brings
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_path_to_error = "0.1"
 serde_yaml_ng = "0.10"
+socket2 = "0.6"
 thiserror = "2"
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider"] }   # RFC 0006 §6 HTTP sink (D-439): blocking client, MIT OR Apache-2.0, run on a blocking thread; the roots are the OS trust store (rustls-native-certs), not webpki-roots or webpki-root-certs (CDLA-Permissive-2.0 is not in deny.toml)
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "io-util"] }

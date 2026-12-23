@@ -116,6 +116,7 @@
           "default": "viewer",
           "enum": [
             "viewer",
+            "operator",
             "admin"
           ],
           "title": "Role",
@@ -1468,7 +1469,7 @@
     },
     "SparkplugCfg": {
       "additionalProperties": false,
-      "description": "Sparkplug B 3.0 edge node (#51, docs/spec/payload-sparkplug.md). Served by the Rust engine;\nthe Python engine loads and validates it, and warns. Uses the broker of `mqtt` on its own\nconnection (its own client id and Will).",
+      "description": "Sparkplug B 3.0 edge node (#51, docs/spec/payload-sparkplug.md). Uses the broker of `mqtt` on its own\nconnection (its own client id and Will).",
       "properties": {
         "client_id": {
           "anyOf": [
@@ -2240,7 +2241,7 @@
   "$id": "https://github.com/openscada-projects/OpenTag/schema/node.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Schema of config/node.yaml (project v2): what differs per node. Today exactly the fields\nof `poller.yaml`, which it replaces; north agents move into the project when ADR-0005's\nnorth plug-in model lands, and the redundancy role (ADR-0012) is added here.",
+  "description": "Schema of node.yaml: the settings of one node (broker, API, servers, connections, redundancy). What the\nnodes of a pair share is in project.json.",
   "properties": {
     "alarms": {
       "$ref": "#/$defs/AlarmsNodeCfg"

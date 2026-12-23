@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -19,6 +19,7 @@ use opentag_core::config::logger::{LogGroup, LoggerNodeCfg};
 use opentag_core::config::Channel;
 use opentag_core::config::SafCfg;
 use opentag_core::store::{Change, Snapshot, TagStoreReader};
+use opentag_core::sync::lock;
 use opentag_core::value::{iso_utc, TagValue};
 use opentag_north::plugin::{NorthContext, NorthError, NorthPlugin, Outbox};
 use opentag_north::saf::SafOptions;
@@ -54,10 +55,6 @@ struct GroupCounts {
 pub struct LoggerStatus {
     destinations: BTreeMap<String, Arc<Destination>>,
     groups: Mutex<BTreeMap<String, GroupCounts>>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl LoggerStatus {

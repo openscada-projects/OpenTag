@@ -1,11 +1,9 @@
 //! Typed view of `Device.params` for bacnet_ip (docs/driver_params.md). Unknown keys are ignored; `null`
 //! means the default.
 
-use serde_json::{Map, Value as Json};
-
 use opentag_bacnet::value::MAX_INSTANCE;
 use opentag_core::config::Device;
-use opentag_core::pyfmt::py_repr_json;
+use opentag_core::params::Params;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadMethod {
@@ -46,43 +44,6 @@ pub struct BacnetParams {
     pub cov_poll: u32,
 }
 
-fn get<'a>(p: &'a Map<String, Json>, key: &str) -> Option<&'a Json> {
-    p.get(key).filter(|v| !v.is_null())
-}
-
-fn bad(key: &str, v: &Json, what: &str) -> String {
-    format!("bacnet_ip param {key}={}: {what}", py_repr_json(v))
-}
-
-fn int(p: &Map<String, Json>, key: &str, lo: i64, hi: i64) -> Result<Option<i64>, String> {
-    match get(p, key) {
-        None => Ok(None),
-        Some(v) => match v.as_i64() {
-            Some(n) if (lo..=hi).contains(&n) => Ok(Some(n)),
-            Some(_) => Err(bad(key, v, &format!("must be {lo}..{hi}"))),
-            None => Err(bad(key, v, "expected an integer")),
-        },
-    }
-}
-
-fn boolean(p: &Map<String, Json>, key: &str, default: bool) -> Result<bool, String> {
-    match get(p, key) {
-        None => Ok(default),
-        Some(Json::Bool(b)) => Ok(*b),
-        Some(Json::Number(n)) if n.as_i64() == Some(0) || n.as_i64() == Some(1) => Ok(n.as_i64() == Some(1)),
-        Some(v) => Err(bad(key, v, "expected true or false")),
-    }
-}
-
-/// Text; an empty string means the default.
-fn text<'a>(p: &'a Map<String, Json>, key: &str) -> Result<Option<&'a str>, String> {
-    match get(p, key) {
-        None => Ok(None),
-        Some(Json::String(s)) => Ok(Some(s.trim()).filter(|s| !s.is_empty())),
-        Some(v) => Err(bad(key, v, "expected text")),
-    }
-}
-
 /// `0A`, `0x0a`, `c0:a8:01:07:ba:c0`: 1 to 7 octets.
 pub fn parse_mac(s: &str) -> Option<Vec<u8>> {
     let s = s.trim();
@@ -118,44 +79,32 @@ fn host_port(s: &str) -> Option<(String, u16)> {
 
 impl BacnetParams {
     pub fn from_device(device: &Device) -> Result<Self, String> {
-        let p = &device.params;
-        let bbmd =
-            match text(p, "bbmd")? {
-                None => None,
-                Some(s) => Some(host_port(s).ok_or_else(|| {
-                    bad("bbmd", &Json::from(s), "expected a host, or host:port with a port of 1..65535")
-                })?),
-            };
-        let mac = match text(p, "mac")? {
-            None => None,
-            Some(s) => Some(parse_mac(s).ok_or_else(|| {
-                bad("mac", &Json::from(s), "expected 1 to 7 octets in hex, e.g. 0A or c0:a8:01:07:ba:c0")
-            })?),
-        };
-        let read_method = match text(p, "read_method")? {
-            None => ReadMethod::Auto,
-            Some(s) if s.eq_ignore_ascii_case("auto") => ReadMethod::Auto,
-            Some(s) if s.eq_ignore_ascii_case("multiple") => ReadMethod::Multiple,
-            Some(s) if s.eq_ignore_ascii_case("single") => ReadMethod::Single,
-            Some(s) => return Err(bad("read_method", &Json::from(s), "must be auto, multiple or single")),
-        };
-        // 4194303 is the wildcard instance: it cannot name one device
-        let max_instance = i64::from(MAX_INSTANCE) - 1;
+        let p = Params::new("bacnet_ip", &device.params);
+        let bbmd = p.text("bbmd")?.map(|s| {
+            host_port(s).ok_or_else(|| p.bad("bbmd", "expected a host, or host:port with a port of 1..65535"))
+        });
+        let mac = p.text("mac")?.map(|s| {
+            parse_mac(s).ok_or_else(|| p.bad("mac", "expected 1 to 7 octets in hex, e.g. 0A or c0:a8:01:07:ba:c0"))
+        });
+        let methods = [("auto", ReadMethod::Auto), ("multiple", ReadMethod::Multiple), ("single", ReadMethod::Single)];
         let out = Self {
-            device_instance: int(p, "device_instance", 0, max_instance)?.map(|v| v as u32),
-            max_apdu: int(p, "max_apdu", 50, 1476)?.unwrap_or(1476) as u16,
-            segmentation: boolean(p, "segmentation", true)?,
-            max_per_request: int(p, "max_per_request", 1, 200)?.unwrap_or(20) as usize,
-            read_method,
-            read_reliability: boolean(p, "read_reliability", false)?,
-            network: int(p, "network", 1, 65_534)?.map(|v| v as u16),
-            mac,
-            discover: boolean(p, "discover", false)?,
-            bbmd,
-            bbmd_ttl: int(p, "bbmd_ttl", 10, 65_535)?.unwrap_or(600) as u16,
-            local_port: int(p, "local_port", 0, 65_535)?.unwrap_or(0) as u16,
-            cov_lifetime: int(p, "cov_lifetime", 10, 86_400)?.unwrap_or(300) as u32,
-            cov_poll: int(p, "cov_poll", 0, 86_400)?.unwrap_or(60) as u32,
+            // 4194303 is the wildcard instance: it cannot name one device
+            device_instance: p.int("device_instance", 0..=MAX_INSTANCE - 1)?,
+            max_apdu: p.int("max_apdu", 50..=1476)?.unwrap_or(1476),
+            segmentation: p.flag("segmentation", true)?,
+            max_per_request: p.int("max_per_request", 1..=200)?.unwrap_or(20),
+            read_method: p
+                .choice("read_method", &methods, "must be auto, multiple or single")?
+                .unwrap_or(ReadMethod::Auto),
+            read_reliability: p.flag("read_reliability", false)?,
+            network: p.int("network", 1..=65_534)?,
+            mac: mac.transpose()?,
+            discover: p.flag("discover", false)?,
+            bbmd: bbmd.transpose()?,
+            bbmd_ttl: p.int("bbmd_ttl", 10..=u16::MAX)?.unwrap_or(600),
+            local_port: p.int("local_port", 0..=u16::MAX)?.unwrap_or(0),
+            cov_lifetime: p.int("cov_lifetime", 10..=86_400)?.unwrap_or(300),
+            cov_poll: p.int("cov_poll", 0..=86_400)?.unwrap_or(60),
         };
         if out.discover && out.device_instance.is_none() {
             return Err("bacnet_ip: discover needs params.device_instance (the device Who-Is asks for)".into());
@@ -182,7 +131,7 @@ impl BacnetParams {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{json, Value as Json};
 
     use super::*;
 

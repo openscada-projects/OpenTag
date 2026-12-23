@@ -20,8 +20,7 @@
 //! [`DynamicTags::snapshot`].
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
@@ -29,8 +28,10 @@ use indexmap::IndexMap;
 use tokio::sync::Notify;
 
 use crate::config::arrays::tag_dims;
+use crate::config::drivers::{driver_info, Link};
 use crate::config::{DType, Device, DynamicTagsCfg, Tag};
 use crate::driver::{Driver, DriverFactory};
+use crate::sync::lock;
 
 /// The store slot of a device's dynamic tags. A device id is `channel/device` and a channel can never be named `_System`
 /// (reserved), so this is never the id of a device.
@@ -124,31 +125,29 @@ pub fn split_spec(rest: &str) -> Result<Spec, SpecError> {
 /// The type a dynamic tag takes when the NodeId has no `@type`, for the drivers whose address says it. `None`: the client
 /// has to add `@type` (an S7 or Logix address does not say whether `DB1.DBD0` is a float or a double word).
 pub fn default_dtype(driver: &str, address: &str) -> Option<DType> {
-    match driver {
-        // the area digit: 0 coil and 1 discrete input are bits, 3 input and 4 holding registers are words; `.n` is a bit of
-        // a register and `.nnnH`/`.nnnL` a string (Modbus address grammar, `drivers/modbus_tcp/src/address.rs`)
-        "modbus_tcp" | "modbus_rtu" => {
-            let text = address.trim();
-            let digits_end = text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
-            let area = text.as_bytes().first().copied()?;
-            if !(5..=6).contains(&digits_end) {
-                return None;
-            }
-            match area {
-                b'0' | b'1' => Some(DType::Bool),
-                b'3' | b'4' => {
-                    let suffix = text[digits_end..].strip_prefix('.');
-                    match suffix {
-                        Some(s) if s.ends_with(['H', 'L', 'h', 'l']) => Some(DType::String),
-                        Some(_) => Some(DType::Bool),
-                        None => Some(DType::Uint16),
-                    }
-                }
-                _ => None,
-            }
-        }
-        // the simulator reads numbers: a float64 holds every one of them
-        "simulator" => Some(DType::Float64),
+    let driver = driver_info(driver)?;
+    if driver.modicon_addresses {
+        modicon_dtype(address.trim())
+    } else {
+        // computed values are numbers: a float64 holds every one of them
+        (driver.link == Link::Simulated).then_some(DType::Float64)
+    }
+}
+
+/// The area digit of a Modicon reference: 0 coil and 1 discrete input are bits, 3 input and 4 holding registers are words;
+/// `.n` is a bit of a register and `.nnnH`/`.nnnL` a string (the grammar is `drivers/modbus_tcp/src/address.rs`).
+fn modicon_dtype(address: &str) -> Option<DType> {
+    let digits_end = address.find(|c: char| !c.is_ascii_digit()).unwrap_or(address.len());
+    if !(5..=6).contains(&digits_end) {
+        return None;
+    }
+    match address.as_bytes()[0] {
+        b'0' | b'1' => Some(DType::Bool),
+        b'3' | b'4' => Some(match address[digits_end..].strip_prefix('.') {
+            Some(s) if s.ends_with(['H', 'L', 'h', 'l']) => DType::String,
+            Some(_) => DType::Bool,
+            None => DType::Uint16,
+        }),
         _ => None,
     }
 }
@@ -254,12 +253,6 @@ struct Inner {
 pub struct DynamicTags {
     factory: DriverFactory,
     inner: Mutex<Inner>,
-    /// Refusals, by reason, since the registry was made (`opcua_dynamic_refused_total` reads the OPC UA server's own).
-    refused: AtomicU64,
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl DevState {
@@ -308,7 +301,7 @@ impl DevState {
 
 impl DynamicTags {
     pub fn new(factory: DriverFactory) -> Arc<Self> {
-        Arc::new(Self { factory, inner: Mutex::new(Inner::default()), refused: AtomicU64::new(0) })
+        Arc::new(Self { factory, inner: Mutex::new(Inner::default()) })
     }
 
     /// The devices that have dynamic tags, from the project that is running now (called at every apply of the channels,
@@ -379,11 +372,6 @@ impl DynamicTags {
         }
     }
 
-    /// The settings of a device that has the feature on.
-    pub fn config_of(&self, device_id: &str) -> Option<DynamicTagsCfg> {
-        lock(&self.inner).devices.get(device_id).map(|d| d.cfg.clone())
-    }
-
     /// Does the device have dynamic tags on?
     pub fn is_enabled(&self, device_id: &str) -> bool {
         lock(&self.inner).devices.contains_key(device_id)
@@ -422,7 +410,6 @@ impl DynamicTags {
         let st = g.devices.get_mut(device_id).ok_or(Refusal::Off)?;
         let now = Instant::now();
         let Some(dtype) = dtype.or_else(|| default_dtype(&st.device.driver, address)) else {
-            self.refused.fetch_add(1, Ordering::Relaxed);
             return Err(Refusal::Invalid(format!(
                 "the {} driver has no default type for {address:?}: add @Type to the NodeId (for example @Word)",
                 st.device.driver
@@ -444,14 +431,12 @@ impl DynamicTags {
         }
         if let Some((at, why)) = st.negative.get(&key) {
             if now.duration_since(*at) < NEGATIVE_TTL {
-                self.refused.fetch_add(1, Ordering::Relaxed);
                 return Err(Refusal::Invalid(why.clone()));
             }
             st.negative.remove(&key);
         }
         let max = usize::try_from(st.cfg.max).unwrap_or(usize::MAX);
         if st.wanted.len() >= max {
-            self.refused.fetch_add(1, Ordering::Relaxed);
             return Err(Refusal::Cap { max });
         }
         let tag = Tag::new(&key, address, dtype);
@@ -459,7 +444,6 @@ impl DynamicTags {
             Ok(dims) => dims,
             Err(why) => {
                 st.remember_refusal(key, why.clone(), now);
-                self.refused.fetch_add(1, Ordering::Relaxed);
                 return Err(Refusal::Invalid(why));
             }
         };
@@ -547,11 +531,6 @@ impl DynamicTags {
     /// Dynamic tags held now, over every device.
     pub fn count(&self) -> usize {
         lock(&self.inner).devices.values().map(|d| d.wanted.len()).sum()
-    }
-
-    /// Refusals since the registry was made.
-    pub fn refused_total(&self) -> u64 {
-        self.refused.load(Ordering::Relaxed)
     }
 
     /// The scan rate of a device's dynamic tags: the device's own (`scan_ms`, at least `min_scan_ms`).

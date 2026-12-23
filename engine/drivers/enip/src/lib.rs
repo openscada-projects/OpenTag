@@ -22,7 +22,7 @@ pub mod plan;
 pub mod value;
 
 use std::any::Any;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -31,8 +31,9 @@ use tracing::{debug, info};
 
 use opentag_core::config::arrays::tag_dims;
 use opentag_core::config::{Device, Tag};
+use opentag_core::decode::{tag_values, DecodeError};
 use opentag_core::driver::{Block, BlockRef, Driver, DriverError, Plan, ReadResult};
-use opentag_core::value::{now_utc, Quality, TagValue};
+use opentag_core::value::{now_utc, Quality};
 
 pub use address::{parse_enip_address, AddressError, EnipAddress, Reason, StringKind, Target};
 pub use params::EnipParams;
@@ -81,7 +82,7 @@ pub fn plan_tags<'a>(p: &EnipParams, tags: impl IntoIterator<Item = &'a Tag>) ->
             continue;
         }
         match parse_enip_address(&tag.address) {
-            Ok(a) => parsed.push((tag.name.clone(), a, tag.dtype.as_str().to_string())),
+            Ok(a) => parsed.push((tag.name.clone(), a, tag.dtype)),
             Err(e) => {
                 invalid.insert(tag.name.clone(), e.message);
             }
@@ -169,18 +170,6 @@ impl EnipDriver {
             }
         }
     }
-
-    fn failed(
-        &self,
-        tag: &str,
-        q: Quality,
-        why: &str,
-        out: &mut HashMap<String, TagValue>,
-        ts: chrono::DateTime<chrono::Utc>,
-    ) {
-        debug!(tag = %tag, reason = %why, quality = q.as_str(), "enip read");
-        out.insert(tag.to_string(), TagValue::bad(q, Some(ts)));
-    }
 }
 
 #[async_trait]
@@ -238,25 +227,20 @@ impl Driver for EnipDriver {
         }
         let what = block.work.describe();
         let ts = now_utc();
-        let mut out = HashMap::with_capacity(block.tags.len());
         let reply = self.ask(block.work.object, &what).await?;
         // 0x06 is the device saying the data is more than one reply holds: what came is read, the rest is not there
-        if reply.status != 0 && reply.status != 0x06 {
-            let why = codec::status_description(&reply);
-            for s in &block.work.slices {
-                self.failed(&s.tag, quality_of_status(reply.status), &why, &mut out, ts);
-            }
-            return Ok(out);
-        }
-        for s in &block.work.slices {
-            match value::decode(&reply.data, &s.dtype, s.at, s.bit, s.kind) {
-                Ok(v) => {
-                    out.insert(s.tag.clone(), TagValue::good(v, ts));
-                }
-                Err(r) => self.failed(&s.tag, r.quality, &r.reason, &mut out, ts),
-            }
-        }
-        Ok(out)
+        let refused = (reply.status != 0 && reply.status != 0x06)
+            .then(|| DecodeError::new(quality_of_status(reply.status), codec::status_description(&reply)));
+        let decoded = block.work.slices.iter().map(|s| {
+            let value = match &refused {
+                Some(why) => Err(why.clone()),
+                None => value::decode(&reply.data, s.dtype, s.at, s.bit, s.kind),
+            };
+            (s.tag.clone(), value)
+        });
+        Ok(tag_values(decoded, ts, |tag, e| {
+            debug!(device = %self.device.id, %tag, reason = %e, quality = e.quality.as_str(), "enip read");
+        }))
     }
 
     /// The device's Identity object (class 0x01, instance 1) by Get_Attributes_All. Empty when not connected; never fails.

@@ -1,4 +1,4 @@
-//! Device health state machine and reconnect backoff (Python `opentag.core.health`).
+//! Device health state machine and reconnect backoff.
 //!
 //! Both are pure: `now` is monotonic seconds (durations), `at` a UTC timestamp (reporting).
 //!
@@ -57,7 +57,7 @@ pub enum HealthEvent {
     Resumed,
 }
 
-/// `{"state", "last_good", "errors"}` (Python `DeviceHealth.status()`).
+/// What [`DeviceHealth::status`] reports.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HealthStatus {
     pub state: State,

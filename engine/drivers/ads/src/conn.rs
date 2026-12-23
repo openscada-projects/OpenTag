@@ -24,6 +24,7 @@ use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 
 use crate::codec::{self, AmsAddr, Answer, Frame, NetId, Refusal, Request, Stamp, TCP_HEADER};
+use opentag_core::sync::lock;
 
 #[derive(Debug)]
 pub enum ConnError {
@@ -66,10 +67,6 @@ struct Shared {
     receiver: Mutex<Option<Arc<dyn Receiver>>>,
     seq: AtomicU64,
     stats: Mutex<RecvStats>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Shared {
@@ -214,10 +211,6 @@ impl Conn {
         })
     }
 
-    pub fn source(&self) -> AmsAddr {
-        self.source
-    }
-
     /// Hand notifications (and the end of the connection) to `receiver` from now on. When the connection has ended
     /// already, `receiver` hears of it at once.
     pub fn set_receiver(&self, receiver: Arc<dyn Receiver>) {
@@ -225,11 +218,6 @@ impl Conn {
         if let Some(why) = lock(&self.shared.closed).clone() {
             receiver.closed(&why);
         }
-    }
-
-    /// What the receive task has seen so far.
-    pub fn stats(&self) -> RecvStats {
-        *lock(&self.shared.stats)
     }
 
     /// False once the receive task found the connection ended.

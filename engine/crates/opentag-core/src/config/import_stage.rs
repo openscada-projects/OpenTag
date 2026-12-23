@@ -1,4 +1,4 @@
-//! Staged imports: the KEPServerEX import wizard's API (#33; the Python `api/imports.py` and `config/store.py`).
+//! Staged imports: the KEPServerEX import wizard's API (#33).
 //!
 //! ```text
 //! POST   /api/v1/project/import?stage=true            upload, run the importer, keep its output, answer the report
@@ -13,13 +13,12 @@
 //! output, which holds environment-variable names instead of credentials. A staged import goes when it is applied or
 //! discarded, or [`TTL_S`] after it was made (checked on every call).
 //!
-//! **Never a write grant.** The importer produces a v1 `devices.json` (tags have no `write` block), the map stubs and
-//! an overrides template; nothing here can create a grant (RFC 0002 section 14).
+//! **Never a write grant.** The importer's channels, devices and tags have no `write` block; nothing here can create a
+//! grant (RFC 0002 section 14).
 //!
-//! **v1 and project v2.** Into a v1 config the import replaces `devices.json` and appends stubs to
-//! `devices_map.yaml`. Into a project v2 it is the three-way merge of [`import_project`](super::import_project)
-//! (D-412): the same routes, the report has a `merge` section, and applying writes `project.json` and the recorded
-//! base. The opentag export format (`GET /api/v1/project`) is not accepted yet (422).
+//! Applying a staged import is the three-way merge of [`import_project`](super::import_project) (D-412), whose summary is
+//! the `merge` section of the report; it writes `project.json` and the recorded base. The opentag export format
+//! (`GET /api/v1/project`) is refused (422).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -30,18 +29,19 @@ use super::audit::{Actor, AuditLog};
 use super::config_revision;
 use super::import_merge::Prefer;
 use super::kep_import::{import_kep, v2_from_import, ImportResult, V2Import};
-use super::loader::NODE_FILE;
+use super::loader::{is_v2, NODE_FILE};
 use super::models::{DevicesFile, PollerConfig};
+use super::project_doc::no_project;
 use super::reader::without_nulls;
 use super::writer::check_if_match;
 use super::writes::{ConfigWriter, WriteFailure};
+use crate::files;
 
 pub const STAGING_DIR: &str = ".import-staging";
 pub const STAGED_FILE: &str = "staged.json";
 /// How long a staged import is kept.
 pub const TTL_S: i64 = 3600;
 const MAX_CHANGES: usize = 200;
-const MAX_TEXT_DIFF_LINES: usize = 400;
 const SAME_ADDRESS_ROWS: usize = 500;
 
 // ---------------------------------------------------------------------------------------------------- diffs
@@ -121,7 +121,8 @@ fn without_key(v: &Json, key: &str) -> Json {
     v
 }
 
-/// What replacing `devices.json` `old` with `new` changes, by channel, device and tag (the report the wizard shows).
+/// What changes when the channels and excluded devices `old` are replaced with `new`, by channel, device and tag (the
+/// report the wizard shows).
 pub fn devices_file_diff(old: &Json, new: &Json) -> Json {
     let by_name = |df: &Json| -> Vec<(String, Json)> {
         df["channels"].as_array().into_iter().flatten().map(|c| (str_of(&c["name"]), c.clone())).collect()
@@ -211,7 +212,6 @@ fn is_id(s: &str) -> bool {
 }
 
 pub(super) fn new_id() -> String {
-    use std::fmt::Write;
     let mut b = [0u8; 16];
     if getrandom_fill(&mut b).is_err() {
         // never reached on a platform with a random source; fall back to time and pid, which is still unguessable
@@ -219,10 +219,7 @@ pub(super) fn new_id() -> String {
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         b.copy_from_slice(&(t ^ ((std::process::id() as u128) << 64)).to_le_bytes());
     }
-    b.iter().fold(String::new(), |mut s, x| {
-        let _ = write!(s, "{x:02x}");
-        s
-    })
+    crate::text::hex(&b)
 }
 
 fn getrandom_fill(b: &mut [u8]) -> Result<(), ()> {
@@ -305,7 +302,7 @@ pub(super) struct Kep {
     pub(super) excluded: Json,
     pub(super) same_address: Json,
     pub(super) filename: String,
-    /// The same import as a project v2 (what a merge into a project works with).
+    /// The same import as a project: the side of the merge that comes from the export.
     pub(super) v2: Option<V2Import>,
 }
 
@@ -377,7 +374,7 @@ impl ConfigWriter {
         self.stage_import_with(raw, filename, who, Prefer::Yours)
     }
 
-    /// [`stage_import`](Self::stage_import) with the side that wins a field conflict .
+    /// [`stage_import`](Self::stage_import) with the side that wins a field conflict.
     pub fn stage_import_with(
         &self,
         raw: &[u8],
@@ -385,7 +382,9 @@ impl ConfigWriter {
         who: &str,
         prefer: Prefer,
     ) -> Result<Json, WriteFailure> {
-        self.require_project()?;
+        if !is_v2(&self.dir) {
+            return Err(no_project());
+        }
         sweep(&self.dir);
         let root = self.dir.join(STAGING_DIR);
         fs::create_dir_all(&root).map_err(|e| {
@@ -416,9 +415,8 @@ impl ConfigWriter {
                 "summary": kep.summary, "problems": kep.problems,
                 "log_groups": without_nulls(serde_json::to_value(kep.v2.as_ref().map(|v| &v.project.log_groups)).unwrap_or(Json::Null))});
             let doc = json!({"created": now, "expires": now + TTL_S, "who": who, "report": report, "staged": staged});
-            let path = work.join(STAGED_FILE);
-            fs::write(&path, doc.to_string()).map_err(|e| WriteFailure::new(503, e.to_string()))?;
-            private(&path, 0o600);
+            files::replace_private(&work.join(STAGED_FILE), doc.to_string())
+                .map_err(|e| WriteFailure::new(503, e.to_string()))?;
             Ok(report)
         })();
         if made.is_err() {
@@ -509,7 +507,7 @@ impl ConfigWriter {
         self.import_now_with(audit, actor, raw, filename, if_match, Prefer::Yours)
     }
 
-    /// [`import_now`](Self::import_now) with the side that wins a field conflict (a project v2).
+    /// [`import_now`](Self::import_now) with the side that wins a field conflict.
     pub fn import_now_with(
         &self,
         audit: &AuditLog,
@@ -534,7 +532,7 @@ impl ConfigWriter {
         self.import_dry_run_with(raw, filename, Prefer::Yours)
     }
 
-    /// [`import_dry_run`](Self::import_dry_run) with the side that wins a field conflict (a project v2).
+    /// [`import_dry_run`](Self::import_dry_run) with the side that wins a field conflict.
     pub fn import_dry_run_with(
         &self,
         raw: &[u8],
@@ -549,32 +547,4 @@ impl ConfigWriter {
         let _ = fs::remove_dir_all(&work);
         self.project_dry_run(&kep?, prefer)
     }
-}
-
-// ------------------------------------------------------------------------------------------------ text diffs
-
-/// A unified diff of a text file (for a report that shows what a YAML file would become).
-pub fn text_diff(old: Option<&str>, new: Option<&str>, name: &str) -> Json {
-    let (o, n) = (old.unwrap_or(""), new.unwrap_or(""));
-    let a: Vec<&str> = o.split_inclusive('\n').collect();
-    let b: Vec<&str> = n.split_inclusive('\n').collect();
-    let (mut lo, mut hi_a, mut hi_b) = (0, a.len(), b.len());
-    while lo < hi_a && lo < hi_b && a[lo] == b[lo] {
-        lo += 1;
-    }
-    while hi_a > lo && hi_b > lo && a[hi_a - 1] == b[hi_b - 1] {
-        hi_a -= 1;
-        hi_b -= 1;
-    }
-    let mut lines: Vec<String> = Vec::new();
-    lines.push(format!("--- {}\n", if old.is_some() { format!("{name} (current)") } else { "/dev/null".into() }));
-    lines.push(format!("+++ {}\n", if new.is_some() { format!("{name} (imported)") } else { "/dev/null".into() }));
-    lines.push(format!("@@ -{},{} +{},{} @@\n", lo + 1, hi_a - lo, lo + 1, hi_b - lo));
-    let nl = |s: &str| if s.ends_with('\n') { s.to_string() } else { format!("{s}\n") };
-    lines.extend(a[lo..hi_a].iter().map(|l| format!("-{}", nl(l))));
-    lines.extend(b[lo..hi_b].iter().map(|l| format!("+{}", nl(l))));
-    let total = lines.len();
-    lines.truncate(MAX_TEXT_DIFF_LINES);
-    json!({"unchanged": old == new, "created": old.is_none() && new.is_some(), "diff": lines.concat(),
-           "truncated": total.saturating_sub(MAX_TEXT_DIFF_LINES)})
 }

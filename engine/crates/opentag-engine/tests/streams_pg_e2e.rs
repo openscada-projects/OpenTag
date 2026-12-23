@@ -9,29 +9,22 @@
 
 #![cfg(unix)]
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 
 mod common;
-use common::{stream_tables, Node};
+use common::{stream_tables, until, Node};
 
 #[path = "../../../north/datalogger/tests/pg/mod.rs"]
 mod pg;
 use pg::Pg;
 
 const TABLE: &str = "streams_e2e_counts";
+const LATE: &str = "streams_e2e_late";
 
 /// The first test stops the server that both may share: one at a time.
 static SERVER: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-fn until(what: &str, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(90), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(250));
-    }
-}
 
 fn number(pg: &Pg, sql: &str) -> i64 {
     pg.query(sql)[0].parse().unwrap()
@@ -61,13 +54,10 @@ fn node_for(server: &Pg, name: &str, project: serde_json::Value) -> Node {
         None => "",
     };
     let node = Node::prepare(name, project, false);
-    let yaml = node.dir.join("cfg/node.yaml");
-    let mut text = std::fs::read_to_string(&yaml).unwrap();
-    text.push_str(&format!(
+    node.add_yaml(&format!(
         "connections:\n  hist: {{type: postgres, host: '{}', port: {}, database: '{}', user_env: E2E_PG_USER{password}, tls: false}}\n",
         server.host, server.port, server.database
     ));
-    std::fs::write(&yaml, text).unwrap();
     node
 }
 
@@ -84,7 +74,7 @@ fn a_stream_writes_every_message_once_through_outages_crashes_and_a_refused_row(
     let mut node = node_for(&server, "streams-pg", project());
     node.start();
 
-    until("rows in the database", || number(&server, &format!("SELECT count(*) FROM {TABLE}")) >= 10);
+    until("rows in the database", 90, || number(&server, &format!("SELECT count(*) FROM {TABLE}")) >= 10);
     let status = node.http("GET", "/api/v1/north/streams-hist/outbox", "vera", None).1;
     assert_eq!(status["kind"], "streams", "{status}");
 
@@ -96,16 +86,19 @@ fn a_stream_writes_every_message_once_through_outages_crashes_and_a_refused_row(
     std::thread::sleep(Duration::from_secs(3));
     // the server dies without a clean shutdown, and comes back
     server.start();
-    until("the backlog to be written", || {
+    until("the backlog to be written", 90, || {
         number(&server, &format!("SELECT count(*) FROM {TABLE} WHERE value > 12")) >= 5
     });
     server.crash();
     std::thread::sleep(Duration::from_secs(2));
     server.start();
-    until("rows after the crash", || {
+    until("rows after the crash", 90, || {
         let n = number(&server, &format!("SELECT max(seq) FROM {TABLE}"));
         std::thread::sleep(Duration::from_millis(1500));
         number(&server, &format!("SELECT max(seq) FROM {TABLE}")) > n
+    });
+    until("the restarted engine to write its own rows", 90, || {
+        stream_tables::restarted(&server.query(&format!("SELECT value FROM {TABLE} ORDER BY seq")))
     });
     // the stream's own account of it: the refused messages are dead letters, with the database's reason
     let dead = node.http("GET", "/api/v1/streams/to-db/dead", "vera", None).1;
@@ -133,12 +126,63 @@ fn a_stream_writes_every_message_once_through_outages_crashes_and_a_refused_row(
     assert_eq!(number(&server, &format!("SELECT count(*) - count(DISTINCT key) FROM {TABLE}")), 0);
 }
 
+/// Two streams share the connection, and the table of the second is missing: its messages wait and are tried again, and what
+/// came before them in the same batch is written meanwhile, once (D-727).
+#[test]
+#[ignore = "needs a PostgreSQL server (CI job: data logger against PostgreSQL)"]
+fn a_stream_writes_what_came_before_a_statement_that_waits() {
+    let _one = SERVER.lock().unwrap_or_else(|e| e.into_inner());
+    let mut server = Pg::from_env_or_local("streams-late");
+    let columns = "(seq bigserial, key text NOT NULL, ts timestamptz NOT NULL, value bigint)";
+    server.query(&format!("DROP TABLE IF EXISTS {TABLE}, {LATE}"));
+    server.query(&format!("CREATE TABLE {TABLE} {columns}"));
+    let mut two = project();
+    let mut late = two["streams"][0].clone();
+    late["id"] = json!("to-db-late");
+    let statement = late["sink"]["statement"].as_str().unwrap().replace(TABLE, LATE);
+    late["sink"]["statement"] = json!(statement);
+    two["streams"].as_array_mut().unwrap().push(late);
+    // a statement that writes a repeated message twice
+    for stream in two["streams"].as_array_mut().unwrap() {
+        let statement = stream["sink"]["statement"].as_str().unwrap().replace(" ON CONFLICT (key) DO NOTHING", "");
+        stream["sink"]["statement"] = json!(statement);
+    }
+    let mut node = node_for(&server, "streams-pg-late", two);
+    // messages of both streams wait together
+    server.stop();
+    node.start();
+    let waiting = || node.http("GET", "/api/v1/north/streams-hist/outbox", "vera", None).1["messages"].as_u64();
+    until("messages of both streams", 30, || waiting().unwrap_or(0) >= 6);
+    server.start();
+    let written = |table: &str| number(&server, &format!("SELECT count(*) FROM {table}"));
+    until("the first message", 60, || written(TABLE) >= 1);
+    until("the reason", 30, || {
+        node.http("GET", "/api/v1/streams/_status", "vera", None)
+            .1
+            .to_string()
+            .contains(&format!("{LATE}\\\" does not exist"))
+    });
+    server.query(&format!("CREATE TABLE {LATE} {columns}"));
+    until("the rows of both", 60, || written(TABLE) >= 5 && written(LATE) >= 5);
+    drop(node);
+    for table in [TABLE, LATE] {
+        assert_eq!(number(&server, &format!("SELECT count(*) - count(DISTINCT key) FROM {table}")), 0, "{table}");
+        // the value 1 may have been read before the streams began to listen
+        assert!(
+            (1..=2).contains(&number(&server, &format!("SELECT min(value) FROM {table}"))),
+            "{table}: from the first on"
+        );
+        let missing = number(&server, &format!("SELECT max(value) - min(value) + 1 - count(*) FROM {table}"));
+        assert_eq!(missing, 0, "{table}: one after the other");
+    }
+}
+
 /// A stream that names a table instead of a statement: every type of field arrives as its column's type, a table in a schema and
 /// a column with a capital and a reserved name work, and a row sent twice is there once, without an error.
 #[test]
 #[ignore = "needs a PostgreSQL server (CI job: data logger against PostgreSQL)"]
 fn a_named_table_gets_typed_rows_once_each() {
-    use stream_tables::{delete_outboxes, previewed, state, NAME, READINGS, SNAPSHOT};
+    use stream_tables::{all_written, delete_outboxes, previewed, state, NAME, READINGS, SNAPSHOT};
     let _one = SERVER.lock().unwrap_or_else(|e| e.into_inner());
     let server = Pg::from_env_or_local("streams-tables");
     server.query("DROP SCHEMA IF EXISTS e2e_plant CASCADE");
@@ -154,15 +198,17 @@ fn a_named_table_gets_typed_rows_once_each() {
     let mut node = node_for(&server, "streams-pg-tables", project.clone());
     node.start();
     let rows = || number(&server, &format!("SELECT count(*) FROM e2e_plant.{READINGS}"));
-    until("rows in both tables", || {
+    until("rows in both tables", 90, || {
         rows() >= 5 && number(&server, &format!("SELECT count(*) FROM e2e_plant.{SNAPSHOT} WHERE n > 1")) >= 2
     });
+    all_written(&node, "readings", rows);
+    let n = number(&server, &format!("SELECT max(n) FROM e2e_plant.{READINGS}"));
 
     let first = server.query(&format!(
         "SELECT \"Order\", value, n, raw, quality, site, abs(extract(epoch FROM now() - ts)) < 120, \
-         abs(made_ms - extract(epoch FROM ts) * 1000) < 60000 FROM e2e_plant.{READINGS} WHERE n = 3"
+         abs(made_ms - extract(epoch FROM ts) * 1000) < 60000 FROM e2e_plant.{READINGS} WHERE n = {n}"
     ));
-    assert_eq!(first, ["Sim/S1/N|3000|3|3|good|Plant A|t|t"]);
+    assert_eq!(first, [format!("Sim/S1/N|{n}000|{n}|{n}|good|Plant A|t|t")]);
     let snap = server.query(&format!(
         "SELECT temp_f, running, name, never IS NULL, abs(extract(epoch FROM now() - ts)) < 120 FROM e2e_plant.{SNAPSHOT} WHERE n > 1 LIMIT 1"
     ));
@@ -187,10 +233,7 @@ fn a_named_table_gets_typed_rows_once_each() {
     delete_outboxes(&node);
     let before = rows();
     node.start();
-    until("rows of the new outbox", || rows() >= before + 5);
+    until("rows of the new outbox", 90, || rows() >= before + 5);
+    all_written(&node, "readings", || rows() - before);
     node.stop();
-    assert_eq!(
-        number(&server, &format!("SELECT count(*) FROM e2e_plant.{READINGS} WHERE n = 3 AND seq > {before}")),
-        1
-    );
 }

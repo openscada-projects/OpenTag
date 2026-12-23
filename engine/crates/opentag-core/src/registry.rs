@@ -1,5 +1,5 @@
-//! Registry: devices and their block plans (Python `opentag.core.registry`). Plans are
-//! built at startup and on reload; building a plan never touches the network.
+//! Registry: devices and their block plans. Plans are built at startup and on reload;
+//! building a plan never touches the network.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -126,8 +126,8 @@ impl Registry {
     }
 }
 
-/// `GET /api/v1/devices/{id}/plan`: the block plan of one device as the Python engine's
-/// `device_plan_json(…, verbose=True)` writes it. `rtt_ms` is `check.est_rtt_ms`.
+/// The block plan of one device: the answer of `GET /api/v1/devices/{id}/plan`, and each device in the answer of
+/// `GET /api/v1/project/validate`. `rtt_ms` is `check.est_rtt_ms` of the node.
 pub fn device_plan_json(dp: &DevicePlan, rtt_ms: f64) -> serde_json::Value {
     use serde_json::{json, Map, Value};
     let dev = &dp.device;

@@ -177,6 +177,12 @@ async function run(base) {
   check((await tagOf(base, "Row")) === null, "a shape with a zero is refused in the dialog and nothing is saved");
   await shot(page, "02-array-error");
   await page.fill("#ws-tdlg input[name=tag-array]", "3");
+  await page.fill("#ws-tdlg input[name=tag-name]", "_Row");
+  await submit(page);
+  const rule = page.locator("#ws-tdlg .error:visible", { hasText: "_Row" }).first();
+  await rule.waitFor();
+  check(/^Sim\/S1: tag name '_Row' has a segment starting with '_'/.test((await rule.innerText()).trim()), "a rule of the project is told in the engine's words, without the file it is about: " + (await rule.innerText()));
+  await page.fill("#ws-tdlg input[name=tag-name]", "Row");
   await submit(page);
   await page.waitForSelector("#ws-tdlg", { state: "hidden" });
   await until(async () => (await tagOf(base, "Row")) !== null, "the new tag");

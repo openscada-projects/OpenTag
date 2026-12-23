@@ -1,4 +1,4 @@
-//! Where an outbox lives: what `opentag check` and the engine's start say about the path (SAF-03, D-403).
+//! Where an outbox lives: what `opentag-engine check` and the engine's start say about the path (SAF-03, D-403).
 //!
 //! The manual of the product we replace refuses a network share or removable media outright. We refuse only what
 //! cannot work (a directory that cannot be created or written) and warn about what defeats durability: a network
@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-/// What a location check found. `errors` make `opentag check` fail; `warnings` are printed.
+/// What a location check found. `errors` make `opentag-engine check` fail; `warnings` are printed.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct LocationReport {
     pub errors: Vec<String>,

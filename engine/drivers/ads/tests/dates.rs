@@ -26,6 +26,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+use opentag_core::config::DType;
 use opentag_core::device_time::DeviceZone;
 use opentag_core::value::Value;
 use opentag_driver_ads::symbols::{adst, base_from_name};
@@ -195,7 +196,7 @@ fn time_and_time_of_day_are_numbers_of_milliseconds_not_dates() {
         assert_eq!(base_from_name(t), adst::UINT32, "{t} is four bytes, unsigned");
         let raw = raw_of_base(base_from_name(t), &n.to_le_bytes()).expect("raw");
         assert_eq!(
-            number_text(&decode(&raw, "uint64", None).expect("a number")),
+            number_text(&decode(&raw, DType::Uint64, None).expect("a number")),
             n.to_string(),
             "the driver reads {t} {n}"
         );
@@ -215,7 +216,7 @@ fn ltime_is_a_64_bit_number_of_nanoseconds_and_not_a_date() {
         assert_eq!(a["number"], n.to_string(), "ads-client reads LTIME {n}");
         let raw = raw_of_base(adst::UINT64, &n.to_le_bytes()).expect("raw");
         assert_eq!(
-            number_text(&decode(&raw, "uint64", None).expect("a number")),
+            number_text(&decode(&raw, DType::Uint64, None).expect("a number")),
             n.to_string(),
             "the driver reads LTIME {n}"
         );
@@ -259,7 +260,7 @@ fn pyads_gives_the_same_widths_signs_and_byte_order() {
         Ok(Value::Str("2038-01-19T03:14:08.000Z".into()))
     );
     let tod = raw_of_base(adst::UINT32, &bytes("PLCTYPE_TOD", "86399999")).expect("raw");
-    assert_eq!(decode(&tod, "uint32", None), Ok(Value::Int(86_399_999)));
+    assert_eq!(decode(&tod, DType::Uint32, None), Ok(Value::Int(86_399_999)));
 }
 
 /// The 64-bit types have no independent implementation (see the top of the file). These vectors are the specification

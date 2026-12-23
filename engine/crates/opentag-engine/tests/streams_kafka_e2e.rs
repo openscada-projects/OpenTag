@@ -18,20 +18,8 @@ use rskafka::client::ClientBuilder;
 use serde_json::json;
 
 mod common;
-use common::brokers::Kafka;
-use common::Node;
-
-fn rt() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
-}
-
-fn until(what: &str, secs: u64, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(secs), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(250));
-    }
-}
+use common::brokers::{rt, runs, Kafka};
+use common::{until, Node};
 
 /// One record of a topic, as the test reads it back.
 #[derive(Debug, Clone, PartialEq)]
@@ -91,23 +79,20 @@ fn records(rt: &tokio::runtime::Runtime, broker: &str, topic: &str) -> Vec<Rec> 
     })
 }
 
+/// The counter values without the repeats. At least once: a produce whose answer was lost with the broker may be sent again, and
+/// each message is sent before the next one is taken, so a repeat is a record right after its twin. With it `runs` would take
+/// the repeat for a new life of the engine.
+fn once(records: &[Rec]) -> Vec<i64> {
+    let mut values: Vec<i64> = records.iter().filter_map(Rec::n).collect();
+    values.dedup();
+    values
+}
+
 fn create_topic(rt: &tokio::runtime::Runtime, broker: &str, topic: &str, partitions: i32) {
     rt.block_on(async {
         let client = ClientBuilder::new(vec![broker.to_string()]).build().await.expect("connect");
         client.controller_client().unwrap().create_topic(topic, partitions, 1, 10_000).await.expect("create the topic");
     });
-}
-
-/// Values per life of the engine (the counter starts again after a restart).
-fn runs(values: &[i64]) -> Vec<Vec<i64>> {
-    let mut runs: Vec<Vec<i64>> = vec![Vec::new()];
-    for v in values {
-        if runs.last().unwrap().last().is_some_and(|last| v <= last) {
-            runs.push(Vec::new());
-        }
-        runs.last_mut().unwrap().push(*v);
-    }
-    runs
 }
 
 fn project(topic: &str, extra_sink: serde_json::Value) -> serde_json::Value {
@@ -127,13 +112,10 @@ fn project(topic: &str, extra_sink: serde_json::Value) -> serde_json::Value {
 }
 
 fn with_connection(node: &Node, line: &str) {
-    let yaml = node.dir.join("cfg/node.yaml");
-    let mut text = std::fs::read_to_string(&yaml).unwrap();
     // the 1.5 MB message of the value 5 is more than the default limit of what one frame may make
-    text.push_str(&format!(
+    node.add_yaml(&format!(
         "streams:\n  script: {{output_max_bytes: 4194304, wall_ms: 1000}}\nconnections:\n  bus: {line}\n"
     ));
-    std::fs::write(&yaml, text).unwrap();
 }
 
 #[test]
@@ -168,7 +150,7 @@ fn a_stream_produces_every_message_in_order_through_an_outage_a_kill_and_a_refus
     std::thread::sleep(Duration::from_secs(3));
     kafka.start();
     until("the backlog and new messages", 120, || {
-        let r = runs(&records(&rt, &kafka.broker, "opentag-e2e").iter().filter_map(Rec::n).collect::<Vec<_>>());
+        let r = runs(&once(&records(&rt, &kafka.broker, "opentag-e2e")));
         r.len() >= 2 && r.last().unwrap().iter().any(|v| *v >= 8)
     });
     let dead = node.http("GET", "/api/v1/streams/to-kafka/dead", "vera", None).1;
@@ -178,11 +160,8 @@ fn a_stream_produces_every_message_in_order_through_an_outage_a_kill_and_a_refus
     let recs = records(&rt, &kafka.broker, "opentag-e2e");
     let values: Vec<i64> = recs.iter().filter_map(Rec::n).collect();
     assert_eq!(values.len(), recs.len(), "every record is a counter value: {recs:?}");
-    // at least once: a produce whose answer was lost with the broker may be sent again, and each message is sent before the
-    // next one is taken, so a repeat is a record right after its twin. Nothing may be missing, and what is there is in order
-    // once the repeats are taken out.
-    let mut distinct = values.clone();
-    distinct.dedup();
+    // nothing may be missing, and what is there is in order once the repeats are taken out
+    let distinct = once(&recs);
     let repeats = values.len() - distinct.len();
     eprintln!("kafka outage test: {} records, {repeats} repeats", values.len());
     let r = runs(&distinct);
@@ -370,10 +349,11 @@ fn sasl_over_tls_logs_in_from_the_environment_and_a_wrong_password_waits() {
         // the password is put right: the first life's messages come first, in order, then the second life's own
         node.set_env("E2E_KAFKA_PASSWORD", "alice-secret");
         node.start();
-        until("the messages", 90, || records(&rt, &kafka.broker, &topic).iter().filter_map(Rec::n).count() >= 10);
+        let values = || once(&records(&rt, &kafka.broker, &topic));
+        // the backlog of the first life can be any size: a number of messages does not say that the second has sent its own
+        until("messages of the second life", 90, || runs(&values()).len() == 2);
         node.stop();
-        let mut values: Vec<i64> = records(&rt, &kafka.broker, &topic).iter().filter_map(Rec::n).collect();
-        values.dedup();
+        let values = values();
         let r = runs(&values);
         assert_eq!(r.len(), 2, "{mechanism}: the first life's messages came first, nothing lost: {values:?}");
         assert!(r[0].len() >= 2, "{mechanism}: the first life made messages while the login was refused: {values:?}");

@@ -48,6 +48,7 @@ use tracing::{debug, warn};
 
 use opentag_alarms::{AlarmState, HistoryRow, Record};
 use opentag_core::config::alarms::split_tag_path;
+use opentag_core::sync::lock;
 
 /// How long a replay waits for a client to take what it was given before it gives up (a client that asked for a refresh and
 /// does not publish).
@@ -93,24 +94,12 @@ impl ConditionEvent {
         self.retain
     }
 
-    pub fn is_active(&self) -> bool {
-        self.active
-    }
-
-    pub fn is_acknowledged(&self) -> bool {
-        self.acked
-    }
-
     pub fn condition_name(&self) -> &str {
         &self.condition_name
     }
 
     pub fn is_refresh_start(&self) -> bool {
         self.kind == Kind::RefreshStart
-    }
-
-    pub fn is_refresh_end(&self) -> bool {
-        self.kind == Kind::RefreshEnd
     }
 
     /// The types whose fields an event of this kind has, the type of the event itself first.
@@ -273,7 +262,7 @@ impl Conditions {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.inner)
     }
 
     /// Tell the table where the nodes are (when the address space is built).

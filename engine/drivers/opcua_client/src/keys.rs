@@ -10,12 +10,14 @@ use std::sync::Mutex;
 use opcua::crypto::{CertificateStore, X509Data};
 use opcua::types::{ApplicationDescription, UAString};
 
+use opentag_core::sync::lock;
+
 /// Two devices that name the same paths must not both generate.
 static GENERATING: Mutex<()> = Mutex::new(());
 
 /// Make sure `cert` and `key` exist: generate the pair when neither does.
 pub fn ensure_keypair(cert: &str, key: &str, application_uri: &str) -> Result<(), String> {
-    let _one_at_a_time = GENERATING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _one_at_a_time = lock(&GENERATING);
     let (c, k) = (Path::new(cert), Path::new(key));
     match (c.exists(), k.exists()) {
         (true, true) => Ok(()),

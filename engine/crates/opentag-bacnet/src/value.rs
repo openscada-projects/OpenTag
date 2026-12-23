@@ -131,11 +131,4 @@ impl BacValue {
             _ => None,
         }
     }
-
-    pub fn as_text(&self) -> Option<&str> {
-        match self {
-            BacValue::Text(s) => Some(s),
-            _ => None,
-        }
-    }
 }

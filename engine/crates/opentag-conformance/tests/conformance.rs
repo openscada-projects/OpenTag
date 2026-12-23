@@ -1,16 +1,17 @@
-//! The Rust engine against the shared conformance vectors (ADR-0014, #40): Modbus planning and
-//! decoding, tag scaling and the SubDevice JSON payload. Each adapter turns one vector's
-//! `input` into a result shaped like `expected`; `run_area` compares and reports every
-//! failing vector with its key and description. A driver port adds its areas here (or in its
-//! own test file) the same way.
+//! The engine against the shared conformance vectors (ADR-0014, #40): planning and decoding of the
+//! Modbus, Logix, MELSEC and S7 drivers, tag scaling, the MQTT payloads, device time zones and reason
+//! codes. Each adapter turns one vector's `input` into a result shaped like `expected`; `run_area`
+//! compares and reports every failing vector with its key and description. The other areas are read
+//! by the other test files here and by the tests of the crate they are about.
 
 use chrono::{DateTime, Utc};
 use serde_json::{json, Map, Value as Json};
 
-use opentag_conformance::{decode_value, encode_decode_error, encode_value, run_area};
+use opentag_conformance::{decode_value, encode_decoded, encode_value, run_area};
 use opentag_core::config::{Device, PayloadCfg, Scale, Tag};
 use opentag_core::driver::Plan;
 use opentag_core::store::Snapshot;
+use opentag_core::text::hex;
 use opentag_core::value::{Quality, TagValue};
 use opentag_core::worker::scale_value;
 use opentag_core::FIRM_VERSION;
@@ -77,18 +78,7 @@ fn modbus_decode() {
                 .collect::<Vec<_>>();
             Reply::Registers(&registers)
         };
-        let decoded = decode_block(block, data, &params);
-        let values: Map<String, Json> = decoded
-            .iter()
-            .map(|(name, r)| {
-                let enc = match r {
-                    Ok(v) => encode_value(Some(v)),
-                    Err(e) => encode_decode_error(&e.0),
-                };
-                (name.clone(), enc)
-            })
-            .collect();
-        Ok(json!({"values": values}))
+        Ok(json!({"values": encode_decoded(&decode_block(block, data, &params))}))
     });
 }
 
@@ -149,7 +139,7 @@ fn payload() {
             ts(&input["now"])?,
         )?;
         let text = String::from_utf8(encode(&built)).map_err(|e| e.to_string())?;
-        // Same input, same bytes; FirmVersion follows each engine's own release number.
+        // the vector's release number stands in for this build's: the version is no part of what is compared
         let py_version = input["firm_version"].as_str().ok_or("no firm_version")?;
         let text =
             text.replace(&format!("\"FirmVersion\":\"{FIRM_VERSION}\""), &format!("\"FirmVersion\":\"{py_version}\""));
@@ -244,18 +234,7 @@ mod ab_logix {
                 ),
                 _ => return Err("values must be a list or none".into()),
             };
-            let decoded = decode_block(block_of(&plan, 0), values.as_deref());
-            let out: Map<String, Json> = decoded
-                .iter()
-                .map(|(n, r)| {
-                    let enc = match r {
-                        Ok(v) => encode_value(Some(v)),
-                        Err(e) => encode_decode_error(&e.0),
-                    };
-                    (n.clone(), enc)
-                })
-                .collect();
-            Ok(json!({"values": out}))
+            Ok(json!({"values": encode_decoded(&decode_block(block_of(&plan, 0), values.as_deref()))}))
         });
     }
 }
@@ -328,18 +307,7 @@ mod melsec_mc {
                 .iter()
                 .map(|w| w.as_u64().map(|w| w as u16).ok_or("bad word"))
                 .collect::<Result<_, _>>()?;
-            let decoded = decode_block(block_of(&plan, 0), &words, &d.params);
-            let out: Map<String, Json> = decoded
-                .iter()
-                .map(|(n, r)| {
-                    let enc = match r {
-                        Ok(v) => encode_value(Some(v)),
-                        Err(e) => encode_decode_error(&e.0),
-                    };
-                    (n.clone(), enc)
-                })
-                .collect();
-            Ok(json!({"values": out}))
+            Ok(json!({"values": encode_decoded(&decode_block(block_of(&plan, 0), &words, &d.params))}))
         });
     }
 
@@ -455,18 +423,7 @@ mod s7 {
                 return Err(format!("decode vector must plan to one block, got {}", plan.blocks.len()));
             }
             let bytes = unhex(input["reply"]["bytes"].as_str().ok_or("no bytes")?)?;
-            let decoded = decode_block(block_of(&plan, 0), &bytes, &d.params);
-            let out: Map<String, Json> = decoded
-                .iter()
-                .map(|(n, r)| {
-                    let enc = match r {
-                        Ok(v) => encode_value(Some(v)),
-                        Err(e) => encode_decode_error(&e.0),
-                    };
-                    (n.clone(), enc)
-                })
-                .collect();
-            Ok(json!({"values": out}))
+            Ok(json!({"values": encode_decoded(&decode_block(block_of(&plan, 0), &bytes, &d.params))}))
         });
     }
 
@@ -492,16 +449,16 @@ mod s7 {
                         .map(|(n, (start, count))| {
                             let item =
                                 ReadItem { area, db: b.db as u16, start: start as u32, word_len, count: count as u16 };
-                            proto::hex(&proto::read_var(n as u16 + 1, &[item]))
+                            hex(&proto::read_var(n as u16 + 1, &[item]))
                         })
                         .collect()
                 })
                 .collect();
             let szl: Vec<String> =
-                [0x001Cu16, 0x0011, 0x0424].iter().map(|id| proto::hex(&proto::read_szl(1, *id, 0))).collect();
+                [0x001Cu16, 0x0011, 0x0424].iter().map(|id| hex(&proto::read_szl(1, *id, 0))).collect();
             Ok(json!({
-                "connection_request": proto::hex(&proto::connection_request(proto::LOCAL_TSAP, tsap)),
-                "setup": proto::hex(&proto::setup_communication(1, p.max_pdu as u16)),
+                "connection_request": hex(&proto::connection_request(proto::LOCAL_TSAP, tsap)),
+                "setup": hex(&proto::setup_communication(1, p.max_pdu as u16)),
                 "szl": szl,
                 "requests": requests,
             }))
@@ -525,7 +482,7 @@ mod s7 {
                 Err(ReplyError::Malformed(m)) => return Ok(json!({"bad_reply": m})),
             };
             Ok(match proto::parse_read_reply(&parsed, &[item]) {
-                Ok(items) => json!({"return_code": items[0].return_code, "data": proto::hex(&items[0].data)}),
+                Ok(items) => json!({"return_code": items[0].return_code, "data": hex(&items[0].data)}),
                 Err(e) => json!({"bad_reply": e.message()}),
             })
         });

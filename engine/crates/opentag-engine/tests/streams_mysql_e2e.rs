@@ -21,9 +21,10 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 mod common;
-use common::{stream_tables, Node};
+use common::{stream_tables, until, Node};
 
 const TABLE: &str = "streams_e2e_counts";
+const LATE: &str = "streams_e2e_late";
 
 /// The first test stops the server that both use: one at a time.
 static SERVER: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -60,14 +61,6 @@ fn number(sql: &str) -> i64 {
     query(sql)[0].parse().unwrap()
 }
 
-fn until(what: &str, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(90), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(250));
-    }
-}
-
 fn answers() -> bool {
     Command::new("mariadb")
         .args(["-N", "-B", "--protocol=tcp", "-h", &var("HOST"), "-P", &var("PORT"), "-u", &var("USER")])
@@ -95,16 +88,55 @@ fn node_for(name: &str, project: serde_json::Value) -> Node {
     std::env::set_var("E2E_MY_USER", var("USER"));
     std::env::set_var("E2E_MY_PASSWORD", var("PASSWORD"));
     let node = Node::prepare(name, project, false);
-    let yaml = node.dir.join("cfg/node.yaml");
-    let mut text = std::fs::read_to_string(&yaml).unwrap();
-    text.push_str(&format!(
+    node.add_yaml(&format!(
         "connections:\n  hist: {{type: mysql, host: '{}', port: {}, database: '{}', user_env: E2E_MY_USER, password_env: E2E_MY_PASSWORD, tls: false}}\n",
         var("HOST"),
         var("PORT"),
         var("DB")
     ));
-    std::fs::write(&yaml, text).unwrap();
     node
+}
+
+/// Two streams share the connection, and the table of the second is missing: its messages wait and are tried again, and what
+/// came before them in the same batch is written meanwhile, once (D-727).
+#[test]
+#[ignore = "needs a MySQL or MariaDB server (OPENTAG_TEST_MYSQL_*)"]
+fn a_stream_writes_what_came_before_a_statement_that_waits() {
+    let _one = SERVER.lock().unwrap_or_else(|e| e.into_inner());
+    until("the server to answer", 90, answers);
+    let columns = "(seq BIGINT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(190) NOT NULL, ts DATETIME(3) NOT NULL, value BIGINT) ENGINE=InnoDB";
+    query(&format!("DROP TABLE IF EXISTS {TABLE}, {LATE}"));
+    query(&format!("CREATE TABLE {TABLE} {columns}"));
+    let mut two = project();
+    let mut late = two["streams"][0].clone();
+    late["id"] = json!("to-db-late");
+    let statement = late["sink"]["statement"].as_str().unwrap().replace(TABLE, LATE);
+    late["sink"]["statement"] = json!(statement);
+    two["streams"].as_array_mut().unwrap().push(late);
+    let mut node = node_for("streams-mysql-late", two);
+    // messages of both streams wait together
+    sh(&var("STOP"));
+    node.start();
+    let waiting = || node.http("GET", "/api/v1/north/streams-hist/outbox", "vera", None).1["messages"].as_u64();
+    until("messages of both streams", 30, || waiting().unwrap_or(0) >= 6);
+    sh(&var("START"));
+    until("the server to answer", 90, answers);
+    let written = |table: &str| number(&format!("SELECT count(*) FROM {table}"));
+    until("the first message", 60, || written(TABLE) >= 1);
+    until("the reason", 30, || {
+        let status = node.http("GET", "/api/v1/streams/_status", "vera", None).1.to_string();
+        status.contains(LATE) && status.contains("doesn't exist")
+    });
+    query(&format!("CREATE TABLE {LATE} {columns}"));
+    until("the rows of both", 60, || written(TABLE) >= 5 && written(LATE) >= 5);
+    node.stop();
+    for table in [TABLE, LATE] {
+        assert_eq!(number(&format!("SELECT count(*) - count(DISTINCT k) FROM {table}")), 0, "{table}");
+        // the value 1 may have been read before the streams began to listen
+        assert!((1..=2).contains(&number(&format!("SELECT min(value) FROM {table}"))), "{table}: from the first on");
+        let missing = number(&format!("SELECT max(value) - min(value) + 1 - count(*) FROM {table}"));
+        assert_eq!(missing, 0, "{table}: one after the other");
+    }
 }
 
 /// A stream that names a table instead of a statement: every type of field arrives as its column's type, a column with a reserved
@@ -112,9 +144,9 @@ fn node_for(name: &str, project: serde_json::Value) -> Node {
 #[test]
 #[ignore = "needs a MySQL or MariaDB server (OPENTAG_TEST_MYSQL_*)"]
 fn a_stream_writes_typed_rows_once_to_a_named_table() {
-    use stream_tables::{delete_outboxes, previewed, state, NAME, READINGS, SNAPSHOT};
+    use stream_tables::{all_written, delete_outboxes, previewed, state, NAME, READINGS, SNAPSHOT};
     let _one = SERVER.lock().unwrap_or_else(|e| e.into_inner());
-    until("the server to answer", answers);
+    until("the server to answer", 90, answers);
     query(&format!("DROP TABLE IF EXISTS {READINGS}, {SNAPSHOT}"));
     query(&format!(
         "CREATE TABLE {READINGS} (seq BIGINT AUTO_INCREMENT PRIMARY KEY, uid VARCHAR(190) NOT NULL UNIQUE, ts DATETIME(3) NOT NULL, \
@@ -129,16 +161,18 @@ fn a_stream_writes_typed_rows_once_to_a_named_table() {
     let mut node = node_for("streams-mysql-tables", project.clone());
     node.start();
     let rows = || number(&format!("SELECT count(*) FROM {READINGS}"));
-    until("rows in both tables", || {
+    until("rows in both tables", 90, || {
         rows() >= 5 && number(&format!("SELECT count(*) FROM {SNAPSHOT} WHERE n > 1")) >= 2
     });
+    all_written(&node, "readings", rows);
+    let n = number(&format!("SELECT MAX(n) FROM {READINGS}"));
 
     // the times are UTC, whatever the server's time zone
     let first = query(&format!(
         "SELECT CONCAT_WS('|', `Order`, value, n, raw, quality, site, ABS(TIMESTAMPDIFF(SECOND, ts, UTC_TIMESTAMP(3))) < 120, \
-         ABS(made_ms - TIMESTAMPDIFF(MICROSECOND, '1970-01-01', ts) / 1000) < 60000, MICROSECOND(ts) % 1000) FROM {READINGS} WHERE n = 3"
+         ABS(made_ms - TIMESTAMPDIFF(MICROSECOND, '1970-01-01', ts) / 1000) < 60000, MICROSECOND(ts) % 1000) FROM {READINGS} WHERE n = {n}"
     ));
-    assert_eq!(first, ["Sim/S1/N|3000|3|3|good|Plant A|1|1|0"]);
+    assert_eq!(first, [format!("Sim/S1/N|{n}000|{n}|{n}|good|Plant A|1|1|0")]);
     let snap = query(&format!("SELECT temp_f, running, never IS NULL, HEX(name) FROM {SNAPSHOT} WHERE n > 1 LIMIT 1"));
     let hex: String = NAME.bytes().map(|b| format!("{b:02X}")).collect();
     assert_eq!(snap, [format!("212.00\t1\t1\t{hex}")]);
@@ -164,9 +198,9 @@ fn a_stream_writes_typed_rows_once_to_a_named_table() {
     delete_outboxes(&node);
     let before = rows();
     node.start();
-    until("rows of the new outbox", || rows() >= before + 5);
+    until("rows of the new outbox", 90, || rows() >= before + 5);
+    all_written(&node, "readings", || rows() - before);
     node.stop();
-    assert_eq!(number(&format!("SELECT count(*) FROM {READINGS} WHERE n = 3")), 2, "one of each life of the engine");
 }
 
 #[test]
@@ -180,18 +214,21 @@ fn a_stream_writes_every_message_once_through_an_outage_a_kill_and_a_refused_row
     let mut node = node_for("streams-mysql", project());
     node.start();
 
-    until("rows in the database", || number(&format!("SELECT count(*) FROM {TABLE}")) >= 10);
+    until("rows in the database", 90, || number(&format!("SELECT count(*) FROM {TABLE}")) >= 10);
 
     // the database goes away; the stream goes on and its messages wait; the engine is killed meanwhile
     sh(&var("STOP"));
-    until("the server to stop", || !answers());
+    until("the server to stop", 90, || !answers());
     std::thread::sleep(Duration::from_secs(4));
     node.stop();
     node.start();
     std::thread::sleep(Duration::from_secs(3));
     sh(&var("START"));
-    until("the server to answer", answers);
-    until("the backlog to be written", || number(&format!("SELECT count(*) FROM {TABLE} WHERE value > 12")) >= 5);
+    until("the server to answer", 90, answers);
+    until("the backlog to be written", 90, || number(&format!("SELECT count(*) FROM {TABLE} WHERE value > 12")) >= 5);
+    until("the restarted engine to write its own rows", 90, || {
+        stream_tables::restarted(&query(&format!("SELECT value FROM {TABLE} ORDER BY seq")))
+    });
 
     let dead = node.http("GET", "/api/v1/streams/to-db/dead", "vera", None).1;
     assert!(
@@ -266,14 +303,11 @@ fn tls_case(name: &str, host: &str, fields: &str, expect: Expect) {
     std::env::set_var("E2E_MYTLS_USER", tls_var("USER"));
     std::env::set_var("E2E_MYTLS_PASSWORD", tls_var("PASSWORD"));
     let mut node = Node::prepare(&format!("streams-mysql-tls-{name}"), tls_project(&table), false);
-    let yaml = node.dir.join("cfg/node.yaml");
-    let mut text = std::fs::read_to_string(&yaml).unwrap();
-    text.push_str(&format!(
+    node.add_yaml(&format!(
         "connections:\n  hist: {{type: mysql, host: '{host}', port: {}, database: '{}', user_env: E2E_MYTLS_USER, password_env: E2E_MYTLS_PASSWORD, {fields}}}\n",
         tls_var("PORT"),
         tls_var("DB")
     ));
-    std::fs::write(&yaml, text).unwrap();
     node.start();
     let rows = || admin(&format!("SELECT count(*) FROM {table}"))[0].parse::<i64>().unwrap();
     // why the connection of the stream waits: the connection's status (`GET /api/v1/streams/_status`)
@@ -288,7 +322,7 @@ fn tls_case(name: &str, host: &str, fields: &str, expect: Expect) {
     };
     match expect {
         Expect::Rows => {
-            until(&format!("{name}: rows in the table"), || rows() >= 5);
+            until(&format!("{name}: rows in the table"), 90, || rows() >= 5);
             // in order, and once each
             let values: Vec<i64> =
                 admin(&format!("SELECT value FROM {table} ORDER BY seq")).iter().map(|v| v.parse().unwrap()).collect();

@@ -1,19 +1,18 @@
 # Simulator driver conformance vectors
 
-See also the [conformance suite overview](../README.md) (layout, regeneration, how an engine consumes the vectors).
-
-`vectors.json` pins the `simulator` driver's address grammar and value functions (#12) for both engines
-([ADR-0014](../../../docs/adr/0014-conformance-by-simulators-and-vectors.md)). The formulas are in
-[`docs/driver_params.md`](../../../docs/driver_params.md) (section `simulator`).
-The Python engine runs them in `tests/unit/test_simulator.py`; the Rust port must pass the same file.
+`vectors.json` pins the address grammar and the value functions of the `simulator` driver (D-071,
+[ADR-0014](../../../docs/adr/0014-conformance-by-simulators-and-vectors.md)). The formulas are in
+[`docs/driver_params.md`](../../../docs/driver_params.md), section `simulator`. Read by
+`engine/drivers/simulator/tests/vectors.rs`. The file has a shape of its own, not format 1 of the
+[other areas](../README.md).
 
 - `valid[]`: `{address, dtype, at_ms, expected, params?, reads?, tolerance?, note?}`. Parse `address` for a tag of
   `dtype` with `params` (the device's `params`, default `{}`), compute the value with the clock at `at_ms`
   (milliseconds since 1970-01-01T00:00:00Z) and, for `COUNTER`, the 1-based read count `reads` (default 1).
   The result must equal `expected` exactly and have its JSON type (integer, float, boolean, string); with
   `tolerance`, a float within that absolute difference. float32 values are given as the exact double of the float32.
-- `invalid[]`: `{address, dtype, error, params?}`. Parsing must fail. `error` is a substring of the Python
-  engine's message; another engine may match on the reason instead.
+- `invalid[]`: `{address, dtype, error, params?}`. Parsing must fail with a message that contains `error`.
 
-All data is synthetic. The Python side generated the RANDOM and off-axis SINE values; the rest were computed by hand
-and checked against the implementation.
+All data is synthetic. The RANDOM values and the SINE values off the axis were computed by an earlier implementation of the
+same formulas; the rest were worked out by hand. No value may change: two nodes, or two runs, that read at the
+same instant get the same values (D-071).

@@ -2,8 +2,8 @@
 //! the numbers behind `GET /api/v1/{modbus,iec104,dnp3}-server/status`, `GET /api/v1/north-servers`, `/health` and
 //! `/metrics` (`<kind>_server_connections`, `<kind>_server_points`, `<kind>_server_requests_total{result}`, ...). The
 //! OPC UA server has the same kind of handle in its own crate (`OpcUaStatus`); this one is for the three socket servers
-//! that share a shape: a listening socket, masters or clients that connect, a point map resolved against the project and
-//! requests that are answered or refused.
+//! that share a shape ([`crate::server`]): a listening socket, masters or clients that connect, a point map resolved
+//! against the project and requests that are answered or refused.
 //!
 //! The handle ([`ServerStatus`]) is made before the server starts and outlives it, so a server that could not start (the
 //! port is taken, the settings are refused) is still described, with its error. It is cheap to clone and cheap on the hot
@@ -17,14 +17,16 @@
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use chrono::{DateTime, Utc};
 use prometheus::{IntCounter, IntCounterVec, IntGauge, Opts};
 use serde_json::{json, Map, Value as Json};
+use tracing::warn;
 
 use opentag_core::config::Device;
 use opentag_core::metrics::METRICS;
+use opentag_core::sync::lock;
 use opentag_core::value::iso_utc;
 
 /// How many open connections (and how many unresolved map entries) the status lists. The counts are always complete.
@@ -33,21 +35,17 @@ pub const MAX_LISTED: usize = 100;
 /// `ConnStats::master` while the master address is not known.
 pub const NO_MASTER: u32 = u32::MAX;
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// A map entry that did not resolve: the project has no such tag, so the point is not served.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Unresolved {
+struct Unresolved {
     /// The tag path as the map names it (`<channel>.<device>.<tag>`).
-    pub tag: String,
-    pub reason: String,
+    tag: String,
+    reason: String,
 }
 
 /// Why `path` (`<channel>.<device>.<tag>`) is not served: the devices are the project's enabled ones, as the servers
 /// resolve against.
-pub fn unresolved_reason(devices: &[Device], path: &str) -> String {
+fn unresolved_reason(devices: &[Device], path: &str) -> String {
     let mut best: Option<(&Device, &str)> = None;
     for d in devices {
         let base = format!("{}.{}.", d.channel, d.name);
@@ -61,11 +59,6 @@ pub fn unresolved_reason(devices: &[Device], path: &str) -> String {
         Some((d, rest)) => format!("device {}.{} has no tag {rest}", d.channel, d.name),
         None => "no enabled device of the project matches the path (it must be <channel>.<device>.<tag>)".to_string(),
     }
-}
-
-/// The unresolved entries of a map as the status lists them.
-pub fn unresolved_of(devices: &[Device], skipped: &[String]) -> Vec<Unresolved> {
-    skipped.iter().map(|t| Unresolved { tag: t.clone(), reason: unresolved_reason(devices, t) }).collect()
 }
 
 // ------------------------------------------------------------------------------------------------ metrics
@@ -261,8 +254,13 @@ impl ServerStatus {
         self.0.running.load(Relaxed)
     }
 
-    pub fn port(&self) -> i64 {
-        self.0.port
+    /// The address of the settings: what the server is to listen on.
+    pub fn address(&self) -> (&str, u16) {
+        (&self.0.bind, self.0.port as u16)
+    }
+
+    pub(crate) fn max_connections(&self) -> usize {
+        self.0.max_connections as usize
     }
 
     /// Connections open now.
@@ -270,8 +268,14 @@ impl ServerStatus {
         self.0.current.load(Relaxed)
     }
 
+    /// The points the map put on the air.
     pub fn mapped(&self) -> u64 {
         self.0.mapped.load(Relaxed)
+    }
+
+    /// The map entries whose tag the project does not have.
+    pub fn unresolved(&self) -> u64 {
+        lock(&self.0.unresolved).0
     }
 
     /// Connections accepted since the server was made.
@@ -292,30 +296,21 @@ impl ServerStatus {
         self.0.refused.load(Relaxed)
     }
 
-    pub fn refused_commands(&self) -> u64 {
-        self.0.refused_commands.load(Relaxed)
-    }
-
-    pub fn bytes_in(&self) -> u64 {
-        self.0.bytes_in.load(Relaxed)
-    }
-
-    pub fn bytes_out(&self) -> u64 {
-        self.0.bytes_out.load(Relaxed)
-    }
-
     pub fn last_error(&self) -> Option<String> {
         lock(&self.0.last_error).as_ref().map(|(e, _, _)| e.clone())
     }
 
-    /// The points the map put on the air and the entries that did not resolve.
-    pub fn set_points(&self, mapped: usize, unresolved: Vec<Unresolved>) {
+    /// The points the map put on the air, and the tags it names that the project (its enabled `devices`) does not have: each
+    /// is logged, and listed in the status with the reason.
+    pub fn set_points(&self, mapped: usize, devices: &[Device], missing: &[String]) {
         self.0.mapped.store(mapped as u64, Relaxed);
         self.0.metrics.points.set(i64::try_from(mapped).unwrap_or(i64::MAX));
-        let count = unresolved.len() as u64;
-        let mut listed = unresolved;
-        listed.truncate(MAX_LISTED);
-        *lock(&self.0.unresolved) = (count, listed);
+        for tag in missing {
+            warn!(tag = %tag, "{}_server_tag_not_in_project", self.0.kind);
+        }
+        let listed = missing.iter().take(MAX_LISTED);
+        let listed = listed.map(|t| Unresolved { tag: t.clone(), reason: unresolved_reason(devices, t) }).collect();
+        *lock(&self.0.unresolved) = (missing.len() as u64, listed);
     }
 
     /// The server listens on `local` (the address the socket is really bound to).
@@ -639,14 +634,17 @@ mod tests {
     #[test]
     fn points_and_the_entries_that_did_not_resolve() {
         let s = status("dnp3");
-        let many: Vec<Unresolved> =
-            (0..150).map(|i| Unresolved { tag: format!("A.B.T{i}"), reason: "gone".into() }).collect();
-        s.set_points(7, many);
+        let missing: Vec<String> = (0..150).map(|i| format!("Plant.PLC1.T{i}")).collect();
+        s.set_points(7, &[device("Plant", "PLC1", &["Level"])], &missing);
         let v = s.snapshot(&|_, _| {});
         assert_eq!(v["points"]["mapped"], 7);
         assert_eq!(v["points"]["unresolved"], 150, "the count is complete");
         assert_eq!(v["points"]["unresolved_list"].as_array().unwrap().len(), MAX_LISTED);
-        assert_eq!(v["points"]["unresolved_list"][0], json!({"tag": "A.B.T0", "reason": "gone"}));
+        assert_eq!(
+            v["points"]["unresolved_list"][0],
+            json!({"tag": "Plant.PLC1.T0", "reason": "device Plant.PLC1 has no tag T0"})
+        );
+        assert_eq!((s.mapped(), s.unresolved()), (7, 150));
         assert_eq!(s.summary()["points"], 7);
     }
 
@@ -662,11 +660,6 @@ mod tests {
         assert_eq!(unresolved_reason(&devices, "Plant.PLC1.Gone"), "device Plant.PLC1 has no tag Gone");
         assert_eq!(unresolved_reason(&devices, "Plant.PLC1.B.Gone"), "device Plant.PLC1.B has no tag Gone");
         assert!(unresolved_reason(&devices, "Other.PLC9.Level").starts_with("no enabled device"));
-        let listed = unresolved_of(&devices, &["Plant.PLC1.Gone".to_string()]);
-        assert_eq!(
-            listed,
-            vec![Unresolved { tag: "Plant.PLC1.Gone".into(), reason: "device Plant.PLC1 has no tag Gone".into() }]
-        );
     }
 
     #[test]
@@ -674,7 +667,7 @@ mod tests {
         // another status of the same kind reuses the series (a restart makes a new status)
         let a = status("modbus");
         let b = status("modbus");
-        a.set_points(3, vec![]);
+        a.set_points(3, &[], &[]);
         let _guard = a.open(peer(9));
         let text = opentag_core::metrics::render();
         for series in [

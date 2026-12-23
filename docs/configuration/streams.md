@@ -435,7 +435,7 @@ leading `$` or `/`, or an empty level.
 The numbers are also **system tags** (`_System._Streams.<id>.*`, see [system tags](../system-tags.md); other streams can select
 them) and **Prometheus** series (`stream_*{stream="..."}`, see the [API reference](../api/index.md)). A stream's `state` is
 `ok`, `connecting` (its broker is not reachable), `backlog` (messages wait in the outbox), `paused`, `faulted` (it could not be
-built), `idle` (streams are off or none is enabled) or `disabled`.
+built), `idle` (streams are off, none is enabled, or the node is the [standby of a pair](redundancy.md)) or `disabled`.
 
 The **Event Log** has `stream.faulted` (a stream cannot reach its broker, or cannot be built; with the reason) and
 `stream.recovered` (it can again), `stream.dead_letter` and `stream.not_running`.

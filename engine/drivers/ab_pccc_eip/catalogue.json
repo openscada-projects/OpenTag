@@ -1,0 +1,64 @@
+{
+  "transport": "tcp (EtherNet/IP)",
+  "supports_identity": true,
+  "supports_browse": false,
+  "address_examples": [
+    "N7:0",
+    "F8:3",
+    "L9:2",
+    "B3:0/5",
+    "T4:0.ACC",
+    "ST10:0",
+    "I:0/3"
+  ],
+  "params_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": true,
+    "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/.",
+    "properties": {
+      "file_check": {
+        "default": true,
+        "description": "accepted but has no effect: the processor file directory is not read (the PLC rejects a block for a missing or short file itself); an explicit true warns at load",
+        "enum": [
+          true,
+          false,
+          "on",
+          "off",
+          "true",
+          "false"
+        ],
+        "type": [
+          "boolean",
+          "string"
+        ]
+      },
+      "max_elements": {
+        "default": 100,
+        "description": "elements per file-block read",
+        "minimum": 1,
+        "type": "integer"
+      },
+      "max_gap": {
+        "default": 4,
+        "description": "unused elements allowed between merged tags",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "path": {
+        "description": "CIP route after the IP address, if any",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "request_size": {
+        "default": 232,
+        "description": "maximum data bytes per read (clamped to 255, the PCCC limit)",
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "title": "ab_pccc params",
+    "type": "object"
+  }
+}

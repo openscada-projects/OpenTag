@@ -1,15 +1,18 @@
 //! MC protocol 3E binary frames: the read requests the driver builds, the reply check, end
-//! codes and the read-only guard (Python `check_read_only`, `check_reply_frame`, D-053, D-056).
+//! codes and the read-only guard (D-053, D-056).
 //!
-//! The engine is READ-ONLY. The only requests this module can build are the batch read in word
+//! The read path is READ-ONLY. The only requests this module can build are the batch read in word
 //! units (0401/0000, 0401/0002 for iQ-R) and read CPU model (0101/0000); `check_read_only`
-//! refuses every other command before a frame reaches a socket.
+//! refuses every other command before a frame of the read path reaches a socket. The write
+//! commands are in `write.rs` (feature `writes`).
 //!
 //! Request (little endian unless noted):
 //! `50 00` subheader (big endian) | network | PC | module I/O (2) | station | length (2) |
 //! monitoring timer (2) | command (2) | subcommand (2) | request data. The length counts
 //! everything after itself. Reply: `D0 00` | network | PC | module I/O (2) | station |
 //! length (2) | end code (2) | data (or, with an error end code, the 9-byte error information).
+
+use opentag_core::text::hex;
 
 use crate::params::McParams;
 
@@ -52,7 +55,7 @@ pub fn end_code_description(code: u16) -> &'static str {
 }
 
 /// The PLC permanently rejects this request: the block (or `plc_type`) is wrong, retrying cannot
-/// help (-> `BlockConfigError`). Every other end code is a `CommError`.
+/// help (-> `DriverError::BlockConfig`). Every other end code is a `DriverError::Comm`.
 pub fn is_config_end_code(code: u16) -> bool {
     matches!(code, 0xC051..=0xC054 | 0xC056 | 0xC059 | 0xC05B | 0xC05C | 0xC060 | 0x4030 | 0x4031)
 }
@@ -131,7 +134,7 @@ pub fn check_reply_frame(frame: &[u8]) -> Result<usize, String> {
         return Err(format!("reply of {} bytes is shorter than a 3E reply header", frame.len()));
     }
     if frame[..2] != SUBHEADER_REPLY {
-        return Err(format!("unexpected reply subheader {} (expected d000)", hex2(&frame[..2])));
+        return Err(format!("unexpected reply subheader {} (expected d000)", hex(&frame[..2])));
     }
     let length = usize::from(u16::from_le_bytes([frame[7], frame[8]]));
     if REPLY_HEADER_LEN + length != frame.len() {
@@ -141,10 +144,6 @@ pub fn check_reply_frame(frame: &[u8]) -> Result<usize, String> {
         ));
     }
     Ok(length)
-}
-
-pub fn hex2(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 /// A checked reply to a read.
@@ -200,7 +199,7 @@ mod tests {
 
     #[test]
     fn iqr_uses_four_byte_numbers_two_byte_codes_and_subcommand_2() {
-        let q = McParams { plc_type: "iQ-R".into(), ..p() };
+        let q = McParams { plc_type: "iQ-R", ..p() };
         let f = batch_read_words(&q, 4, 0xA8, 100, 5);
         assert_eq!(&f[11..15], &[0x01, 0x04, 0x02, 0x00]);
         assert_eq!(&f[15..], &[0x64, 0, 0, 0, 0xA8, 0, 0x05, 0]);

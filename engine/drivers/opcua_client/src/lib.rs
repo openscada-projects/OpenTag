@@ -25,6 +25,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures_util::TryStreamExt;
 use opcua::client::{ClientBuilder, IdentityToken, Session, SessionPollResult};
+use opcua::crypto::SecurityPolicy;
 use opcua::types::{AttributeId, NodeId, ReadValueId, TimestampsToReturn};
 use serde_json::{Map, Value as Json};
 use tokio::task::JoinHandle;
@@ -35,6 +36,7 @@ use opentag_core::driver::{
     Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, PushSink, ReadResult, SubscribeRequest,
     Subscribed,
 };
+use opentag_core::sync::lock;
 use opentag_core::value::{Quality, TagValue};
 
 pub use params::OpcUaParams;
@@ -193,7 +195,7 @@ impl OpcUaClientDriver {
     }
 
     fn session_sink(&self) -> std::sync::MutexGuard<'_, Option<PushSink>> {
-        self.session_sink.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.session_sink)
     }
 
     fn timeout(&self) -> Duration {
@@ -219,7 +221,7 @@ impl OpcUaClientDriver {
                 | S::BadCertificateIssuerTimeInvalid
                 | S::BadCertificateRevocationUnknown
         );
-        if !certificate || self.params.policy == opcua::crypto::SecurityPolicy::None {
+        if !certificate || self.params.policy == SecurityPolicy::None {
             return status.to_string();
         }
         let pki = self.pki_dir();
@@ -237,6 +239,12 @@ impl OpcUaClientDriver {
     fn identity_token(&self) -> Result<IdentityToken, String> {
         match (&self.params.username_env, &self.params.password_env) {
             (None, None) => Ok(IdentityToken::Anonymous),
+            // refused before a socket is opened (D-737)
+            (Some(_), Some(_)) if self.params.policy == SecurityPolicy::None && !self.params.allow_insecure_password => {
+                Err("the user name and password would travel unencrypted (security_policy None): set security_policy and \
+                     message_mode, or allow_insecure_password: true to send them all the same"
+                    .into())
+            }
             (Some(u), Some(p)) => {
                 let user = (self.env)(u)
                     .filter(|s| !s.is_empty())
@@ -323,7 +331,7 @@ impl Driver for OpcUaClientDriver {
                     .map_err(|e| lost(self, e))?;
                 b = b.certificate_path(c.clone()).private_key_path(k.clone());
             }
-            _ => b = b.create_sample_keypair(p.policy != opcua::crypto::SecurityPolicy::None),
+            _ => b = b.create_sample_keypair(p.policy != SecurityPolicy::None),
         }
         let mut client = b.client().map_err(|e| lost(self, e.join("; ")))?;
         let policy = p.policy.to_str();
@@ -357,7 +365,7 @@ impl Driver for OpcUaClientDriver {
                 }
             };
             // the session is over (the server went away, the channel closed): its subscriptions are too
-            if let Some(sink) = session_sink.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            if let Some(sink) = lock(&session_sink).take() {
                 sink.lost(format!("the session ended: {status}"));
             }
             status

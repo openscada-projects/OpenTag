@@ -1,37 +1,22 @@
 [package]
 name = "opentag-desktop"
-version = "1.0.1"
-description = "opentag desktop: connection profiles and the engine's web UI in a native window (ADR-0010)"
-edition = "2021"
-rust-version = "1.85"
-license = "Apache-2.0"
-repository = "https://github.com/openscada-projects/OpenTag"
-authors = ["opentag contributors"]
-publish = false
-
-[lib]
-name = "opentag_desktop"
-path = "src/lib.rs"
-
-[[bin]]
-name = "opentag-desktop"
-path = "src/main.rs"
+description = "opentag desktop: your opentag engines and their web UI in windows of their own (ADR-0010)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
 
 [build-dependencies]
 tauri-build = { version = "2.7", features = [] }   # pinned to the reviewed minor; Cargo.lock has 2.7.5
 
 [dependencies]
-tauri = { version = "2.12", features = ["tray-icon", "image-png"] }   # reviewed: remote origins get no IPC without an ACL entry (2.12.6)
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-thiserror = "2"
-url = "2"
-ureq = { version = "2", default-features = false, features = ["tls", "json"] }
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
-getrandom = "0.3"   # the bundled engine's API token (#58); MIT OR Apache-2.0, already in the tree
+opentag-desktop-core = { path = "../core", features = ["keychain"] }
+tauri = { version = "2.12", features = ["tray-icon"] }   # reviewed: remote origins get no IPC without an ACL entry (2.12.6)
+serde.workspace = true
+serde_json.workspace = true
 
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"        # SIGTERM for a clean stop of the bundled engine (#58); MIT OR Apache-2.0
-
-[dev-dependencies]
-tempfile = "3"
+[lints]
+workspace = true

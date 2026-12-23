@@ -16,8 +16,10 @@
 //! `failed`, and nothing is ever retried.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::fs;
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 
 use chrono::{DateTime, Duration, Utc};
@@ -31,6 +33,8 @@ use super::{Code, Refusal, WriteFrame, WriteHost, WriteOutcome};
 use crate::config::audit::{Actor, AuditFilter, AuditLog, Change};
 use crate::config::grants::{Confirm, TagWrite, WritesCfg};
 use crate::config::{Device, Tag};
+use crate::files::sync_dir;
+use crate::sync::{lock, rlock, wlock};
 use crate::value::{now_utc, Clock, Quality, TagValue, Value};
 
 /// How far a request's own time may be from the node's (RFC 0002 §9, replay).
@@ -161,14 +165,10 @@ pub struct WriteService {
     killed: std::sync::atomic::AtomicBool,
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 fn random_hex(bytes: usize) -> String {
     let mut b = vec![0u8; bytes];
     rand::rng().fill_bytes(&mut b);
-    b.iter().map(|x| format!("{x:02x}")).collect()
+    crate::text::hex(&b)
 }
 
 fn ct_eq(a: &str, b: &str) -> bool {
@@ -224,13 +224,13 @@ impl WriteService {
     }
 
     fn cfg(&self) -> WritesCfg {
-        self.cfg.read().unwrap_or_else(|e| e.into_inner()).clone()
+        rlock(&self.cfg).clone()
     }
 
     /// A reload gave the node new settings. Turning writes off cancels what is pending.
     pub fn reconfigure(&self, cfg: WritesCfg) {
         let enabled = cfg.enabled;
-        let was = std::mem::replace(&mut *self.cfg.write().unwrap_or_else(|e| e.into_inner()), cfg).enabled;
+        let was = std::mem::replace(&mut *wlock(&self.cfg), cfg).enabled;
         if !enabled {
             self.cancel_all("writes.enabled turned off");
         }
@@ -1076,7 +1076,7 @@ impl WriteService {
     /// A write that is already on the wire finishes and is audited. There is no call that turns writes back on.
     pub fn kill(&self, who: &Principal, reason: &str) -> Result<Json, Refusal> {
         let text = format!("{} at {} : {}\n", who.name, iso(self.now()), reason);
-        let persistent = match std::fs::write(&self.kill_file, text) {
+        let persistent = match engage(&self.kill_file, &text) {
             Ok(()) => true,
             Err(e) => {
                 // a file that cannot be created must not leave writes running: hold the switch in memory
@@ -1163,9 +1163,12 @@ impl WriteService {
     }
 }
 
-/// Keeps `Self::system_principal` used where the engine audits on its own behalf (a restart, a reload).
-impl WriteService {
-    pub fn audit_system(&self, action: &str, target: &str, detail: Map<String, Json>) {
-        self.audit_best_effort(&Self::system_principal(), action, target, detail);
-    }
+/// Create the file of the kill switch, on the disk before this returns. It is made in place and not renamed into it: a file
+/// that a full disk leaves empty is a kill switch all the same.
+fn engage(kill_file: &Path, text: &str) -> io::Result<()> {
+    let mut file = fs::File::create(kill_file)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    sync_dir(kill_file.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new(".")));
+    Ok(())
 }

@@ -1,5 +1,4 @@
-//! Channel worker fault rules, ported from tests/unit/test_channel_worker.py with a
-//! scriptable fake driver (no sockets). Real time with short timings, like the Python tests.
+//! Channel worker fault rules, with a scriptable fake driver (no sockets). Real time with short timings.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -10,12 +9,15 @@ use async_trait::async_trait;
 use indexmap::IndexMap;
 
 use opentag_core::config::{Channel, DType, Device, Scale, Tag};
-use opentag_core::driver::{Block, BlockRef, Driver, DriverError, DriverFactory, Plan, ReadResult};
+use opentag_core::driver::{
+    Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, DriverFactory, Plan, ReadResult,
+};
 use opentag_core::health::State;
 use opentag_core::registry::{plan_device, DevicePlan};
 use opentag_core::store::{Change, TagStore};
 use opentag_core::value::{mono, now_utc, Quality, TagValue, Value};
 use opentag_core::worker::{ChannelWorker, WorkerOptions};
+use opentag_testkit::wait::eventually;
 
 #[derive(Debug)]
 struct FakeBlock {
@@ -51,6 +53,8 @@ struct Script {
     batch: bool,
     /// values carry a device time an hour old, and the driver says so (`stale_by_read_time`)
     old_device_time: bool,
+    /// how long the device takes to say who it is, and to list what it has
+    slow_answer: Duration,
     // records
     connect_attempts: Vec<f64>,
     connects_ok: usize,
@@ -58,6 +62,9 @@ struct Script {
     reads: Vec<String>,
     batch_calls: usize,
     good_reads: HashMap<String, i64>,
+    /// questions about the device that were put, and those whose answer was read
+    asked: usize,
+    answered: usize,
 }
 
 impl Script {
@@ -97,6 +104,19 @@ struct FakeDriver {
     script: Arc<Mutex<Script>>,
     probes: Vec<Arc<Probe>>,
     connected: bool,
+}
+
+impl FakeDriver {
+    /// One request that is not a read, and its answer.
+    async fn question(&self) {
+        let slow = {
+            let mut s = self.script.lock().unwrap();
+            s.asked += 1;
+            s.slow_answer
+        };
+        tokio::time::sleep(slow).await;
+        self.script.lock().unwrap().answered += 1;
+    }
 }
 
 fn key_of(address: &str) -> &str {
@@ -178,6 +198,16 @@ impl Driver for FakeDriver {
             out.push(self.read(*b).await);
         }
         out
+    }
+
+    async fn identity(&mut self) -> serde_json::Map<String, serde_json::Value> {
+        self.question().await;
+        serde_json::Map::from_iter([("vendor".to_string(), "ACME".into())])
+    }
+
+    async fn browse(&mut self, _: &BrowseRequest) -> Result<BrowseResult, DriverError> {
+        self.question().await;
+        Ok(BrowseResult::default())
     }
 
     async fn read(&mut self, block: &dyn Block) -> ReadResult {
@@ -322,14 +352,6 @@ fn setup_with(devices: Vec<Device>, channel_enabled: bool, opts: WorkerOptions) 
 
 fn setup(devices: Vec<Device>) -> Setup {
     setup_with(devices, true, opts())
-}
-
-async fn wait_for(what: &str, timeout_s: f64, mut pred: impl FnMut() -> bool) {
-    let deadline = mono() + timeout_s;
-    while !pred() {
-        assert!(mono() < deadline, "timed out after {timeout_s}s waiting for {what}");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -485,15 +507,15 @@ async fn demotion_after_failed_cycles_probe_and_resume() {
     let s = setup(vec![device("S/D", &[("X", "a.0")])]);
     let w = &s.workers[0];
     w.start();
-    wait_for("ok", 2.0, || w.device_status("S/D").unwrap().state == State::Ok).await;
+    eventually("ok", 2.0, || w.device_status("S/D").unwrap().state == State::Ok).await;
     s.rig.script("S/D").timeout_blocks.insert("a".into());
-    wait_for("demoted", 3.0, || w.device_status("S/D").unwrap().state == State::Demoted).await;
+    eventually("demoted", 3.0, || w.device_status("S/D").unwrap().state == State::Demoted).await;
     let reads_at_demotion = s.rig.script("S/D").reads_of("a");
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert_eq!(s.rig.script("S/D").reads_of("a"), reads_at_demotion, "demoted: nothing sent");
     assert!(!w.device_status("S/D").unwrap().connected, "connection closed on demotion");
     s.rig.script("S/D").timeout_blocks.clear();
-    wait_for("resumed", 3.0, || w.device_status("S/D").unwrap().state == State::Ok).await;
+    eventually("resumed", 3.0, || w.device_status("S/D").unwrap().state == State::Ok).await;
     assert!(w.device_status("S/D").unwrap().errors >= 3);
     w.stop().await;
 }
@@ -511,7 +533,7 @@ async fn probe_stops_at_first_failed_block() {
         sc.timeout_blocks.extend(["a".to_string(), "b".into(), "c".into()]);
     }
     w.start();
-    wait_for("demoted", 2.0, || w.device_status("S/D").unwrap().state == State::Demoted).await;
+    eventually("demoted", 2.0, || w.device_status("S/D").unwrap().state == State::Demoted).await;
     let before = {
         let sc = s.rig.script("S/D");
         (sc.reads_of("b"), sc.reads_of("c"))
@@ -602,9 +624,9 @@ async fn scaling_and_the_stale_limit_stay_with_their_tag_when_disabled_tags_come
     assert!(snap.get("OFF1").is_none() && snap.get("OFF2").is_none(), "disabled tags are not in the store");
     let w = &s.workers[0];
     w.start();
-    wait_for("good", 2.0, || s.store.get("S/D", "FAST").unwrap().quality == Quality::Good).await;
+    eventually("good", 2.0, || s.store.get("S/D", "FAST").unwrap().quality == Quality::Good).await;
     s.rig.script("S/D").hang = true; // reads stop completing
-    wait_for("FAST stale", 2.0, || s.store.get("S/D", "FAST").unwrap().quality == Quality::Stale).await;
+    eventually("FAST stale", 2.0, || s.store.get("S/D", "FAST").unwrap().quality == Quality::Stale).await;
     assert_eq!(s.store.get("S/D", "SLOW").unwrap().quality, Quality::Good, "SLOW's stale limit is its own");
     w.stop().await;
 }
@@ -614,9 +636,9 @@ async fn stale_after_three_times_the_rate() {
     let s = setup(vec![device("S/D", &[("X", "a.0")])]);
     let w = &s.workers[0];
     w.start();
-    wait_for("good", 2.0, || s.store.get("S/D", "X").unwrap().quality == Quality::Good).await;
+    eventually("good", 2.0, || s.store.get("S/D", "X").unwrap().quality == Quality::Good).await;
     s.rig.script("S/D").hang = true; // reads stop completing; nothing new arrives
-    wait_for("stale", 2.0, || s.store.get("S/D", "X").unwrap().quality == Quality::Stale).await;
+    eventually("stale", 2.0, || s.store.get("S/D", "X").unwrap().quality == Quality::Stale).await;
     w.stop().await;
 }
 
@@ -629,9 +651,9 @@ async fn a_device_time_does_not_make_a_value_that_is_still_read_stale() {
     let w = &s.workers[0];
     let mut events = s.store.subscribe("test");
     w.start();
-    wait_for("good", 2.0, || s.store.get("S/D", "X").unwrap().quality == Quality::Good).await;
+    eventually("good", 2.0, || s.store.get("S/D", "X").unwrap().quality == Quality::Good).await;
     // well past three times the 50 ms rate, and past several rounds of the expiry task
-    wait_for("many reads", 5.0, || s.rig.script("S/D").reads.len() >= 12).await;
+    eventually("many reads", 5.0, || s.rig.script("S/D").reads.len() >= 12).await;
     assert_eq!(s.store.get("S/D", "X").unwrap().quality, Quality::Good);
     while let Ok(change) = events.try_recv() {
         if let Change::Batch(batch) = change {
@@ -640,7 +662,7 @@ async fn a_device_time_does_not_make_a_value_that_is_still_read_stale() {
     }
     assert!(now_utc() - s.store.get("S/D", "X").unwrap().source_ts.unwrap() > chrono::Duration::minutes(59));
     s.rig.script("S/D").hang = true;
-    wait_for("stale", 3.0, || s.store.get("S/D", "X").unwrap().quality == Quality::Stale).await;
+    eventually("stale", 3.0, || s.store.get("S/D", "X").unwrap().quality == Quality::Stale).await;
     w.stop().await;
 }
 
@@ -664,6 +686,63 @@ async fn read_once_without_start_on_disabled_device_and_not_polled_reasons() {
 
     let s2 = setup_with(vec![device("C/D", &[("X", "a.0")])], false, opts());
     assert_eq!(s2.workers[0].device_status("C/D").unwrap().last_error.as_deref(), Some("channel disabled"));
+}
+
+/// Many protocols do not number their answers: one that is still on its way when nobody waits for it any more would be read
+/// as the answer to the next request, as good values of the wrong registers (D-724).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_caller_that_gives_up_does_not_leave_an_answer_on_the_wire() {
+    let s = setup(vec![device("S/D", &[("X", "a.0")])]);
+    let worker = &s.workers[0];
+    worker.read_once("S/D").await.unwrap();
+    s.rig.script("S/D").slow_answer = Duration::from_millis(100);
+    let asked = |n: usize| {
+        let rig = s.rig.clone();
+        eventually("the question is put", 20, move || rig.script("S/D").asked == n)
+    };
+    let (me, request) = (worker.clone(), BrowseRequest::default());
+    let caller = tokio::spawn(async move { me.identity("S/D").await.map(|_| ()) });
+    asked(1).await;
+    caller.abort();
+    let me = worker.clone();
+    let caller = tokio::spawn(async move { me.browse("S/D", &request).await.map(|_| ()) });
+    asked(2).await;
+    caller.abort();
+    worker.read_once("S/D").await.unwrap();
+    let script = s.rig.script("S/D");
+    assert_eq!(script.answered, 2, "the next request waits until the answers are read");
+    assert_eq!(script.connects_ok, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_does_not_say_who_it_is_loses_its_connection() {
+    let mut d = device("S/D", &[("X", "a.0")]);
+    d.timeout_ms = 40; // safety net 0.15 s
+    let s = setup(vec![d]);
+    let worker = &s.workers[0];
+    worker.read_once("S/D").await.unwrap();
+    s.rig.script("S/D").slow_answer = Duration::from_secs(3600);
+    let said = worker.identity("S/D").await.unwrap_err().to_string();
+    assert_eq!(said, "S/D: the identity request timed out");
+    assert!(!worker.device_status("S/D").unwrap().connected, "its answer may still come");
+    assert_eq!(s.rig.script("S/D").closes, 1);
+    worker.read_once("S/D").await.unwrap();
+    assert_eq!(s.rig.script("S/D").connects_ok, 2);
+}
+
+/// What a caller has asked for ends with the worker, as polling does: a reload does not wait for a long browse.
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_ends_a_browse() {
+    let s = setup(vec![device("S/D", &[("X", "a.0")])]);
+    let worker = s.workers[0].clone();
+    s.rig.script("S/D").slow_answer = Duration::from_secs(3600);
+    let me = worker.clone();
+    let browse = tokio::spawn(async move { me.browse("S/D", &BrowseRequest::default()).await });
+    let rig = s.rig.clone();
+    eventually("the browse has begun", 20, move || rig.script("S/D").asked == 1).await;
+    tokio::time::timeout(Duration::from_secs(10), worker.stop()).await.expect("stop does not wait for the answer");
+    assert_eq!(browse.await.unwrap().unwrap_err().to_string(), "channel worker stopped");
+    assert_eq!(s.rig.script("S/D").closes, 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -745,7 +824,7 @@ async fn a_batching_driver_reads_the_cycle_with_one_read_many() {
     s.rig.script("S/D").batch = true;
     let w = &s.workers[0];
     w.start();
-    wait_for("several cycles", 3.0, || s.rig.script("S/D").good_reads.get("c").copied().unwrap_or(0) >= 4).await;
+    eventually("several cycles", 3.0, || s.rig.script("S/D").good_reads.get("c").copied().unwrap_or(0) >= 4).await;
     {
         let sc = s.rig.script("S/D");
         // the first cycle connects through the single-block path; every later one is one batch
@@ -772,7 +851,7 @@ async fn a_block_the_batch_did_not_return_good_takes_the_single_block_path_alone
     }
     let w = &s.workers[0];
     w.start();
-    wait_for("a and c good, b rejected", 3.0, || {
+    eventually("a and c good, b rejected", 3.0, || {
         let snap = s.store.snapshot("S/D");
         snap.get("X").is_some_and(|t| t.quality == Quality::Good)
             && snap.get("Z").is_some_and(|t| t.quality == Quality::Good)
@@ -801,13 +880,13 @@ async fn a_block_that_fails_inside_a_batch_is_retried_alone_and_the_rest_stay_go
     s.rig.script("S/D").batch = true;
     let w = &s.workers[0];
     w.start();
-    wait_for("batched cycles", 3.0, || s.rig.script("S/D").batch_calls >= 2).await;
+    eventually("batched cycles", 3.0, || s.rig.script("S/D").batch_calls >= 2).await;
     let (a0, b0, c0, bc0) = {
         let mut sc = s.rig.script("S/D");
         sc.timeout_blocks.insert("b".to_string());
         (sc.good_reads["a"], sc.reads_of("b"), sc.good_reads["c"], sc.batch_calls)
     };
-    wait_for("b bad_comm while a and c stay good", 3.0, || {
+    eventually("b bad_comm while a and c stay good", 3.0, || {
         let snap = s.store.snapshot("S/D");
         snap.get("Y").is_some_and(|t| t.quality == Quality::BadComm)
             && snap.get("X").is_some_and(|t| t.quality == Quality::Good)
@@ -815,15 +894,15 @@ async fn a_block_that_fails_inside_a_batch_is_retried_alone_and_the_rest_stay_go
     })
     .await;
     // the cycle that turned b bad may have started before the timeout was set: wait for a cycle that began after it
-    wait_for("a batched cycle after b started timing out", 3.0, || s.rig.script("S/D").batch_calls > bc0).await;
+    eventually("a batched cycle after b started timing out", 3.0, || s.rig.script("S/D").batch_calls > bc0).await;
     // a and c are read (single-block path) after b in a cycle where the batch failed: wait for a whole such cycle
     // to have finished, which is the condition the assertions below are about, not for a count of batch calls
-    wait_for("a and c read again after b started timing out", 5.0, || {
+    eventually("a and c read again after b started timing out", 5.0, || {
         let sc = s.rig.script("S/D");
         sc.good_reads["a"] > a0 && sc.good_reads["c"] > c0
     })
     .await;
-    wait_for("b bad_comm while a and c stay good, again", 3.0, || {
+    eventually("b bad_comm while a and c stay good, again", 3.0, || {
         let snap = s.store.snapshot("S/D");
         snap.get("Y").is_some_and(|t| t.quality == Quality::BadComm)
             && snap.get("X").is_some_and(|t| t.quality == Quality::Good)
@@ -893,12 +972,12 @@ async fn a_dynamic_tag_added_while_the_device_runs_is_read_within_a_cycle_and_la
     let (s, reg) = setup_dynamic(vec![d], opts());
     let w = &s.workers[0];
     w.start();
-    wait_for("the configured tag", 3.0, || s.store.get("S/D", "X").is_some_and(|t| t.quality == Quality::Good)).await;
+    eventually("the configured tag", 3.0, || s.store.get("S/D", "X").is_some_and(|t| t.quality == Quality::Good)).await;
     let before = s.store.snapshot("S/D");
     let t0 = mono();
     let got = reg.acquire("S/D", "d.1", Some(DType::Int32)).unwrap();
     assert_eq!(got.key, "d.1@int32");
-    wait_for("the dynamic tag", 3.0, || dyn_value(&s, "S/D", &got.key).is_some_and(|t| t.quality == Quality::Good))
+    eventually("the dynamic tag", 3.0, || dyn_value(&s, "S/D", &got.key).is_some_and(|t| t.quality == Quality::Good))
         .await;
     assert!(mono() - t0 < 0.3, "read after {:.3} s, not at the end of the 0.4 s period", mono() - t0);
     // the device's own slot has the layout it had, and nothing of the dynamic tag
@@ -908,7 +987,7 @@ async fn a_dynamic_tag_added_while_the_device_runs_is_read_within_a_cycle_and_la
     assert_eq!(s.store.layout(&slot_name("S/D")).unwrap().names().collect::<Vec<_>>(), vec!["d.1@int32"]);
     // a second tag of the same block shares the read; the first keeps its value series
     reg.acquire("S/D", "d.2", Some(DType::Int32)).unwrap();
-    wait_for("the second tag", 3.0, || dyn_value(&s, "S/D", "d.2@int32").is_some_and(|t| t.quality == Quality::Good))
+    eventually("the second tag", 3.0, || dyn_value(&s, "S/D", "d.2@int32").is_some_and(|t| t.quality == Quality::Good))
         .await;
     assert!(dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::Good));
     // the dynamic cycles do not touch the device's cycle time or its configured reads
@@ -926,15 +1005,17 @@ async fn a_device_with_only_dynamic_tags_is_polled_and_ready() {
     assert_eq!(w.device_status("S/D").unwrap().last_error, None, "a device with the feature is polled with no tags");
     w.start();
     // ready: nothing to wait for
-    wait_for("readiness", 2.0, || !w.awaiting_first_cycle("S/D")).await;
+    eventually("readiness", 2.0, || !w.awaiting_first_cycle("S/D")).await;
     assert_eq!(
         s.rig.script("S/D").connect_attempts.len(),
         0,
         "nothing is asked of the device while nobody asks for a tag"
     );
     reg.acquire("S/D", "d.1", Some(DType::Int32)).unwrap();
-    wait_for("the dynamic tag", 3.0, || dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::Good))
-        .await;
+    eventually("the dynamic tag", 3.0, || {
+        dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::Good)
+    })
+    .await;
     assert_eq!(w.health("S/D").unwrap().state, State::Ok);
     w.stop().await;
 }
@@ -954,7 +1035,7 @@ async fn without_the_feature_the_configured_path_is_what_it_was() {
             w.read_once("S/D").await.unwrap();
         }
         w.start();
-        wait_for("cycles", 3.0, || s.rig.script("S/D").good_reads.get("a").copied().unwrap_or(0) >= 6).await;
+        eventually("cycles", 3.0, || s.rig.script("S/D").good_reads.get("a").copied().unwrap_or(0) >= 6).await;
         w.stop().await;
         let reads: std::collections::BTreeSet<String> = s.rig.script("S/D").reads.iter().cloned().collect();
         let layout: Vec<String> = s.store.snapshot("S/D").keys().map(str::to_string).collect();
@@ -994,8 +1075,10 @@ async fn a_dynamic_block_the_device_rejects_is_bad_config_and_the_configured_tag
     let w = &s.workers[0];
     w.start();
     reg.acquire("S/D", "d.1", Some(DType::Int32)).unwrap();
-    wait_for("bad_config", 3.0, || dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::BadConfig))
-        .await;
+    eventually("bad_config", 3.0, || {
+        dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::BadConfig)
+    })
+    .await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(s.rig.script("S/D").reads_of("d"), 1, "a rejected block is not read again");
     assert!(s.store.get("S/D", "X").is_some_and(|t| t.quality == Quality::Good));
@@ -1011,7 +1094,7 @@ async fn an_address_the_planner_marks_invalid_never_goes_on_the_wire() {
     w.start();
     reg.acquire("S/D", "d.1", Some(DType::Int32)).unwrap();
     assert!(reg.acquire("S/D", "!bad", Some(DType::Int32)).is_err());
-    wait_for("the good one", 3.0, || dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::Good))
+    eventually("the good one", 3.0, || dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::Good))
         .await;
     assert!(dyn_value(&s, "S/D", "!bad@int32").is_none());
     w.stop().await;
@@ -1023,7 +1106,7 @@ async fn releasing_a_tag_stops_its_reads() {
     let w = &s.workers[0];
     w.start();
     reg.acquire("S/D", "d.1", Some(DType::Int32)).unwrap();
-    wait_for("reads", 3.0, || s.rig.script("S/D").reads_of("d") >= 3).await;
+    eventually("reads", 3.0, || s.rig.script("S/D").reads_of("d") >= 3).await;
     assert!(reg.release("S/D", "d.1@int32"));
     tokio::time::sleep(Duration::from_millis(150)).await;
     let n = s.rig.script("S/D").reads_of("d");
@@ -1051,16 +1134,18 @@ async fn a_fenced_node_sends_nothing_for_a_dynamic_tag_and_a_demoted_device_only
     }
     assert!(dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::Stale), "no value, no good one");
     fence.store(u64::MAX, Ordering::SeqCst); // the lease is proven: now it reads
-    wait_for("the dynamic tag", 3.0, || dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::Good))
-        .await;
+    eventually("the dynamic tag", 3.0, || {
+        dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::Good)
+    })
+    .await;
     // the device stops answering: the dynamic reads fail like any other and the device is demoted
     {
         let mut sc = s.rig.script("S/D");
         sc.timeout_blocks.insert("a".into());
         sc.timeout_blocks.insert("d".into());
     }
-    wait_for("demotion", 5.0, || w.health("S/D").unwrap().state == State::Demoted).await;
-    wait_for("bad_comm", 3.0, || dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::BadComm))
+    eventually("demotion", 5.0, || w.health("S/D").unwrap().state == State::Demoted).await;
+    eventually("bad_comm", 3.0, || dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::BadComm))
         .await;
     let reads = s.rig.script("S/D").reads.len();
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -1074,8 +1159,10 @@ async fn a_restarted_channel_worker_takes_the_wanted_set_from_the_registry() {
     let (s, reg) = setup_dynamic(vec![d.clone()], opts());
     s.workers[0].start();
     reg.acquire("S/D", "d.1", Some(DType::Int32)).unwrap();
-    wait_for("the dynamic tag", 3.0, || dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::Good))
-        .await;
+    eventually("the dynamic tag", 3.0, || {
+        dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::Good)
+    })
+    .await;
     s.workers[0].stop().await;
     // a new worker over the same store and registry (a channel restart): the tag is read again without anybody asking
     let factory = s.rig.factory();
@@ -1087,8 +1174,10 @@ async fn a_restarted_channel_worker_takes_the_wanted_set_from_the_registry() {
     let w2 = ChannelWorker::new(&ch, &plans, s.store.clone(), factory, o);
     let n = s.rig.script("S/D").good_reads.get("d").copied().unwrap_or(0);
     w2.start();
-    wait_for("reads by the new worker", 3.0, || s.rig.script("S/D").good_reads.get("d").copied().unwrap_or(0) > n + 1)
-        .await;
+    eventually("reads by the new worker", 3.0, || {
+        s.rig.script("S/D").good_reads.get("d").copied().unwrap_or(0) > n + 1
+    })
+    .await;
     assert!(dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::Good));
     w2.stop().await;
 }
@@ -1103,14 +1192,18 @@ async fn a_dynamic_tag_is_never_scaled_and_stale_after_three_periods() {
     let w = &s.workers[0];
     w.start();
     reg.acquire("S/D", "d.1", Some(DType::Int32)).unwrap();
-    wait_for("the dynamic tag", 3.0, || dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::Good))
-        .await;
+    eventually("the dynamic tag", 3.0, || {
+        dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::Good)
+    })
+    .await;
     assert_eq!(dyn_value(&s, "S/D", "d.1@int32").unwrap().value, Some(Value::Int(1000)), "as the driver gave it");
-    wait_for("the configured tag", 3.0, || s.store.get("S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::Good))
-        .await;
+    eventually("the configured tag", 3.0, || {
+        s.store.get("S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::Good)
+    })
+    .await;
     assert_eq!(s.store.get("S/D", "d.1@int32").unwrap().value, Some(Value::Float(10000.0)), "scaled as before");
     // the device goes silent without an error: three periods later the value is stale
     s.rig.script("S/D").hang = true;
-    wait_for("stale", 5.0, || dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::Stale)).await;
+    eventually("stale", 5.0, || dyn_value(&s, "S/D", "d.1@int32").is_some_and(|t| t.quality == Quality::Stale)).await;
     w.stop().await;
 }

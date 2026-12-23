@@ -7,7 +7,7 @@
 No socket is opened and no protocol library is used; `host` and `port` are required by the device model but
 ignored (write `"host": "sim", "port": 0`). Values are computed from the address and the clock, so a run is
 deterministic for a given clock, `epoch` and seed. Memory registers return their
-configured value and there is no write path. A project sets `"driver": "simulator"` and simulator addresses in `project.json`. The formulas are below.
+configured value. The simulator is also the test double of [PLC writes](../../configuration/writes.md). A project sets `"driver": "simulator"` and simulator addresses in `project.json`. The formulas are below.
 
 | key | type | default | meaning |
 |---|---|---|---|

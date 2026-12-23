@@ -5,8 +5,9 @@ drivers and documentation are all welcome.
 
 OpenTag is built by several engineer sessions working in parallel and coordinated only
 through GitHub (issues, labels, PR reviews, files on `main`), with a technical lead who
-reviews and merges. Before your first PR, read this file, [`docs/architecture/`](docs/architecture/)
-and [`docs/adr/`](docs/adr/).
+reviews and merges. Before your first PR, read this file, the
+[coding guidelines](docs/architecture/coding-guidelines.md) (how the code is put together, where a new thing goes, the rules
+it is written by), [`docs/architecture/`](docs/architecture/) and [`docs/adr/`](docs/adr/).
 
 These rules come before everything else:
 
@@ -55,10 +56,10 @@ Test conventions:
   to test exhaustively.
 - **Free ports only.** Bind port 0. Several test runs may share a machine.
 - **No sleeps as synchronization.** Wait for a condition with a timeout.
-- **The web UI** is checked by `engine/crates/opentag-api/tests/ui_strings.rs` (every string comes from the string
+- **The web UI** is checked by `engine/crates/opentag-api/tests/api/ui_strings.rs` (every string comes from the string
   table, no PLC-write wording) and by running it against a real engine, for example with Playwright.
 - **Frozen contract files:** `api/openapi.json` and `schema/*.json` are edited by hand with the code; the drift tests in
-  `opentag-api/tests/openapi_drift.rs` and `opentag-core/tests/schema_drift.rs` fail when they disagree.
+  `opentag-api/tests/api/openapi_drift.rs` and `opentag-core/tests/schema_drift.rs` fail when they disagree.
 
 ## Engineering protocol
 
@@ -112,7 +113,7 @@ Test conventions:
 
   | Workflow | Pull request | Push to `main` | Nightly / manual |
   |---|---|---|---|
-  | Rust engine: fmt, clippy, test, deny, Windows build, Windows service smoke test | when it touches `engine/`, `proto/`, `tests/conformance/`, `config/` | same paths | nightly, manual |
+  | Rust engine: fmt, clippy, test, deny, Windows build, Windows service smoke test | when it touches `engine/`, `proto/`, `tests/conformance/` | same paths | nightly, manual |
   | CI: action pins | always | always | |
   | Licences: Rust and desktop gates | always | always | nightly |
   | desktop: build and bundle | when it touches `desktop/` | same paths | manual dispatch |
@@ -162,7 +163,8 @@ the core and stays out of the driver.
 A new driver is accepted when it has:
 - a simulator or test server that an independent client talks to unmodified, in the crate's `tests/`;
 - conformance vectors for `plan()` and decoding in `tests/conformance/<driver>/`, read by a Rust test;
-- read-only guards, with a test that write services are refused or can never be built;
+- read-only guards: a test that write services are refused or can never be built, and `tests/read_only.rs`, which reads the
+  sources with `opentag_testkit::guard` and fails when they name one or write to the socket in a second place;
 - a page in the user docs (`docs/drivers/<name>/index.md`) with its parameters, address syntax and limits.
 
 ### 1. The `Driver` trait (`engine/crates/opentag-core/src/driver.rs`)
@@ -186,14 +188,30 @@ impl Driver for MyDriver {
 - **Errors tell the worker what to do:** `DriverError` separates a transient error (the worker retries up to
   `device.retries`, then `bad_comm`), a lost connection (close, reconnect with backoff) and a block the device permanently
   rejects (its tags become `bad_config` until reload).
+- **What every driver needs is there already:** `opentag_core::params::Params` reads `Device.params`, `opentag_core::decode` and
+  `opentag_core::dtypes` turn bytes into values, `opentag_core::driver::io_error_text` words a socket error.
 
 ### 2. Register it
 
-- Add the crate to the workspace (`engine/Cargo.toml`), a feature to `opentag-drivers` and `opentag-engine`, and one entry
-  to `DRIVERS` in `engine/crates/opentag-drivers/src/lib.rs`.
-- Add the name to `KNOWN_DRIVERS` in `engine/crates/opentag-core/src/config/models.rs`, to the `driver` enum of
-  `schema/devices.schema.json` if it lists one, and update the drift tests' expectations if they fail.
-- Document the driver's `params` in `docs/drivers/<name>/index.md` and add it to `mkdocs.yml` and `docs/drivers/index.md`.
+A driver is a crate, a row in the driver table and a line in the registry. Everything the rest of the engine needs to know
+about it is in those three places, so no other code changes. Do them in this order; `cargo test -p opentag-drivers` and
+`cargo test -p opentag-core --test schema_drift` name the step you forgot.
+
+1. **The crate** `engine/drivers/<name>/`, with its `catalogue.json`: the transport in words, `supports_identity`,
+   `supports_browse`, `address_examples`, and the JSON Schema of `Device.params`, from which the web UI builds the settings
+   form. The workspace finds the crate by its folder.
+2. **Its row in the driver table**, `DRIVERS` in `engine/crates/opentag-core/src/config/drivers.rs`: how it reaches a device,
+   the usual port, arrays, dtypes, byte order parameters. A row at the end.
+3. **Its line in the registry**, `driver_crates!` in `engine/crates/opentag-drivers/src/lib.rs`, with the Cargo feature
+   `driver-<name>` in the manifests of `opentag-drivers` and `opentag-engine` (also in both `default` lists).
+4. **The contracts:** the name in every `driver` enum of `schema/devices.schema.json`, `schema/project.schema.json` and
+   `api/openapi.json`.
+5. **An address for the shared tests** in `engine/crates/opentag-drivers/tests/common/mod.rs`: they then check every dtype and
+   array of the row against the driver's own planner.
+6. **The docs:** `docs/drivers/<name>/index.md` with the `params`, a line in `mkdocs.yml` and in `docs/drivers/index.md`, a
+   row in the [README](README.md). No test asks for the rest: a section in `docs/driver_params.md`, a row in
+   `docs/user-guide.md` and in `docs/drivers/field-validation.md`, and the help on addresses, `help.addr_<name>` in
+   `engine/ui/i18n/en.json`.
 
 ### 3. A test server the real client works against
 
@@ -201,7 +219,8 @@ Protocol tests run against a server in the crate's `tests/`. The rule that makes
 talks to the server over a real socket, with no fake transport.** Encode values independently of the driver's decoder (byte,
 word and bit order), so a decoding bug cannot cancel itself out. Serve on an ephemeral port and provide fault switches (no
 answer, protocol error codes, short replies, peer close). **Refuse and count write requests**; tests assert the count stays
-zero. Record anything the server does not cover in `docs/decisions.md`.
+zero. Record anything the server does not cover in `docs/decisions.md`. Shared servers and `wait::{until, eventually}`, for waiting
+without a sleep, are in `engine/crates/opentag-testkit`.
 
 ### 4. Tests
 
@@ -212,9 +231,15 @@ to `bad_config`, no writes sent.
 
 ### 5. Document
 
-Add the driver to the table in the [README](README.md), update [ROADMAP.md](ROADMAP.md), and add `docs/decisions.md`
+Update [ROADMAP.md](ROADMAP.md), and add `docs/decisions.md`
 entries for library quirks and anything you could not verify without real hardware. Mark the latter clearly ("check on a
 real PLC").
+
+## How to add anything else
+
+A server for SCADA clients, a sink of the streams, a list in the project, a route of the API, a page of the web UI: the table
+["Where to add what"](docs/architecture/coding-guidelines.md#2-where-to-add-what) in the coding guidelines says for each which
+file you write and which lists get a line.
 
 ## Shared files (hotspots)
 
@@ -223,12 +248,15 @@ conflicts, and keep every entry when you resolve them:
 
 | File | Typical change |
 |---|---|
-| `engine/crates/opentag-drivers/src/lib.rs` | one entry in `DRIVERS` |
-| `engine/crates/opentag-core/src/config/models.rs` | `KNOWN_DRIVERS`, new optional fields |
+| `engine/crates/opentag-core/src/config/drivers.rs` | one row in `DRIVERS`, a new column |
+| `engine/crates/opentag-drivers/src/lib.rs` | one line in `driver_crates!` |
+| `engine/crates/opentag-core/src/config/models.rs` | new optional fields |
 | `engine/crates/opentag-engine/src/main.rs` | one new subcommand |
-| `engine/crates/opentag-api/src/lib.rs`, `config_api.rs` | one route (and its entry in `api/openapi.json`) |
+| `engine/crates/opentag-api/src/routes.rs` | one line for a new file of routes (a route itself goes into the file of its resource and into `api/openapi.json`) |
+| `engine/crates/opentag-engine/src/runtime/{agent,servers}.rs` | one line for a new agent or server of the north side |
+| `engine/crates/opentag-engine/src/streams/sinks.rs` | one arm of `sender_for` |
 | `docs/decisions.md` | new `D-NNN` entries at the end; if two PRs take the same number, the one merged second renumbers |
-| `engine/Cargo.toml` | one workspace member |
+| `engine/Cargo.toml` | one dependency that several crates share (a driver is found by its folder; only a crate in `engine/crates/` needs a line in `members`) |
 
 ## Reporting bugs
 

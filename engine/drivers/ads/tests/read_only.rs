@@ -11,63 +11,16 @@
 //! 3. the engine and driver tests count at the simulator and the independent peer what arrived (`tests/sim.rs`,
 //!    `tests/push.rs`, `tests/peer.rs`, the engine's `ads_e2e.rs`): a command other than 1, 2, 4, 6 and 7 fails them.
 
-use std::path::Path;
-
 use opentag_driver_ads::codec::{self, AmsAddr, NetId, Request};
+use opentag_testkit::guard::{self, count, file, named_in, Source};
 
-fn sources() -> Vec<(String, String)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut out = Vec::new();
-    for entry in std::fs::read_dir(dir).expect("src") {
-        let path = entry.expect("entry").path();
-        if path.extension().is_some_and(|e| e == "rs") {
-            out.push((
-                path.file_name().unwrap().to_string_lossy().into_owned(),
-                std::fs::read_to_string(&path).unwrap(),
-            ));
-        }
-    }
-    assert!(out.len() >= 8, "the driver's sources were not found");
-    out
+fn sources() -> Vec<Source> {
+    guard::sources(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// The code of a source file: comments and strings blanked, so that prose about Write does not trip the guard and a
-/// forbidden call hidden in a string is not mistaken for text. Everything from `#[cfg(test)]` on is dropped: the unit
-/// tests may name what the driver must not do.
-fn code(src: &str) -> String {
-    let src = src.split("#[cfg(test)]").next().unwrap_or(src);
-    let mut out = String::with_capacity(src.len());
-    let mut chars = src.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '/' if chars.peek() == Some(&'/') => {
-                for n in chars.by_ref() {
-                    if n == '\n' {
-                        out.push('\n');
-                        break;
-                    }
-                }
-            }
-            '"' => {
-                out.push('"');
-                while let Some(n) = chars.next() {
-                    match n {
-                        '\\' => {
-                            chars.next();
-                        }
-                        '"' => break,
-                        _ => {}
-                    }
-                }
-                out.push('"');
-            }
-            c => out.push(c),
-        }
-    }
-    out
-}
-
-const FORBIDDEN: [&str; 16] = [
+/// The commands that write, the index groups of the symbol handles and of the sum commands (0xF080 to 0xF086), and another way
+/// to the socket than the one in `conn.rs`.
+const FORBIDDEN: [&str; 20] = [
     "ReadWrite",
     "READ_WRITE",
     "WriteControl",
@@ -79,76 +32,47 @@ const FORBIDDEN: [&str; 16] = [
     "RELEASEHND",
     "SUMUP",
     "0xF003",
+    "0xf003",
     "0xF005",
+    "0xf005",
     "0xF006",
-    "0xF080",
+    "0xf006",
+    "0xF08",
+    "0xf08",
     ".write(",
     "write_vectored",
 ];
 
 #[test]
 fn no_source_names_a_write() {
-    for (name, src) in sources() {
-        let text = code(&src);
-        for forbidden in FORBIDDEN {
-            assert!(!text.contains(forbidden), "{name} names `{forbidden}`: the ADS driver is read-only");
-        }
-        // the sum commands are 0xF080 to 0xF086
-        for n in 0xF081..=0xF086u32 {
-            assert!(!text.to_ascii_lowercase().contains(&format!("0x{n:x}")), "{name} names the sum command {n:#x}");
-        }
-    }
+    guard::assert_never_named(&sources(), &FORBIDDEN, "the ADS driver is read-only (ADR-0008)");
 }
 
 #[test]
 fn the_socket_is_written_only_from_conn_rs_and_only_once() {
-    let mut found = Vec::new();
-    for (name, src) in sources() {
-        let n = code(&src).matches("write_all(").count();
-        if n > 0 {
-            found.push((name, n));
-        }
-    }
-    assert_eq!(found, [("conn.rs".to_string(), 1)], "only conn.rs sends bytes, in one place");
+    let files = sources();
+    assert_eq!(count(&files, "write_all("), [("conn.rs", 1)], "only conn.rs sends bytes, in one place");
+    assert_eq!(named_in(&files, "TcpStream"), ["conn.rs"], "only conn.rs has a socket");
     // and what it sends is an encoded request
-    let (_, conn) = sources().into_iter().find(|(n, _)| n == "conn.rs").unwrap();
-    assert!(code(&conn).contains("write_all(&frame)") && code(&conn).contains("encode_request("));
-    for (name, src) in sources() {
-        if name != "conn.rs" {
-            let c = code(&src);
-            assert!(!c.contains("TcpStream"), "{name} uses a socket directly");
-        }
-    }
+    let conn = &file(&files, "conn.rs").code;
+    assert!(conn.contains("write_all(&frame)") && conn.contains("encode_request("));
 }
 
 #[test]
 fn the_request_enum_has_the_three_reads_and_the_two_notification_commands() {
-    let (_, codec_src) = sources().into_iter().find(|(n, _)| n == "codec.rs").unwrap();
-    let text = code(&codec_src);
-    let start = text.find("pub enum Request {").expect("the Request enum");
-    let body = &text[start..];
-    let body = &body[..body.find("\n}").expect("end of the enum")];
-    let variants: Vec<String> = body
-        .lines()
-        .skip(1)
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(|l| l.trim_end_matches(',').split(['{', ' ']).next().unwrap().to_string())
-        .collect();
     assert_eq!(
-        variants,
+        file(&sources(), "codec.rs").variants("Request"),
         ["ReadDeviceInfo", "Read", "ReadState", "AddDeviceNotification", "DeleteDeviceNotification"],
         "a request that is not a read or one of the two notification commands was added to codec::Request"
     );
-    // the command ids
-    let at = text.find("pub fn command_id").expect("command_id");
-    let ids = &text[at..at + text[at..].find("\n    }").expect("end of the function")];
-    let numbers: Vec<u16> = ids
-        .lines()
-        .filter(|l| l.contains("=>"))
-        .map(|l| l.split("=>").nth(1).unwrap().trim().trim_end_matches(',').parse().expect("a number"))
-        .collect();
-    assert_eq!(numbers, [1, 2, 4, 6, 7]);
+    assert_eq!(command_ids(), ALLOWED);
+}
+
+/// The command ids that can come out of the encoder.
+fn command_ids() -> Vec<u16> {
+    let files = sources();
+    let arms = file(&files, "codec.rs").item("pub fn command_id").lines().filter_map(|l| l.split_once("=>"));
+    arms.map(|(_, id)| id.trim().trim_end_matches(',').parse().expect("a number")).collect()
 }
 
 fn addr(port: u16) -> AmsAddr {
@@ -211,30 +135,12 @@ fn every_frame_the_encoder_makes_is_command_1_2_4_6_or_7() {
 
 #[test]
 fn the_commands_that_can_change_a_plc_cannot_be_built() {
-    // the only ids that can come out of the encoder; Write (3), WriteControl (5) and ReadWrite (9) are not among them,
-    // and neither is anything else (8 is what a device sends, 10 and above are the other services of ADS)
-    let (_, codec_src) = sources().into_iter().find(|(n, _)| n == "codec.rs").unwrap();
-    let text = code(&codec_src);
-    let at = text.find("pub fn command_id").expect("command_id");
-    let ids = &text[at..at + text[at..].find("\n    }").expect("end of the function")];
-    for forbidden in ["=> 3,", "=> 5,", "=> 8,", "=> 9,", "=> 10,"] {
-        assert!(!ids.contains(forbidden), "command_id gives {forbidden}");
+    // Write (3), WriteControl (5) and ReadWrite (9) are not among them, and neither is anything else (8 is what a device sends,
+    // 10 and above are the other services of ADS)
+    let ids = command_ids();
+    for id in [3, 5, 8, 9, 10] {
+        assert!(!ids.contains(&id), "the encoder can give command {id}");
     }
     // and no code outside the codec builds a frame
-    for (name, src) in sources() {
-        if name != "codec.rs" && name != "conn.rs" {
-            assert!(!code(&src).contains("encode_request("), "{name} makes a frame");
-        }
-    }
-}
-
-#[test]
-fn the_guard_sees_a_write() {
-    // the scanner itself: a forbidden word is found in code and ignored in a comment, in a string and in unit tests
-    assert!(code("let c = Command::WriteControl;").contains("WriteControl"));
-    assert!(code("Request::Write { x }").contains("Request::Write"));
-    assert!(!code("// WriteControl\nlet a = 1;").contains("WriteControl"));
-    assert!(!code(r#"let s = "ReadWrite";"#).contains("ReadWrite"));
-    assert!(!code("fn a() {}\n#[cfg(test)]\nmod t { fn b() { ReadWrite } }").contains("ReadWrite"));
-    assert!(code("s.write_all(&x)").contains("write_all("));
+    assert_eq!(named_in(&sources(), "encode_request("), ["codec.rs", "conn.rs"]);
 }

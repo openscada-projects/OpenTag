@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDateTime, Utc};
+use opentag_core::files;
+use opentag_core::text::csv_field;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
@@ -146,12 +148,8 @@ pub fn line<'a>(cells: impl IntoIterator<Item = Option<&'a str>>) -> String {
         }
         match cell {
             // an empty text is written as "" so that it differs from NULL
-            Some(c) if c.is_empty() || c.contains([',', '"', '\n', '\r']) => {
-                out.push('"');
-                out.push_str(&c.replace('"', "\"\""));
-                out.push('"');
-            }
-            Some(c) => out.push_str(c),
+            Some("") => out.push_str("\"\""),
+            Some(c) => out.push_str(&csv_field(c)),
             None => {}
         }
     }
@@ -167,13 +165,6 @@ fn io(what: &Path, e: std::io::Error) -> SinkError {
     SinkError::Unavailable(format!("{}: {e}", what.display()))
 }
 
-fn sync_dir(dir: &Path) {
-    // makes renames durable where the platform allows opening a directory
-    if let Ok(d) = File::open(dir) {
-        let _ = d.sync_all();
-    }
-}
-
 impl Writer {
     fn current(&self, table: &str) -> PathBuf {
         self.dir.join(format!("{table}.csv"))
@@ -181,13 +172,8 @@ impl Writer {
 
     fn save(&self, state: &State) -> Result<(), SinkError> {
         let path = self.dir.join(STATE_FILE);
-        let tmp = self.dir.join(format!("{STATE_FILE}.tmp"));
         let text = serde_json::to_vec(state).map_err(|e| SinkError::Unavailable(e.to_string()))?;
-        let mut f = File::create(&tmp).map_err(|e| io(&tmp, e))?;
-        f.write_all(&text).and_then(|()| f.sync_all()).map_err(|e| io(&tmp, e))?;
-        fs::rename(&tmp, &path).map_err(|e| io(&path, e))?;
-        sync_dir(&self.dir);
-        Ok(())
+        files::replace(&path, text).map_err(|e| io(&path, e))
     }
 
     /// The state on disk, with the current files cut back to it.
@@ -240,7 +226,7 @@ impl Writer {
         }
         let to = self.finished_name(table, started);
         fs::rename(&current, &to).map_err(|e| io(&current, e))?;
-        sync_dir(&self.dir);
+        files::sync_dir(&self.dir);
         info!(file = %to.display(), "logger.rotated");
         self.prune(table)
     }

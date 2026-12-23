@@ -1,20 +1,19 @@
 //! A device or a channel is not deleted, and a device is not replaced by a body that leaves a tag out, while something
 //! of the project names that tag (D-515): the rule of a single tag's delete (D-513), over every tag at once.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use opentag_core::config::audit::{Actor, AuditLog};
+use common::{actor, directory, project, with_sections, NODE};
+use opentag_core::config::audit::AuditLog;
 use opentag_core::config::writes::ConfigWriter;
 use opentag_core::config::{config_revision, load_config};
 use serde_json::{json, Value};
 
 const A: &str = "Plant A/PLC1";
 const B: &str = "Plant B/PLC2";
-
-fn actor() -> Actor {
-    Actor { who: "ops".into(), role: "admin".into(), via: "api".into() }
-}
 
 fn stream(id: &str, include: Value) -> Value {
     json!({"id": id, "select": {"include": include, "exclude": []}, "trigger": {"kind": "on_change"},
@@ -28,30 +27,17 @@ fn tag(name: &str, n: u32) -> Value {
 
 /// Two channels, one device each; `extra` sets sections of the project (alarms, derived, streams, log_groups).
 fn setup(name: &str, extra: Value) -> (PathBuf, ConfigWriter, AuditLog) {
-    let d = std::env::temp_dir().join(format!("opentag-bulk-refs-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
     let dev = |channel: &str, n: &str, tags: Vec<Value>| {
         json!({"id": format!("{channel}/{n}"), "channel": channel, "name": n, "driver": "simulator",
                "host": "192.0.2.1", "port": 502, "tags": tags})
     };
-    let mut project = json!({"version": 2, "revision": 3, "name": "p", "title": "T", "channels": [
+    let plants = json!({"version": 2, "revision": 3, "name": "p", "title": "T", "channels": [
         {"name": "Plant A", "devices": [dev("Plant A", "PLC1",
             vec![tag("LEVEL", 1), tag("Pump.Speed", 2), tag("Pump.Run", 3), tag("Spare", 4)])]},
         {"name": "Plant B", "devices": [dev("Plant B", "PLC2", vec![tag("Z", 1), tag("Y", 2)])]}]});
-    for (k, v) in extra.as_object().unwrap() {
-        project[k] = v.clone();
-    }
-    fs::write(d.join("project.json"), serde_json::to_string_pretty(&project).unwrap()).unwrap();
-    let node = "instance: t\nconnections:\n  broker:\n    type: mqtt\n    host: 192.0.2.31\nlogger:\n  destinations:\n    files:\n      type: csv\n      directory: data/logs\n";
-    fs::write(d.join("node.yaml"), node).unwrap();
-    load_config(&d).expect("the fixture project loads");
-    let audit = AuditLog::new(Some(d.join("audit.jsonl")));
-    (d.clone(), ConfigWriter::new(d), audit)
-}
-
-fn file(d: &Path) -> Value {
-    serde_json::from_str(&fs::read_to_string(d.join("project.json")).unwrap()).unwrap()
+    let made = directory(&format!("bulk-refs-{name}"), &with_sections(plants, &extra), NODE);
+    load_config(&made.0).expect("the fixture project loads");
+    made
 }
 
 /// What a refusal may not touch: the project file and the audit log (which may not exist yet).
@@ -64,7 +50,7 @@ fn locs(e: &opentag_core::config::writes::WriteFailure) -> Vec<String> {
 }
 
 fn device_body(d: &Path, id: &str) -> Value {
-    let f = file(d);
+    let f = project(d);
     f["channels"]
         .as_array()
         .unwrap()
@@ -111,7 +97,7 @@ fn a_device_is_not_deleted_while_an_alarm_a_derived_input_a_column_or_a_select_e
     assert_eq!(state(&d), before, "a refused delete writes neither the project nor the audit log");
     // the other channel's device is not named by anything
     w.delete_device(&audit, &actor(), B, Some(&rev)).unwrap();
-    assert!(file(&d)["channels"][1]["devices"].as_array().unwrap().is_empty());
+    assert!(project(&d)["channels"][1]["devices"].as_array().unwrap().is_empty());
     fs::remove_dir_all(&d).unwrap();
 }
 
@@ -150,7 +136,7 @@ fn each_kind_of_reference_alone_refuses_and_a_pattern_alone_does_not() {
     assert_eq!((o.action.as_str(), o.target.as_str()), ("device.delete", A));
     assert_eq!(o.files, ["project.json"]);
     assert_eq!(o.changes[0]["old"]["id"], A, "the audit change is the device as it was");
-    let f = file(&d);
+    let f = project(&d);
     assert!(f["channels"][0]["devices"].as_array().unwrap().is_empty());
     assert_eq!(f["streams"][0]["select"]["include"][0], "Plant A/PLC1/*", "a pattern is left as it is");
     let last: Value =
@@ -177,7 +163,7 @@ fn a_channel_is_not_deleted_while_a_tag_of_any_device_in_it_is_named() {
     assert_eq!((e.status, locs(&e)), (409, vec![r#"["alarms","a1","tag"]"#.to_string()]));
     assert_eq!(state(&d), before, "a refused delete writes neither the project nor the audit log");
     // a channel with a second device: the list names the references of both
-    let mut f = file(&d);
+    let mut f = project(&d);
     f["channels"][0]["devices"].as_array_mut().unwrap().push(json!({"id": "Plant A/PLC3", "channel": "Plant A",
         "name": "PLC3", "driver": "simulator", "host": "192.0.2.3", "port": 502, "tags": [tag("Q", 1)]}));
     f["alarms"]
@@ -205,15 +191,15 @@ fn a_channel_nothing_refers_to_is_deleted_as_before() {
     let o = w.delete_channel(&audit, &actor(), "Plant A", Some(&rev)).unwrap();
     assert_eq!((o.action.as_str(), o.target.as_str()), ("channel.delete", "Plant A"));
     assert_eq!(o.changes[0]["old"]["name"], "Plant A");
-    assert_eq!(file(&d)["channels"].as_array().unwrap().len(), 1);
+    assert_eq!(project(&d)["channels"].as_array().unwrap().len(), 1);
     load_config(&d).unwrap();
     // once the alarm is gone the other channel goes too
-    let mut f = file(&d);
+    let mut f = project(&d);
     f["alarms"] = json!([]);
     fs::write(d.join("project.json"), serde_json::to_string_pretty(&f).unwrap()).unwrap();
     let rev = config_revision(&d);
     w.delete_channel(&audit, &actor(), "Plant B", Some(&rev)).unwrap();
-    assert!(file(&d)["channels"].as_array().unwrap().is_empty());
+    assert!(project(&d)["channels"].as_array().unwrap().is_empty());
     fs::remove_dir_all(&d).unwrap();
 }
 
@@ -249,10 +235,10 @@ fn a_replacement_that_leaves_out_a_named_tag_is_refused_and_one_that_keeps_it_is
     body["tags"] = json!([tag("LEVEL", 1), tag("Pump.Speed", 2), tag("Pump.Run", 3), tag("Spare", 4), tag("Fresh", 5)]);
     let o = w.update_device(&audit, &actor(), A, &body, false, Some(&rev)).unwrap();
     assert_eq!(o.action, "device.update");
-    assert_eq!(file(&d)["channels"][0]["devices"][0]["host"], "192.0.2.9");
+    assert_eq!(project(&d)["channels"][0]["devices"][0]["host"], "192.0.2.9");
     // a tag nothing names may be left out; the ones that are named may not
     let rev = config_revision(&d);
-    let mut f = file(&d);
+    let mut f = project(&d);
     f["alarms"] = json!([]);
     f["streams"] = json!([]);
     f["log_groups"] = json!([]);
@@ -262,7 +248,7 @@ fn a_replacement_that_leaves_out_a_named_tag_is_refused_and_one_that_keeps_it_is
     let mut body = device_body(&d, A);
     body["tags"] = json!([tag("LEVEL", 1), tag("Pump.Speed", 2)]);
     w.update_device(&audit, &actor(), A, &body, false, Some(&rev2)).unwrap();
-    let names: Vec<String> = file(&d)["channels"][0]["devices"][0]["tags"]
+    let names: Vec<String> = project(&d)["channels"][0]["devices"][0]["tags"]
         .as_array()
         .unwrap()
         .iter()
@@ -314,7 +300,7 @@ fn the_id_a_tag_path_is_built_from_cannot_be_changed_by_a_device_or_channel_writ
 
 /// Grants on a modbus device, as `tag_references.rs` has them: `LEVEL`'s interlock reads `Pump.Run`.
 fn with_grants(d: &Path) {
-    let mut f = file(d);
+    let mut f = project(d);
     let grant = json!({"roles": ["operator"], "interfaces": ["rest"], "min": 0, "max": 85, "max_step": 10,
                        "max_per_minute": 6, "confirm": "single", "read_back": true});
     let dev = &mut f["channels"][0]["devices"][0];

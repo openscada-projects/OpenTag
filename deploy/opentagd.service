@@ -12,7 +12,7 @@
 # Reload the config without a restart:        systemctl reload opentagd   (SIGHUP, diff reload)
 
 [Unit]
-Description=opentag read-only PLC connectivity server, Rust engine (polls PLCs, publishes to MQTT)
+Description=opentag PLC connectivity server (reads PLCs and serves their values to SCADA, MQTT, databases and the web)
 Documentation=https://github.com/openscada-projects/OpenTag
 Wants=network-online.target
 After=network-online.target
@@ -35,6 +35,10 @@ RestartSec=5
 # The engine sends WATCHDOG=1 every 30 s while its runtime and poller answer; systemd restarts it when the pings stop
 # (a deadlock or a hung runtime), which Restart=on-failure alone would never notice.
 WatchdogSec=60
+
+# One open file for each connection to a PLC, a server or a client of the API: the default of 1024 is little for a large
+# plant (D-728).
+LimitNOFILE=65536
 
 StandardOutput=journal
 StandardError=journal

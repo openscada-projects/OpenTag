@@ -42,6 +42,9 @@ policy-level summary, reconciled with it after #64.
 | Cancellation token (north plugins) | tokio-util 0.7 (`default-features = false`) | MIT | yes (cargo-deny) | Adopt (#41; already in the tree through rumqttc and tokio-modbus) |
 | Benchmarks (dev-dependency only) | criterion 0.7 (`default-features = false`) | MIT or Apache-2.0; its tree is MIT/Apache-2.0, `ciborium` Apache-2.0, `walkdir`/`same-file`/`winapi-util` Unlicense or MIT | yes (cargo-deny) | Adopt (#41; 0.8 needs Rust 1.86, the workspace declares 1.85) |
 | HTTP API, WebSocket | axum (+ tower, hyper; `ws` feature: tungstenite, sha1, data-encoding) | MIT / MIT-or-Apache-2.0 | no | Adopt |
+| Accept loop of the API | hyper 1.12.0, hyper-util 0.1.21, socket2 0.6.5 | MIT, MIT, MIT or Apache-2.0 | yes (cargo-deny, `engine/deny.toml`) | Adopt (D-728; axum brings all three) |
+| Compressed web UI | flate2 1.1.11 (`zlib`) | MIT or Apache-2.0 | yes (cargo-deny, `engine/deny.toml`) | Adopt (D-734) |
+| File locks | fs4 1.1.1 | MIT or Apache-2.0 | yes (cargo-deny, both `deny.toml`) | Adopt (D-731) |
 | Serialisation | serde, serde_json, serde_yaml successor | MIT or Apache-2.0 | no | Adopt |
 | Schema → types | typify | Apache-2.0 | no | Not used: #64 hand-writes serde types with `deny_unknown_fields`; #39 adds the schema drift check |
 | Logging | tracing, tracing-subscriber | MIT | no | Adopt |
@@ -77,7 +80,7 @@ policy-level summary, reconciled with it after #64.
 | Allen-Bradley DF1 (serial) | none found (libplctag has no DF1) | — | — | Build: native full-duplex link layer on opentag-serial (D-120) |
 | Siemens S7comm | — (rust-snap7 is MulanPSL-2.0: Avoid) | — | — | Build: native read subset (COTP, S7 setup, read var); snap7 server as Test-only peer |
 | Mitsubishi MC 3E/4E | — | — | — | Build: native (simple framing) |
-| Omron FINS | — | — | — | Build: native (#54); conformance harness `tests/helpers/fins_sim.py` + `docs/protocols/omron-fins.md` (#13) |
+| Omron FINS | — | — | — | Build: native (#54); notes in `docs/protocols/omron-fins.md` (#13) |
 | Beckhoff ADS | ads (ads-rs) 0.4.4 | MIT/Apache-2.0 | yes (cargo-deny 2026-12-03) | Not adopted as the driver (blocking client with write, write_control and notifications in its API; ADR-0020, D-380); **test oracle** (dev-dependency): its decoder reads the symbol tables the simulator uploads (`tests/oracle.rs`). Build: native read-only codec |
 | DNP3 | opendnp3 (C++) | Apache-2.0 ([3.1.2](https://github.com/dnp3/opendnp3/blob/3.1.2/LICENSE); archived 2022) | yes (#14) | Not adopted (EOL C++, no C ABI); design reference allowed. Build: native Rust read subset ([ADR-0015](../adr/0015-dnp3-native-rust-subset.md)) |
 | DNP3 | stepfunc `dnp3` (Rust) | custom non-commercial licence ([1.8.0](https://github.com/stepfunc/dnp3/blob/1.8.0/LICENSE.txt); never OSS in any version) | yes (#14) | **Avoid** in every role, including as a test peer (its §2.6); do not read its source |
@@ -98,8 +101,10 @@ policy-level summary, reconciled with it after #64.
 | OPC DA proxy/stub, OpcEnum | OPC Foundation Core Components | OPC Foundation redistributable licence | no | **Owner decision** (OPC DA RFC) |
 | Desktop shell | Tauri 2.12.6 (+ tauri-build 2.7.5) | MIT or Apache-2.0; pulls in MPL-2.0 `cssparser`, `cssparser-macros`, `selectors`, `dtoa-short`, `option-ext` (unmodified; allowed per crate in `desktop/deny.toml`, ADR-0007) | yes (cargo-deny, `desktop/deny.toml`, #90) | Adopt (#87) |
 | Desktop keychain | keyring 3.6.3 | MIT or Apache-2.0 | yes (cargo-deny, `desktop/deny.toml`, #90) | Adopt (#87; Secret Service, Credential Manager, Keychain) |
-| Desktop HTTP checks | ureq 2.12.1 (+ webpki-roots, CDLA-Permissive-2.0, allowed for that crate only) | MIT or Apache-2.0 | yes (cargo-deny, `desktop/deny.toml`, #90) | Adopt (#87) |
+| Desktop HTTP checks | ureq 3.5.2, rustls-native-certs 0.8 (the certificates of the system; by `opentag-shared`) | MIT or Apache-2.0; Apache-2.0 or ISC or MIT | yes (cargo-deny, `desktop/deny.toml`) | Adopt (D-732) |
+| Desktop folders of the person | dirs 7.0.0 | MIT or Apache-2.0 | yes (cargo-deny, `desktop/deny.toml`) | Adopt (D-732; Tauri brings it) |
 | Licence gate | cargo-deny | MIT or Apache-2.0 | no | Test-only |
+| YAML of the web UI checklist | yaml 2.9.1 (npm) | ISC | yes (its `package.json`) | Test-only (D-736) |
 
 ## Test and CI tools (never shipped)
 
@@ -124,7 +129,7 @@ policy-level summary, reconciled with it after #64.
 | IEC 104 test peer and test master | lib60870-C 2.4.1 from source (commit `7a388e3e`) with our `peer.c` (a station, for the driver) and `client.c` (a master, for the server, D-531), which only call its API | GPL-3.0 ([COPYING@v2.4.1](https://github.com/mz-automation/lib60870/blob/v2.4.1/COPYING)) | yes (D-348) | **Test-only, GPL, owner-approved 2026-12-04 (ADR-0017 §6):** built by `engine/drivers/iec104/tests/lib60870_peer/build.sh` and `engine/north/iec104/tests/lib60870_client/build.sh` on the CI runner (`iec104-peer.yml`) into throwaway executables that the tests run as separate processes over TCP; never linked, vendored, copied into the repo or shipped; no GPL crate in `Cargo.toml` |
 | IEC 104 test peer (planned, dropped) | c104 2.2.1 (Python, wraps lib60870) | GPL-3.0 ([v2.2.1](https://github.com/Fraunhofer-FIT-DIEN/iec104-python/blob/v2.2.1/LICENSE), verified #16) | Not used: lib60870-C itself is the peer (D-348) |
 | S7 test server | python-snap7 server | MIT | Test-only |
-| Omron FINS client (validates `fins_sim`) | fins-driver 0.3.1 | MIT ([LICENSE at v0.3.1](https://github.com/indrarudianto/fins-driver/blob/v0.3.1/LICENSE), verified) | Test-only (FINS/UDP only: its "tcp" mode lacks the FINS/TCP header) |
+| Omron FINS client (validated the first simulator, which is gone) | fins-driver 0.3.1 | MIT ([LICENSE at v0.3.1](https://github.com/indrarudianto/fins-driver/blob/v0.3.1/LICENSE), verified) | Test-only (FINS/UDP only: its "tcp" mode lacks the FINS/TCP header) |
 | DNP3 outstation peer | opendnp3 3.1.2 from source (commit `26b4c01e`), with asio 1.16.0 ([BSL-1.0](https://github.com/chriskohlhoff/asio/blob/asio-1-16-0/asio/LICENSE_1_0.txt)), ser4cpp and exe4cpp at its pins (BSD-3-Clause) | Apache-2.0 ([LICENSE@3.1.2](https://github.com/dnp3/opendnp3/blob/3.1.2/LICENSE)) | yes (D-321) | Test-only: built by `engine/drivers/dnp3/tests/opendnp3_peer/build.sh` in CI, never vendored or shipped |
 | DNP3 master/outstation peer (opendnp3) | yadnp3 3.2.1.5 | Apache-2.0 ([v3.2.1.5](https://github.com/f0rw4rd/opendnp3/blob/v3.2.1.5/LICENSE), verified #14) | Spike #14 only; not used (ADR-0018, D-321) |
 | DNP3 master/outstation peer (pure Python) | dnp3py 0.6.0 | MIT ([v0.6.0](https://github.com/craigpnnl/dnp3py/blob/v0.6.0/LICENSE), verified #14) | Spike #14 only; not used (ADR-0018, D-321) |

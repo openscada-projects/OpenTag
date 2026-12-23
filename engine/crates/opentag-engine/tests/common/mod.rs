@@ -1,9 +1,15 @@
-//! Shared by the write end-to-end tests: a real `opentag-engine run` on a project written to a temp directory,
-//! with an admin `ada`, operators `olga` and `omar` and a viewer `vera`, driven over plain HTTP.
-#![allow(dead_code)] // each test file uses part of it
+//! Shared by the end-to-end tests: a real `opentag-engine run` on a project written to a temp directory, with an admin `ada`,
+//! operators `olga` and `omar` and a viewer `vera`, driven over plain HTTP.
+#![allow(dead_code, unused_imports)] // each test file uses part of it
 
 pub mod brokers;
 pub mod minibroker;
+pub mod modbus;
+#[cfg(unix)]
+pub mod mosquitto;
+#[cfg(unix)]
+pub mod opcua;
+pub mod pair;
 pub mod stream_tables;
 
 use std::io::{Read, Write};
@@ -13,6 +19,10 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
+
+pub use opentag_testkit::wait::until;
+
+const ENGINE: &str = env!("CARGO_BIN_EXE_opentag-engine");
 
 pub fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
@@ -49,6 +59,14 @@ impl Node {
         Node { dir, port, child: None, name: name.to_string(), env: Vec::new() }
     }
 
+    /// A node with these channels as its project and a `node.yaml` that says nothing about writes. Not started.
+    pub fn prepare_channels(name: &str, channels: Value) -> Node {
+        let project = json!({"version": 2, "revision": 1, "name": "x", "channels": channels});
+        let n = Node::prepare(name, project, false);
+        n.cut_yaml("writes");
+        n
+    }
+
     /// A node whose configuration was made by `opentag-engine init` (a project v2 without channels), with the test's
     /// admin and operators added to `node.yaml`. Not started.
     pub fn from_init(name: &str) -> Node {
@@ -57,7 +75,7 @@ impl Node {
         let node_yaml = std::fs::read_to_string(cfg.join("node.yaml")).unwrap();
         std::fs::remove_file(cfg.join("project.json")).unwrap();
         std::fs::remove_file(cfg.join("node.yaml")).unwrap();
-        let out = Command::new(env!("CARGO_BIN_EXE_opentag-engine"))
+        let out = Command::new(ENGINE)
             .args(["init", "--config"])
             .arg(&cfg)
             .args(["--instance", &format!("e2e-{}-{name}", std::process::id())])
@@ -68,6 +86,32 @@ impl Node {
         assert!(std::fs::read_to_string(cfg.join("node.yaml")).unwrap().contains("token_env: OPENTAG_API_TOKEN"));
         std::fs::write(cfg.join("node.yaml"), node_yaml).unwrap();
         n
+    }
+
+    /// Change the text of `node.yaml`: before [`Node::start`], or before a reload.
+    pub fn edit_yaml(&self, edit: impl FnOnce(String) -> String) {
+        let path = self.dir.join("cfg/node.yaml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, edit(text)).unwrap();
+    }
+
+    /// Put these sections at the end of `node.yaml`.
+    pub fn add_yaml(&self, sections: &str) {
+        self.edit_yaml(|text| text + sections);
+    }
+
+    /// Put `new` in the place of `old`, which has to be in `node.yaml`.
+    pub fn change_yaml(&self, old: &str, new: &str) {
+        self.edit_yaml(|text| {
+            assert!(text.contains(old), "{old:?} is not in node.yaml: {text}");
+            text.replace(old, new)
+        });
+    }
+
+    /// Take the section out of `node.yaml` with everything after it (`writes` is the last one that [`Node::prepare`] makes).
+    pub fn cut_yaml(&self, section: &str) {
+        let start = format!("{section}:");
+        self.edit_yaml(|text| text.lines().take_while(|l| !l.starts_with(&start)).map(|l| format!("{l}\n")).collect());
     }
 
     /// An environment variable for the engine (a secret a device names, D-360); set before [`Node::start`].
@@ -87,7 +131,7 @@ impl Node {
     /// a new port, so a busy machine cannot make a test talk to somebody else's engine or fail on a lost race.
     pub fn start(&mut self) {
         for attempt in 0..6 {
-            let mut child = Command::new(env!("CARGO_BIN_EXE_opentag-engine"))
+            let mut child = Command::new(ENGINE)
                 .args(["run", "--config"])
                 .arg(self.dir.join("cfg"))
                 .current_dir(&self.dir)
@@ -108,9 +152,7 @@ impl Node {
                 }
                 // ready, and ours: the `instance` of /health is unique to this node (another engine that has the port is not)
                 if let Ok((200, _)) = self.try_http("GET", "/health/ready", None, &[], None) {
-                    let health =
-                        self.try_http("GET", "/health", None, &[], None).map(|(_, v)| v).unwrap_or(Value::Null);
-                    if health["instance"] == format!("e2e-{}-{}", std::process::id(), self.name) {
+                    if self.health()["instance"] == format!("e2e-{}-{}", std::process::id(), self.name) {
                         self.child = Some(child);
                         return;
                     }
@@ -127,17 +169,44 @@ impl Node {
     fn new_port(&mut self) {
         let old = format!("  port: {}\n", self.port);
         self.port = free_port();
-        let path = self.dir.join("cfg/node.yaml");
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains(&old), "the API port is in node.yaml");
-        std::fs::write(&path, text.replace(&old, &format!("  port: {}\n", self.port))).unwrap();
+        self.change_yaml(&old, &format!("  port: {}\n", self.port));
     }
 
+    /// Kill it: a crash.
     pub fn stop(&mut self) {
         if let Some(mut c) = self.child.take() {
             let _ = c.kill();
             let _ = c.wait();
         }
+    }
+
+    /// Send the engine a signal (`STOP`, `CONT`).
+    #[cfg(unix)]
+    pub fn signal(&self, signal: &str) {
+        let pid = self.child.as_ref().expect("a running node").id();
+        assert!(Command::new("kill").args([&format!("-{signal}"), &pid.to_string()]).status().unwrap().success());
+    }
+
+    /// SIGTERM, as a service manager stops the engine, and wait for it to be gone.
+    #[cfg(unix)]
+    pub fn terminate(&mut self) {
+        self.signal("TERM");
+        let mut child = self.child.take().expect("a running node");
+        until("the engine to stop on SIGTERM", 30, || child.try_wait().unwrap().is_some());
+    }
+
+    /// `opentag-engine ARGS --config` with this node's configuration: its exit code and all it said.
+    pub fn cli(&self, args: &[&str]) -> (i32, String) {
+        let out = Command::new(ENGINE)
+            .args(args)
+            .arg("--config")
+            .arg(self.dir.join("cfg"))
+            .current_dir(&self.dir)
+            .envs(self.env.iter().map(|(k, v)| (k, v)))
+            .output()
+            .unwrap();
+        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        (out.status.code().expect("it ended by itself"), text)
     }
 
     pub fn try_http(
@@ -148,6 +217,22 @@ impl Node {
         headers: &[(&str, String)],
         body: Option<&Value>,
     ) -> std::io::Result<(u16, Value)> {
+        let (status, text) = self.try_text(method, path, token, headers, body)?;
+        // a chunked body: take the JSON between the first '{' or '[' and the last '}' or ']'
+        let start = text.find(['{', '[']).unwrap_or(0);
+        let end = text.rfind(['}', ']']).map_or(text.len(), |e| e + 1);
+        Ok((status, serde_json::from_str(&text[start..end]).unwrap_or(Value::Null)))
+    }
+
+    /// The body as it came: with the lengths of its chunks when it is chunked.
+    fn try_text(
+        &self,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        headers: &[(&str, String)],
+        body: Option<&Value>,
+    ) -> std::io::Result<(u16, String)> {
         let mut s = TcpStream::connect(("127.0.0.1", self.port))?;
         s.set_read_timeout(Some(Duration::from_secs(10)))?;
         let body = body.map(|b| b.to_string()).unwrap_or_default();
@@ -163,15 +248,48 @@ impl Node {
         let mut raw = String::new();
         s.read_to_string(&mut raw)?;
         let status = raw.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
-        let text = raw.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
-        // a chunked body: take the JSON between the first '{' or '[' and the last '}' or ']'
-        let start = text.find(['{', '[']).unwrap_or(0);
-        let end = text.rfind(['}', ']']).map_or(text.len(), |e| e + 1);
-        Ok((status, serde_json::from_str(&text[start..end]).unwrap_or(Value::Null)))
+        Ok((status, raw.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default()))
     }
 
     pub fn http(&self, method: &str, path: &str, token: &str, body: Option<&Value>) -> (u16, Value) {
         self.try_http(method, path, Some(token), &[], body).expect("http")
+    }
+
+    /// What a viewer reads there; the test fails when it is refused.
+    pub fn get(&self, path: &str) -> Value {
+        let (code, body) = self.http("GET", path, "vera", None);
+        assert_eq!(code, 200, "{path}: {body}");
+        body
+    }
+
+    /// `GET /health`; null while the node does not answer.
+    pub fn health(&self) -> Value {
+        self.try_http("GET", "/health", None, &[], None).map(|(_, v)| v).unwrap_or(Value::Null)
+    }
+
+    /// `GET /metrics`.
+    pub fn metrics(&self) -> String {
+        self.try_text("GET", "/metrics", Some("vera"), &[], None).expect("http").1
+    }
+
+    /// The last 500 entries of the event log.
+    pub fn events(&self) -> Vec<Value> {
+        self.get("/api/v1/events?limit=500")["items"].as_array().cloned().unwrap_or_default()
+    }
+
+    /// The revision a change of the project is made against.
+    pub fn revision(&self) -> String {
+        self.get("/api/v1/project/status")["revision"].as_str().expect("a revision").to_string()
+    }
+
+    /// A change of the project by the admin, made against the revision it has now.
+    pub fn change(&self, method: &str, path: &str, body: Option<&Value>) -> (u16, Value) {
+        self.change_from(&self.revision(), method, path, body)
+    }
+
+    /// A change of the project by the admin, made against this revision.
+    pub fn change_from(&self, revision: &str, method: &str, path: &str, body: Option<&Value>) -> (u16, Value) {
+        self.try_http(method, path, Some("ada"), &[("If-Match", format!("\"{revision}\""))], body).expect("http")
     }
 
     /// A write request with a fresh Idempotency-Key and the current Date.
@@ -201,7 +319,7 @@ impl Node {
     }
 
     pub fn audit_verify(&self) -> bool {
-        Command::new(env!("CARGO_BIN_EXE_opentag-engine"))
+        Command::new(ENGINE)
             .args(["audit-verify", "--file"])
             .arg(self.dir.join("audit.jsonl"))
             .status()

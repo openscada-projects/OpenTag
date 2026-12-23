@@ -532,13 +532,6 @@ impl CondTerm {
 }
 
 impl Condition {
-    pub fn terms(&self) -> Vec<&CondTerm> {
-        match self {
-            Condition::Term(t) => vec![t],
-            Condition::And(a, b) | Condition::Or(a, b) => vec![a, b],
-        }
-    }
-
     pub fn validate(&self, at: &str) -> Result<(), String> {
         match self {
             Condition::Term(t) => t.validate(at),
@@ -651,34 +644,6 @@ pub struct LogGroup {
 }
 
 impl LogGroup {
-    /// Every tag a condition of the group names (the trigger's and the run window's), with the field it is in.
-    pub fn condition_tags(&self) -> Vec<(String, &str)> {
-        fn take<'a>(out: &mut Vec<(String, &'a str)>, field: &str, c: &'a Condition) {
-            match c {
-                Condition::Term(t) => out.push((format!("{field}.tag"), t.tag.as_str())),
-                Condition::And(a, b) => {
-                    out.push((format!("{field}.and[0].tag"), a.tag.as_str()));
-                    out.push((format!("{field}.and[1].tag"), b.tag.as_str()));
-                }
-                Condition::Or(a, b) => {
-                    out.push((format!("{field}.or[0].tag"), a.tag.as_str()));
-                    out.push((format!("{field}.or[1].tag"), b.tag.as_str()));
-                }
-            }
-        }
-        let mut out = Vec::new();
-        if let LogTrigger::Condition { when, .. } = &self.trigger {
-            take(&mut out, "trigger.when", when);
-        }
-        if let Some(run) = &self.run {
-            take(&mut out, "run.start", &run.start);
-            if let Some(stop) = &run.stop {
-                take(&mut out, "run.stop", stop);
-            }
-        }
-        out
-    }
-
     pub fn time_column(&self) -> &str {
         self.time_column.as_deref().unwrap_or("time")
     }
@@ -1037,14 +1002,6 @@ mod tests {
             assert_eq!(written.take(), trigger, "an integer stays an integer, a default is left out");
         }
         let g = group(json!({"run": {"start": one, "stop": both}})).unwrap();
-        assert_eq!(
-            g.condition_tags(),
-            [
-                ("run.start.tag".to_string(), "P/D/RUN"),
-                ("run.stop.and[0].tag".to_string(), "P/D/LEVEL"),
-                ("run.stop.and[1].tag".to_string(), "P/D/MODE")
-            ]
-        );
         let text = serde_json::to_string(&g).unwrap();
         assert!(text.contains(r#""stop":{"and":[{"tag":"P/D/LEVEL","op":">=","value":5}"#), "{text}");
     }

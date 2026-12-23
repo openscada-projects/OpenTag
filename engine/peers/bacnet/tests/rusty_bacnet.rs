@@ -180,7 +180,7 @@ async fn the_object_list_arrives_in_segments_and_browses() {
     assert!(list.len() >= (7 + EXTRA) as usize, "{}", list.len());
     let all = d.browse(&BrowseRequest { depth: 2, ..BrowseRequest::default() }).await.unwrap();
     let temp = all.nodes.iter().find(|n| n.address.as_deref() == Some("AI:1")).expect("AI:1");
-    assert_eq!((temp.name.as_str(), temp.dtype.as_deref()), ("ZoneTemp", Some("float32")));
+    assert_eq!((temp.name.as_str(), temp.dtype), ("ZoneTemp", Some(DType::Float32)));
     assert_eq!(temp.description.as_deref(), Some("Zone temperature [°C]"));
     assert_eq!(all.nodes.iter().filter(|n| n.selectable()).count(), (7 + EXTRA) as usize);
     d.close().await;

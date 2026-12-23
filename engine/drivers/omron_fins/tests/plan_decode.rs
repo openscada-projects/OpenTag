@@ -148,7 +148,7 @@ fn the_dtypes_of_d470_are_read_or_refused_with_a_reason() {
     let (reqs, _) = plan(&drv, &[("X", "D0", DType::Bcd16)]);
     let Request::Read(r) = &reqs[0] else { panic!() };
     let e = decode_range(r, &[0x12, 0x3A], &drv.params).remove(0).1.unwrap_err();
-    assert!(e.0.contains("not BCD"), "{}", e.0);
+    assert!(e.reason.contains("not BCD"), "{e}");
 
     for (address, dtype, why) in [
         ("D0", DType::Int8, "no 8-bit read"),
@@ -157,12 +157,37 @@ fn the_dtypes_of_d470_are_read_or_refused_with_a_reason() {
         ("D0.3", DType::Bcd16, "word address"),
         ("TS3", DType::Bcd16, "word address"),
         ("IR0", DType::Bcd32, "binary 32-bit"),
+        ("IR0D", DType::Uint32, "not allowed here"),
+        ("IR0", DType::Int64, "registers are 32-bit"),
+        ("IR0", DType::Uint64, "registers are 32-bit"),
+        ("IR0", DType::Float64, "registers are 32-bit"),
+        ("IR0[2]", DType::Uint16, "registers are 32-bit"),
         ("D0D", DType::Bcd16, "not allowed here"),
     ] {
         let (reqs, invalid) = plan(&drv, &[("X", address, dtype)]);
         assert!(reqs.is_empty(), "{address} as {dtype:?} must not be read");
         assert!(invalid[0].1.contains(why), "{address} as {dtype:?}: {}", invalid[0].1);
     }
+}
+
+/// D-719: an index register is one element of four bytes, its high word first whatever `first_word_low` says.
+#[test]
+fn index_registers_are_32_bit_elements_alone_and_in_an_array() {
+    let two = [0x0001, 0x0002, 0xFFFF, 0xFFFE];
+    for params in [json!({}), json!({"first_word_low": false})] {
+        assert_eq!(decode(params.clone(), "IR3", DType::Uint32, &two[..2]), Value::Int(0x0001_0002));
+        assert_eq!(decode(params.clone(), "IR3", DType::Int32, &two[2..]), Value::Int(-2));
+        assert_eq!(
+            decode(params, "IR3[2]", DType::Int32, &two),
+            Value::List(vec![Value::Int(0x0001_0002), Value::Int(-2)])
+        );
+    }
+    let drv = driver(json!({}));
+    let (reqs, invalid) = plan(&drv, &[("X", "IR0[2][4]", DType::Uint32), ("Y", "IR15", DType::Uint32)]);
+    assert_eq!((describe(&reqs), invalid), (vec!["IR0..15 (16 registers)".to_string()], vec![]));
+    // fifteen is the last one
+    let (_, invalid) = plan(&drv, &[("X", "IR14[3]", DType::Uint32)]);
+    assert!(invalid[0].1.contains("outside IR"), "{invalid:?}");
 }
 
 #[test]

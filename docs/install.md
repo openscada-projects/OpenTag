@@ -169,10 +169,10 @@ the default command is `run --config /opentag/config`.
 
 ## Desktop app
 
-The desktop app (Linux `.AppImage` and `.deb`, Windows `.msi`) keeps connection profiles for local
-and remote engines, shows each engine's health and opens its web UI in a native window. Tokens are
-stored in the system keychain, never in a file. Optional switches (tray icon, start at login) are in
-the launcher's Preferences and are off by default. See [the web UI guide](web-ui.md#desktop-app).
+The desktop app (Linux `.AppImage` and `.deb`, Windows `.msi`) brings an engine that runs as long as the app does, keeps a
+list of engines on other computers, says how each of them is and opens its web UI in a window. Tokens are in the keychain of the
+system, never in a file. The `.deb` can be installed beside the engine's own package. See
+[the web UI guide](web-ui.md#desktop-app).
 
 ## Upgrade, back up, uninstall
 

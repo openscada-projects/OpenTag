@@ -1,45 +1,20 @@
-//! Browse and tag generation end to end (API-29, DEV-12, TAG-09): a real `opentag-engine run` on a v1 config, a small
+//! Browse and tag generation end to end (API-29, DEV-12, TAG-09): a real `opentag-engine run`, a small
 //! ControlLogix simulator behind a counting proxy, and the REST routes over plain HTTP. The proxy counts every CIP
 //! service: browsing and generating put no write frame on the wire. A Modbus device says why it cannot browse (without
 //! trying to connect), and a device that is not saved yet can be browsed by the wizard's route.
-
-use std::time::{Duration, Instant};
 
 use opentag_testkit::{Atomic, CountingProxy, LogixSim};
 use serde_json::{json, Value};
 
 mod common;
-use common::Node;
+use common::{until, Node};
 
 const DEV: &str = "Plant/CLX";
-
-/// The node with these channels as its project (and the harness's `node.yaml` without its `writes:` section).
-fn project_node(name: &str, devices: Value) -> Node {
-    let node = Node::prepare(name, json!({"version": 2, "revision": 1, "name": "x", "channels": []}), false);
-    let cfg = node.dir.join("cfg");
-    let yaml = std::fs::read_to_string(cfg.join("node.yaml")).unwrap();
-    let yaml: String = yaml.lines().take_while(|l| !l.starts_with("writes:")).map(|l| format!("{l}\n")).collect();
-    std::fs::write(cfg.join("node.yaml"), yaml).unwrap();
-    std::fs::write(
-        cfg.join("project.json"),
-        json!({"version": 2, "revision": 1, "name": "x", "channels": devices}).to_string(),
-    )
-    .unwrap();
-    node
-}
 
 fn device(id: &str, driver: &str, port: u16, tags: Value) -> Value {
     let (channel, name) = id.split_once('/').unwrap();
     json!({"id": id, "channel": channel, "name": name, "driver": driver, "host": "127.0.0.1", "port": port,
            "scan_ms": 1000, "min_scan_ms": 100, "timeout_ms": 500, "retries": 0, "tags": tags})
-}
-
-fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
-    let t0 = Instant::now();
-    while !ok() {
-        assert!(t0.elapsed() < Duration::from_secs(30), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
 }
 
 fn names(v: &Value) -> Vec<String> {
@@ -56,7 +31,7 @@ async fn browse_a_logix_controller_and_generate_its_tags_without_a_write_on_the_
     sim.set_real("Flow", 2.5);
     let proxy = CountingProxy::start_eip(sim.addr()).await.unwrap();
     let port = proxy.addr().port();
-    let mut node = project_node(
+    let mut node = Node::prepare_channels(
         "browse-e2e",
         json!([{"name": "Plant", "devices": [
             device(DEV, "ab_logix", port, json!([{"name": "Existing", "address": "SP", "dtype": "int32"}])),
@@ -65,7 +40,7 @@ async fn browse_a_logix_controller_and_generate_its_tags_without_a_write_on_the_
         ]}]),
     );
     node.start();
-    wait_for("the first read", || node.value(DEV, "Existing") == json!(7));
+    until("the first read", 30, || node.value(DEV, "Existing") == json!(7));
 
     // GET and POST browse (admin only; the viewer is refused)
     assert_eq!(node.http("GET", &format!("/api/v1/devices/{DEV}/browse"), "vera", None).0, 403);
@@ -110,16 +85,8 @@ async fn browse_a_logix_controller_and_generate_its_tags_without_a_write_on_the_
         (dry["dry_run"].clone(), dry["summary"]["new"].clone(), dry["summary"]["invalid"].clone()),
         (json!(true), json!(4), json!(0))
     );
-    let rev = dry["revision"].as_str().unwrap().to_string();
-    let (st, done) = node
-        .try_http(
-            "POST",
-            &path,
-            Some("ada"),
-            &[("If-Match", format!("\"{rev}\""))],
-            Some(&json!({"tags": tags, "on_duplicate": "skip", "dry_run": false})),
-        )
-        .unwrap();
+    let body = json!({"tags": tags, "on_duplicate": "skip", "dry_run": false});
+    let (st, done) = node.change_from(dry["revision"].as_str().unwrap(), "POST", &path, Some(&body));
     assert_eq!(st, 200, "{done}");
     // duplicates are by tag name: `SP` is new although the tag `Existing` reads the same address (the browse said so with `present`)
     assert_eq!(done["data"]["added"].as_array().unwrap().len(), 4, "{done}");
@@ -141,26 +108,13 @@ async fn browse_a_logix_controller_and_generate_its_tags_without_a_write_on_the_
 
     // after a reload the engine polls the generated tags and reads them
     assert_eq!(node.http("POST", "/api/v1/reload", "ada", None).0, 200);
-    wait_for("the generated tags", || node.value(DEV, "Flow") == json!(2.5));
+    until("the generated tags", 30, || node.value(DEV, "Flow") == json!(2.5));
 
     // the command line: a tree, the proposed tags as a file, and a template preview
-    let cfg = node.dir.join("cfg");
-    let run = |args: &[&str]| {
-        std::process::Command::new(env!("CARGO_BIN_EXE_opentag-engine"))
-            .args(args)
-            .arg("--config")
-            .arg(&cfg)
-            .current_dir(&node.dir)
-            .output()
-            .unwrap()
-    };
-    let tree = run(&["browse", DEV]);
-    let tree_text = String::from_utf8_lossy(&tree.stdout).to_string();
-    assert!(tree.status.success(), "{tree_text} {}", String::from_utf8_lossy(&tree.stderr));
-    assert!(tree_text.contains("Flow") && tree_text.contains("float32"), "{tree_text}");
+    let (code, tree) = node.cli(&["browse", DEV]);
+    assert!(code == 0 && tree.contains("Flow") && tree.contains("float32"), "{tree}");
     let file = node.dir.join("found.json");
-    let out = run(&["browse", DEV, "--out", file.to_str().unwrap()]);
-    assert!(out.status.success());
+    assert_eq!(node.cli(&["browse", DEV, "--out", file.to_str().unwrap()]).0, 0);
     let found: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(found.as_array().unwrap().len(), 4);
     let tpl = node.dir.join("tpl.json");
@@ -169,11 +123,10 @@ async fn browse_a_logix_controller_and_generate_its_tags_without_a_write_on_the_
         json!({"name": "Q{n}", "address": [{"range": {"from": 0, "to": 1}}], "dtype": "int32"}).to_string(),
     )
     .unwrap();
-    let gen = run(&["tags", "generate", DEV, tpl.to_str().unwrap()]);
-    let gen_text = String::from_utf8_lossy(&gen.stdout).to_string();
+    let (code, text) = node.cli(&["tags", "generate", DEV, tpl.to_str().unwrap()]);
     // `0` and `1` are not Logix symbols: the planner says so and the command exits 3
-    assert_eq!(gen.status.code(), Some(3), "{gen_text}");
-    assert!(gen_text.contains("invalid") && gen_text.contains("2 tags, 2 new, 2 invalid"), "{gen_text}");
+    assert_eq!(code, 3, "{text}");
+    assert!(text.contains("invalid") && text.contains("2 tags, 2 new, 2 invalid"), "{text}");
 
     // nothing in all of this wrote to the controller
     assert!(proxy.non_read_frames().is_empty(), "write frames: {:?}", proxy.non_read_frames());
@@ -186,13 +139,9 @@ async fn browse_a_logix_controller_and_generate_its_tags_without_a_write_on_the_
 /// driver's own refusal of a parameter comes back at `params`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn device_writes_refuse_what_no_device_can_run_with() {
-    let mut node = project_node("limits-e2e", json!([{"name": "Plant", "devices": []}]));
+    let mut node = Node::prepare_channels("limits-e2e", json!([{"name": "Plant", "devices": []}]));
     node.start();
-    let post = |body: &Value| {
-        let (_, status) = node.http("GET", "/api/v1/project/status", "vera", None);
-        let rev = format!("\"{}\"", status["revision"].as_str().unwrap());
-        node.try_http("POST", "/api/v1/channels/Plant/devices", Some("ada"), &[("If-Match", rev)], Some(body)).unwrap()
-    };
+    let post = |body: &Value| node.change("POST", "/api/v1/channels/Plant/devices", Some(body));
     let (st, e) =
         post(&json!({"name": "A", "driver": "modbus_tcp", "host": "192.0.2.1", "port": 70000, "retries": -1}));
     assert_eq!(st, 422, "{e}");

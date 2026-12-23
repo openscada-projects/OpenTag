@@ -13,6 +13,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use super::V2_FILES;
+use crate::sync::lock;
 
 /// A file modified this recently is not trusted to be the one read (see the module docs).
 pub const RACY_S: u64 = 2;
@@ -109,7 +110,7 @@ impl<T: Clone> DirCache<T> {
     ) -> Result<T, E> {
         let before = Fingerprint::of(dir);
         if let Some(fp) = &before {
-            if let Some((kept, at, v)) = self.map.lock().unwrap_or_else(|p| p.into_inner()).get(dir) {
+            if let Some((kept, at, v)) = lock(&self.map).get(dir) {
                 if kept == fp && max_age.is_none_or(|m| at.elapsed() < m) {
                     return Ok(v.clone());
                 }
@@ -117,7 +118,7 @@ impl<T: Clone> DirCache<T> {
         }
         let v = make()?;
         let after = Fingerprint::of(dir);
-        let mut map = self.map.lock().unwrap_or_else(|p| p.into_inner());
+        let mut map = lock(&self.map);
         match (before, after) {
             (Some(b), Some(a)) if a == b => {
                 map.insert(dir.to_path_buf(), (a, Instant::now(), v.clone()));
@@ -135,7 +136,7 @@ impl<T: Clone> DirCache<T> {
 pub(crate) fn project_sections(dir: &Path) -> Result<std::sync::Arc<serde_json::Value>, super::writes::WriteFailure> {
     static CACHE: OnceLock<DirCache<std::sync::Arc<serde_json::Value>>> = OnceLock::new();
     CACHE.get_or_init(DirCache::default).get_or(dir, || {
-        let mut doc = super::stream_edit::read_project(dir)?;
+        let (_, mut doc) = super::project_doc::read(dir)?;
         if let Some(o) = doc.as_object_mut() {
             o.remove("channels");
         }

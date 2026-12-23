@@ -16,6 +16,7 @@ use tokio::time::Instant;
 use tracing::{debug, info, warn};
 
 use opentag_core::push::PushSink;
+use opentag_core::sync::lock;
 use opentag_core::value::now_utc;
 use opentag_dnp3::app::Request;
 use opentag_dnp3::link::{self, primary, secondary, Decoder, Frame};
@@ -76,10 +77,6 @@ impl Drop for Session {
     }
 }
 
-pub fn lock(station: &Mutex<Station>) -> std::sync::MutexGuard<'_, Station> {
-    station.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 impl Session {
     /// One TCP connect attempt.
     pub async fn open(host: &str, port: u16, settings: Settings, station: Arc<Mutex<Station>>) -> Result<Self, String> {
@@ -118,9 +115,9 @@ impl Session {
 
     /// Tell `sink` when this connection ends (a closed sink of an older connection ignores it).
     pub fn report_end_to(&self, sink: PushSink) {
-        *self.on_end.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink);
+        *lock(&self.on_end) = Some(sink);
         if !self.alive() {
-            if let Some(sink) = self.on_end.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            if let Some(sink) = lock(&self.on_end).take() {
                 sink.lost("the connection ended");
             }
         }
@@ -198,7 +195,7 @@ impl Link {
         debug!(device = %self.settings.device, reason = %why, "dnp3.connection_ended");
         self.finish(Err(ExchangeError::Lost(why.clone())));
         // a subscribing device's worker looks after the connection at once instead of at the next scan
-        if let Some(sink) = self.on_end.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        if let Some(sink) = lock(&self.on_end).take() {
             sink.lost(format!("the connection ended: {why}"));
         }
         // answer whatever is already waiting, then refuse the rest by closing the channel

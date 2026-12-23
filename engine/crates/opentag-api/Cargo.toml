@@ -1,6 +1,6 @@
 [package]
 name = "opentag-api"
-description = "opentag engine admin REST API (same routes and auth as the Python engine)"
+description = "opentag engine HTTP API and web UI"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,24 +11,31 @@ publish.workspace = true
 
 [dependencies]
 opentag-core.workspace = true
+opentag-shared.workspace = true
 opentag-alarms.workspace = true
 opentag-streams.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+indexmap.workspace = true
 serde_json.workspace = true
+socket2.workspace = true
 chrono.workspace = true
+flate2.workspace = true
 tokio.workspace = true
+tower.workspace = true
 tracing.workspace = true
 
 [features]
 writes = ["opentag-core/writes"]
 
 [dev-dependencies]
+opentag-testkit = { path = "../opentag-testkit" }
 futures-util.workspace = true
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect"] }
 tokio = { workspace = true, features = ["test-util"] }
-tower.workspace = true
 opentag-datalogger.workspace = true
 rusqlite.workspace = true
 tracing-subscriber.workspace = true

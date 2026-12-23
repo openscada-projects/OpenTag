@@ -42,9 +42,10 @@ use tokio::net::UdpSocket;
 use tokio::sync::Notify;
 use tracing::{debug, info, warn};
 
-use opentag_core::config::Tag;
+use opentag_core::config::{DType, Tag};
 use opentag_core::metrics::METRICS;
 use opentag_core::push::{PushSink, PushUpdate};
+use opentag_core::sync::lock;
 use opentag_core::value::TagValue;
 
 use crate::address::parse_snmp_address;
@@ -101,14 +102,7 @@ pub fn special_address(text: &str) -> Option<Special> {
     }
 }
 
-impl Special {
-    pub fn address(&self) -> &'static str {
-        match self {
-            Special::LastOid => "trap.last_oid",
-            Special::Count => "trap.count",
-        }
-    }
-}
+impl Special {}
 
 // ----------------------------------------------------------------------------------------------------- parsing
 
@@ -371,9 +365,9 @@ pub fn response_to_inform(datagram: &[u8], n: &Notification) -> Vec<u8> {
 #[derive(Debug, Default, Clone)]
 pub struct Routes {
     /// OID -> `(tag name, dtype)`.
-    pub by_oid: HashMap<Vec<u32>, Vec<(String, String)>>,
-    pub last_oid: Vec<(String, String)>,
-    pub count: Vec<(String, String)>,
+    pub by_oid: HashMap<Vec<u32>, Vec<(String, DType)>>,
+    pub last_oid: Vec<(String, DType)>,
+    pub count: Vec<(String, DType)>,
 }
 
 impl Routes {
@@ -382,20 +376,19 @@ impl Routes {
     pub fn from_tags(tags: &[Tag]) -> Self {
         let mut r = Routes::default();
         for t in tags.iter().filter(|t| t.enabled) {
-            let dtype = t.dtype.as_str().to_string();
             if let Some(s) = special_address(&t.address) {
                 match s {
-                    Special::LastOid => r.last_oid.push((t.name.clone(), dtype)),
-                    Special::Count => r.count.push((t.name.clone(), dtype)),
+                    Special::LastOid => r.last_oid.push((t.name.clone(), t.dtype)),
+                    Special::Count => r.count.push((t.name.clone(), t.dtype)),
                 }
                 continue;
             }
-            if no_snmp_form(&dtype).is_some() {
+            if no_snmp_form(t.dtype).is_some() {
                 continue;
             }
             if let Ok(a) = parse_snmp_address(&t.address) {
                 if !a.next {
-                    r.by_oid.entry(a.oid).or_default().push((t.name.clone(), dtype));
+                    r.by_oid.entry(a.oid).or_default().push((t.name.clone(), t.dtype));
                 }
             }
         }
@@ -419,18 +412,18 @@ impl DeviceState {
     }
 
     pub fn last_oid(&self) -> Option<Vec<u32>> {
-        self.last_oid.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.last_oid).clone()
     }
 
     /// The value a notification gave `tag` at or after `since`, if one did. A poll that was on the wire at that time
     /// cannot say which came first, so it gives way to the notification (D-500).
     pub fn pushed_since(&self, tag: &str, since: Instant) -> Option<TagValue> {
-        let g = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        let g = lock(&self.recent);
         g.get(tag).filter(|(at, _)| *at >= since).map(|(_, v)| v.clone())
     }
 
     fn note(&self, at: Instant, updates: &[PushUpdate]) {
-        let mut g = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = lock(&self.recent);
         for u in updates {
             g.insert(u.tag.clone(), (at, u.value.clone()));
         }
@@ -505,11 +498,6 @@ impl Event {
     fn index(&self) -> usize {
         EVENTS.iter().position(|e| e == self).expect("listed")
     }
-
-    /// A drop (the datagram or binding was not used), as opposed to something that worked.
-    pub fn is_drop(&self) -> bool {
-        !matches!(self, Event::Accepted | Event::Acknowledged | Event::Repeated)
-    }
 }
 
 /// What one listener has counted. Also on `/metrics` as `driver_events_total{driver="snmp", event=...}` (all listeners).
@@ -524,10 +512,6 @@ impl Stats {
         self.counts[e.index()].load(Ordering::Relaxed)
     }
 
-    pub fn snapshot(&self) -> BTreeMap<&'static str, u64> {
-        EVENTS.iter().map(|e| (e.as_str(), self.get(*e))).collect()
-    }
-
     fn add(&self, e: Event, n: u64) {
         if n == 0 {
             return;
@@ -540,7 +524,7 @@ impl Stats {
     fn dropped(&self, e: Event, src: IpAddr) {
         self.add(e, 1);
         debug!(event = e.as_str(), source = %src, "snmp.notification_dropped");
-        let mut w = self.warned.lock().unwrap_or_else(|x| x.into_inner());
+        let mut w = lock(&self.warned);
         let now = Instant::now();
         if w[e.index()].is_none_or(|t| now.duration_since(t) >= Duration::from_secs(60)) {
             w[e.index()] = Some(now);
@@ -586,11 +570,11 @@ fn hash_of(bytes: &[u8]) -> u64 {
 
 impl Listener {
     fn regs_of(&self, ip: IpAddr) -> Vec<Arc<Reg>> {
-        self.regs.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|r| r.ips.contains(&ip)).cloned().collect()
+        lock(&self.regs).iter().filter(|r| r.ips.contains(&ip)).cloned().collect()
     }
 
     fn admit(&self, at: Instant) -> bool {
-        let mut b = self.bucket.lock().unwrap_or_else(|e| e.into_inner());
+        let mut b = lock(&self.bucket);
         let earned = at.saturating_duration_since(b.at).as_secs_f64() * RATE_PER_SECOND;
         b.tokens = (b.tokens + earned).min(BURST);
         b.at = at;
@@ -658,7 +642,7 @@ impl Listener {
             match reg.routes.by_oid.get(oid) {
                 Some(tags) => {
                     for (name, dtype) in tags {
-                        updates.push(PushUpdate { tag: name.clone(), value: to_tag_value(raw, dtype, now) });
+                        updates.push(PushUpdate { tag: name.clone(), value: to_tag_value(raw, *dtype, now) });
                     }
                 }
                 None => unmatched += 1,
@@ -666,14 +650,14 @@ impl Listener {
         }
         let count = reg.state.count.fetch_add(1, Ordering::Relaxed) + 1;
         if let Some(oid) = n.trap_oid() {
-            *reg.state.last_oid.lock().unwrap_or_else(|e| e.into_inner()) = Some(oid.to_vec());
+            *lock(&reg.state.last_oid) = Some(oid.to_vec());
             for (name, dtype) in &reg.routes.last_oid {
                 updates
-                    .push(PushUpdate { tag: name.clone(), value: to_tag_value(&Raw::Oid(oid.to_vec()), dtype, now) });
+                    .push(PushUpdate { tag: name.clone(), value: to_tag_value(&Raw::Oid(oid.to_vec()), *dtype, now) });
             }
         }
         for (name, dtype) in &reg.routes.count {
-            updates.push(PushUpdate { tag: name.clone(), value: to_tag_value(&Raw::Counter64(count), dtype, now) });
+            updates.push(PushUpdate { tag: name.clone(), value: to_tag_value(&Raw::Counter64(count), *dtype, now) });
         }
         // noted before it is delivered: a poll that finds a value here after its request started gives way to it
         reg.state.note(at, &updates);
@@ -689,7 +673,7 @@ impl Listener {
 impl Reg {
     /// False for an inform seen before (same request id and bindings within [`INFORM_MEMORY`]): a retransmission.
     fn first_time(&self, digest: u64, at: Instant) -> bool {
-        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+        let mut seen = lock(&self.seen);
         while seen.front().is_some_and(|(_, t)| at.saturating_duration_since(*t) > INFORM_MEMORY) {
             seen.pop_front();
         }
@@ -801,7 +785,7 @@ impl Lease {
         let handle = {
             let mut reg = REGISTRY.lock().await;
             let empty = {
-                let mut regs = self.listener.regs.lock().unwrap_or_else(|e| e.into_inner());
+                let mut regs = lock(&self.listener.regs);
                 regs.retain(|r| r.id != self.id);
                 regs.is_empty()
             };
@@ -810,7 +794,7 @@ impl Lease {
                     reg.remove(&self.key);
                 }
                 self.listener.shutdown.notify_one();
-                self.listener.task.lock().unwrap_or_else(|e| e.into_inner()).take()
+                lock(&self.listener.task).take()
             } else {
                 None
             }
@@ -827,14 +811,14 @@ impl Drop for Lease {
             return;
         }
         let empty = {
-            let mut regs = self.listener.regs.lock().unwrap_or_else(|e| e.into_inner());
+            let mut regs = lock(&self.listener.regs);
             regs.retain(|r| r.id != self.id);
             regs.is_empty()
         };
         if empty {
             // closed without being waited for: the listener is marked, and `register` replaces a marked one
             self.listener.closed.store(true, Ordering::SeqCst);
-            if let Some(h) = self.listener.task.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            if let Some(h) = lock(&self.listener.task).take() {
                 h.abort();
             }
             if let Ok(mut reg) = REGISTRY.try_lock() {
@@ -888,7 +872,7 @@ pub async fn register(bind: IpAddr, port: u16, spec: Spec) -> Result<Lease, Stri
         })
         .map(|(k, l)| (*k, l.clone()));
     if let Some((key, l)) = found {
-        l.regs.lock().unwrap_or_else(|e| e.into_inner()).push(reg);
+        lock(&l.regs).push(reg);
         return Ok(Lease { key, id, listener: l, done: false });
     }
     let socket = UdpSocket::bind((bind, port))
@@ -906,7 +890,7 @@ pub async fn register(bind: IpAddr, port: u16, spec: Spec) -> Result<Lease, Stri
         task: Mutex::new(None),
     });
     let handle = tokio::spawn(run(listener.clone(), socket));
-    *listener.task.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
+    *lock(&listener.task) = Some(handle);
     map.insert(key, listener.clone());
     info!(address = %local, "snmp.trap_listener opened");
     Ok(Lease { key, id, listener, done: false })
@@ -915,11 +899,6 @@ pub async fn register(bind: IpAddr, port: u16, spec: Spec) -> Result<Lease, Stri
 /// What the listener bound to `local` has counted (for tests and diagnostics).
 pub async fn listener_stats(local: SocketAddr) -> Option<Arc<Stats>> {
     REGISTRY.lock().await.values().find(|l| l.local == local).map(|l| l.stats.clone())
-}
-
-/// The listeners open now, by address (for tests and diagnostics).
-pub async fn open_listeners() -> Vec<SocketAddr> {
-    REGISTRY.lock().await.values().map(|l| l.local).collect()
 }
 
 #[cfg(test)]

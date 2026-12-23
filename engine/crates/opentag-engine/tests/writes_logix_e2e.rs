@@ -2,7 +2,8 @@
 //! ControlLogix simulator through a counting proxy, and writes go through the REST routes. The proxy counts every CIP
 //! service, so "no write frame" is measured on the wire: with any single layer off, no Write Tag (0x4D) reaches the
 //! simulator; with all of them on, exactly the granted ones do. The device identity is pinned to the controller's real
-//! one (product name and revision). Built and run only with `--features writes`; loopback only.
+//! one (product name and revision). Loopback only. Left out of a build without the
+//! feature `writes`, which is on by default (D-420).
 #![cfg(feature = "writes")]
 
 use std::time::{Duration, Instant};

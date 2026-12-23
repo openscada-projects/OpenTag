@@ -3,6 +3,7 @@
 use opentag_core::config::modbus_server::{ModbusMapEntry, ModbusQualityBlock, ModbusTable, ModbusType, WordOrder};
 use opentag_core::config::Device;
 use opentag_core::value::{Quality, TagValue, Value};
+use opentag_north::server::resolve_tag;
 
 /// One mapped tag, resolved against the project: `device` is the tag store's device id.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,21 +29,6 @@ impl Resolved {
     pub fn last(&self) -> u32 {
         self.address + self.len() - 1
     }
-}
-
-/// Where the tag `<channel>.<device>.<tag>` is: the device whose `<channel>.<name>.` is a prefix of it, and a tag that
-/// device has. The longest device name wins (a channel may hold `A` and `A.B`).
-pub fn resolve_tag<'d>(devices: &'d [Device], path: &str) -> Option<(&'d Device, String)> {
-    let mut best: Option<(&Device, String)> = None;
-    for d in devices {
-        let base = format!("{}.{}.", d.channel, d.name);
-        if let Some(rest) = path.strip_prefix(&base) {
-            if d.tags.iter().any(|t| t.name == rest) && best.as_ref().is_none_or(|(b, _)| b.name.len() < d.name.len()) {
-                best = Some((d, rest.to_string()));
-            }
-        }
-    }
-    best
 }
 
 /// The map of a table, sorted by address.
@@ -73,13 +59,13 @@ impl QualityBlock {
 }
 
 impl Tables {
-    /// Entries whose tag the project has; the rest come back as `(index, path)` so the caller can say which were skipped.
-    pub fn build(entries: &[ModbusMapEntry], devices: &[Device]) -> (Tables, Vec<(usize, String)>) {
+    /// Entries whose tag the project has, and the paths of those it does not have.
+    pub fn build(entries: &[ModbusMapEntry], devices: &[Device]) -> (Tables, Vec<String>) {
         let mut t = Tables::default();
-        let mut skipped = Vec::new();
-        for (i, e) in entries.iter().enumerate() {
+        let mut missing = Vec::new();
+        for e in entries {
             let Some((dev, tag)) = resolve_tag(devices, &e.tag) else {
-                skipped.push((i, e.tag.clone()));
+                missing.push(e.tag.clone());
                 t.points.push(None);
                 continue;
             };
@@ -89,7 +75,7 @@ impl Tables {
                 kind: e.kind,
                 word_order: e.word_order,
                 device: dev.id.clone(),
-                tag,
+                tag: tag.name.clone(),
             };
             t.points.push(Some(r.clone()));
             t.table_mut(e.table).push(r);
@@ -97,7 +83,7 @@ impl Tables {
         for table in [&mut t.holding, &mut t.input, &mut t.coils, &mut t.discrete] {
             table.sort_by_key(|r| r.address);
         }
-        (t, skipped)
+        (t, missing)
     }
 
     /// Serve the quality block (a block that is not enabled, or a map with no entries, adds nothing).
@@ -193,14 +179,14 @@ pub fn encode(kind: ModbusType, order: WordOrder, tv: &TagValue) -> Option<Vec<u
         ModbusType::Int64 => i64::try_from(as_i128(v)?).ok()?.to_be_bytes().to_vec(),
         ModbusType::Uint64 => u64::try_from(as_i128(v)?).ok()?.to_be_bytes().to_vec(),
         ModbusType::Float32 => {
-            let f = as_f64(v)?;
+            let f = v.number()?;
             let g = f as f32;
             if f.is_finite() && !g.is_finite() {
                 return None; // too large for a float32: not a value the client could be given
             }
             g.to_be_bytes().to_vec()
         }
-        ModbusType::Float64 => as_f64(v)?.to_be_bytes().to_vec(),
+        ModbusType::Float64 => v.number()?.to_be_bytes().to_vec(),
     };
     let mut words: Vec<u16> = bytes.chunks(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
     if order == WordOrder::Little {
@@ -213,20 +199,7 @@ pub fn encode_bit(tv: &TagValue) -> Option<bool> {
     if tv.quality != Quality::Good {
         return None;
     }
-    match tv.value.as_ref()? {
-        Value::Bool(b) => Some(*b),
-        Value::Int(i) => Some(*i != 0),
-        Value::UInt(u) => Some(*u != 0),
-        Value::Float(f) if !f.is_nan() => Some(*f != 0.0),
-        _ => None,
-    }
-}
-
-fn as_f64(v: &Value) -> Option<f64> {
-    match v {
-        Value::Bool(b) => Some(f64::from(u8::from(*b))),
-        other => other.as_f64(),
-    }
+    tv.value.as_ref()?.truth()
 }
 
 fn as_i128(v: &Value) -> Option<i128> {

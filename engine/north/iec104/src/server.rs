@@ -7,20 +7,20 @@
 //! waiting in the queue is dropped when a burst that carries a newer value of the same point is queued.
 
 use std::collections::VecDeque;
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use chrono_tz::Tz;
+use serde_json::{json, Value as Json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{broadcast, Semaphore};
-use tokio::task::JoinSet;
+use tokio::net::TcpListener;
+use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
-use tracing::{debug, error, info, warn};
+use tracing::{debug, info, warn};
 
 use opentag_core::config::iec104_server::Iec104ServerCfg;
 use opentag_core::config::Device;
@@ -28,13 +28,13 @@ use opentag_core::store::{Change, ChangeReceiver};
 use opentag_core::value::now_utc;
 use opentag_iec104::asdu::{cot, parse_header, Element};
 use opentag_north::plugin::{NorthContext, NorthError, NorthPlugin};
-use opentag_north::server_status::{unresolved_of, ConnGuard, ServerStatus};
-use serde_json::{json, Value as Json};
+use opentag_north::server::{Connection, Server, ServerReport, ServerSocket, TagSource};
+use opentag_north::server_status::{ConnGuard, ServerStatus};
 
 use crate::link::{Link, LinkCfg, LinkError};
 use crate::points::Points;
 use crate::refuse;
-use crate::station::{Handled, Item, PointMsg, Station, TagSource};
+use crate::station::{Handled, Item, PointMsg, Station};
 use crate::value::significant;
 
 /// Points of the background scan read per ASDU that has room.
@@ -42,12 +42,9 @@ const BACKGROUND_CHUNK: usize = 20;
 /// Batches of changes the broadcast to the connections holds before a slow connection loses some.
 const BROADCAST_BATCHES: usize = 1024;
 
-/// What the server has done, for logs and a status API.
+/// What the protocol counts, for logs and the status API (connections and requests are in [`ServerStatus`]).
 #[derive(Debug, Default)]
 pub struct Counters {
-    pub connections: AtomicU64,
-    pub refused: AtomicU64,
-    pub active: AtomicU64,
     /// Connections with data transfer on.
     pub started: AtomicU64,
     pub asdus_in: AtomicU64,
@@ -70,50 +67,21 @@ pub struct Counters {
     pub link_errors: AtomicU64,
 }
 
-/// What the running IEC 104 server reports (`GET /api/v1/iec104-server/status`, `/metrics`, `/health`). The handle is made
-/// before the server starts and outlives it: a server that could not start is still described, with its error.
+/// What the running IEC 104 server reports (`GET /api/v1/iec104-server/status`, `/metrics`, `/health`).
 #[derive(Debug, Clone)]
 pub struct Iec104Status {
-    pub bind: String,
-    pub mapped: usize,
-    /// Map entries whose tag the project does not have (`<channel>.<device>.<tag>`).
-    pub skipped: Vec<String>,
     pub counters: Arc<Counters>,
-    /// The common address of the station, and the other common addresses the map uses.
-    pub common_address: i64,
+    /// The common address of the station; a map entry may name another.
+    common_address: i64,
     core: ServerStatus,
 }
 
-impl Iec104Status {
-    /// A server that is not running (yet): the settings and zeros.
-    pub fn new(cfg: &Iec104ServerCfg) -> Self {
-        Self {
-            bind: format!("{}:{}", cfg.bind, cfg.port),
-            mapped: 0,
-            skipped: Vec::new(),
-            counters: Arc::new(Counters::default()),
-            common_address: cfg.common_address,
-            core: ServerStatus::new(crate::KIND, cfg.enabled, &cfg.bind, cfg.port, cfg.max_connections),
-        }
-    }
-
-    /// The part every north server shares: listening, connections, requests, points, last error.
-    pub fn core(&self) -> &ServerStatus {
+impl ServerReport for Iec104Status {
+    fn core(&self) -> &ServerStatus {
         &self.core
     }
 
-    /// Record why the server is not serving (a start that failed). The error goes when the server listens.
-    pub fn set_start_error(&self, error: impl Into<String>) {
-        self.core.set_start_error(error);
-    }
-
-    /// Show the error of the server this one replaces until it has an error of its own.
-    pub fn inherit_error(&self, old: &Iec104Status) {
-        self.core.inherit_error(&old.core);
-    }
-
-    /// `GET /api/v1/iec104-server/status`.
-    pub fn snapshot(&self) -> Json {
+    fn snapshot(&self) -> Json {
         let mut v = self.core.snapshot(&|s, m| {
             m.insert("started".into(), json!(s.started.load(Ordering::Relaxed)));
             m.insert("queued".into(), json!(s.queued.load(Ordering::Relaxed)));
@@ -141,32 +109,40 @@ pub struct Iec104North {
     listener: Option<TcpListener>,
 }
 
-impl Iec104North {
-    /// `devices` are the project's enabled devices; map entries naming a tag that is not there are skipped (and listed in
-    /// the status): a renamed device must not take the other tags off the air.
-    pub fn new(cfg: Iec104ServerCfg, devices: &[Device]) -> Result<Self, String> {
+impl Server for Iec104North {
+    const KIND: &'static str = "iec104";
+    type Cfg = Iec104ServerCfg;
+    type Status = Iec104Status;
+
+    fn new(cfg: Iec104ServerCfg, devices: &[Device]) -> Result<Self, String> {
         cfg.validate()?;
         let zone: Tz =
             cfg.time_zone.parse().map_err(|_| format!("iec104_server: bad time_zone {:?}", cfg.time_zone))?;
-        let (points, skipped) = Points::build(&cfg.map, cfg.common_address as u16, devices);
-        for tag in &skipped {
-            warn!(tag = %tag, "iec104_server_tag_not_in_project");
-        }
-        let status = Iec104Status::new(&cfg);
-        status.core.set_points(points.len(), unresolved_of(devices, &skipped));
-        let status = Iec104Status { mapped: points.len(), skipped, ..status };
+        let (points, missing) = Points::build(&cfg.map, cfg.common_address as u16, devices);
+        let status = Self::off(&cfg);
+        status.core.set_points(points.len(), devices, &missing);
         let station = Arc::new(Station::new(points, zone, cfg.time_tags));
         Ok(Self { cfg, station, status, listener: None })
     }
 
+    fn off(cfg: &Iec104ServerCfg) -> Iec104Status {
+        Iec104Status {
+            counters: Arc::default(),
+            common_address: cfg.common_address,
+            core: ServerStatus::new(Self::KIND, cfg.enabled, &cfg.bind, cfg.port, cfg.max_connections),
+        }
+    }
+
+    fn status(&self) -> Iec104Status {
+        self.status.clone()
+    }
+}
+
+impl Iec104North {
     /// Serve on a listener already bound (tests bind port 0).
     pub fn with_listener(mut self, listener: TcpListener) -> Self {
         self.listener = Some(listener);
         self
-    }
-
-    pub fn status(&self) -> Iec104Status {
-        self.status.clone()
     }
 }
 
@@ -193,35 +169,22 @@ fn seconds(s: f64) -> Duration {
 #[async_trait]
 impl NorthPlugin for Iec104North {
     fn kind(&self) -> &'static str {
-        crate::KIND
+        Self::KIND
     }
 
     async fn run(self: Box<Self>, ctx: NorthContext) -> Result<(), NorthError> {
         let Iec104North { cfg, station, status, listener } = *self;
+        let Iec104Status { counters, core, .. } = status;
         let NorthContext { store, shutdown, events, .. } = ctx;
-        let listener = match listener {
-            Some(l) => l,
-            None => match TcpListener::bind((cfg.bind.as_str(), cfg.port as u16)).await {
-                Ok(l) => l,
-                Err(e) => {
-                    let why = format!("cannot listen on {}: {e}", status.bind);
-                    status.core.set_start_error(why.clone());
-                    status.core.set_stopped();
-                    return Err(NorthError::Other(format!("iec104_server: {why}")));
-                }
-            },
-        };
-        let local = listener.local_addr().map(|a| a.to_string()).unwrap_or_else(|_| status.bind.clone());
-        status.core.set_listening(&local);
+        let socket = ServerSocket::listen(&core, &cfg.allowed_clients, listener).await?;
         info!(
-            bind = %local,
-            mapped = status.mapped,
-            skipped = status.skipped.len(),
+            bind = %socket.local(),
+            mapped = core.mapped(),
+            skipped = core.unresolved(),
             stations = station.points.common_addresses().len(),
             "iec104_server_started"
         );
         let src: Arc<dyn TagSource> = Arc::new(store);
-        let counters = status.counters.clone();
         let shared = Arc::new(Shared {
             measurands: station.points.select(|p| p.kind.is_measurand()),
             background_points: station.points.select(|p| !p.kind.is_counter()),
@@ -238,59 +201,19 @@ impl NorthPlugin for Iec104North {
             periodic: (cfg.periodic_s > 0).then(|| Duration::from_secs(cfg.periodic_s as u64)),
             background: (cfg.background_s > 0).then(|| Duration::from_secs(cfg.background_s as u64)),
             counters: counters.clone(),
-            core: status.core.clone(),
+            core: core.clone(),
         });
-        let allowed: Vec<IpAddr> = cfg.allowed_clients.iter().filter_map(|c| c.parse().ok()).collect();
-        let slots = Arc::new(Semaphore::new(cfg.max_connections as usize));
         let (tx, _) = broadcast::channel::<Arc<Vec<PointMsg>>>(BROADCAST_BATCHES);
-        let mut tasks: JoinSet<()> = JoinSet::new();
-        tasks.spawn(follow(events, station, src, tx.clone(), shutdown.clone()));
-        loop {
-            tokio::select! {
-                _ = shutdown.cancelled() => break,
-                Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
-                accepted = listener.accept() => {
-                    let (stream, peer) = match accepted {
-                        Ok(a) => a,
-                        Err(e) => {
-                            error!(error = %e, "iec104_server_accept_failed");
-                            status.core.set_error(format!("accept failed: {e}"));
-                            tokio::time::sleep(Duration::from_millis(100)).await;
-                            continue;
-                        }
-                    };
-                    if !allowed.is_empty() && !allowed.contains(&peer.ip()) {
-                        counters.refused.fetch_add(1, Ordering::Relaxed);
-                        status.core.turn_away();
-                        debug!(peer = %peer, "iec104_server_client_not_allowed");
-                        continue;
-                    }
-                    let Ok(permit) = slots.clone().try_acquire_owned() else {
-                        counters.refused.fetch_add(1, Ordering::Relaxed);
-                        status.core.turn_away();
-                        warn!(peer = %peer, max = cfg.max_connections, "iec104_server_too_many_connections");
-                        continue;
-                    };
-                    counters.connections.fetch_add(1, Ordering::Relaxed);
-                    counters.active.fetch_add(1, Ordering::Relaxed);
-                    let (shared, events, token) = (shared.clone(), tx.subscribe(), shutdown.child_token());
-                    // the guard goes with the task: a connection that is aborted at a stop is removed all the same
-                    let guard = status.core.open(peer);
-                    tasks.spawn(async move {
-                        let counters = shared.counters.clone();
-                        let reason = serve_connection(stream, peer, shared, events, token, guard).await;
-                        counters.active.fetch_sub(1, Ordering::Relaxed);
-                        info!(peer = %peer, reason = %reason, "iec104_server_disconnected");
-                        drop(permit);
-                    });
-                }
+        let serve = socket.serve(&shutdown, |conn| {
+            let (shared, events, peer) = (shared.clone(), tx.subscribe(), conn.peer);
+            async move {
+                let reason = serve_connection(conn, shared, events).await;
+                info!(peer = %peer, reason = %reason, "iec104_server_disconnected");
             }
-        }
-        tasks.abort_all();
-        while tasks.join_next().await.is_some() {}
-        status.core.set_stopped();
+        });
+        tokio::join!(serve, follow(events, station, src, tx.clone(), shutdown.clone()));
         info!(
-            connections = counters.connections.load(Ordering::Relaxed),
+            connections = core.connections_total(),
             interrogations = counters.interrogations.load(Ordering::Relaxed),
             commands_refused = counters.commands_refused.load(Ordering::Relaxed),
             spontaneous = counters.spontaneous.load(Ordering::Relaxed),
@@ -358,15 +281,11 @@ async fn follow(
 
 /// One connection; returns why it ended.
 async fn serve_connection(
-    stream: TcpStream,
-    peer: SocketAddr,
+    conn: Connection,
     shared: Arc<Shared>,
     events: broadcast::Receiver<Arc<Vec<PointMsg>>>,
-    stop: CancellationToken,
-    guard: ConnGuard,
 ) -> String {
-    let _ = stream.set_nodelay(true);
-    debug!(peer = %peer, "iec104_server_connected");
+    let Connection { stream, peer, guard, stop } = conn;
     let (rd, wr) = stream.into_split();
     let now = Instant::now();
     let mut conn = Conn {

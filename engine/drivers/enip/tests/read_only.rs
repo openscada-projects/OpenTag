@@ -9,61 +9,14 @@
 //! 3. the simulator and the engine's end-to-end test count at the device what arrived (`tests/sim.rs`, `enip_e2e.rs`):
 //!    any service but 0x0E and 0x01 fails them.
 
-use std::path::Path;
-
 use opentag_driver_enip::codec::{self, command, service, Request, HEADER_LEN};
+use opentag_testkit::guard::{self, count, file, named_in, Source};
 
-fn sources() -> Vec<(String, String)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut out = Vec::new();
-    for entry in std::fs::read_dir(dir).expect("src") {
-        let path = entry.expect("entry").path();
-        if path.extension().is_some_and(|e| e == "rs") {
-            out.push((
-                path.file_name().unwrap().to_string_lossy().into_owned(),
-                std::fs::read_to_string(&path).unwrap(),
-            ));
-        }
-    }
-    assert!(out.len() >= 6, "the driver's sources were not found");
-    out
+fn sources() -> Vec<Source> {
+    guard::sources(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// The code of a source file: comments and strings blanked, so prose about Set_Attribute does not trip the guard and a
-/// forbidden call hidden in a string is not mistaken for text. Everything from `#[cfg(test)]` on is dropped.
-fn code(src: &str) -> String {
-    let src = src.split("#[cfg(test)]").next().unwrap_or(src);
-    let mut out = String::with_capacity(src.len());
-    let mut chars = src.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '/' if chars.peek() == Some(&'/') => {
-                for n in chars.by_ref() {
-                    if n == '\n' {
-                        out.push('\n');
-                        break;
-                    }
-                }
-            }
-            '"' => {
-                out.push('"');
-                while let Some(n) = chars.next() {
-                    match n {
-                        '\\' => {
-                            chars.next();
-                        }
-                        '"' => break,
-                        _ => {}
-                    }
-                }
-                out.push('"');
-            }
-            c => out.push(c),
-        }
-    }
-    out
-}
-
+/// In lower case, whatever case the source has.
 const FORBIDDEN: [&str; 16] = [
     "set_attribute",
     "setattribute",
@@ -85,49 +38,24 @@ const FORBIDDEN: [&str; 16] = [
 
 #[test]
 fn no_source_names_a_write_a_connection_or_another_service() {
-    for (name, src) in sources() {
-        let text = code(&src).to_ascii_lowercase();
-        for forbidden in FORBIDDEN {
-            assert!(!text.contains(forbidden), "{name} names `{forbidden}`: the EtherNet/IP driver is read-only");
-        }
-    }
+    let mut files = sources();
+    files.iter_mut().for_each(|f| f.code.make_ascii_lowercase());
+    guard::assert_never_named(&files, &FORBIDDEN, "the EtherNet/IP driver is read-only (ADR-0008)");
 }
 
 #[test]
 fn the_socket_is_written_only_from_conn_rs_and_only_once() {
-    let mut found = Vec::new();
-    for (name, src) in sources() {
-        let n = code(&src).matches("write_all(").count();
-        if n > 0 {
-            found.push((name, n));
-        }
-    }
-    assert_eq!(found, [("conn.rs".to_string(), 1)], "only conn.rs sends bytes, in one place");
-    let (_, conn) = sources().into_iter().find(|(n, _)| n == "conn.rs").unwrap();
-    assert!(code(&conn).contains("write_all(frame)") && code(&conn).contains("encode_request("));
-    for (name, src) in sources() {
-        if name != "conn.rs" {
-            assert!(!code(&src).contains("TcpStream"), "{name} uses a socket directly");
-        }
-    }
+    let files = sources();
+    assert_eq!(count(&files, "write_all("), [("conn.rs", 1)], "only conn.rs sends bytes, in one place");
+    assert_eq!(named_in(&files, "TcpStream"), ["conn.rs"], "only conn.rs has a socket");
+    let conn = &file(&files, "conn.rs").code;
+    assert!(conn.contains("write_all(frame)") && conn.contains("encode_request("));
 }
 
 #[test]
 fn the_request_enum_has_the_two_reads_and_the_session() {
-    let (_, codec_src) = sources().into_iter().find(|(n, _)| n == "codec.rs").unwrap();
-    let text = code(&codec_src);
-    let start = text.find("pub enum Request {").expect("the Request enum");
-    let body = &text[start..];
-    let body = &body[..body.find("\n}").expect("end of the enum")];
-    let variants: Vec<String> = body
-        .lines()
-        .skip(1)
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(|l| l.trim_end_matches(',').split(['{', ' ']).next().unwrap().to_string())
-        .collect();
     assert_eq!(
-        variants,
+        file(&sources(), "codec.rs").variants("Request"),
         ["RegisterSession", "UnregisterSession", "GetAttributeSingle", "GetAttributesAll"],
         "a request that is not a session or a read was added to codec::Request"
     );
@@ -138,12 +66,10 @@ fn the_request_enum_has_the_two_reads_and_the_session() {
 /// The service constants are the two reads and nothing else (a new constant would be a new service).
 #[test]
 fn codec_defines_no_other_service_constant() {
-    let (_, codec_src) = sources().into_iter().find(|(n, _)| n == "codec.rs").unwrap();
-    let text = code(&codec_src);
-    let start = text.find("pub mod service {").expect("the service module");
-    let body = &text[start..text[start..].find("\n}").map(|i| start + i).expect("end")];
-    let consts: Vec<&str> = body.lines().map(str::trim).filter(|l| l.starts_with("pub const")).collect();
-    assert_eq!(consts.len(), 4, "{consts:?}"); // two services, ALL, REPLY_BIT
+    let files = sources();
+    let service = file(&files, "codec.rs").item("pub mod service {");
+    let constants: Vec<&str> = service.lines().map(str::trim).filter(|l| l.starts_with("pub const")).collect();
+    assert_eq!(constants.len(), 4, "{constants:?}"); // two services, ALL, REPLY_BIT
 }
 
 fn frames() -> Vec<(Request, Vec<u8>)> {

@@ -1,12 +1,12 @@
-//! `Device.params` of an `opcua_client` device (Python `OpcUaParams`). Secrets are never params:
-//! only the NAMES of environment variables.
+//! `Device.params` of an `opcua_client` device. Secrets are never params: only the NAMES of environment variables.
 
-use serde_json::{Map, Value as Json};
+use serde_json::Value as Json;
 
 use opcua::crypto::SecurityPolicy;
 use opcua::types::MessageSecurityMode;
 
 use opentag_core::config::Device;
+use opentag_core::params::Params;
 use opentag_core::pyfmt::py_repr_json;
 
 pub const SECRET_KEYS: [(&str, &str); 5] = [
@@ -24,9 +24,12 @@ pub struct OpcUaParams {
     pub mode: MessageSecurityMode,
     pub username_env: Option<String>,
     pub password_env: Option<String>,
+    /// send the user name and password over security policy None, where everybody on the network can read them (D-737)
+    pub allow_insecure_password: bool,
     pub certificate: Option<String>,
     pub private_key: Option<String>,
-    /// client certificate store (own/, trusted/, rejected/); defaults to a folder under the temp directory
+    /// client certificate store (own/, trusted/, rejected/); defaults to a folder of the user's own state directory
+    /// (`pki::default_dir`, D-658)
     pub pki_dir: Option<String>,
     /// accept a server certificate that is not in `trusted/` (off: fail closed)
     pub trust_server_certs: bool,
@@ -58,26 +61,17 @@ pub struct OpcUaParams {
 /// a change, and of a dead subscription, within seconds.
 pub const DEFAULT_PUBLISHING_MAX_MS: u32 = 5000;
 
-fn clamp_u32(v: i64) -> u32 {
-    u32::try_from(v.max(0)).unwrap_or(u32::MAX)
+/// A whole number of at least `min`; one that is too large for a `u32` means the largest.
+fn at_least(p: &Params, key: &str, min: i64) -> Result<Option<u32>, String> {
+    Ok(p.at_least(key, min)?.map(|n: i64| u32::try_from(n).unwrap_or(u32::MAX)))
 }
 
-fn opt_int(p: &Map<String, Json>, key: &str, min: i64) -> Result<Option<i64>, String> {
+/// Text as it was written, not empty: a path or a name may have blanks.
+fn string(p: &Params, key: &str) -> Result<Option<String>, String> {
     match p.get(key) {
-        None | Some(Json::Null) => Ok(None),
-        Some(_) => int(p, key, min, min).map(Some),
-    }
-}
-
-fn update_mode(p: &Map<String, Json>) -> Result<bool, String> {
-    // `exception` is KEPServerEX's name for the same mode
-    match string(p, "update_mode")?.map(|m| m.to_lowercase()).as_deref() {
-        None | Some("poll") => Ok(false),
-        Some("subscribe" | "exception") => Ok(true),
-        Some(other) => Err(format!(
-            "opcua_client param update_mode={}: expected poll or subscribe",
-            py_repr_json(&Json::String(other.into()))
-        )),
+        None => Ok(None),
+        Some(Json::String(s)) if !s.is_empty() => Ok(Some(s.clone())),
+        Some(v) => Err(format!("opcua_client param {key}: expected a non-empty string, got {}", py_repr_json(v))),
     }
 }
 
@@ -91,117 +85,82 @@ fn policy_of(text: &str) -> Option<SecurityPolicy> {
     })
 }
 
-fn string(p: &Map<String, Json>, key: &str) -> Result<Option<String>, String> {
-    match p.get(key) {
-        None | Some(Json::Null) => Ok(None),
-        Some(Json::String(s)) if !s.is_empty() => Ok(Some(s.clone())),
-        Some(v) => Err(format!("opcua_client param {key}: expected a non-empty string, got {}", py_repr_json(v))),
-    }
-}
-
-fn int(p: &Map<String, Json>, key: &str, default: i64, min: i64) -> Result<i64, String> {
-    match p.get(key) {
-        None | Some(Json::Null) => Ok(default),
-        Some(Json::Number(n)) if n.as_i64().is_some() => {
-            let v = n.as_i64().unwrap_or(default);
-            if v < min {
-                Err(format!("opcua_client param {key}={v}: must be >= {min}"))
-            } else {
-                Ok(v)
-            }
-        }
-        Some(v) => Err(format!("opcua_client param {key}={}: expected an integer", py_repr_json(v))),
-    }
-}
-
 impl OpcUaParams {
     pub fn from_device(device: &Device) -> Result<Self, String> {
-        let raw = &device.params;
+        let p = Params::new("opcua_client", &device.params);
+        let of_device = |e: String| format!("{}: {e}", device.id);
         for (key, env_key) in SECRET_KEYS {
-            if raw.contains_key(key) {
-                return Err(format!(
-                    "{}: opcua_client param '{key}' is not allowed: put the secret in an environment variable and name it in {env_key}",
-                    device.id
-                ));
+            if device.params.contains_key(key) {
+                return Err(of_device(format!(
+                    "opcua_client param '{key}' is not allowed: put the secret in an environment variable and name it in {env_key}"
+                )));
             }
         }
-        let endpoint = string(raw, "endpoint")?.unwrap_or_else(|| format!("opc.tcp://{}:{}", device.host, device.port));
+        let endpoint = string(&p, "endpoint")?.unwrap_or_else(|| format!("opc.tcp://{}:{}", device.host, device.port));
         if !endpoint.starts_with("opc.tcp://") {
-            return Err(format!(
-                "{}: opcua_client param endpoint={}: must start with opc.tcp://",
-                device.id,
-                py_repr_json(&Json::String(endpoint))
-            ));
+            return Err(of_device(p.bad("endpoint", "must start with opc.tcp://")));
         }
-        let policy = match string(raw, "security_policy")? {
+        let policy = match string(&p, "security_policy")? {
             None => SecurityPolicy::None,
-            Some(t) => policy_of(&t).ok_or_else(|| {
-                format!("{}: opcua_client param security_policy={}: expected None, Basic256Sha256, Aes128_Sha256_RsaOaep or Aes256_Sha256_RsaPss", device.id, py_repr_json(&Json::String(t.clone())))
+            Some(name) => policy_of(&name).ok_or_else(|| {
+                of_device(p.bad(
+                    "security_policy",
+                    "expected None, Basic256Sha256, Aes128_Sha256_RsaOaep or Aes256_Sha256_RsaPss",
+                ))
             })?,
         };
-        let mode = match string(raw, "message_mode")?.map(|m| m.to_lowercase()).as_deref() {
-            None | Some("none") => MessageSecurityMode::None,
-            Some("sign") => MessageSecurityMode::Sign,
-            Some("signandencrypt") => MessageSecurityMode::SignAndEncrypt,
-            Some(other) => {
-                return Err(format!(
-                    "{}: opcua_client param message_mode={}: expected None, Sign or SignAndEncrypt",
-                    device.id,
-                    py_repr_json(&Json::String(other.into()))
-                ))
-            }
-        };
+        let modes = [
+            ("none", MessageSecurityMode::None),
+            ("sign", MessageSecurityMode::Sign),
+            ("signandencrypt", MessageSecurityMode::SignAndEncrypt),
+        ];
+        let mode = p
+            .choice("message_mode", &modes, "expected None, Sign or SignAndEncrypt")
+            .map_err(of_device)?
+            .unwrap_or(MessageSecurityMode::None);
         if policy == SecurityPolicy::None && mode != MessageSecurityMode::None {
-            return Err(format!(
-                "{}: opcua_client message_mode {mode:?} needs a security_policy other than None",
-                device.id
-            ));
+            return Err(of_device(format!(
+                "opcua_client message_mode {mode:?} needs a security_policy other than None"
+            )));
         }
         if policy != SecurityPolicy::None && mode == MessageSecurityMode::None {
-            return Err(format!(
-                "{}: opcua_client security_policy {policy:?} needs message_mode Sign or SignAndEncrypt",
-                device.id
-            ));
+            return Err(of_device(format!(
+                "opcua_client security_policy {policy:?} needs message_mode Sign or SignAndEncrypt"
+            )));
         }
-        let certificate = string(raw, "certificate")?;
-        let private_key = string(raw, "private_key")?;
+        let certificate = string(&p, "certificate")?;
+        let private_key = string(&p, "private_key")?;
         if policy != SecurityPolicy::None && (certificate.is_none() != private_key.is_none()) {
-            return Err(format!("{}: opcua_client params certificate and private_key go together", device.id));
+            return Err(of_device("opcua_client params certificate and private_key go together".into()));
         }
-        let trust = match raw.get("trust_server_certs") {
-            None | Some(Json::Null) => false,
-            Some(Json::Bool(b)) => *b,
-            Some(v) => {
-                return Err(format!(
-                    "opcua_client param trust_server_certs={}: expected true or false",
-                    py_repr_json(v)
-                ))
-            }
-        };
-        let subscribe = update_mode(raw)?;
+        // `exception` is KEPServerEX's name for the same mode
+        let update_modes = [("poll", false), ("subscribe", true), ("exception", true)];
+        let subscribe = p.choice("update_mode", &update_modes, "expected poll or subscribe")?.unwrap_or(false);
         // A polled device does not use the subscription params and, as before D-461, does not check them: a
         // project imported from KEPServerEX carries the two intervals whatever its values were.
-        let sub_int = |key: &str, min: i64| if subscribe { opt_int(raw, key, min) } else { Ok(None) };
+        let of_subscription = |key: &str, min: i64| if subscribe { at_least(&p, key, min) } else { Ok(None) };
+        let sampling_interval_ms = if subscribe { p.at_least("sampling_interval_ms", -1)? } else { None };
         Ok(Self {
             endpoint,
             policy,
             mode,
-            username_env: string(raw, "username_env")?,
-            password_env: string(raw, "password_env")?,
+            username_env: string(&p, "username_env")?,
+            password_env: string(&p, "password_env")?,
+            allow_insecure_password: p.flag("allow_insecure_password", false)?,
             certificate,
             private_key,
-            pki_dir: string(raw, "pki_dir")?,
-            trust_server_certs: trust,
-            application_uri: string(raw, "application_uri")?.unwrap_or_else(|| "urn:opentag:client".into()),
-            max_items: int(raw, "max_items", 100, 1)? as usize,
-            session_timeout_ms: int(raw, "session_timeout_ms", 60_000, 1000)? as u32,
-            channel_lifetime_ms: opt_int(raw, "channel_lifetime_ms", 1000)?.map(clamp_u32),
+            pki_dir: string(&p, "pki_dir")?,
+            trust_server_certs: p.flag("trust_server_certs", false)?,
+            application_uri: string(&p, "application_uri")?.unwrap_or_else(|| "urn:opentag:client".into()),
+            max_items: p.at_least("max_items", 1)?.unwrap_or(100),
+            session_timeout_ms: at_least(&p, "session_timeout_ms", 1000)?.unwrap_or(60_000),
+            channel_lifetime_ms: at_least(&p, "channel_lifetime_ms", 1000)?,
             subscribe,
-            publishing_interval_ms: sub_int("publishing_interval_ms", 1)?.map(clamp_u32),
-            sampling_interval_ms: sub_int("sampling_interval_ms", -1)?,
-            queue_size: sub_int("queue_size", 1)?.map(clamp_u32),
-            keepalive_ms: clamp_u32(sub_int("keepalive_ms", 100)?.unwrap_or(5000)),
-            max_items_per_subscription: sub_int("max_items_per_subscription", 1)?.map(|v| v as usize),
+            publishing_interval_ms: of_subscription("publishing_interval_ms", 1)?,
+            sampling_interval_ms,
+            queue_size: of_subscription("queue_size", 1)?,
+            keepalive_ms: of_subscription("keepalive_ms", 100)?.unwrap_or(5000),
+            max_items_per_subscription: of_subscription("max_items_per_subscription", 1)?.map(|n| n as usize),
         })
     }
 }

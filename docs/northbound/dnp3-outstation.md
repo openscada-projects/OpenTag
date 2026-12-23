@@ -160,7 +160,7 @@ how DNP3 works: the events are the history, the static value is the present.
 The answer to every refusal also carries the connection's own IIN (restart, class events, overflow). Each refusal is
 counted by function code, and logged once per connection and function code (`dnp3_server_request_refused`), so a master that
 retries does not fill the log. The crate (`engine/north/dnp3`) has no dependency on a driver, the serial crate or the `writes`
-feature, its sources name nothing that could write to the tag store, and a test fails otherwise (`tests/no_write_path.rs`).
+feature, its sources name nothing that could write to the tag store, and a test fails otherwise (`engine/crates/opentag-north/tests/no_write_path.rs`).
 
 ## Unsolicited responses
 
@@ -267,4 +267,4 @@ should do an integrity poll).
 - `engine/north/dnp3/tests/opendnp3_master.rs`: read by **opendnp3 3.1.2 as the master**, built from source (CI job
   "dnp3 outstation against opendnp3"): integrity and event polls, ranges and variations, quality, a long response in
   fragments, every control refused with NOT_SUPPORTED, opendnp3's own start-up with the unsolicited requests refused.
-- `engine/north/dnp3/tests/no_write_path.rs`: the read-only guard of ADR-0008.
+- `engine/crates/opentag-north/tests/no_write_path.rs`: the read-only guard of ADR-0008, for every crate in `north/`.

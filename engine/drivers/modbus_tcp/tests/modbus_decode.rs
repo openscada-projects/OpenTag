@@ -1,11 +1,9 @@
-//! Port of tests/unit/test_modbus_decode.py: byte order, first word low, first dword low.
-//!
-//! Two Python cases are not ported because the type system rules them out: a register
-//! value > 0xFFFF and a non-bool "bit" (the reply types are `&[u16]` / `&[bool]`).
+//! The register decoder: byte order, first word low, first dword low.
 
 use opentag_core::config::{DType, Device, Scale, Tag};
+use opentag_core::decode::DecodeError;
 use opentag_core::value::Value;
-use opentag_driver_modbus_tcp::{decode_block, DecodeError, ModbusBlock, ModbusParams, ModbusTcpDriver, Reply};
+use opentag_driver_modbus_tcp::{decode_block, ModbusBlock, ModbusParams, ModbusTcpDriver, Reply};
 use serde_json::{json, Value as Json};
 
 fn one_block(tags: &[Tag], params: &Json) -> (ModbusBlock, ModbusParams) {
@@ -216,8 +214,8 @@ fn short_reply_fails_only_the_tags_past_the_end() {
     let out = decode_block(&b, Reply::Registers(&[42, 0]), &p);
     assert_eq!(out["A"], Ok(i(42)));
     let err = out["F"].clone().unwrap_err();
-    assert!(err.0.contains("short"), "{}", err.0);
-    assert_eq!(err.0, "400002 (float32): short reply: need registers up to offset 2, got 2");
+    assert!(err.reason.contains("short"), "{err}");
+    assert_eq!(err.reason, "400002 (float32): short reply: need registers up to offset 2, got 2");
 }
 
 #[test]

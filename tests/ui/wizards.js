@@ -6,9 +6,10 @@
 // It walks the channel wizard page by page (the per-page checks, Back keeping what was typed, Test connection against the
 // simulator, browsing the not yet saved device for tags, the summary), checks that nothing is written before Finish, and
 // that Finish writes the channel with its device and tags in one audited change. The device wizard then meets the engine's
-// own refusals: a tag the driver cannot read (shown at the Tags page with the driver's reason) and a name that exists
-// (shown at the Identification page). Run once in English with screenshots and once in a pseudo language, where every
-// visible string must come from the string table. Needs Playwright (`PW_CHANNEL=chrome` for the installed Chrome).
+// own refusals: a tag the driver cannot read and one with a name the project does not allow (shown at the Tags page with
+// the reason) and a name that exists (shown at the Identification page). Run once in English with screenshots and once in a
+// pseudo language, where every visible string must come from the string table. Needs Playwright (`PW_CHANNEL=chrome` for
+// the installed Chrome).
 "use strict";
 const W = require("./live_world");
 const { check, shot, http, waitFor, problems, ADMIN } = W;
@@ -151,6 +152,15 @@ async function scenario(pseudo) {
   await page.click("button[name=wiz-finish]");
   await page.waitForSelector("#ws-wzdlg", { state: "hidden" });
   check((await http(port, "GET", "/api/v1/devices/Plant/Valve", ADMIN)).status === 200, "the corrected device was created");
+
+  await newDevice("Valve2", "_Pos, 400001, int16");               // names that start with '_' are for system tags: a rule of the project
+  await page.click("button[name=wiz-finish]");
+  await page.waitForSelector("#ws-wzdlg .wz-step.bad");
+  check((await step()) === "6", "a tag name the project does not allow is shown at the Tags page");
+  const nameError = await page.locator("#ws-wzdlg .wz-page .error.small:visible").first().innerText();
+  check(/^Plant\/Valve2: tag name '_Pos' has a segment starting with '_'/.test(nameError), "with the engine's reason and without the file it is about: " + nameError);
+  await page.click("button[name=wiz-cancel]");
+  await page.waitForSelector("#ws-wzdlg", { state: "hidden" });
 
   await newDevice("Valve2", "", "0");                             // a Modbus TCP device cannot connect to port 0
   await page.click("button[name=wiz-finish]");

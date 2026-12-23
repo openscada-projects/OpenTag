@@ -64,12 +64,6 @@ impl AlarmEngine {
         Self { service, publish, clock: Arc::new(Now::real) }
     }
 
-    /// Time from somewhere else (tests).
-    pub fn with_clock(mut self, clock: Clock) -> Self {
-        self.clock = clock;
-        self
-    }
-
     /// Every watched tag of `device` as it stands.
     fn snapshot(&self, store: &TagStoreReader, device: &str, tags: &[String]) {
         let snap = store.snapshot(device);

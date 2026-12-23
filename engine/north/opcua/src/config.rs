@@ -1,4 +1,4 @@
-//! `poller.yaml` `opcua_server` as async-opcua settings: endpoint, security policies, users.
+//! `opcua_server` of `node.yaml` as async-opcua settings: endpoint, security policies, users.
 
 use opcua::crypto::SecurityPolicy;
 use opcua::types::MessageSecurityMode;

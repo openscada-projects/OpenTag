@@ -1,7 +1,7 @@
 //! The IEC 104 server read by opentag's own IEC 104 client driver (`opentag-driver-iec104`), which has its own decoder, its
 //! own APCI state machine and its own station model: STARTDT, general and counter interrogation, a station the server
 //! does not have, spontaneous changes with quality and time, a counter. The driver is a dev-dependency only: this crate
-//! depends on no driver (`tests/no_write_path.rs`).
+//! depends on no driver (`no_write_path.rs` of `opentag-north`).
 //!
 //! The driver reads the server's tag-store values through a socket; nothing here is shared between the two but the wire.
 
@@ -14,6 +14,7 @@ use opentag_core::config::{DType, Device, Tag};
 use opentag_core::driver::Driver;
 use opentag_core::value::{Quality, TagValue, Value};
 use opentag_driver_iec104::Iec104Driver;
+use opentag_north::server::ServerReport;
 use serde_json::json;
 
 use rig::*;
@@ -161,8 +162,7 @@ async fn a_client_that_reconnects_is_served_again_and_a_stopped_server_is_a_lost
     let mut d = Iec104Driver::new(&device(r.port, &[1], tags.clone())).unwrap();
     d.connect().await.expect("connect again");
     assert_eq!(float(&read(&mut d, &tags).await["level"]), 12.5);
-    use std::sync::atomic::Ordering::Relaxed;
-    assert_eq!(r.status.counters.connections.load(Relaxed), 2);
+    assert_eq!(r.status.core().connections_total(), 2);
     r.stop().await;
     assert!(
         {

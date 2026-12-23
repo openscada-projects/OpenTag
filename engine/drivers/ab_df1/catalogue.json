@@ -1,0 +1,152 @@
+{
+  "transport": "serial, tcp",
+  "supports_identity": true,
+  "supports_browse": false,
+  "address_examples": [
+    "N7:0",
+    "F8:3",
+    "B3:0/5",
+    "T4:0.ACC",
+    "ST10:0"
+  ],
+  "params_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": true,
+    "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/.",
+    "properties": {
+      "ack_timeout_ms": {
+        "default": 1000,
+        "description": "wait for the link-level ACK",
+        "maximum": 60000,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "baudrate": {
+        "default": 19200,
+        "description": "line speed (transport serial)",
+        "maximum": 4000000,
+        "minimum": 50,
+        "type": "integer"
+      },
+      "bytesize": {
+        "default": 8,
+        "description": "data bits",
+        "enum": [
+          5,
+          6,
+          7,
+          8
+        ],
+        "type": "integer"
+      },
+      "close_on_timeout": {
+        "default": false,
+        "description": "close the line after a timeout",
+        "type": "boolean"
+      },
+      "com_port": {
+        "description": "the KEPServerEX COM port this device used (COM3), for your information",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "duplicate_detect": {
+        "default": true,
+        "description": "drop a retransmitted reply with the same TNS",
+        "type": "boolean"
+      },
+      "enq_retries": {
+        "default": 3,
+        "description": "ENQs sent when no ACK arrives",
+        "maximum": 20,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "error_check": {
+        "default": "crc",
+        "description": "frame check: crc or bcc",
+        "enum": [
+          "crc",
+          "bcc"
+        ],
+        "type": "string"
+      },
+      "max_elements": {
+        "default": 100,
+        "description": "elements per file-block read",
+        "minimum": 1,
+        "type": "integer"
+      },
+      "max_gap": {
+        "default": 4,
+        "description": "unused elements allowed between merged tags",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "nak_retries": {
+        "default": 3,
+        "description": "resends after a NAK",
+        "maximum": 20,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "parity": {
+        "default": "N",
+        "description": "none, even, odd, mark or space (or N, E, O, M, S)",
+        "type": "string"
+      },
+      "read_fnc": {
+        "default": "a2",
+        "description": "typed read function: a2 (default) or a1",
+        "enum": [
+          "a2",
+          "a1"
+        ],
+        "type": "string"
+      },
+      "request_size": {
+        "default": 232,
+        "description": "maximum data bytes per read (clamped to 255, the PCCC limit)",
+        "minimum": 1,
+        "type": "integer"
+      },
+      "src_station": {
+        "default": 0,
+        "description": "our own station number on the link",
+        "maximum": 254,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "station": {
+        "default": 1,
+        "description": "destination station of the PLC on the link",
+        "maximum": 254,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "stopbits": {
+        "default": 1,
+        "description": "stop bits",
+        "enum": [
+          1,
+          1.5,
+          2
+        ],
+        "type": "number"
+      },
+      "transport": {
+        "default": "tcp",
+        "description": "how the line is reached: tcp = a serial-over-TCP gateway at host:port; serial = a local port (host is the device path); unmapped = a KEPServerEX COM port that has no transport yet (the device is skipped)",
+        "enum": [
+          "tcp",
+          "serial",
+          "unmapped"
+        ],
+        "type": "string"
+      }
+    },
+    "title": "ab_df1 params",
+    "type": "object"
+  }
+}

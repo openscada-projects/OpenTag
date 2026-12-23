@@ -7,7 +7,7 @@
 //! Loopback only.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -15,6 +15,8 @@ use tokio::net::tcp::OwnedWriteHalf;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::task::{JoinHandle, JoinSet};
+
+use crate::lock;
 
 pub const ONLINE: u8 = 0x01;
 pub const RESTART: u8 = 0x02;
@@ -213,10 +215,6 @@ impl Drop for Dnp3Outstation {
     }
 }
 
-fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
-    state.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 impl Dnp3Outstation {
     /// An outstation with link address `address` serving the master `master`, on a free loopback port.
     pub async fn start(address: u16, master: u16) -> std::io::Result<Self> {
@@ -284,10 +282,6 @@ impl Dnp3Outstation {
         if let Some(p) = lock(&self.state).points.get_mut(&(kind, index)) {
             (p.static_var, p.event_var, p.class) = (static_var, event_var, class);
         }
-    }
-
-    pub fn remove(&self, kind: Type, index: u16) {
-        lock(&self.state).points.remove(&(kind, index));
     }
 
     /// Change a point and queue its event with the outstation time `time_ms`.

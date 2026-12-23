@@ -16,11 +16,11 @@ use std::collections::VecDeque;
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 
-use opentag_core::store::TagStoreReader;
 use opentag_core::value::{Quality, TagValue};
 use opentag_iec104::asdu::{cot, parse_header, type_id, Element, Header, Object, Time, TimeTag};
 use opentag_iec104::encode::{encode_asdu, max_objects, mirror, type_for, Cot};
 use opentag_iec104::time::Cp56;
+use opentag_north::server::TagSource;
 
 use crate::points::Points;
 use crate::refuse;
@@ -29,17 +29,6 @@ use crate::value::{element, family};
 
 /// The global common address: every station of the server.
 pub const GLOBAL_ADDRESS: u16 = 65535;
-
-/// Where a request gets a tag's value. It can only read.
-pub trait TagSource: Send + Sync {
-    fn get(&self, device: &str, tag: &str) -> Option<TagValue>;
-}
-
-impl TagSource for TagStoreReader {
-    fn get(&self, device: &str, tag: &str) -> Option<TagValue> {
-        TagStoreReader::get(self, device, tag)
-    }
-}
 
 /// One object to send: which point, with which cause, the element, and the time tag if the type has one.
 #[derive(Debug, Clone, PartialEq)]

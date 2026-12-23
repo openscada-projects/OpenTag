@@ -1,12 +1,11 @@
 //! Siemens S7 driver (S7-300/400/1200/1500) over ISO-on-TCP, with Kepware "Siemens TCP/IP
-//! Ethernet" address semantics. Port of the Python `src/opentag/drivers/s7.py` (D-048 to D-052)
-//! with a native S7comm client instead of python-snap7 (D-085).
+//! Ethernet" address semantics (D-048 to D-051) and an S7comm client written here (D-085).
 //!
 //! The pure part (address parser, block planner, decoder, frame builders and reply checks)
-//! needs no socket. The engine is READ-ONLY: `proto.rs` builds only setup communication, read
+//! needs no socket. The driver is READ-ONLY: `proto.rs` builds only setup communication, read
 //! var and the SZL read, and the connection refuses every other PDU before it reaches the socket.
 //!
-//! I/O contract (docs/phase1_contracts.md section 1): every request is one attempt bounded by
+//! I/O contract (`opentag_core::driver`): every request is one attempt bounded by
 //! `device.timeout_ms`. Connect failure, reset or peer close -> `ConnectionLost`; no reply ->
 //! connection dropped, `Comm`; malformed reply -> connection dropped, `Comm`; an item return
 //! code or header error that says the DB/area/offset is wrong -> `BlockConfig`.
@@ -30,12 +29,14 @@ use serde_json::{json, Map, Value as Json};
 use tracing::{debug, info, warn};
 
 use opentag_core::config::{Device, Tag};
+use opentag_core::decode::tag_values;
 use opentag_core::driver::{Block, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult};
-use opentag_core::value::{now_utc, Quality, TagValue};
+use opentag_core::sync::lock;
+use opentag_core::value::{now_utc, TagValue};
 
 pub use address::{parse_s7_address, S7Address};
 pub use params::S7Params;
-pub use plan::{decode_block, plan_blocks, plan_tags, DecodeError, S7Block, S7Item, SharedPdu};
+pub use plan::{decode_block, plan_blocks, plan_tags, S7Block, S7Item, SharedPdu};
 
 use conn::{Conn, NetError};
 use params::{connection_type_name, READ_OVERHEAD};
@@ -70,7 +71,7 @@ static NEGOTIATED: LazyLock<Mutex<HashMap<String, SharedPdu>>> = LazyLock::new(D
 
 fn negotiated_for(device: &Device) -> SharedPdu {
     let key = format!("{}@{}:{}", device.id, device.host, device.port);
-    NEGOTIATED.lock().expect("pdu registry").entry(key).or_default().clone()
+    lock(&NEGOTIATED).entry(key).or_default().clone()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -97,7 +98,7 @@ pub struct S7Driver {
 }
 
 impl S7Driver {
-    /// Errors (bad params) carry the same text as Python's `ValueError`.
+    /// Refuses bad params; the conformance vectors `s7/plan` pin the texts.
     pub fn new(device: &Device) -> Result<Self, String> {
         let params = S7Params::from_map(&device.params)?;
         let port = u16::try_from(device.port).map_err(|_| format!("s7: port {} out of range", device.port))?;
@@ -209,20 +210,9 @@ impl S7Driver {
     fn finish_block(&self, block: &S7Block, data: &[u8], started: Instant) -> HashMap<String, TagValue> {
         let ts = now_utc();
         debug!(device = %self.device.id, block = %block.describe(), requests = block.wire_requests(), ms = started.elapsed().as_millis() as u64, "s7 read");
-        let decoded = decode_block(block, data, &self.params);
-        let mut out = HashMap::with_capacity(block.tags.len());
-        for name in &block.tags {
-            match decoded.get(name) {
-                Some(Ok(v)) => {
-                    out.insert(name.clone(), TagValue::good(v.clone(), ts));
-                }
-                other => {
-                    debug!(device = %self.device.id, tag = %name, reason = ?other, "s7 decode error");
-                    out.insert(name.clone(), TagValue::bad(Quality::BadDecode, Some(ts)));
-                }
-            }
-        }
-        out
+        tag_values(decode_block(block, data, &self.params), ts, |tag, e| {
+            debug!(device = %self.device.id, %tag, reason = %e, "s7 decode error");
+        })
     }
 
     fn log_rejected(&mut self, block: &S7Block, reason: &str) {

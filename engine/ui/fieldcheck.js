@@ -52,7 +52,7 @@
       fcDevice: function () { return this.selDeviceId(); },
       fcCanRun: function () { return this.isAdmin() && !!this.fcDevice(); },
       fcBlocked: function () {
-        if (!this.isAdmin()) return tr("blocked.viewer");
+        if (!this.isAdmin()) return this.editBlockedText();
         return this.fcDevice() ? "" : tr("ws.pick_device");
       },
 
@@ -63,6 +63,7 @@
         var f = blankFc();
         f.open = true; f.device = id;
         this.fc = f;
+        ui.focusDialog("ws-fcdlg");
       },
       closeFieldCheck: function () { this.fc = blankFc(); },
       fcTitle: function () { return tr("fc.title", { device: this.fc.device }); },

@@ -1,0 +1,108 @@
+{
+  "transport": "tcp or udp (MC protocol 3E)",
+  "supports_identity": true,
+  "supports_browse": false,
+  "address_examples": [
+    "D100",
+    "D0000002",
+    "M10",
+    "X1F",
+    "D100.05",
+    "DSH100.020",
+    "ZR500"
+  ],
+  "params_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": true,
+    "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/.",
+    "properties": {
+      "dest_moduleio": {
+        "default": 1023,
+        "description": "3E header: destination module I/O (1023 = own CPU)",
+        "maximum": 65535,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "dest_modulesta": {
+        "default": 0,
+        "description": "3E header: destination module station",
+        "maximum": 255,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "first_word_low": {
+        "default": true,
+        "description": "the first word of a 32/64-bit value is the low word",
+        "type": "boolean"
+      },
+      "frame": {
+        "default": "3E",
+        "description": "MC protocol frame (only 3E, binary)",
+        "enum": [
+          "3E"
+        ],
+        "type": "string"
+      },
+      "max_gap": {
+        "default": 16,
+        "description": "unused words allowed between merged tags",
+        "maximum": 1000000,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "max_words": {
+        "default": 960,
+        "description": "words per batch read (the MC 3E limit is 960)",
+        "maximum": 960,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "network": {
+        "default": 0,
+        "description": "3E header: network number (0 = local)",
+        "maximum": 255,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "nonnormal_float": {
+        "default": "zero",
+        "description": "NaN, Inf and denormal floats: replace with zero or pass unmodified",
+        "enum": [
+          "zero",
+          "unmodified"
+        ],
+        "type": "string"
+      },
+      "pc": {
+        "default": 255,
+        "description": "3E header: PC number (255 = the connected station)",
+        "maximum": 255,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "plc_type": {
+        "default": "Q",
+        "description": "PLC family; only iQ-R changes the frames",
+        "enum": [
+          "Q",
+          "L",
+          "QnA",
+          "iQ-L",
+          "iQ-R"
+        ],
+        "type": "string"
+      },
+      "protocol": {
+        "default": "tcp",
+        "description": "transport",
+        "enum": [
+          "tcp",
+          "udp"
+        ],
+        "type": "string"
+      }
+    },
+    "title": "melsec_mc params",
+    "type": "object"
+  }
+}

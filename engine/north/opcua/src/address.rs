@@ -1,5 +1,5 @@
-//! The address space of one device (Python `_add_device`): channel and device folders, one folder
-//! per tag group, a variable per enabled tag. Pure: the server turns the plan into nodes.
+//! The address space of one device: its folder, one folder per tag group, a variable per enabled
+//! tag. Pure: the server turns the plan into nodes, under the folder of the channel.
 
 use std::collections::HashSet;
 
@@ -50,11 +50,6 @@ pub struct DevicePlan {
 /// The NodeId string of a device's folder.
 pub fn device_base(dev: &Device) -> String {
     format!("{}.{}", dev.channel, dev.name)
-}
-
-/// The NodeId string of a tag, e.g. `SITE.PLC.LTI002.Pv`.
-pub fn tag_path(dev: &Device, tag: &str) -> String {
-    format!("{}.{tag}", device_base(dev))
 }
 
 pub fn plan_device(dev: &Device) -> DevicePlan {

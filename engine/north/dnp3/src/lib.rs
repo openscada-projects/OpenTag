@@ -21,6 +21,3 @@ pub mod session;
 pub mod value;
 
 pub use server::{Counters, Dnp3North, Dnp3Status};
-
-/// The agent name and plugin kind.
-pub const KIND: &str = "dnp3";

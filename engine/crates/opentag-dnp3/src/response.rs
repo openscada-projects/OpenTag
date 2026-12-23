@@ -28,24 +28,6 @@ pub mod flags {
 pub struct Iin(pub u16);
 
 impl Iin {
-    const NAMES: [(u16, &'static str); 14] = [
-        (0x0001, "BROADCAST"),
-        (0x0002, "CLASS_1_EVENTS"),
-        (0x0004, "CLASS_2_EVENTS"),
-        (0x0008, "CLASS_3_EVENTS"),
-        (0x0010, "NEED_TIME"),
-        (0x0020, "LOCAL_CONTROL"),
-        (0x0040, "DEVICE_TROUBLE"),
-        (0x0080, "DEVICE_RESTART"),
-        (0x0100, "NO_FUNC_CODE_SUPPORT"),
-        (0x0200, "OBJECT_UNKNOWN"),
-        (0x0400, "PARAMETER_ERROR"),
-        (0x0800, "EVENT_BUFFER_OVERFLOW"),
-        (0x1000, "ALREADY_EXECUTING"),
-        (0x2000, "CONFIG_CORRUPT"),
-    ];
-
-    /// The bits as masks, for an outstation that builds a response (the master side only reads them).
     pub const BROADCAST: Iin = Iin(0x0001);
     pub const CLASS_1_EVENTS: Iin = Iin(0x0002);
     pub const CLASS_2_EVENTS: Iin = Iin(0x0004);
@@ -61,6 +43,23 @@ impl Iin {
     pub const ALREADY_EXECUTING: Iin = Iin(0x1000);
     pub const CONFIG_CORRUPT: Iin = Iin(0x2000);
 
+    const NAMES: [(Iin, &'static str); 14] = [
+        (Iin::BROADCAST, "BROADCAST"),
+        (Iin::CLASS_1_EVENTS, "CLASS_1_EVENTS"),
+        (Iin::CLASS_2_EVENTS, "CLASS_2_EVENTS"),
+        (Iin::CLASS_3_EVENTS, "CLASS_3_EVENTS"),
+        (Iin::NEED_TIME, "NEED_TIME"),
+        (Iin::LOCAL_CONTROL, "LOCAL_CONTROL"),
+        (Iin::DEVICE_TROUBLE, "DEVICE_TROUBLE"),
+        (Iin::DEVICE_RESTART, "DEVICE_RESTART"),
+        (Iin::NO_FUNC_CODE_SUPPORT, "NO_FUNC_CODE_SUPPORT"),
+        (Iin::OBJECT_UNKNOWN, "OBJECT_UNKNOWN"),
+        (Iin::PARAMETER_ERROR, "PARAMETER_ERROR"),
+        (Iin::EVENT_BUFFER_OVERFLOW, "EVENT_BUFFER_OVERFLOW"),
+        (Iin::ALREADY_EXECUTING, "ALREADY_EXECUTING"),
+        (Iin::CONFIG_CORRUPT, "CONFIG_CORRUPT"),
+    ];
+
     /// The union of two sets of bits.
     pub fn with(self, other: Iin) -> Iin {
         Iin(self.0 | other.0)
@@ -73,10 +72,11 @@ impl Iin {
 
     /// The class event bit of class 1, 2 or 3 (nothing for any other number).
     pub fn class(class: u8) -> Iin {
-        if (1..=3).contains(&class) {
-            Iin(1 << class)
-        } else {
-            Iin(0)
+        match class {
+            1 => Iin::CLASS_1_EVENTS,
+            2 => Iin::CLASS_2_EVENTS,
+            3 => Iin::CLASS_3_EVENTS,
+            _ => Iin(0),
         }
     }
 
@@ -85,51 +85,39 @@ impl Iin {
         self.0.to_le_bytes()
     }
 
-    fn bit(self, mask: u16) -> bool {
-        self.0 & mask != 0
-    }
-
     /// Events of class 1, 2 or 3 are waiting.
     pub fn class_events(self, class: u8) -> bool {
-        (1..=3).contains(&class) && self.bit(1 << class)
+        (1..=3).contains(&class) && self.has(Iin::class(class))
     }
 
     pub fn need_time(self) -> bool {
-        self.bit(0x0010)
-    }
-
-    pub fn local_control(self) -> bool {
-        self.bit(0x0020)
-    }
-
-    pub fn device_trouble(self) -> bool {
-        self.bit(0x0040)
+        self.has(Iin::NEED_TIME)
     }
 
     pub fn device_restart(self) -> bool {
-        self.bit(0x0080)
+        self.has(Iin::DEVICE_RESTART)
     }
 
     pub fn no_func_code(self) -> bool {
-        self.bit(0x0100)
+        self.has(Iin::NO_FUNC_CODE_SUPPORT)
     }
 
     pub fn object_unknown(self) -> bool {
-        self.bit(0x0200)
+        self.has(Iin::OBJECT_UNKNOWN)
     }
 
     pub fn parameter_error(self) -> bool {
-        self.bit(0x0400)
+        self.has(Iin::PARAMETER_ERROR)
     }
 
     pub fn event_buffer_overflow(self) -> bool {
-        self.bit(0x0800)
+        self.has(Iin::EVENT_BUFFER_OVERFLOW)
     }
 }
 
 impl fmt::Display for Iin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let names: Vec<&str> = Self::NAMES.iter().filter(|(m, _)| self.bit(*m)).map(|(_, n)| *n).collect();
+        let names: Vec<&str> = Self::NAMES.iter().filter(|(bit, _)| self.has(*bit)).map(|(_, n)| *n).collect();
         if names.is_empty() {
             f.write_str("none")
         } else {

@@ -17,18 +17,18 @@
 //! one of its tags refuses the delete (the import's `Protect` rule, applied to what is named, not to what a wildcard
 //! happens to reach). The tags' write grants go with the tags, as they do when a tag or a device is deleted.
 //!
-//! Every change follows the rules of the other config writes: `If-Match` (428 / 412), one lock, the new `project.json`
-//! validated by loading the whole directory with it in place, an atomic write that keeps `project.json.bak`, an audit
-//! entry (an unaudited change is put back).
+//! Every change follows the rules of all of them ([`change`](super::change)).
 
 use serde_json::{json, Map, Value as Json};
 
 use super::audit::{Actor, AuditLog};
+use super::change::Applied;
 use super::groups::{self, ancestors, is_under};
 use super::loader::{from_json, PROJECT_FILE};
 use super::models::{name_faults, Device};
+use super::project_doc::{device_mut, list_mut, names};
 use super::reader::{ConfigReader, ReadError};
-use super::references::{delete_blockers, follow_rename, locate, names, shape_mentions, Applied, Subject};
+use super::references::{delete_check, follow_rename, tag_grants, Subject};
 use super::writes::{ConfigWriter, Outcome, WriteFailure};
 
 /// The fields the group list can be sorted by (`?sort=`).
@@ -248,7 +248,7 @@ fn set_props(dev: &mut Json, path: &str, props: &Props) {
             object.insert(key.into(), v);
         }
         None => {
-            object.remove(key);
+            object.shift_remove(key);
         }
     };
     if let Some(d) = &props.description {
@@ -282,9 +282,8 @@ impl ConfigWriter {
         check_path(&path, if obj.contains_key("path") { "path" } else { "name" })?;
         let props = props_of(obj)?;
         let target = format!("{id}#{path}");
-        self.run_project(audit, actor, "group.create", &target, if_match, |doc| {
-            let (ci, di) = locate(doc, id)?;
-            let dev = &mut doc["channels"][ci]["devices"][di];
+        self.change_devices(audit, actor, "group.create", &target, if_match, |doc| {
+            let dev = device_mut(doc, id)?;
             if exists(dev, &path) {
                 return Err(WriteFailure::new(
                     409,
@@ -298,19 +297,10 @@ impl ConfigWriter {
                 ));
             }
             // a group made on purpose is an object, whatever it says
-            if !dev["groups"].is_array() {
-                dev["groups"] = json!([]);
-            }
-            dev["groups"].as_array_mut().expect("groups is an array").push(json!({"path": path}));
+            list_mut(dev, "groups").push(json!({"path": path}));
             set_props(dev, &path, &props);
-            let group = dev["groups"].as_array().and_then(|l| l.last()).cloned().unwrap_or(Json::Null);
-            Ok(Applied {
-                before: Json::Null,
-                after: group,
-                data: json!({"group": info(dev, &path)}),
-                warnings: Vec::new(),
-                references_updated: Vec::new(),
-            })
+            let group = list_mut(dev, "groups").last().cloned().unwrap_or(Json::Null);
+            Ok(Applied { data: json!({"group": info(dev, &path)}), ..Applied::added(group) })
         })
     }
 
@@ -348,19 +338,18 @@ impl ConfigWriter {
         let props = props_of(obj)?;
         let action = if new_path.is_some() { "group.rename" } else { "group.update" };
         let target = format!("{id}#{path}");
-        self.run_project(audit, actor, action, &target, if_match, |doc| {
-            let (ci, di) = locate(doc, id)?;
-            let dev = doc["channels"][ci]["devices"][di].clone();
-            if !exists(&dev, path) {
+        self.change_devices(audit, actor, action, &target, if_match, |doc| {
+            let dev = &*device_mut(doc, id)?;
+            if !exists(dev, path) {
                 return Err(WriteFailure::new(404, format!("device {id:?} has no tag group {path:?}")));
             }
-            let before = state(&dev, path);
+            let before = state(dev, path);
             let (mut updated, mut warnings, mut renamed, mut now) = (Vec::new(), Vec::new(), 0usize, path.to_string());
             if let Some(new) = &new_path {
-                if exists(&dev, new) {
+                if exists(dev, new) {
                     return Err(WriteFailure::new(409, format!("device {id:?} already has a tag group {new:?}")));
                 }
-                if let Some(tag) = tag_clash(&dev, new) {
+                if let Some(tag) = tag_clash(dev, new) {
                     return Err(WriteFailure::new(
                         409,
                         format!("device {id:?} has a tag {tag:?}: a name cannot be both a tag and a tag group"),
@@ -368,10 +357,10 @@ impl ConfigWriter {
                 }
                 let followed = follow_rename(doc, id, &Subject::Group(path), new)?;
                 (updated, warnings) = (followed.updated, followed.warnings);
-                let d = &mut doc["channels"][ci]["devices"][di];
+                let dev = device_mut(doc, id)?;
                 for (list, key) in [("tags", "name"), ("groups", "path")] {
                     // `get_mut`, not an index: indexing a missing key for writing would put a `null` there
-                    for item in d.get_mut(list).and_then(Json::as_array_mut).into_iter().flatten() {
+                    for item in dev.get_mut(list).and_then(Json::as_array_mut).into_iter().flatten() {
                         let Some(name) = item[key].as_str().map(str::to_string) else { continue };
                         if is_under(&name, path) || (list == "groups" && name == path) {
                             item[key] = json!(format!("{new}{}", &name[path.len()..]));
@@ -381,10 +370,10 @@ impl ConfigWriter {
                 }
                 now = new.clone();
             }
-            let d = &mut doc["channels"][ci]["devices"][di];
-            set_props(d, &now, &props);
-            let after = state(d, &now);
-            let data = json!({"group": info(d, &now), "tags_renamed": renamed, "references_updated": updated});
+            let dev = device_mut(doc, id)?;
+            set_props(dev, &now, &props);
+            let after = state(dev, &now);
+            let data = json!({"group": info(dev, &now), "tags_renamed": renamed, "references_updated": updated});
             Ok(Applied { before, after, data, warnings, references_updated: Vec::new() })
         })
     }
@@ -402,10 +391,9 @@ impl ConfigWriter {
         if_match: Option<&str>,
     ) -> Result<Outcome, WriteFailure> {
         let target = format!("{id}#{path}");
-        self.run_project(audit, actor, "group.delete", &target, if_match, |doc| {
-            let (ci, di) = locate(doc, id)?;
-            let dev = doc["channels"][ci]["devices"][di].clone();
-            if !exists(&dev, path) {
+        self.change_devices(audit, actor, "group.delete", &target, if_match, |doc| {
+            let dev = &*device_mut(doc, id)?;
+            if !exists(dev, path) {
                 return Err(WriteFailure::new(404, format!("device {id:?} has no tag group {path:?}")));
             }
             let inside = |name: &str| is_under(name, path);
@@ -413,7 +401,7 @@ impl ConfigWriter {
                 dev["tags"].as_array().into_iter().flatten().filter(|t| t["name"].as_str().is_some_and(inside)).cloned().collect();
             let below = from_json::<Device>(dev.clone())
                 .map(|d| groups::group_infos(&d).iter().filter(|g| inside(&g.path)).count())
-                .unwrap_or_else(|_| names(&dev, "groups", "path").iter().filter(|g| inside(g)).count());
+                .unwrap_or_else(|_| names(dev, "groups", "path").iter().filter(|g| inside(g)).count());
             if (!tags.is_empty() || below > 0) && !recursive {
                 return Err(WriteFailure::new(
                     409,
@@ -423,31 +411,23 @@ impl ConfigWriter {
                     ),
                 ));
             }
-            let subject = Subject::Group(path);
-            if let Some(refusal) = delete_blockers(doc, id, &subject) {
-                return Err(refusal);
-            }
-            let mut warnings = Vec::new();
-            shape_mentions(doc, &subject, &mut warnings);
-            let grants = tags.iter().filter(|t| t.get("write").is_some_and(|w| !w.is_null())).count();
-            if grants > 0 {
-                warnings.push(format!("{grants} write grant(s) went with the deleted tags"));
-            }
-            let d = &mut doc["channels"][ci]["devices"][di];
-            let objects: Vec<Json> = d["groups"]
+            let warnings = delete_check(doc, id, &Subject::Group(path), &tags)?;
+            let dev = device_mut(doc, id)?;
+            let objects: Vec<Json> = dev["groups"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter(|g| g["path"].as_str().is_some_and(|p| p == path || inside(p)))
                 .cloned()
                 .collect();
-            if let Some(list) = d.get_mut("tags").and_then(Json::as_array_mut) {
+            if let Some(list) = dev.get_mut("tags").and_then(Json::as_array_mut) {
                 list.retain(|t| !t["name"].as_str().is_some_and(inside));
             }
-            if let Some(list) = d.get_mut("groups").and_then(Json::as_array_mut) {
+            if let Some(list) = dev.get_mut("groups").and_then(Json::as_array_mut) {
                 list.retain(|g| !g["path"].as_str().is_some_and(|p| p == path || inside(p)));
             }
-            let data = json!({"deleted": {"path": path, "tags": tags.len(), "groups": below, "write_grants": grants}});
+            let data = json!({"deleted": {"path": path, "tags": tags.len(), "groups": below,
+                                          "write_grants": tag_grants(&tags)}});
             let before = json!({"path": path, "groups": objects, "tags": tags});
             Ok(Applied { before, after: Json::Null, data, warnings, references_updated: Vec::new() })
         })

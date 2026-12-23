@@ -1,74 +1,90 @@
 # Conformance vectors
 
-Language-neutral test vectors for the pure functions both engines must agree on
-([ADR-0014](../../docs/adr/0014-conformance-by-simulators-and-vectors.md)). They are generated
-from the Python reference, checked by a Python test, and consumed by the Rust engine's tests.
-A vector is one input and the exact output the Python reference produces for it.
+Test vectors for what the engine must get exactly right: how an address is parsed, which blocks are planned, what a
+reply decodes to, which bytes are published ([ADR-0014](../../docs/adr/0014-conformance-by-simulators-and-vectors.md)).
+A vector is one input and the exact result for it, written as JSON, so it does not depend on the code it checks, and
+another implementation can be held to the same files.
 
-> **Status: frozen data.** The Python reference (`vectors.py`, `reference.py`), the generators (`scripts/gen_conformance*.py`)
-> and the Python checks were removed with the Python engine (D-159). The vectors are now ordinary committed files, edited by
-> hand, and the Rust tests read them. Where this page says "generated", "Python reference" or names a script, read it as how
-> the files were produced; they are the definition now. The directories without a Rust reader are listed in
-> `docs/plan/python-removal.md`.
+The files are the definition and are edited by hand. Many were first computed by an older engine that has been removed
+(ADR-0018, D-159): there `generated_by` names a script that is gone. It says where the file came from, not how to make
+it again. The others were written from a standard or a manual, or captured from somebody else's implementation of the
+protocol.
 
+- [Areas and the tests that read them](#areas-and-the-tests-that-read-them)
+- [File format](#file-format)
+- [What each area holds](#what-each-area-holds)
+- [Files with a shape of their own](#files-with-a-shape-of-their-own)
+- [Adding or changing a vector](#adding-or-changing-a-vector)
+- [Reading an area in a test](#reading-an-area-in-a-test)
 
-```
-tests/conformance/
-  README.md            this file: layout, format, regeneration, how an engine consumes them
-  vectors.py           Python loader + value codec (the format, nothing protocol-specific)
-  reference.py         Python reference adapter per area: input -> output
-  modbus/plan/*.json   Modbus block planning (D-005, D-006)
-  modbus/decode/*.json Modbus register/bit decoding (D-006)
-  scaling/*.json       tag scaling (linear, sqrt, clamps, negate)
-  payload/*.json       SubDevice JSON payload bytes (D-017)
-  payload/iotgw/*.json KEPServerEX IoT Gateway JSON payload bytes (docs/spec/payload-iotgw-json.md)
-  ab_logix/plan/*.json   Allen-Bradley Logix/Micro800 read groups and packing (D-008, D-025)
-  ab_logix/decode/*.json Logix values coerced to the configured dtype
-  ab_pccc/plan/*.json    PCCC (SLC/MicroLogix) address parsing and file blocks (D-008, D-027)
-  ab_pccc/decode/*.json  PCCC words, bits, floats, strings and T/C sub-elements
-  system_tags/*.json   system and diagnostic tags: engine state -> tags, device event sequences (docs/spec/system-tags.md)
-  system_tags_catalogue.json  every system tag as data (level, name, dtype, update class, presence)
-  quality/*.json       quality -> OPC UA StatusCode, OPC DA byte, Sparkplug, SubDevice JSON; worst-of (ADR-0006)
-  omron_fins/addresses/*.json  KEPServerEX Omron FINS address parsing (#13, #166; no Python driver, see below)
-  snmp/addresses/*.json    SNMP OIDs: numbers, names with an index, `next:`, refused write prefixes (D-361)
-  snmp/values/*.json       SNMP values to opentag values and quality (D-363)
-  snmp/frames/*.json       SNMP v2c replies captured from net-snmp's snmpd and what they decode to (D-362)
-  ads/addresses/*.json     ADS symbol, index group and offset, and `%M` addresses; refused write prefixes (D-382)
-  ads/values/*.json        ADS values to opentag values and quality (D-384)
-  iec104/addresses/*.json  IEC 104 `[CA.]IOA[.TYPE][.ATTR]` addresses; refused write prefixes (D-343)
-  iec104/frames/*.json     IEC 104 ASDUs to decoded objects: captured from lib60870-C 2.4.1 (`lib60870.json`), hand-laid-out types, SQ, quality bits, CP24/CP56 edge cases, control ASDUs, unreadable ones, and APCI frames (D-342, D-348)
-  ads/frames/*.json        ADS request frames as Beckhoff's AdsLib builds them, and pyads server replies with what they decode to (D-383)
-  enip/addresses/*.json    EtherNet/IP `asm:`, `attr:` and `all:` addresses; refused write prefixes (D-519)
-  enip/values/*.json       bytes of a CIP reply to opentag values and quality (D-520)
-  enip/frames/*.json       EtherNet/IP and CIP request frames and replies, built by `make_vectors.py` with an independent encoder (not captured from a device) (D-521)
-  dnp3/addresses/*.json    DNP3 point addresses, opentag and KEPServerEX forms (D-325); see dnp3/README.md
-  dnp3/decode/*.json       DNP3 response fragments captured from opendnp3 and their points (D-321)
-  melsec_mc/plan/*.json    MELSEC MC address parsing, block planning, params (D-054, D-055)
-  melsec_mc/decode/*.json  MELSEC words to values
-  melsec_mc/frame/*.json   MC 3E batch-read request bytes as pymcprotocol builds them (needs pymcprotocol)
-  melsec_mc/reply/*.json   MC 3E reply checks, end codes and their config/comm classification
-  s7/plan/*.json           S7 address parsing, block planning per area/DB and PDU span, params (D-049, D-051)
-  s7/decode/*.json         S7 block bytes to values (byte order, BCD timers and counters, strings)
-  s7/frame/*.json          S7 connection request, setup communication, read var (split by the negotiated PDU) and SZL frames as python-snap7 builds them (needs python-snap7)
-  s7/reply/*.json          S7 read var replies: data, item return codes, header errors, malformed replies
+## Areas and the tests that read them
 
-  ab_df1/frame/*.json    DF1 frames: DLE stuffing, BCC, CRC-16 (#68)
-  ab_df1/receive/*.json  the DF1 receiver: frames, ACK/NAK/ENQ symbols, noise, bad and split frames
-  ab_df1/request/*.json  PCCC typed reads (FNC A2/A1) for planned DF1 blocks
-  ab_df1/values/*.json   DF1 reply bytes to pycomm3-shaped values and decoded tags
-  config/              config model fixtures: an older, separate format, see config/compare.py
-  simulator/vectors.json  simulator driver address grammar and values (D-071); see simulator/README.md
-```
+An area is a directory. The tests are named from `engine/`; `conformance.rs`, `ab_df1.rs`, `ab_pccc.rs` and `system_tags.rs`
+without a path are in `crates/opentag-conformance/tests/`.
 
-Generator: [`scripts/gen_conformance.py`](../../scripts/gen_conformance.py) (Allen-Bradley inputs
-in [`scripts/gen_conformance_ab.py`](../../scripts/gen_conformance_ab.py), DF1 inputs in
-[`scripts/gen_conformance_df1.py`](../../scripts/gen_conformance_df1.py)).
-Python checks: [`tests/unit/test_conformance_vectors.py`](../unit/test_conformance_vectors.py) (every
-vector, every area) and [`tests/unit/test_conformance_ab.py`](../unit/test_conformance_ab.py).
+| Area | What it pins | Read by |
+|---|---|---|
+| `modbus/plan` | Modbus block planning (D-005, D-006) | `conformance.rs` |
+| `modbus/decode` | registers and bits to values (D-006), BCD (D-470) | `conformance.rs` |
+| `ab_logix/plan` | Logix and Micro800 read groups and packing (D-008, D-025) | `conformance.rs` |
+| `ab_logix/decode` | Logix values coerced to the configured dtype | `conformance.rs` |
+| `ab_pccc/plan` | PCCC (SLC, MicroLogix, PLC-5) addresses and file blocks (D-008, D-027) | `ab_pccc.rs` |
+| `ab_pccc/decode` | PCCC words, bits, floats, strings, timer and counter elements | `ab_pccc.rs` |
+| `ab_df1/frame` | DF1 frames: DLE stuffing, BCC, CRC-16 (#68) | `ab_df1.rs` |
+| `ab_df1/receive` | the DF1 receiver: frames, ACK/NAK/ENQ symbols, noise, bad and split frames | `ab_df1.rs` |
+| `ab_df1/request` | PCCC typed reads (FNC A2/A1) for the planned blocks | `ab_df1.rs` |
+| `ab_df1/values` | DF1 reply bytes to values | `ab_df1.rs` |
+| `melsec_mc/plan` | MELSEC addresses, block planning, parameters (D-054, D-055) | `conformance.rs` |
+| `melsec_mc/decode` | MELSEC words to values | `conformance.rs` |
+| `melsec_mc/frame` | MC 3E batch read requests, the bytes pymcprotocol builds | `conformance.rs` |
+| `melsec_mc/reply` | MC 3E replies: checks, end codes and whether they are a config or a comm error | `conformance.rs` |
+| `s7/plan` | S7 addresses, block planning per area, DB and PDU, parameters (D-049, D-051) | `conformance.rs` |
+| `s7/decode` | S7 bytes to values (byte order, BCD timers and counters, strings) | `conformance.rs` |
+| `s7/frame` | S7 connection request, setup, read var and SZL frames, the bytes python-snap7 builds | `conformance.rs` |
+| `s7/reply` | S7 read var replies: data, item return codes, header errors, malformed replies | `conformance.rs` |
+| `omron_fins/addresses` | KEPServerEX Omron FINS addresses (#13, #166); see [its README](omron_fins/README.md) | `drivers/omron_fins/tests/address_vectors.rs` |
+| `snmp/addresses` | SNMP OIDs: numbers, names with an index, `next:`, refused write prefixes (D-361) | `drivers/snmp/tests/vectors.rs` |
+| `snmp/values` | SNMP values to values and quality (D-363) | the same |
+| `snmp/frames` | v2c replies captured from net-snmp's `snmpd`, traps and informs from `snmptrap` and `snmpinform` (D-362) | the same |
+| `ads/addresses` | ADS symbols, index group and offset, `%M`; refused write prefixes (D-382) | `drivers/ads/tests/vectors.rs` |
+| `ads/values` | ADS bytes to values and quality (D-384) | the same |
+| `ads/frames` | requests as Beckhoff's AdsLib builds them, replies of the pyads test server (D-383) | the same |
+| `enip/addresses` | EtherNet/IP `asm:`, `attr:` and `all:` addresses; refused write prefixes (D-519) | `drivers/enip/tests/vectors.rs` |
+| `enip/values` | bytes of a CIP reply to values and quality (D-520) | the same |
+| `enip/frames` | EtherNet/IP and CIP requests and replies from an independent encoder, not from a device (D-521) | the same |
+| `bacnet_ip/addresses` | BACnet addresses, KEPServerEX and short forms | `drivers/bacnet_ip/tests/vectors.rs` |
+| `bacnet_ip/quality` | status flags, reliability and error codes to quality | the same |
+| `bacnet_ip/frames` | datagrams captured from bacpypes3 | `crates/opentag-bacnet/tests/frames.rs` |
+| `dnp3/addresses`, `dnp3/decode` | DNP3 point addresses (D-325), responses captured from opendnp3 (D-321); see [its README](dnp3/README.md) | `drivers/dnp3/tests/conformance.rs` |
+| `iec104/addresses` | IEC 104 `[CA.]IOA[.TYPE][.ATTR]` addresses; refused write prefixes (D-343) | `drivers/iec104/tests/conformance.rs` |
+| `iec104/frames` | ASDUs to objects: captured from lib60870-C 2.4.1 (`lib60870.json`), laid out by hand (the others); APCI frames (D-342, D-348) | the same |
+| `scaling` | tag scaling: linear, square root, clamps, negate | `conformance.rs` |
+| `payload` | the bytes of the SubDevice JSON payload (D-017) | `conformance.rs` |
+| `payload/iotgw` | the bytes of the KEPServerEX IoT Gateway JSON payload | `conformance.rs` |
+| `quality` | quality to OPC UA, OPC DA, Sparkplug and SubDevice JSON; the worst of several (ADR-0006) | the Sparkplug column of `map.json` only: `north/sparkplug/tests/vectors.rs` |
+| `reasons` | a driver error to its stable reason code (LOG-R6) | `conformance.rs` |
+| `system_tags` | system and diagnostic tags: engine state to tags, device event sequences; see [its README](system_tags/README.md) | `system_tags.rs` |
+| `timezones/device_time` | local time of a device to UTC around a change of the clock (DEV-13) | `conformance.rs` |
+
+These have a [shape of their own](#files-with-a-shape-of-their-own):
+
+| Files | What they pin | Read by |
+|---|---|---|
+| `config/valid`, `config/invalid` | configurations the engine loads or refuses; see [`schema/README.md`](../../schema/README.md#conformance-fixtures) | `config_conformance.rs`, `schema_drift.rs` and `project_v2.rs` in `crates/opentag-core/tests/` |
+| `derived/*.json` | derived tags: expressions, time windows, the state file of the totalizers | `north/streams/src/derived/tests.rs` |
+| `kep_import/*.json` | what the KEPServerEX importer makes of two exports | `kep_import.rs` and `kep_real_shape.rs` in `crates/opentag-core/tests/` |
+| `simulator/vectors.json` | addresses and values of the simulator driver (D-071); see [its README](simulator/README.md) | `drivers/simulator/tests/vectors.rs` |
+| `sparkplug/*.json`, `sparkplug_b.desc` | Sparkplug B payloads, topics and STATE, and the compiled schema | `north/sparkplug/tests/vectors.rs` |
+| `system_tags_catalogue.json` | every system tag as data | `system_tags.rs` |
+| `tag_generate/templates.json` | tags made from a template (TAG-09, D-240) | `crates/opentag-core/tests/tag_generate_vectors.rs` |
+| `timezones/zones.json` | the names `payload.timezone` accepts and refuses (LOG-21) | `crates/opentag-core/tests/config_conformance.rs` |
+
+`quality/worst.json` and the columns `opcua`, `opcda` and `subdevice` of `quality/map.json` have no test that reads
+them. The status codes of the OPC UA server follow the table by hand (`status_code` in `north/opcua/src/values.rs`).
 
 ## File format
 
-Every `*.json` file under an area directory has this shape (format 1):
+Every `*.json` file of an area has this shape (format 1):
 
 ```json
 {
@@ -83,59 +99,62 @@ Every `*.json` file under an area directory has this shape (format 1):
 }
 ```
 
-- `area` equals the file's directory relative to `tests/conformance/`.
-- `id` is unique in its file and matches `[a-z0-9][a-z0-9_.-]*`. A vector's global key is
-  `<file without .json>/<id>`, e.g. `modbus/plan/merge_and_gaps/contiguous`: use it in test names
-  and failure messages, together with the `description`.
-- One vector per line, so a behaviour change shows up as a one-line diff per affected vector.
+- `area` equals the directory of the file relative to `tests/conformance/`.
+- `id` is unique in its file and matches `[a-z0-9][a-z0-9_.-]*`. The key of a vector is `<file without .json>/<id>`, for
+  example `modbus/plan/merge_and_gaps/contiguous`. Failure messages give it together with the `description`, which is
+  required.
+- `generated_by` says where the vectors came from. It may be left out; no test reads it.
+- One vector per line, so a change shows up as a diff of one line for each vector it touches.
 - A loader must refuse a `format` it does not know rather than guess.
 
 ### Values
 
-Tag values (decoded values, scaling inputs and outputs, payload snapshot values) use a tagged
-encoding that keeps the exact type and bits. Plain JSON cannot tell `1` from `1.0`, has no NaN
-or infinity, and many parsers lose integers above 2^53 or the last bit of a double.
+Tag values (decoded values, input and output of the scaling, the values of a payload) use a tagged encoding that keeps
+the exact type and bits. Plain JSON cannot tell `1` from `1.0`, has no NaN or infinity, and many parsers lose integers
+above 2^53 or the last bit of a double.
 
-| encoding                              | meaning                                                      |
-|---------------------------------------|--------------------------------------------------------------|
-| `{"t":"none"}`                        | no value                                                     |
-| `{"t":"bool","v":true}`               | boolean                                                      |
-| `{"t":"int","v":"-32768"}`            | integer as decimal text, any size (uint64 and int64 included)|
-| `{"t":"float","v":"0.1"}`             | IEEE-754 double as Python `repr()`: the shortest text that parses back to the same double; also `"nan"`, `"inf"`, `"-inf"`, `"-0.0"`, `"1e+16"` |
-| `{"t":"str","v":"text"}`              | string                                                       |
-| `{"t":"list","v":[...]}`              | array tag; nested lists for 2-D arrays                       |
-| `{"t":"decode_error","v":"reason"}`   | a per-tag decode failure (Python `DecodeError`)              |
+| Encoding | Meaning |
+|---|---|
+| `{"t":"none"}` | no value |
+| `{"t":"bool","v":true}` | boolean |
+| `{"t":"int","v":"-32768"}` | integer as decimal text, any size (uint64 and int64 included) |
+| `{"t":"float","v":"0.1"}` | IEEE 754 double: the shortest text that parses back to the same double, in the form of Python's `repr`; also `"nan"`, `"inf"`, `"-inf"`, `"-0.0"`, `"1e+16"` |
+| `{"t":"str","v":"text"}` | string |
+| `{"t":"list","v":[...]}` | array tag; nested lists for two dimensions |
+| `{"t":"decode_error","v":"reason"}` | this one tag could not be decoded, and why |
 
-The payload golden file `engine/crates/opentag-north/tests/golden/payload_cases.json` uses the
-same encoding (without `decode_error`).
+The text of a float is written by `py_float_repr` in `engine/crates/opentag-core/src/pyfmt.rs`. The payloads use the
+same function, so the form is part of what consumers get. The golden file of the SubDevice payload,
+`engine/crates/opentag-north/tests/golden/payload_cases.json`, uses this encoding too (without `decode_error`).
 
-Numbers in configuration objects (`params`, `scale`, `cfg`) are plain JSON numbers. The
-generator only writes ones that every JSON parser reads back exactly (at most 15 significant
-digits, decimal exponent within ±22); anything that needs exact bits is a tagged value.
+The areas of `ads`, `bacnet_ip`, `dnp3`, `enip`, `iec104` and `snmp` write a value as plain JSON; their tests know the
+dtype.
+
+Numbers in configuration objects (`params`, `scale`, `cfg`) are plain JSON numbers. Write only ones that every JSON
+parser reads back exactly (at most 15 significant digits, a decimal exponent within ±22); whatever needs exact bits is a
+tagged value.
 
 ### Comparing
 
-An engine compares its result with `expected` structurally: object keys unordered, arrays in
-order, strings and numbers exact, encoded values by their text (so `-0.0` differs from `0.0`,
-an int never equals a float, and `"nan"` equals `"nan"`). Every field of `expected` is part of
-the contract, error and reason texts included: they are user-visible (plan report, UI, logs),
-and the Rust port already mirrors them. If an engine cannot match a vector, that is a bug in
-one engine; fix it, in Python too (separate issue) if Python is the wrong one. Never skip a
-vector silently.
+The result is compared with `expected` by structure: object keys in any order, arrays in order, strings and numbers
+exactly, encoded values by their text (so `-0.0` differs from `0.0`, an int never equals a float, and `"nan"` equals
+`"nan"`). Every field of `expected` is part of the contract, **error and reason texts included**: people see them in the
+plan report, the UI and the logs. The code follows the vectors, never the other way round: when a vector fails, the code
+is wrong, unless the behaviour was changed on purpose ([below](#adding-or-changing-a-vector)). Never skip a vector
+silently.
 
-## Areas
+## What each area holds
 
-Each area defines the `input` an adapter receives and the `expected` it must produce.
-`reference.py` is the Python adapter for each and the executable definition of these rules.
+The `input` a test hands to the code and the `expected` it must get back.
 
 ### `modbus/plan`
 
 Planning of a `modbus_tcp` device (`modbus_rtu` shares the same planner).
 
 - `input`: `{"params": {...}, "tags": [{"name", "address", "dtype", "enabled"?}]}`.
-  `params` is the device's `params` mapping exactly as it would appear in `devices.json`
-  (unknown keys ignored, `null` = default, `0`/`1` accepted for booleans). Tags are config
-  `Tag` objects; `enabled` defaults to `true`.
+  `params` is the device's `params` object exactly as it stands in `project.json` (unknown keys ignored,
+  `null` = default, `0`/`1` accepted for booleans). Tags are `Tag` objects
+  of the configuration; `enabled` defaults to `true`.
 - `expected`, when the params are accepted:
   `{"blocks": [{"fc": 3, "start": 44, "count": 2, "tags": ["FLOW_1"]}], "invalid": {"TAG": "reason"}}`.
   `blocks` are in plan order (by function code, then start address); `start` is the protocol
@@ -152,7 +171,7 @@ Decoding of one block reply.
   `... "reply": {"bits": [bool, ...]}}`. The tags always plan to exactly one block with no invalid
   tag: plan them as above, then decode that block's reply. Registers are unsigned 16-bit
   numbers in wire order (high byte first); bit replies may be padded to a multiple of 8, as
-  client libraries return them. Replies may be shorter or longer than the block.
+  Modbus servers send them. Replies may be shorter or longer than the block.
 - `expected`: `{"values": {"TAG": <value>, ...}}` with one entry per tag of the block (aliases
   included): the decoded value, or a `decode_error` with its reason. No scaling is applied.
 
@@ -171,13 +190,13 @@ Decoding of one block reply.
 The SubDevice JSON message for one device, byte for byte.
 
 - `input`: `{"firm_version", "device", "values", "cfg", "is_secure", "now"}`.
-  `device` is a config `Device` (fields at their default are omitted, as in `devices.json`);
+  `device` is a `Device` of the configuration (fields at their default are left out, as in `project.json`);
   `values` maps tag name to `{"value": <value>, "quality": "good|bad_comm|bad_config|bad_decode|stale",
-  "source_ts": "<ISO-8601 with offset>" | null}` (the cache snapshot); `cfg` is the full
+  "source_ts": "<ISO-8601 with offset>" | null}` (a snapshot of the tag store); `cfg` is the full
   `PayloadCfg`; `now` (ISO-8601) is the time used when no tag is good.
 - `expected`: `{"bytes": "..."}`, the UTF-8 text of the encoded payload. The message contains
-  `"FirmVersion":"<firm_version>"`; an engine with another release number replaces that one
-  field before comparing, as the payload golden test does.
+  `"FirmVersion":"<firm_version>"`; the test puts the version of the vector in place of the engine's
+  own in that one field before it compares, as the payload golden test does.
 
 ### `payload/iotgw`
 
@@ -196,7 +215,7 @@ Planning of an `ab_logix` device (ControlLogix/CompactLogix and Micro800, symbol
   `connection_size` (default 4000 B, 500 B on Micro800), plus `batching`, `slot` and `path`,
   which are only validated.
 - `expected`: `{"blocks": [...], "invalid": {...}}`, or `{"error": "reason"}` when the params are
-  refused (when the driver is built or the plan made). Each block is one `plc.read(*names)`:
+  refused (when the driver is built or the plan made). Each block is one read of several names:
   - `reads`: the distinct names in read order (sorted by code point), each with `data_size`
     (estimated reply bytes: dtype size, a `.n` bit's host as at least 4 B, the largest per name)
     and `path_size` (request path bytes);
@@ -210,7 +229,7 @@ Planning of an `ab_logix` device (ControlLogix/CompactLogix and Micro800, symbol
 ### `ab_logix/decode`
 
 - `input`: `{"params", "tags", "values"}`. The tags plan to exactly one block; `values` is a
-  tagged value: the list `plc.read(*names)` returned, aligned with the block's `reads` (a
+  tagged value: the list of the values that were read, aligned with the block's `reads` (a
   `none` element: no value for that name), or `none` for no reply at all.
 - `expected`: `{"values": {"TAG": <value>}}`, each tag coerced to its dtype (integers wrap to
   the dtype's width, `.n` bits taken from the integer) or a `decode_error`.
@@ -231,96 +250,22 @@ Planning of an `ab_pccc` device (SLC 500, MicroLogix, PLC-5 data tables; `ab_df1
 ### `ab_pccc/decode`
 
 - `input`: `{"params", "tags", "value"}`. The tags plan to exactly one block; `value` is the
-  tagged `.value` pycomm3 returned for its address: a scalar for one element, a list for `{n}`,
-  or `none`. N/B/S/I/O words come back signed.
+  tagged value read for its address, in the shape the pycomm3 library gives it: a scalar for one
+  element, a list for `{n}`, or `none`. N/B/S/I/O words come back signed.
 - `expected`: `{"values": {"TAG": <value>}}`: words masked or sign-extended to the dtype, bits
   taken from the whole word, T/C bits already extracted (any non-zero is true), or a
   `decode_error`.
 
 ### `system_tags`
 
-System and diagnostic tags ([`docs/spec/system-tags.md`](../../docs/spec/system-tags.md) §13). Two kinds
-of `input`, told apart by `kind`; `expected` holds only the tags the vector is about (the full list
-would be some 200 tags per device). Values use the tagged encoding above, next to their `dtype`
-(`bool`, `uint32`, `uint64`, `float64`, `string`, `datetime`, `string_array`). `datetime` is an ISO-8601
-UTC string with milliseconds and `Z`, or `none`. `system_tags_catalogue.json` (one level up) lists
-every tag, and a test compares it with the Python engine's table and with the spec.
-
-- `snapshot`: `{"kind", "state", "paths": [...], "absent": [...]}` ->
-  `{"tags": {"<path>": {"dtype", "value"}}, "absent": [...]}`: the engine's tag for each listed path,
-  and those `absent` paths that really are absent (no tag at the path or below it).
-
-
-`state` is the engine state at one instant:
-
-```json
-{
-  "now": "2026-11-18T10:00:00.000Z",
-  "node": {"product_version": "0.1.0", "engine": "python", "instance": "opentag-1",
-           "project_name": "config", "project_title": "", "project_revision": "…",
-           "start_time": "…Z", "timezone": "Asia/Kolkata",
-           "sessions": [{"server": "opcua_server", "kind": "opcua_server", "name": "SCADA B"}],
-           "redundancy": null},
-  "north": [{"name": "mqtt", "kind": "mqtt", "enabled": true, "connected": true, "published": 10,
-             "last_error": null,
-             "outbox": {"messages": 0, "bytes": 0, "oldest": null, "max_bytes": 2147483648,
-                        "full": false, "disk_free_bytes": null, "disk_low": false,
-                        "available": true, "dropped": 0, "forward_mode": null}},
-            {"name": "opcua_server", "kind": "opcua_server", "enabled": true, "running": true,
-             "clients": 1, "last_error": null}],
-  "channels": [{"name": "Plant A", "enabled": true, "description": null,
-                "in_flight": 0, "max_in_flight": 1,
-                "devices": [{"name": "PLC1", "enabled": true, "driver": "modbus_tcp",
-                             "host": "192.0.2.10", "port": 502, "params": {},
-                             "scan_ms": 1000, "timeout_ms": 3000, "retries": 2,
-                             "demote_after": 3, "demote_for_ms": 30000, "description": null,
-                             "tags_enabled": 10, "tags_scanned": 10, "counts_bytes": false,
-                             "status": {"state": "ok", "consecutive_failures": 0,
-                                        "error_since": null, "last_good": "…Z", "errors": 0,
-                                        "last_error": null, "cycle_ms": 12.5,
-                                        "connected": true, "last_connect_failed": false},
-                             "counters": {"ok": 0, "timeout": 0, "conn_error": 0,
-                                          "bad_config": 0, "error": 0, "failed_reads": 0,
-                                          "overruns": 0, "rx_bytes": 0, "tx_bytes": 0}}]}]
-}
-```
-
-- Device settings are the *effective* values (overrides and `serial_ports` applied); a missing
-  device setting takes the `poller.yaml` default of `DeviceDefaults`; a missing serial param
-  takes the driver default (`baudrate` 19200, `bytesize` 8, `parity` `N`, `stopbits` 1;
-  `transport` `tcp` for `modbus_rtu`, `unmapped` for `ab_df1`).
-- `status` is the device's health plus the two fields of spec §9; it is ignored (and may be
-  `null`) for a disabled device or a device on a disabled channel.
-- `counters` are the process-lifetime counters behind `/metrics`; missing keys are 0.
-- An agent's `outbox` is present only for durable agents.
-
-
-- `device_sequence`: `{"kind", "device", "start", "steps": [{"at", "event", "error"?, "cycle_ms"?, "observe"?}]}`
-  -> `{"steps": {"<index>": {"<name>": {"dtype", "value"}}}}`: for each step that has `observe` (device
-  `_System` tag names, no path), the tags after that step's event.
-
-Events, applied in order at their `at` time (monotonic time = seconds since `start`):
-
-| Event | Effect |
-|---|---|
-| `connect_ok` | `connected` true, `last_connect_failed` false |
-| `connect_failed` | `connected` false, `last_connect_failed` true |
-| `cycle_good` | `DeviceHealth.record_good`; `error_since` cleared; `last_error` = the step's `error` (null when absent: a fully good cycle clears it) |
-| `cycle_failed` | `error_since` = `at` if no failure run is open; `DeviceHealth.record_failure`; `last_error` = `error`; a demotion (or re-demotion) drops the connection |
-| `cycle_neutral` | health unchanged; `last_error` = `error` when given |
-| `tick` | time passes |
-
-`cycle_ms`, when given, becomes `_CycleMs`. `observe` lists device `_System` names (no path),
-evaluated at the step's `at`, after the event.
-
-
-The inputs are generated from hand-written cases in `scripts/conformance_system_tags/*.json`, which
-also carry the values the spec says; `tests/conformance/system_tags/test_system_tag_vectors.py` checks
-the engine against those, so regenerating cannot bless a wrong reading of the spec.
+System and diagnostic tags ([`docs/spec/system-tags.md`](../../docs/spec/system-tags.md)): the tags for one state of the
+engine (`kind: snapshot`), and the tags of a device after each event of a sequence (`kind: device_sequence`). `expected`
+holds only the tags the vector is about; each has its `dtype` next to the tagged value. The shape of the state, the
+events and the catalogue are in [`system_tags/README.md`](system_tags/README.md).
 
 ### `quality`
 
-The one quality mapping table of ADR-0006 (`opentag.core.quality`). Two kinds of input:
+The one table of ADR-0006 that maps a quality to every interface. Two kinds of input:
 
 - `{"op": "map", "quality": "<quality>", "ever_good": bool}` ->
   `{"opcua": <StatusCode as an integer>, "opcua_name": "UncertainLastUsableValue", "opcda": <byte>,
@@ -335,16 +280,11 @@ The one quality mapping table of ADR-0006 (`opentag.core.quality`). Two kinds of
 
 ### `omron_fins/addresses`
 
-KEPServerEX Omron FINS address parsing for CS1, CJ1 and CJ2. The syntax and ranges come from
-PTC's manual and the area codes from W342; `docs/protocols/omron-fins.md` §5 summarises them.
-
-There is no Python FINS driver (Rust-first, ADR-0002), so the reference is the FINS simulator's
-own parser (`tests/helpers/fins_sim.py`). Each case in `scripts/gen_conformance_fins.py` also
-carries a hand-written expectation, and `tests/unit/test_fins_sim.py` checks that the generated
-files equal it.
+KEPServerEX Omron FINS address parsing for CS1, CJ1 and CJ2. The syntax and ranges come from PTC's manual and the area codes
+from Omron's W342; [`docs/protocols/omron-fins.md`](../../docs/protocols/omron-fins.md) §5 summarises them.
 
 - `input`: `{"address", "dtype"?, "model"?}`.
-  - `dtype` is an OpenTag name, plus `bcd16`/`bcd32` for KEPServerEX BCD/LBCD. Without it, the
+  - `dtype` is an OpenTag name (`bcd16` and `bcd32` are KEPServerEX BCD and LBCD). Without it, the
     address's KEPServerEX default type applies.
   - `model` is `CS1`, `CJ1` or `CJ2` (default `CJ1`).
 - `expected` for an accepted address:
@@ -355,6 +295,7 @@ files equal it.
   - `words` is how many elements a read covers.
 - `expected` for a refused address: `{"error": "syntax" | "range" | "unsupported"}`, a category
   rather than a message.
+
 ### `melsec_mc/plan`, `melsec_mc/decode`
 
 - plan `input`: `{"params", "tags"}`; `expected`: `{"blocks": [{device, start, count, head_number, last_number,
@@ -366,7 +307,7 @@ files equal it.
 ### `melsec_mc/frame`, `melsec_mc/reply`
 
 - frame `input`: `{"params", "tags", "timeout_ms"}`; `expected`: `{"requests": [hex per block], "cpu_model": hex}`,
-  the 3E binary request frames (generated through pymcprotocol).
+  the 3E binary request frames as the pymcprotocol library builds them.
 - reply `input`: `{"frame": hex, "words": n}`; `expected`: `{"frame_error"}`, `{"end_code", "kind": "config"|"comm",
   "message"}` or `{"words": [...]}` (exactly `n` words, never zero-filled).
 
@@ -388,7 +329,7 @@ files equal it.
 
 ### `ab_df1/frame`
 
-DF1 full-duplex framing (`ab_df1` driver, D-037). Bytes are lower-case hex pairs separated by spaces.
+DF1 full-duplex framing (`ab_df1` driver, D-120). Bytes are lower-case hex pairs separated by spaces.
 
 - `input`: `{"check": "crc" | "bcc", "app": "<hex>"}` (the application bytes: DST SRC CMD STS TNS ...).
 - `expected`: `{"frame": "<hex>"}`: `10 02`, the application bytes with every `10` doubled, `10 03`, then the
@@ -419,38 +360,104 @@ DF1 full-duplex framing (`ab_df1` driver, D-037). Bytes are lower-case hex pairs
   address (a scalar, a list for several elements, or none), `values` each tag decoded from it as in
   `ab_pccc/decode`.
 
-## Regenerating
+### Addresses, values and frames of the other drivers
 
-```bash
-python scripts/gen_conformance.py            # rewrite the files from the current Python code
-python scripts/gen_conformance.py --check    # exit 1 if a file is stale, missing or extra
+`ads`, `bacnet_ip`, `enip`, `iec104` and `snmp` share a pattern; the test of the driver has the exact fields. For `dnp3` see
+[its README](dnp3/README.md).
+
+- `addresses`: `input` is `{"address"}`, with `dtype` where the meaning depends on it; `expected` is the parsed address or
+  `{"error"}` with the kind of the error, not its text.
+- `values`: `input` is the bytes (`hex`) or the raw value (`raw`) with the `dtype` of the tag; `expected` is `{"value"}` or
+  `{"quality"}`.
+- `frames`: bytes in hex with what they decode to, and for a request (`requests.json`) what it is built from.
+
+### `reasons`
+
+- `input`: `{"class", "error"}`: the class of a driver error (`CommError`, `ConnectionLost`, ...) and its text.
+- `expected`: `{"reason"}`, one of the codes in `engine/crates/opentag-core/src/reasons.rs`.
+
+### `timezones/device_time`
+
+- `input`: `{"zone", "local"}`: an IANA name or a fixed offset, and a local time without one.
+- `expected`: `{"ok": true, "utc", "fold"}` or `{"ok": false}` for a zone that does not exist. `fold` is `none`, `gap`
+  (a time the clock skipped: read with the offset before the jump) or `ambiguous` (a time that came twice: the first
+  one).
+
+## Files with a shape of their own
+
+They have no `format` and no `area`.
+
+- **`config/`**: `{"document", "data"}` and for a refused one `expected_error`. [`schema/README.md`](../../schema/README.md)
+  describes them.
+- **`derived/`** ([spec](../../docs/spec/derived-tags.md)): `functions.json` has expressions, each run on the plain path
+  and in the script engine, which must agree; `window.json` has time windows with an injected clock;
+  `totalizer_state.json` has contents of the state file and what the engine must make of them, a broken file included.
+- **`kep_import/`**: `project_sample.expected.json` is what the importer makes of `tests/fixtures/project_sample.json`:
+  the channels and devices without nulls and `generated_at`, the summary with its list of problems, the CSV of tags with
+  the same address (D-177). `real_shape.expected.json` is the summary for `tests/fixtures/kep_real_shape.json`, which
+  has the shape of a large real export with invented names.
+- **`simulator/`**: see [its README](simulator/README.md).
+- **`sparkplug/`** ([spec](../../docs/spec/payload-sparkplug.md)): payloads as base64 of their bytes, next to what they
+  mean. They were computed on Google's protobuf library, not with this engine's codec. `proto_sha256` names the `.proto`
+  they belong to. `sparkplug_b.desc` is the compiled schema; a test compares it with the one the build makes from
+  `proto/third_party`.
+- **`system_tags_catalogue.json`**: level, name, dtype, update class and presence of every system tag; see
+  [`system_tags/README.md`](system_tags/README.md#the-catalogue).
+- **`tag_generate/`**: a template and the tags it makes, or a text its refusal must contain.
+- **`timezones/zones.json`**: two lists of names, `valid` and `invalid`.
+
+## Adding or changing a vector
+
+Edit the file by hand. A file made from the output of the code under test would bless its mistakes.
+
+1. Work out `expected` from something other than the code under test: the specification or manual, a captured frame, a
+   second implementation. If the specification does not say, settle it there first.
+2. Add one line with a new `id` and a `description` that says what the vector is for. Run the test of the table above.
+3. When behaviour changes on purpose, change every vector it touches in the same commit, look at each line of the diff,
+   and say why in [`docs/decisions.md`](../../docs/decisions.md).
+4. Names are invented and addresses are from the documentation ranges (`Plant A/PLC1`, `192.0.2.x`). Never data of a
+   real site.
+
+A few files can be made again, each with its own tool:
+
+| Files | How |
+|---|---|
+| `enip/*` | `python3 tests/conformance/enip/make_vectors.py`; it has the values and an encoder of its own |
+| `ads/frames/*` | `tests/conformance/ads/capture_frames.py`, with pyads 3.6.0 in a virtual environment |
+| `iec104/frames/lib60870.json` | `tests/conformance/iec104/capture_frames.py`, against the lib60870-C station in `engine/drivers/iec104/tests/lib60870_peer` |
+| `sparkplug/sparkplug_b.desc` | `OPENTAG_BLESS=1 cargo test -p opentag-north-sparkplug --test vectors descriptor`, after a new `.proto` |
+| `kep_import/real_shape.expected.json` | `OPENTAG_UPDATE_GOLDEN=1 cargo test -p opentag-core --test kep_real_shape`; read the diff, this one is the importer's own output |
+
+The first lines of each script say how it is run. The scripts that captured the BACnet and SNMP frames were not kept.
+For more fragments like those of `dnp3/decode`, run `engine/drivers/dnp3/tests/opendnp3_peer.rs` with
+`OPENTAG_DNP3_CAPTURE=<file>`: it appends what the opendnp3 station sends to that file.
+
+## Reading an area in a test
+
+`engine/crates/opentag-conformance` loads format 1, has the codec for the tagged values and compares. A test gives it
+the area and a closure that turns `input` into a result in the shape of `expected`:
+
+```rust
+use opentag_conformance::run_area;
+
+#[test]
+fn reason_code_vectors() {
+    run_area("reasons", |input| {
+        let class = input["class"].as_str().ok_or("class")?;
+        let text = input["error"].as_str().ok_or("error")?;
+        Ok(json!({"reason": opentag_core::reasons::classify(class, text)}))
+    });
+}
 ```
 
-The inputs live in the generator (directed cases, one behaviour each, plus seeded random
-mixes); every `expected` is computed by `reference.py`. `tests/unit/test_conformance_vectors.py`
-fails when the files and the Python code disagree, and also breaks the reference on purpose
-(a flipped word order, a wrong bit gap, ...) to prove the vectors catch it. After a deliberate
-behaviour change, regenerate, review the diff vector by vector, and name in the PR the engine
-issue that ports the change. Never edit a vector file by hand.
+`run_area` goes over the files in sorted order and refuses an unknown `format`, a wrong `area` and a duplicate `id`. It
+runs every vector and fails once at the end, with the key, the description and the differences of each one that failed.
+An area without vectors fails too, so a renamed directory cannot pass unnoticed.
 
-Inputs use invented names and documentation addresses only (`Plant A/PLC1`, `192.0.2.x`).
+A driver may keep the test in its own crate, as the drivers in the table do. Then it has to do the same: check `format` and
+`area`, run every vector before it fails, and assert that there were some.
 
-## Consuming the vectors from another engine
-
-1. Walk `tests/conformance/<area>/*.json` for each area you support, in sorted file order.
-2. Parse each file, refuse an unknown `format`, check `area` and unique ids (`vectors.py` is
-   the reference loader, ~100 lines).
-3. Run your adapter for the area on `input`, compare with `expected` as described above.
-4. Collect every failure and report its key, `description` and a diff, then fail once at the
-   end, so one run shows the whole picture.
-
-The Rust harness is `engine/crates/opentag-conformance` (`cargo test -p opentag-conformance`):
-a generic loader and `run_area` plus one adapter per area in its `tests/`. It covers Modbus,
-scaling and payload (#40); Allen-Bradley follows in #43. A new area is one adapter closure.
-
-## kep_import
-
-`kep_import/project_sample.expected.json`: what the importer must produce for `tests/fixtures/project_sample.json`
-(devices.json without nulls and `generated_at`, the summary with its problem list, the same-address CSV). It was
-generated by the Python importer before its removal and checked against the Rust one on several hundred mutated
-exports (D-177); `opentag-core/tests/kep_import.rs` runs it.
+```bash
+cd engine
+cargo test -p opentag-conformance          # the areas read through run_area
+```

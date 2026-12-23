@@ -6,6 +6,7 @@
       "port": 8080,
       "tokens": [
         {"name": "ops", "role": "admin", "token_env": "OPENTAG_TOKEN_OPS"},
+        {"name": "shift-lead", "role": "operator", "token_env": "OPENTAG_TOKEN_SHIFT"},
         {"name": "wall-screen", "token_env": "OPENTAG_TOKEN_SCREEN"}
       ],
       "audit_log": "data/audit.jsonl",

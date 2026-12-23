@@ -1,0 +1,113 @@
+{
+  "transport": "tcp (IEC 60870-5-104, port 2404)",
+  "supports_identity": true,
+  "supports_browse": true,
+  "address_examples": [
+    "47.1001",
+    "47.1001.M_ME_NC_1",
+    "1001.SP",
+    "47.1001.NT",
+    "47.1001.TIME"
+  ],
+  "params_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": true,
+    "description": "Unknown keys are ignored by the driver; a null value means the default. The timers and windows are those of IEC 60870-5-104 (k, w, t0 to t3). Read only: the client only interrogates. See docs/drivers/iec104/index.md.",
+    "properties": {
+      "common_addresses": {
+        "default": [
+          1
+        ],
+        "description": "the stations (common addresses) that are interrogated; the common addresses the tags name are added, and an address without one means the first of this list",
+        "items": {
+          "maximum": 65534,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "counter_interval_s": {
+        "default": 0,
+        "description": "seconds between counter interrogations (0: only at connect); sent only when a tag reads integrated totals, always FRZ 0 (read, never freeze or reset)",
+        "maximum": 2592000,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "gi_interval_s": {
+        "default": 3600,
+        "description": "seconds between general interrogations (0: only at connect and after an end of initialisation)",
+        "maximum": 2592000,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "gi_timeout_s": {
+        "default": 30,
+        "description": "an interrogation must be confirmed and terminated within this many seconds",
+        "maximum": 3600,
+        "minimum": 0.05,
+        "type": "number"
+      },
+      "k": {
+        "default": 12,
+        "description": "k: most I frames sent and not yet acknowledged",
+        "maximum": 32767,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "originator_address": {
+        "default": 0,
+        "description": "originator address sent in every request",
+        "maximum": 255,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "t0_s": {
+        "default": 30,
+        "description": "t0: seconds to establish the TCP connection",
+        "maximum": 255,
+        "minimum": 0.05,
+        "type": "number"
+      },
+      "t1_s": {
+        "default": 15,
+        "description": "t1: seconds to wait for an acknowledgement (I frame, STARTDT, TESTFR); the connection is closed after it",
+        "maximum": 255,
+        "minimum": 0.05,
+        "type": "number"
+      },
+      "t2_s": {
+        "default": 10,
+        "description": "t2: seconds before received I frames are acknowledged with an S frame (smaller than t1)",
+        "maximum": 255,
+        "minimum": 0.05,
+        "type": "number"
+      },
+      "t3_s": {
+        "default": 20,
+        "description": "t3: idle seconds before a TESTFR is sent",
+        "maximum": 172800,
+        "minimum": 0.05,
+        "type": "number"
+      },
+      "time_zone": {
+        "default": "UTC",
+        "description": "the IANA zone the station's CP24/CP56 time tags are in (UTC, or Europe/Berlin for a station on local time)",
+        "type": "string"
+      },
+      "use_device_time": {
+        "default": true,
+        "description": "use the station's valid time tag as the value's time (false: the arrival time)",
+        "type": "boolean"
+      },
+      "w": {
+        "default": 8,
+        "description": "w: acknowledge after this many received I frames (at most k)",
+        "maximum": 32767,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "title": "iec104 params",
+    "type": "object"
+  }
+}

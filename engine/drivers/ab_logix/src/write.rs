@@ -67,25 +67,21 @@ pub fn write_tag_request(path: &[u8], type_code: u8, data: &[u8]) -> Vec<u8> {
     r
 }
 
-fn as_f64(v: &Value) -> Option<f64> {
-    v.as_f64()
-}
-
 /// The value as the controller holds it (little endian; a BOOL is one byte, 0xFF for true). Pure.
 pub fn encode_value(dtype: DType, raw: &Value) -> Result<Vec<u8>, String> {
     match (dtype, raw) {
         (DType::Bool, Value::Bool(b)) => Ok(vec![if *b { 0xFF } else { 0x00 }]),
         (DType::Bool, _) => Err("a BOOL takes true or false".into()),
         (DType::Int16, v) => {
-            let n = as_f64(v).filter(|n| n.fract() == 0.0).ok_or("an INT takes a whole number")?;
+            let n = v.as_f64().filter(|n| n.fract() == 0.0).ok_or("an INT takes a whole number")?;
             Ok(i16::try_from(n as i64).map_err(|_| format!("{n} does not fit an INT"))?.to_le_bytes().to_vec())
         }
         (DType::Int32, v) => {
-            let n = as_f64(v).filter(|n| n.fract() == 0.0).ok_or("a DINT takes a whole number")?;
+            let n = v.as_f64().filter(|n| n.fract() == 0.0).ok_or("a DINT takes a whole number")?;
             Ok(i32::try_from(n as i64).map_err(|_| format!("{n} does not fit a DINT"))?.to_le_bytes().to_vec())
         }
         (DType::Float32, v) => {
-            let n = as_f64(v).ok_or("a REAL takes a number")?;
+            let n = v.as_f64().ok_or("a REAL takes a number")?;
             let f = n as f32;
             if !f.is_finite() {
                 return Err(format!("{n} does not fit a REAL"));

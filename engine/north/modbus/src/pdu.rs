@@ -4,8 +4,7 @@
 //! Everything else, the writes 05, 06, 15, 16, 22 and 23 included, is exception 01.
 
 use opentag_core::config::modbus_server::{ModbusTable, ModbusType, OnBadQuality};
-use opentag_core::store::TagStoreReader;
-use opentag_core::value::TagValue;
+use opentag_north::server::TagSource;
 
 use crate::map::{encode, encode_bit, overlapping, Tables};
 
@@ -18,17 +17,6 @@ pub const GATEWAY_TARGET_FAILED: u8 = 0x0B;
 
 pub const MAX_REGISTERS: u16 = 125;
 pub const MAX_BITS: u16 = 2000;
-
-/// Where a read gets a tag's value.
-pub trait TagSource: Send + Sync {
-    fn get(&self, device: &str, tag: &str) -> Option<TagValue>;
-}
-
-impl TagSource for TagStoreReader {
-    fn get(&self, device: &str, tag: &str) -> Option<TagValue> {
-        TagStoreReader::get(self, device, tag)
-    }
-}
 
 /// The name of an exception code, for the status.
 pub fn exception_name(code: u8) -> &'static str {
@@ -196,7 +184,7 @@ mod tests {
     use std::collections::HashMap;
 
     use opentag_core::config::modbus_server::{ModbusType, WordOrder};
-    use opentag_core::value::{now_utc, Quality, Value};
+    use opentag_core::value::{now_utc, Quality, TagValue, Value};
 
     use super::*;
     use crate::map::Resolved;

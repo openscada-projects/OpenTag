@@ -7129,3 +7129,410 @@ project's `streams` differ from the ones that run, so the web UI shows *Reload n
 **Why.** Only the channels and `node.yaml` were compared: after saving a stream the page said it runs after a reload and offered none; the
 only button was on the Config tab. Found by following the step by step of the streams page. **Not done:** the alarms, log groups and
 derived tags of the project are not compared either, nor is the text of a script file (D-703), which changes the revision but not this flag.
+
+### D-710 The driver table: one row for everything the engine knows about a driver without building it
+
+**Decision.** `DRIVERS` in `opentag-core/src/config/drivers.rs` has a row per driver: how it reaches its device (network, an endpoint a
+parameter may name, a serial line with its transports, nothing), the usual port, arrays, dtypes, the KEPServerEX array spelling, the
+byte order parameters, `nonnormal_float`. Every check outside the driver crates asks the row; none compares a driver's name.
+`KNOWN_DRIVERS` is derived from it. The registry in `opentag-drivers` is one line per driver (name, Cargo feature, folder, type), and its
+tests hold the row, the crate, the Cargo features, the JSON Schemas, the OpenAPI enums and the docs page together. `WRITE_DRIVERS` is
+not a column: it stays the explicit gate that is opened for one driver at a time (D-590).
+
+**Why.** A new driver had to be added to lists in thirteen files of six crates, and only some of the omissions failed a test: a forgotten
+one was a wrong refusal or a missing warning in the field. **What changed for a user:** the refusal of an array on a driver without arrays lists the
+drivers that read them in the order of the table; `GET /api/v1/project/status` lists all fifteen dtypes, five were
+missing; the drivers' own load warnings come in the order of the devices and not driver by driver; two `ab_df1` devices that name the
+same RFC 2217 gateway are no longer compared at load, because neither can run (the transport was not ported).
+
+### D-711 A driver's catalogue entry is in its crate, and the drivers API gives the usual port
+
+**Decision.** `engine/crates/opentag-drivers/catalogue.json` (D-176) is split into `engine/drivers/<name>/catalogue.json`. The entry has what only
+the driver knows (transport in words, identity, browse, `params_schema`, `address_examples`); `name`, `dtypes` and `arrays` come from the driver
+table, so the two cannot disagree. `GET /api/v1/drivers` and `GET /api/v1/drivers/{name}` have a new field, `default_port` (null for a serial driver
+and the simulator), and the web UI takes the list of drivers and the port of a new device from there. `opentag-engine drivers` keeps the key
+`not_implemented`, now always an empty list.
+
+**Why.** The UI had its own list of drivers and its own table of ports, which a new driver had to be added to by hand. The settings form of a
+driver is part of the driver. **Not done:** the UI's address hints (`help.addr_<driver>`) stay in the string table, because they are translated text.
+
+### D-712 One reader for `Device.params`
+
+**Decision.** `opentag_core::params::Params` reads a device's parameters for every driver: missing and `null` mean the default, whole
+numbers with their range, flags, text, names from a list, and the parameters several drivers have (`update_mode`, `device_timezone`,
+`nonnormal_float`). A new driver uses it. The texts that the conformance vectors pin (`melsec_mc`, `ab_logix`, `ab_pccc`, `ab_df1`) stay.
+
+**Why.** Twelve drivers had their own copy of the same functions, with small differences nobody had decided. **What changed for a user**, all of it more
+lenient: `dnp3`, `iec104` and `opcua_client` take 1 and 0 for a flag as the other drivers do; a name such as `"TCP"` or `"Subscribe"` is
+taken in any case and an empty text means the default in `ads`, `dnp3`, `omron_fins` and `opcua_client` too. The error of a wrong
+`latency_ms` of the simulator says "must be >= 0", and an error shows the value as it was written, with its blanks and its case.
+
+### D-713 The servers for SCADA clients share their socket code, and a standby stops them
+
+**Decision.** `opentag_north::server` has what the Modbus TCP server, the IEC 60870-5-104 server and the DNP3 outstation did each for itself: the
+listening socket, `allowed_clients`, `max_connections`, one task per client, the stop, the search for a tag by its path, and the status. A
+server crate brings its settings, its map and its protocol (the traits `Server` and `ServerReport`). A node that gives up the active role stops
+these three servers with its other north agents, and starts them when it is active again. Only the OPC UA server stays, with its low
+`ServiceLevel` (RFC 0003 §9).
+
+**Why.** Three copies of one loop drift apart. **What was wrong:** the pages of the three servers promise that a standby does not listen, but only the
+stop of the whole engine stopped them. After a switch-over the former active node went on answering its clients with the last values it
+had read, and nothing told them so. Found while the copies were compared; a node that started as the standby was never affected.
+
+### D-714 `_Running` and `_Clients` of the OPC UA server follow the server
+
+**Decision.** The tags of `_System._North.opcua_server` are read at every tick, as the other agents' are.
+
+**Why.** They were read when the tags were built, which is before the server starts: `_Running` was false from the start of the engine until the next
+reload, and `_Clients` never changed. `docs/spec/system-tags.md` §6 always said otherwise.
+
+### D-715 `_ProjectName` and `_ProjectTitle` are the project's own
+
+**Decision.** The two tags are the `name` and the `title` of `project.json`. A project without a `name` goes by the name of its directory.
+
+**Why.** `docs/spec/system-tags.md` §5 and the entry on project v2 always said so, and both values were loaded for it, but the engine showed the name of
+the directory (usually `config`) and an empty title for every project.
+
+### D-716 The running engine: a file per feature, and one list of the north agents
+
+**Decision.** `opentag-engine/src/runtime.rs` keeps the sequences that concern everything (the start, a reload, the change of role in a pair, the
+stop). What a feature does is in a file of its own under `runtime/`. Whatever passes values on (the alarms, the data logger, the output
+streams, the MQTT publisher, Sparkplug, the OPC UA server, the servers for SCADA clients) is a `NorthAgent` (`runtime/agent.rs`), and
+`Poller::agents()` is the one list of them. Every sequence goes over that list, and so do the supervisor, the pages of the outboxes and the
+folders of `_System._North`; none names an agent. A new server for SCADA clients is one line in `runtime/servers.rs`.
+
+**Why.** The file had 3,800 lines, and a new agent had to be named in twelve places of it; an omission compiled. D-713 was one. **What changed for a user:** nothing
+that the API answers. `/health`, the channel list and the readiness check no longer copy every tag of the project for each request, and
+a Sparkplug node that cannot start because of its settings no longer opens its outbox file first.
+
+### D-717 The streams of a standby are idle, not faulted
+
+**Decision.** On a node that is the standby of a pair, `GET /api/v1/streams/_status` says `running: false` with a reason, every enabled stream is
+`idle`, and the Event Log gets no `stream.faulted` when the node gives the active role up. A stream that stops because of the role, the
+node's switch or its own `enabled` does not get `stream.recovered` either: that event is for a stream that can deliver again. A test
+message on a standby is refused (`503`); a pause can still be set and holds when the node becomes active.
+
+**Why.** After a switch-over the former active node said that its streams ran, had them as `connecting`, and logged a fault for each, because
+their connections were closed for the change of role. A standby that had never been active said `running: true` with no stream. A false
+fault in the log of a plant that has just switched over sends people to the wrong place.
+
+### D-718 From a device's reply to tag values: one module for every driver
+
+**Decision.** `opentag_core::decode` has what every driver needs between its reply and `Driver::read`'s result: a number from its bits
+(`element`), a number the protocol gives as one (`integer`, `whole`, `float`), a time a device reports (`instant`), the shape of an array, the text
+forms, and one error, `DecodeError`: the quality a tag gets instead of a value, and the reason for the log. A driver cuts its reply into
+the pieces that belong to the tags and hands the rest over. Inside a driver a data type is a `DType`, never its name, and so is the
+data type a browse proposes for a node.
+
+**Why.** Six drivers spelled out the ranges of the integer types, each one that reads registers had its own rule for the order of the words, and
+six matched the name of a data type as text, where a wrong name compiles and nothing says which drivers do not know a new type. The
+reasons that the conformance vectors pin stay, S7's own wording for a counter among them. **What changed for a user:** a whole number that a
+device sends as a float reads as an integer dtype whenever it fits; SNMP stopped at 10^18, DNP3 and IEC 104 at 9.2 × 10^18. In the debug log
+a failed read names the device, `ab_pccc` says why a value did not decode, and `bacnet_ip` why a present value is not good. **Not
+done:** `ads` and `bacnet_ip` give a double that is read as `float32` with all its digits, the other drivers round it to a `float32`; making them
+alike would change values that are in use.
+
+### D-719 An index register of an Omron CPU is a 32-bit element, alone and in an array
+
+**Decision.** `IR<n>` takes `int32`, `uint32` and `float32`. The 64-bit types and the `D` (BCD) suffix are refused when the tags are planned, as
+the 16-bit types and `bcd32` always were. `IR<n>[cols]` and `IR<n>[rows][cols]` read as many registers as they say.
+
+**Why.** `docs/protocols/omron-fins.md` §5 says "32-bit only", but a 64-bit type was accepted and `float64` read a register as the whole number in
+its bits. `IR0D` gave the binary number where BCD was asked for. An array read one register and gave a single value. **What changed for a
+user:** such a tag is refused with the reason instead of being read; use `uint32`.
+
+### D-720 A witness and an active node go on after a receive or an accept that failed
+
+**Decision.** The witness of a pair logs `witness.receive_failed` and waits for the next datagram. The active node logs `pair.accept_failed` and goes
+on answering the standby that copies its project. The buffer of a datagram holds the longest one there is.
+
+**Why.** Both ended for good at the first error. On Windows a datagram longer than the buffer (2,048 bytes) is an error of the socket, and so
+is an answer to a node that has gone (both documented for `WSARecvFrom`), so one stray datagram or a restarted node stopped the witness:
+the next failure of the active node had nobody to decide it. An active node that ran out of open files once gave its project to no
+standby any more until it was restarted.
+
+### D-721 The raw value sent to a scaled uint64 tag is the one that was checked, at 2^63 too
+
+**Decision.** The write path makes the value it sends with `opentag_core::decode::integer`, the function the drivers read with, instead of a table of
+ranges and a choice between the signed and the unsigned form of its own.
+
+**Why.** That choice was wrong for one number: a raw value of exactly 9223372036854775808 passed the checks and 9223372036854775807 was sent. Every
+other value was sent as it was checked.
+
+### D-722 The guards read every line that is compiled, and one of them holds for every crate in `north/`
+
+**Decision.** The tests that look for a write path in the source code (ADR-0008) share one scanner, `opentag_testkit::guard`. It reads what a release is
+made of: every file in every folder, to its last line, without comments, the text of strings and what is `#[cfg(test)]`, and it fails on a file
+whose brackets it cannot follow. For a driver with a write path it tells apart what a build without the feature `writes` has and what the feature
+adds. `opentag-north/tests/no_write_path.rs` takes the place of the guards of six north crates and holds for every crate in `north/`, so for the
+OPC UA server, for Sparkplug and for a new crate too. An MQTT subscription in a third file of the engine fails `no_mqtt_subscription.rs`.
+
+**Why.** Every guard had a scanner of its own, and most of them stopped at the first `#[cfg(test)]` of a file. About 2,770 compiled lines came after one
+and were never looked at by `no_grants_from_code.rs` and `no_source_file_builds_an_unapproved_frame`: 1,875 of them are the KEPServerEX import, which
+the first of the two is about. Folders below `src` were not read, and after a `'"'` a scanner took code for a string. The complete scan found nothing
+that is forbidden. Unit tests inside `src` are not looked at now in any crate; a few guards did.
+
+**Check.** Each rule was broken once in a copy of the tree, 48 changes in all: the new guards see every one, the old ones did not see 13.
+
+### D-723 One way to change a project, and one set of edits for every list in it
+
+**Decision.** Every edit of `project.json` is one procedure, `opentag_core::config::change`: `If-Match`, the edit in the parsed file, the check that
+no write grant came or went, the file text, the check that the engine would load it, the atomic write with its `.bak`, the audit entry, and the way
+back when the entry cannot be written. A list of the project (streams, derived tags, alarms, log groups) is an implementation of
+`list_edit::ListItem`: its key, its route, its words and its own check; reading, creating, replacing, patching and deleting are written once.
+Channels and devices are in `device_edit.rs`, tags in `tag_edit.rs`. They were in `writes.rs`, and three copies of the procedure with them.
+
+**What changed for a user.**
+- An edit keeps the order of the keys in `project.json`; adding a stream moved the last key of the file into the place of the list.
+- The check loads the new text in memory. It copied the configuration to a temporary folder, so no edit worked with that folder full or read-only.
+- Editing many tags of a device takes a time that grows with their number, not with its square: 5,000 tags of a project with 200,000
+  went from 19.7 s to 2.2 s, a single tag from 3.0 s to 2.2 s.
+- `PATCH` can repair an entry of a list that someone broke by hand; it was refused because the entry did not parse.
+- A missing project has one text everywhere, and it says how to make one (an import answered 503, now 409 like the rest).
+- An alarm's tag is looked up in the new project as it was loaded, so a missing `If-Match` and an alarm that does not exist are reported before it.
+- A refusal names `project.json` and `node.yaml` without a folder, and its `loc` for a channel, device or tag is `["channels"]`, not
+  `["channels", ""]`. The web UI shows it without the file name, a tag the project does not allow at the Tags page of the wizard. It looked for the
+  name of the file of the old layout, which no message has had since D-424.
+
+### D-724 What a request has begun comes to its end when its client leaves
+
+**Decision.** The guard of the API runs every request that is not a read in a task of its own (`guard::answered`), and `ChannelWorker` does the same
+with whatever a caller asks of a device: `read_once`, `identity` and `browse` go through `one_shot`. A read of the engine's memory or of the files is
+still dropped with its client, because nobody wants the answer. `stop()` ends what is asked of a device, and waits only for a write that is on the wire.
+
+**Why.** hyper drops the future of a handler when the client closes the connection, at whatever `await` it has come to. Four things could stop halfway:
+- a reload: agents that were stopped to be started anew stayed stopped. The data logger recorded nothing until the next reload, and `/health` was `ok`;
+- the write of a value: the PLC had it, and the audit log had `write.request` and `write.sending` but no outcome;
+- the identity of a device, which every role may ask for, and a browse: the answer came later and was read as the one of the next request. A MELSEC
+  device had parts of its model name as good values for one scan;
+- the first login: the token was in its file, and not in force.
+
+**What else changed.** A device that does not say who it is within the safety time loses its connection, as it does after a read. A reload does not wait
+for a browse any more, which may take five minutes. A fault in such a handler is a 500 with a text; the connection was closed without an answer.
+
+### D-725 A standby takes no new tags and groups
+
+**Decision.** On a standby every request that changes the project is refused with 409 and the address of the active node (RFC 0003 §8), and what is no
+such change is a list in a test of `opentag-api/src/paths.rs`: an operation of `api/openapi.json` that is in neither fails it.
+
+**Why.** `POST /api/v1/devices/{id}/tags`, `/tags:generate` and `/groups` were let through. The standby stored the tags, answered 201, and lost them at the
+next copy of the project.
+
+### D-726 The third part of a device path says what it is about
+
+**Decision.** `routes::devices::At` takes a path below `/api/v1/devices/` apart once: `<channel>/<device>`, then a part of the device or nothing. A path that
+names nothing is 404. A method that a path does not take is 405, and `Allow` has the ones it takes. No route answers 501 any more.
+
+**Why.** The handlers looked at the end of the path. A tag called `status`, `values`, `plan`, `identity`, `browse` or `dynamic-tags` could not be read
+alone, one called `plan` or `identity` not be changed or deleted alone, and a device with such a name could not be read. The 501 said "not implemented in
+the Rust engine yet", of `PUT` on the list of tags and of a mistyped path as well.
+
+### D-727 A message that waits holds up only what comes after it
+
+**Decision.** When a statement fails for a reason other than its row (a missing table, a deadlock, a wrong statement), the SQL sender goes back to the
+savepoint of that message, the drain commits what came before it, and the connection is made anew for the next attempt. Only when the server gives no
+answer, or has ended the transaction, are the earlier messages of the batch written again.
+
+**Why.** The connection was dropped at once and its transaction with it. The messages before the one that waits were rolled back at every attempt, so they
+did not arrive as long as it waited: with two streams on one connection and the table of one of them missing, the other wrote nothing either.
+
+**What else was wrong in the drain and its senders, and is now covered by tests:**
+- a row that SQL Server refuses while it ends the whole transaction (most values that do not convert) was tried again for ever, and everything behind
+  it waited. It is a dead letter as on the other databases, and the rest of its batch is written again;
+- a statement that PostgreSQL never answered was waited for without a limit. It is given up five seconds after the server's own limit;
+- a sender that panicked while it committed counted as done, and the messages were deleted from the outbox;
+- the status of a connection showed what followed from a failure ("the connection was lost") in place of its cause;
+- a stop let the whole batch go on. A link gets one second to end, so with a slow service the rest was cut off in the middle and sent twice after a
+  reload. It now ends after the message in hand.
+
+### D-728 What clients of the API can take from the pollers has a limit
+
+**Decision.** The API has an accept loop of its own in place of `axum::serve`: at most 512 connections are open, one more waits; a connection that
+does not begin a request, or not finish its head, within 60 seconds is closed; and the system's keepalive finds a live feed whose client has vanished.
+The systemd unit allows 65,536 open files. The loop uses `hyper` (MIT), `hyper-util` (MIT) and `socket2` (MIT OR Apache-2.0), which axum brings anyway.
+
+**Why.** Every connection takes a file descriptor and kept it for ever when nothing came. A systemd service has 1024 of them by default. With 1,100 silent
+connections, for which nobody needs a token, a PLC that had been away for five seconds was not connected to again as long as they stayed open.
+
+**What else clients could take, and cannot any more:**
+- the limit on heavy answers (half the cores) counted the clients that wait, not the work: thirty requests of `/metrics` whose clients left ran at once;
+- a live feed could announce a frame of 16 MiB and hold that memory without sending the end of it. A frame has the 1 MiB of a message now, and the
+  number of live connections counts from the request to open one, not from some time after;
+- `GET /api/v1/devices/{id}/identity` asked the device once for every request that came before the first answer, one after the other, and the poll
+  waited: 300 requests of a viewer stopped a device for 9 seconds. A device is asked once and everybody gets the answer. That a device does not say
+  who it is, is kept for ten seconds;
+- a reload, a field check and a browse read and checked the whole project on a thread that the polls need (against D-656). So did the lists of
+  outboxes, dead letters and certificates with their files;
+- the table behind `api.request_refused` never forgot a client that had two refusals within a second.
+
+**A gap of D-725.** On a standby, a stream called `pause`, `resume`, `dead` or `test-publish` and a derived tag called `reset-total` could be deleted and
+changed: the end of the path was taken for the action. An action is one only after the id and with its own method.
+
+**What stays.** Who holds 512 connections and opens them again as they are closed keeps others from the API, not the PLCs from the engine. The API belongs
+behind a firewall or a reverse proxy.
+
+### D-729 A switchover holds when a renewal of the lease is under way
+
+**Decision.** A renewal that the witness grants after the node has given its role up does not make it active again. A node makes one call to the witness
+at a time, and the release of the lease after a planned hand-over is one of them: it is made after the answer to the last renewal.
+
+**Why.** A switchover (or a give-back) that was asked for while a renewal was on its way was lost: the answer came a moment after the node had stood
+down, and "granted" was read as "take over". The lease was released all the same, so for up to a heartbeat the other node could take it while this one
+polled again, which is what the lease is there to prevent. It showed as a browser test that failed once under load. The release also shared the socket
+with whatever call was under way, and each could swallow the answer of the other: the witness then looked unreachable for a moment.
+
+### D-730 What was left of the first engine and its files
+
+**Why.** The first engine is gone (ADR-0018) and so is its layout of the configuration (`poller.yaml`, `devices.json`,
+`devices_map.yaml`, `overrides.yaml`, D-424), but parts of the code, of the texts and of the documents still spoke of them. Some of
+it was wrong for the person who read it: a serial device without a transport was to be mapped in `overrides.yaml`, which
+nothing reads.
+
+**Decision.**
+
+- One function says whether a folder holds a configuration, the refused old layout included (`config::init::existing`), for
+  `init`, the import and the Windows service. `import-kep` now refuses a folder that holds only a `poller.yaml`, as it did for
+  the other three files.
+- The errors of a serial line say which params to set. `rfc2217` is no longer offered by the catalogue of `ab_df1` and by the
+  documents: no driver supports it. A configuration that has it still loads, and the device says why it does not connect.
+- The example configuration in `config/`, which the engine refused, is gone; `demo/config/` is the example. So are the menu
+  entries "New project" and "Disconnect" of the web UI, which were never enabled.
+- `schema/node.schema.json` did not allow the role `operator`, which the engine and `poller.schema.json` do. The drift test
+  now looks at the allowed values of a field, and compares the two schemas.
+- The keys of a document keep their order when a merge patch removes one. The kill switch file of the writes and the copy of
+  the project that a standby replaces are on the disk before the engine goes on.
+- The test of the texts of the web UI goes over every script in `engine/ui/`, and `tests/ui/run_all.sh` refuses a test file that
+  its list does not name: a page or a test that is added cannot be forgotten.
+
+**What stays.** `opentag` as the name of the container image, the names in `plan/`, which is the record of the plan, and the
+texts that conformance vectors pin.
+
+### D-731 The engine as a child of another program, and what came with it
+
+**Decision** (ADR-0023 has the protocol and the reasons).
+
+- `opentag-engine run --child` is for a program that starts the engine and ends it, the desktop app: it says on its standard
+  output when it is ready or why it is not, listens on 127.0.0.1 only and stops when its standard input closes.
+- `run --api-port PORT` goes before `api.port`, and `run --log-file FILE` writes the log to a file. A log file, that of the
+  Windows service included, is set aside at 10 MB as `<file>.1`; one is kept. Until now the log of the service grew for ever.
+- An engine locks `<saf.path>.lock` while it runs. A second one on the same outbox logs `outbox.shared`; a child does not start.
+- A panic is a line of the log (`panic`), not only text on a standard error that nobody reads. A service that could not start
+  its API says so in the Windows event log too, not only in its log file.
+- A variable that is set to nothing does not count as set when the engine reads `opentag.ui.env`. With `OPENTAG_API_TOKEN=` in the
+  environment (an example file somebody was to fill in) the first login worked, and was gone after the next restart: the page
+  asked for a first login again, which anybody on the machine could make.
+- Applying a project (start, reload, switchover) builds the plans of all devices on a thread of its own and before it takes the
+  lock on the channels. With 200,000 tags a reload that changed nothing held the polls up for a second.
+
+### D-732 The desktop app is a core without windows and windows without a mind of their own
+
+**Decision.** The desktop app is built anew as two crates (`desktop/README.md` has the picture). `opentag-desktop-core` has all that
+the app knows and does and is tested without a display, on Linux and Windows, with a made-up engine and with the real one.
+`opentag-desktop` has the windows, the tray and three commands (`state`, `act`, `open`). A test refuses files, programs, the
+network and `cfg` in it.
+
+**What is different for the person.**
+
+- **The engine of this computer** is started with `run --child` (D-731). It stops when the app does, also when the app is killed;
+  on Windows it stops cleanly instead of being killed. It is started again after a crash (1, 5, then every 30 s), not when its
+  project does not load. It is no entry of the list any more, and its token is new for each start of the app and only in memory.
+  The entry and the token of release 1.0.1 are removed. The project, the outbox and the port stay.
+- A new project gets the instance name `opentag-<computer>`, so that two computers with the app do not publish under one name.
+- **One app for each person.** A second start shows the first one. The first listens on a free port of 127.0.0.1 and accepts one
+  line, with a secret from a file that only this person can read. A lock on a file decides who is first, not the port.
+- **D-143 is changed:** "Keep running in the tray" is about the last window, not only the launcher, and closes it instead of hiding
+  it. A window that is closed gives its memory back (about 300 MB each); in the tray the app has none and uses no processor time.
+  Without the switch, closing the last window ends the app. The icon shows how the engine is.
+- An engine's window is made anew when its address or token has changed. Quitting closes the windows at once; the app is gone when
+  its engine is.
+
+**Why not hide the windows.** One that is hidden is back sooner, but costs hundreds of megabytes on a PC that does other things. A
+new launcher was drawn 0.8 s after it was asked for (a debug build without a graphics card).
+
+**No window is made on the main thread.** On Windows a window that is made in an event handler or a synchronous command never
+appears (Tauri's documentation).
+
+### D-733 Installers of the desktop app: names, version, self-test
+
+- The bundled engine is installed as `opentag-desktop-engine`. As `opentag-engine` it was the same file as in the engine's own
+  Linux package, and one computer could not have both.
+- The app has the engine's version, 1.1.0 now; a test compares the two. The upgrade code that Tauri made up for the MSI of
+  1.0.1 is written down, so that a new MSI replaces the old one whatever a new Tauri would make up.
+- `opentag-desktop --self-test report.json` replaces `--check-bundled-engine`, which had no window. It starts the launcher, the
+  engine and its web UI on folders of its own and writes what each took. CI runs it with every installer after installing it, and
+  puts the times into the summary of the run.
+- The installers have `LICENSE` and `NOTICE` in them. CI takes Tauri's prebuilt command line program in one fixed version instead
+  of compiling the newest.
+- The colours of the web UI are in `engine/ui/tokens.css`, and the launcher has them from there.
+
+### D-734 The web UI is sent compressed, and only when it is another one
+
+- Every text of `/ui/` is sent with gzip to those who take it. A file is compressed when it is asked for the first time, off the
+  async threads, and kept. Opening the web UI takes about 220 kB instead of 960 kB.
+- Every file has an `ETag`, and `Cache-Control: no-cache` where it had none: the browser asks each time and gets `304` when it has the
+  file. After an update of the engine it can no longer show an old script with a new page. Monaco stays as it was, for good
+  under its versioned path.
+- `flate2` (MIT OR Apache-2.0) is named for it, with the zlib that `mysql_async` brings: nothing new is built.
+
+### D-735 The web UI has in the desktop app what a browser would give it
+
+**Finding.** In a window of the desktop app *Export* wrote its file without a word about where, and links to the documentation did
+nothing. *Quick Client in a new window* took over the window it was asked in. The Alpine.js licence replaced the web UI, with no way
+back.
+
+- **Files** go into the person's folder for downloads (where the system has none, into the folder the app was started in), a second
+  one with the same name beside the first. The page says where. The engine names the file, so a name that leads out of the folder is
+  refused.
+- **Other windows** (`window.open`, `target="_blank"`) with an address of the same engine are windows of the app, ten at most. All
+  others go to the person's browser, and only `https`: an engine may not start any other program through a link.
+- The page knows the app by `window.opentagDesktop` and hears of files by the event `opentag-saved`. It can ask the app for nothing
+  else; the three commands stay the launcher's.
+- A link to a file of the engine opens beside the web UI, in a browser too.
+- An address without `http://`, such as `192.0.2.10:8080`, can be typed for an engine.
+- The panel of the writes asks nothing while its page is hidden, as all others.
+
+### D-736 A checklist tests the web UI as a person would, and what the first walk through it found
+
+**Checklist.** `tests/ui/checklist.yaml` says in plain steps what somebody does and what must be seen; `tests/ui/checklist.js` does it
+in a real browser against engines of its own and a simulated PLC, with several people signed in where it takes several. It writes
+`report.md` and a picture of each check. It runs with the other browser tests in CI. `yaml` (npm, ISC) reads the file; nothing that is
+delivered has it. The tests that need more than such steps stay programs beside it.
+
+**What it found**, all put right here:
+
+- *Test connection* called a dead address valid when the device had no tags, which every new device has. It opens the connection
+  now, and in the wizard it reads the tags already typed. This replaces what D-158 and D-242 say about a device without tags. The
+  answer of the API has the same fields. The summary of the wizard shows a result only for the settings that were tested.
+- `pending_reload` was false after a change of an alarm, a derived tag, a log group or the title of the project, so the web UI said
+  *Reload to apply* without a button for it.
+- *Config*: a device or a tag with a number in its form could not be added (the number was sent as text), and saving an array tag
+  made it a plain one. The name of a channel or device, which cannot be changed, looked as if it could.
+- Before anybody was signed in the page sent requests that were refused. Somebody quick ended at the sign-in form although signed in.
+- An operator read "Your role is viewer". Columns of the tag table were empty for some seconds after each change.
+- *Escape* did not close every dialog, *Delete* and *F2* acted on the page behind some, and a new dialog left the keyboard with the
+  button that had opened it.
+- On a narrow window parts of the Project page lay over each other, and at 1280 pixels the name of the person broke in two.
+- The desktop app opened an engine that does not answer as an empty window. It asks first now, and the launcher says why not.
+
+### D-737 The OPC UA client sends no password over security policy None
+
+**Finding.** D-045 promises it and the import of KEPServerEX projects says it, but the driver never read `allow_insecure_password` and
+sent the user name and password over policy None, where everybody on the network can read them.
+
+**Decision.** With `username_env` and `password_env` set and `security_policy` None the device does not connect. No socket is opened,
+the tags are `bad_comm`, and the last error says what to set: a policy, or `allow_insecure_password: true`.
+
+**What changes for a project.** A device that was read this way stops after the update until one of the two is set. That holds as
+well for a server that would encrypt the password alone over policy None: its offer to do so arrives unprotected, so it proves
+nothing. With a policy and mode Sign the stack already refuses a server that wants the password in the clear.
+
+### D-738 The Project page goes on from its own save at once
+
+**Finding.** Two saves on the Project page, the second before the list of the devices had arrived again, ended in "changed by somebody
+else": the page sent the revision from before its own first save. On a slow engine that is a window of seconds. A GET that was on its
+way during the save made it longer, because the refresh after the save joined it (D-657) and got the old list.
+
+**Decision.** The answer to a change names the revision it led to, and the page takes it when the change was made over the revision it
+shows. The two differ by that change alone, or the engine would have refused it. The settings it had loaded are asked for again. An
+answer to a GET that was begun before a change is not used, and nobody joins such a GET. A change by somebody else is refused as
+before.

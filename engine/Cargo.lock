@@ -2355,13 +2355,13 @@ dependencies = [
  "chrono",
  "opentag-core",
  "opentag-north",
+ "opentag-testkit",
  "proptest",
  "rusqlite",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
- "tokio-util",
  "tracing",
 ]
 
@@ -2372,14 +2372,21 @@ dependencies = [
  "async-trait",
  "axum",
  "chrono",
+ "flate2",
  "futures-util",
  "http-body-util",
+ "hyper",
+ "hyper-util",
+ "indexmap",
  "opentag-alarms",
  "opentag-core",
  "opentag-datalogger",
+ "opentag-shared",
  "opentag-streams",
+ "opentag-testkit",
  "rusqlite",
  "serde_json",
+ "socket2 0.6.5",
  "tokio",
  "tokio-tungstenite",
  "tower",
@@ -2420,6 +2427,8 @@ dependencies = [
  "criterion",
  "futures-util",
  "indexmap",
+ "opentag-shared",
+ "opentag-testkit",
  "prometheus",
  "rand 0.9.5",
  "regex",
@@ -2444,6 +2453,7 @@ dependencies = [
  "opentag-core",
  "opentag-north",
  "opentag-streams",
+ "opentag-testkit",
  "rand 0.9.5",
  "rusqlite",
  "rustls 0.23.46",
@@ -2578,7 +2588,6 @@ dependencies = [
  "async-trait",
  "chrono",
  "chrono-tz",
- "opentag-conformance",
  "opentag-core",
  "opentag-iec104",
  "opentag-testkit",
@@ -2657,6 +2666,7 @@ dependencies = [
  "opentag-core",
  "opentag-north",
  "opentag-north-opcua",
+ "opentag-testkit",
  "serde_json",
  "tokio",
  "tokio-util",
@@ -2670,6 +2680,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "opentag-core",
+ "opentag-testkit",
  "regex",
  "serde_json",
  "tokio",
@@ -2756,6 +2767,7 @@ dependencies = [
  "opentag-north-modbus",
  "opentag-north-opcua",
  "opentag-north-sparkplug",
+ "opentag-shared",
  "opentag-streams",
  "opentag-testkit",
  "rand 0.9.5",
@@ -2770,7 +2782,6 @@ dependencies = [
  "tiberius",
  "tokio",
  "tokio-postgres",
- "tokio-postgres-rustls",
  "tokio-util",
  "tracing",
  "tracing-subscriber",
@@ -2782,6 +2793,7 @@ dependencies = [
 name = "opentag-iec104"
 version = "1.1.0"
 dependencies = [
+ "opentag-testkit",
  "proptest",
 ]
 
@@ -2795,7 +2807,6 @@ dependencies = [
  "chrono-tz",
  "fs4",
  "futures-util",
- "indexmap",
  "opentag-core",
  "opentag-testkit",
  "prometheus",
@@ -2820,6 +2831,7 @@ dependencies = [
  "opentag-dnp3",
  "opentag-driver-dnp3",
  "opentag-north",
+ "opentag-testkit",
  "serde_json",
  "tokio",
  "tokio-util",
@@ -2837,6 +2849,7 @@ dependencies = [
  "opentag-driver-iec104",
  "opentag-iec104",
  "opentag-north",
+ "opentag-testkit",
  "serde_json",
  "tokio",
  "tokio-util",
@@ -2850,6 +2863,7 @@ dependencies = [
  "async-trait",
  "opentag-core",
  "opentag-north",
+ "opentag-testkit",
  "serde_json",
  "tokio",
  "tokio-modbus",
@@ -2868,6 +2882,7 @@ dependencies = [
  "opentag-alarms",
  "opentag-core",
  "opentag-north",
+ "opentag-testkit",
  "prometheus",
  "serde_json",
  "tokio",
@@ -2901,6 +2916,7 @@ name = "opentag-plctag-sys"
 version = "1.1.0"
 dependencies = [
  "cc",
+ "opentag-testkit",
 ]
 
 [[package]]
@@ -2911,7 +2927,20 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-serial",
- "tracing",
+]
+
+[[package]]
+name = "opentag-shared"
+version = "1.1.0"
+dependencies = [
+ "fs4",
+ "getrandom 0.3.4",
+ "opentag-testkit",
+ "rustls 0.23.46",
+ "rustls-native-certs 0.8.5",
+ "serde",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]
@@ -2927,6 +2956,7 @@ dependencies = [
  "jaq-std",
  "opentag-core",
  "opentag-north",
+ "opentag-testkit",
  "rquickjs",
  "serde_json",
  "tokio",
@@ -2939,6 +2969,7 @@ name = "opentag-testkit"
 version = "1.1.0"
 dependencies = [
  "opentag-bacnet",
+ "serde_json",
  "tokio",
 ]
 

@@ -303,14 +303,14 @@ async fn browse_lists_folders_and_tags_without_reading_what_is_below_a_folder() 
         ["sysDescr", "sysObjectID", "sysUpTime", "sysContact", "sysName", "sysLocation"]
     );
     let descr = &system.nodes[0];
-    assert_eq!((descr.address.as_deref(), descr.dtype.as_deref()), (Some("1.3.6.1.2.1.1.1.0"), Some("string")));
+    assert_eq!((descr.address.as_deref(), descr.dtype), (Some("1.3.6.1.2.1.1.1.0"), Some(DType::String)));
     assert_eq!(descr.description.as_deref(), Some("OCTET STRING: Simulated agent 1.0"));
     let up = &system.nodes[2];
     assert_eq!(
-        (up.dtype.as_deref(), up.description.as_deref()),
-        (Some("uint32"), Some("TimeTicks (hundredths of a second)"))
+        (up.dtype, up.description.as_deref()),
+        (Some(DType::Uint32), Some("TimeTicks (hundredths of a second)"))
     );
-    assert_eq!(system.nodes[1].dtype.as_deref(), Some("string"), "an OBJECT IDENTIFIER reads as text");
+    assert_eq!(system.nodes[1].dtype, Some(DType::String), "an OBJECT IDENTIFIER reads as text");
 
     // a table column: one tag per row, named by the row
     let col =
@@ -320,16 +320,13 @@ async fn browse_lists_folders_and_tags_without_reading_what_is_below_a_folder() 
 
     // several levels at once, and the limit
     let all = d.browse(&BrowseRequest { parent: Some("1.3.6.1.2.1.2".into()), depth: 4, limit: 5000 }).await.unwrap();
-    assert!(all.nodes.iter().any(|n| n.id == "1.3.6.1.2.1.2.2.1.10.3" && n.dtype.as_deref() == Some("uint32")));
+    assert!(all.nodes.iter().any(|n| n.id == "1.3.6.1.2.1.2.2.1.10.3" && n.dtype == Some(DType::Uint32)));
     let few = d.browse(&BrowseRequest { parent: Some("1.3.6.1.2.1.2".into()), depth: 4, limit: 4 }).await.unwrap();
     assert!(few.truncated && few.nodes.len() == 4);
 
     // the generated tags are readable: browse, then read what it proposed
-    let proposed: Vec<Tag> = col
-        .nodes
-        .iter()
-        .map(|n| tag(&n.name, n.address.as_deref().unwrap(), DType::parse(n.dtype.as_deref().unwrap()).unwrap()))
-        .collect();
+    let proposed: Vec<Tag> =
+        col.nodes.iter().map(|n| tag(&n.name, n.address.as_deref().unwrap(), n.dtype.unwrap())).collect();
     let m = read_all(&mut d, &proposed).await.unwrap();
     assert_eq!(value(&m, "ifDescr_3"), Some(Value::Str("eth2".into())));
     assert_eq!(sim.counters().set, 0);

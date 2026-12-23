@@ -13,18 +13,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use opentag_testkit::ModbusSlave;
-use serde_json::{json, Value};
+use serde_json::json;
 
 mod common;
-use common::Node;
+use common::pair::{dual_polling, epoch, free_udp, modbus_project, polls, role, start, status, Member};
+use common::{until, Node};
 
 const SECRET: &str = "pair-secret-for-tests";
 const HEARTBEAT_MS: u64 = 300;
 const TAKEOVER_MS: u64 = 1800;
-
-fn free_udp() -> u16 {
-    UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
-}
 
 /// A UDP relay the test can switch off: what the client sends goes to `target`, what `target` answers goes back to the
 /// client. Off, it drops both ways.
@@ -109,13 +106,6 @@ fn witness(port: u16, dir: &std::path::Path) -> Proc {
     Proc(Some(child))
 }
 
-fn project(modbus: u16, unit: u8) -> Value {
-    json!({"version": 2, "revision": 1, "name": "pair-w-e2e", "channels": [{"name": "Plant", "devices": [
-        {"id": "Plant/PLC1", "channel": "Plant", "name": "PLC1", "driver": "modbus_tcp", "host": "127.0.0.1", "port": modbus,
-         "scan_ms": 100, "min_scan_ms": 100, "timeout_ms": 500, "retries": 0, "params": {"unit_id": unit},
-         "tags": [{"name": "N", "address": "400001", "dtype": "uint16"}]}]}]})
-}
-
 struct Pair {
     _rt: tokio::runtime::Runtime,
     slave: ModbusSlave,
@@ -131,41 +121,23 @@ struct Pair {
     wport: u16,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn node(
-    name: &str,
-    unit: u8,
-    modbus: u16,
-    primary: bool,
-    mine: u16,
-    peer_relay: u16,
-    witness_relay: u16,
-    extra: &str,
-) -> Node {
-    let witness = format!("{{kind: host, host: '127.0.0.1:{witness_relay}'}}");
-    node_with(name, unit, modbus, primary, mine, peer_relay, &witness, extra)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn node_with(
-    name: &str,
-    unit: u8,
-    modbus: u16,
-    primary: bool,
-    mine: u16,
-    peer_relay: u16,
-    witness: &str,
-    extra: &str,
-) -> Node {
-    let mut n = Node::prepare(name, project(modbus, unit), true);
-    let yaml = n.dir.join("cfg/node.yaml");
-    let mut text = std::fs::read_to_string(&yaml).unwrap();
-    text.push_str(&format!(
-        "redundancy:\n  enabled: true\n  pair: plant-a\n  priority: {}\n  peer: 127.0.0.1:{peer_relay}\n  listen: 127.0.0.1:{mine}\n  secret_env: PAIR_SECRET\n  heartbeat_ms: {HEARTBEAT_MS}\n  takeover_ms: {TAKEOVER_MS}\n  witness: {witness}\n  project_sync: false\n{extra}",
-        if primary { "primary" } else { "secondary" }
-    ));
-    std::fs::write(&yaml, text).unwrap();
-    n.set_env("PAIR_SECRET", SECRET);
+/// A node of the pair: it sends to its peer and to the witness through relays. `extra` goes on with its `redundancy` section.
+fn node(name: &str, unit: u8, modbus: u16, listen: u16, peer: u16, witness: &str, extra: &str) -> Node {
+    let project = modbus_project(modbus, unit, "N");
+    let n = Member {
+        project,
+        primary: unit == 1,
+        listen,
+        peer,
+        secret: SECRET,
+        witness,
+        heartbeat_ms: HEARTBEAT_MS,
+        takeover_ms: TAKEOVER_MS,
+        project_sync: false,
+        writes: true,
+    }
+    .prepare(name);
+    n.add_yaml(extra);
     n
 }
 
@@ -179,87 +151,25 @@ fn pair(name: &str, extra: &str) -> Pair {
     let w = witness(wport, &wdir);
     let (ab, ba) = (Relay::new(pb), Relay::new(pa));
     let (aw, bw) = (Relay::new(wport), Relay::new(wport));
-    let a = node(&format!("{name}-a"), 1, modbus, true, pa, ab.port, aw.port, extra);
-    let b = node(&format!("{name}-b"), 2, modbus, false, pb, ba.port, bw.port, extra);
+    let host = |relay: &Relay| format!("{{kind: host, host: '127.0.0.1:{}'}}", relay.port);
+    let a = node(&format!("{name}-a"), 1, modbus, pa, ab.port, &host(&aw), extra);
+    let b = node(&format!("{name}-b"), 2, modbus, pb, ba.port, &host(&bw), extra);
     Pair { _rt: rt, slave, a, b, ab, ba, aw, bw, w, wdir, wport }
-}
-
-fn health(n: &Node) -> Value {
-    n.try_http("GET", "/health", None, &[], None).map(|(_, v)| v).unwrap_or(Value::Null)
-}
-
-fn role(n: &Node) -> String {
-    health(n)["role"].as_str().unwrap_or("?").to_string()
-}
-
-fn epoch(n: &Node) -> u64 {
-    health(n)["epoch"].as_u64().unwrap_or(0)
-}
-
-fn status(n: &Node) -> Value {
-    n.http("GET", "/api/v1/redundancy", "vera", None).1["status"].clone()
-}
-
-fn until(what: &str, secs: u64, mut ok: impl FnMut() -> bool) -> Duration {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(secs), "timed out after {secs} s waiting for {what}");
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    t.elapsed()
-}
-
-fn polls(slave: &ModbusSlave, unit: u8) -> Vec<Instant> {
-    slave.requests().into_iter().filter(|(_, u)| *u == unit).map(|(t, _)| t).collect()
 }
 
 fn polls_since(slave: &ModbusSlave, unit: u8, since: Instant) -> usize {
     polls(slave, unit).into_iter().filter(|t| *t > since).count()
 }
 
-fn signal(n: &Node, sig: &str) {
-    let pid = n.child.as_ref().expect("a running node").id();
-    assert!(Command::new("kill").args([&format!("-{sig}"), &pid.to_string()]).status().unwrap().success());
-}
-
-/// Both nodes polling in the same moment: at least `run` consecutive 200 ms buckets that hold a request of each unit.
-/// A clean hand-over, a kill or the instant a frozen node wakes up never makes three of them.
-fn dual_polling(slave: &ModbusSlave, run: usize) -> Option<Duration> {
-    let log = slave.requests();
-    let &(t0, _) = log.first()?;
-    let bucket = |t: Instant| (t.duration_since(t0).as_millis() / 200) as usize;
-    let last = log.iter().map(|(t, _)| bucket(*t)).max().unwrap_or(0);
-    let mut has = vec![(false, false); last + 1];
-    for (t, u) in &log {
-        let b = &mut has[bucket(*t)];
-        match u {
-            1 => b.0 = true,
-            _ => b.1 = true,
-        }
-    }
-    let (mut streak, mut best) = (0usize, 0usize);
-    for (a, b) in has {
-        streak = if a && b { streak + 1 } else { 0 };
-        best = best.max(streak);
-    }
-    (best >= run).then(|| Duration::from_millis(best as u64 * 200))
-}
-
-fn start_both(p: &mut Pair) {
-    p.a.start();
-    p.b.start();
-    until("a active and b standby", 30, || (role(&p.a), role(&p.b)) == ("active".into(), "standby".into()));
-}
-
 #[test]
 fn with_a_witness_only_the_active_polls_and_a_planned_switchover_hands_over_with_no_overlap() {
     let mut p = pair("sw", "");
-    start_both(&mut p);
+    start(&mut p.a, &mut p.b);
     std::thread::sleep(Duration::from_secs(2));
     assert!(!polls(&p.slave, 1).is_empty() && polls(&p.slave, 2).is_empty());
     let st = status(&p.a);
     assert_eq!((st["witness"].clone(), st["witness_ok"].clone()), (json!("host"), json!(true)), "{st}");
-    assert_eq!(status(&p.b)["lease_holder"], health(&p.a)["instance"], "the standby knows who holds the lease");
+    assert_eq!(status(&p.b)["lease_holder"], p.a.health()["instance"], "the standby knows who holds the lease");
     let e0 = epoch(&p.a);
 
     // R-09: a switchover asked of the standby is refused, asked of the active it works
@@ -288,7 +198,7 @@ fn with_a_witness_only_the_active_polls_and_a_planned_switchover_hands_over_with
 #[test]
 fn a_cut_of_the_peer_link_alone_causes_no_takeover_r03() {
     let mut p = pair("r03", "");
-    start_both(&mut p);
+    start(&mut p.a, &mut p.b);
     let e0 = epoch(&p.a);
     // the nodes stop hearing each other; both still reach the witness, which says the lease is held and renewed
     p.ab.cut();
@@ -297,17 +207,17 @@ fn a_cut_of_the_peer_link_alone_causes_no_takeover_r03() {
     assert_eq!((role(&p.a), role(&p.b)), ("active".into(), "standby".into()));
     assert!(polls_since(&p.slave, 2, p.slave.requests()[0].0) == 0, "the standby never polled");
     assert_eq!(epoch(&p.a), e0, "no takeover, no new epoch");
-    assert_eq!(health(&p.b)["pair_ok"], json!(false), "the standby reports the peer as silent");
+    assert_eq!(p.b.health()["pair_ok"], json!(false), "the standby reports the peer as silent");
     p.ab.heal();
     p.ba.heal();
-    until("the link to be seen again", 10, || health(&p.b)["pair_ok"] == json!(true));
+    until("the link to be seen again", 10, || p.b.health()["pair_ok"] == json!(true));
     assert_eq!(dual_polling(&p.slave, 2), None);
 }
 
 #[test]
 fn an_active_cut_from_the_witness_and_its_peer_stops_polling_and_the_standby_takes_over_r04() {
     let mut p = pair("r04", "");
-    start_both(&mut p);
+    start(&mut p.a, &mut p.b);
     let cut_at = Instant::now();
     for r in [&p.ab, &p.ba, &p.aw] {
         r.cut();
@@ -335,14 +245,14 @@ fn an_active_cut_from_the_witness_and_its_peer_stops_polling_and_the_standby_tak
 #[test]
 fn a_frozen_active_that_wakes_up_demotes_itself_and_sends_not_one_request_r02() {
     let mut p = pair("r02", "");
-    start_both(&mut p);
-    signal(&p.a, "STOP");
+    start(&mut p.a, &mut p.b);
+    p.a.signal("STOP");
     until("b to take over", 20, || role(&p.b) == "active");
     until("b to poll", 10, || !polls(&p.slave, 2).is_empty());
     // the instant before it wakes: from here on a must send nothing (its lease ran out while it slept, and the channel
     // workers check the fence before every request)
     let woke = Instant::now();
-    signal(&p.a, "CONT");
+    p.a.signal("CONT");
     until("a to give up", 10, || role(&p.a) != "active");
     assert!(woke.elapsed() < Duration::from_secs(2), "{:?}", woke.elapsed());
     std::thread::sleep(Duration::from_secs(3));
@@ -355,7 +265,7 @@ fn a_frozen_active_that_wakes_up_demotes_itself_and_sends_not_one_request_r02() 
 fn a_witness_that_is_down_with_both_nodes_healthy_changes_nothing_r05_and_a_dead_active_is_not_replaced_without_it_r06()
 {
     let mut p = pair("r05", "");
-    start_both(&mut p);
+    start(&mut p.a, &mut p.b);
     let e0 = epoch(&p.a);
     p.w.kill();
     // R-05: both nodes see it is gone, hear each other, and nothing moves: polling is uninterrupted
@@ -365,7 +275,7 @@ fn a_witness_that_is_down_with_both_nodes_healthy_changes_nothing_r05_and_a_dead
     assert!(polls_since(&p.slave, 1, t0) > 20, "the active kept polling through the outage");
     assert_eq!(polls(&p.slave, 2).len(), 0);
     assert_eq!(status(&p.a)["witness_ok"], json!(false));
-    assert_eq!(health(&p.a)["status"], json!("ok"), "a witness outage alone is not a fault of the pair");
+    assert_eq!(p.a.health()["status"], json!("ok"), "a witness outage alone is not a fault of the pair");
     // R-06: and now the active dies: nobody can prove it, so the standby does not take over by itself
     p.a.stop();
     std::thread::sleep(Duration::from_millis(TAKEOVER_MS * 3));
@@ -380,7 +290,7 @@ fn a_witness_that_is_down_with_both_nodes_healthy_changes_nothing_r05_and_a_dead
 #[test]
 fn with_give_back_auto_the_primary_gets_the_duty_back_after_it_has_stood_by_for_a_while() {
     let mut p = pair("gb", "  give_back: auto\n  give_back_after_s: 30\n");
-    start_both(&mut p);
+    start(&mut p.a, &mut p.b);
     let e0 = epoch(&p.a);
     // the primary dies; the secondary takes over; the primary returns and stands by (no give-back by itself)
     p.a.stop();
@@ -412,7 +322,7 @@ fn with_give_back_auto_the_primary_gets_the_duty_back_after_it_has_stood_by_for_
 #[test]
 fn a_minute_of_random_kills_freezes_and_cuts_never_leaves_two_pollers_r10() {
     let mut p = pair("r10", "");
-    start_both(&mut p);
+    start(&mut p.a, &mut p.b);
     // OPENTAG_CHAOS_SEED runs another sequence; the default is fixed
     let mut seed: u64 =
         std::env::var("OPENTAG_CHAOS_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(0x2545_F491_4F6C_DD1D);
@@ -453,11 +363,11 @@ fn a_minute_of_random_kills_freezes_and_cuts_never_leaves_two_pollers_r10() {
                 let (up, frozen, n) =
                     if who_a { (&mut a_up, &mut a_frozen, &p.a) } else { (&mut b_up, &mut b_frozen, &p.b) };
                 if *up && !*frozen {
-                    signal(n, "STOP");
+                    n.signal("STOP");
                     *frozen = true;
                     "freeze"
                 } else if *frozen {
-                    signal(n, "CONT");
+                    n.signal("CONT");
                     *frozen = false;
                     "thaw"
                 } else {
@@ -517,7 +427,7 @@ fn a_minute_of_random_kills_freezes_and_cuts_never_leaves_two_pollers_r10() {
     }
     for (up, frozen, n) in [(&mut a_up, &mut a_frozen, &mut p.a), (&mut b_up, &mut b_frozen, &mut p.b)] {
         if *frozen {
-            signal(n, "CONT");
+            n.signal("CONT");
             *frozen = false;
         }
         if !*up {
@@ -548,11 +458,9 @@ fn the_detector_of_two_pollers_does_see_them_when_a_pair_has_no_witness_and_its_
     let (pa, pb) = (free_udp(), free_udp());
     let (ab, ba) = (Relay::new(pb), Relay::new(pa));
     let none = "{kind: none, i_accept_split_brain: true}";
-    let mut a = node_with("ctl-a", 1, modbus, true, pa, ab.port, none, "");
-    let mut b = node_with("ctl-b", 2, modbus, false, pb, ba.port, none, "");
-    a.start();
-    b.start();
-    until("a active, b standby", 30, || (role(&a), role(&b)) == ("active".into(), "standby".into()));
+    let mut a = node("ctl-a", 1, modbus, pa, ab.port, none, "");
+    let mut b = node("ctl-b", 2, modbus, pb, ba.port, none, "");
+    start(&mut a, &mut b);
     ab.cut();
     ba.cut();
     until("b to take over without a witness", 20, || role(&b) == "active");

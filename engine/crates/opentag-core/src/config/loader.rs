@@ -1,16 +1,12 @@
-//! Config loader: a line-by-line port of `src/opentag/config/loader.py`.
+//! Loading a config directory: the project (`project.json`, ADR-0013) and the node's settings (`node.yaml`, optional).
 //!
-//! Reads `poller.yaml` (optional), `devices.json` (required), `overrides.yaml` (optional)
-//! and `devices_map.yaml` (optional) and applies them in the same order:
+//! Both files are parsed into their models and checked, then the project is made ready to run ([`finalize_project`]): the
+//! settings of tag groups folded into their tags, the topics nobody set, what two sections must agree on (a stream's
+//! connection, a log group's destination, an alarm's tag), and the checks the driver crates add
+//! ([`register_load_check`]). What does not stop the engine is a warning (printed by `opentag-engine check`).
 //!
-//! 1. `devices.json`
-//! 2. `overrides.yaml` device fields, `params` (dict merge) and per-tag fields
-//! 3. publish settings, lowest priority first: devices.json `publish` ->
-//!    `devices_map.yaml` `defaults` -> `overrides.yaml` `publish` -> the device's
-//!    `devices_map.yaml` entry (`sub_device_id`, `topic`, `env`)
-//! 4. `publish.topic` still unset -> `default_topic(device, poller.mqtt.topic_prefix)`
-//!
-//! Warnings have the same text as Python's (they are printed by `check`).
+//! [`load_config`] loads what is on disk, [`load_with`] the directory with another project in place of the one on disk:
+//! what a change through the API is checked with before it is written.
 
 use std::fmt;
 use std::path::Path;
@@ -18,21 +14,19 @@ use std::path::Path;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value as Json};
 
+use super::drivers::driver_info;
 use super::models::*;
-use super::{default_topic, ids_text};
+use super::{config_revision, default_topic, ids_text};
 use crate::pyfmt::py_repr_str as r;
+use crate::sync::lock;
 
-pub const POLLER_FILE: &str = "poller.yaml";
-pub const DEVICES_FILE: &str = "devices.json";
-pub const MAP_FILE: &str = "devices_map.yaml";
-pub const OVERRIDES_FILE: &str = "overrides.yaml";
-pub const PROJECT_FILE: &str = "project.json"; // project v2 (ADR-0013)
+/// The project (ADR-0013): channels, devices, tags, streams, alarms, derived tags and log groups.
+pub const PROJECT_FILE: &str = "project.json";
+/// The settings of the node that runs it.
 pub const NODE_FILE: &str = "node.yaml";
 
-const SERIAL_DRIVERS: [&str; 2] = ["ab_df1", "modbus_rtu"];
-
-/// A check the driver crates add to every load: it sees the channels as loaded (overrides applied) and
-/// returns warnings, or an error text that makes the configuration invalid. Core cannot see the drivers, so
+/// A check the driver crates add to every load: it sees the channels as the engine runs them (group settings folded in)
+/// and returns warnings, or an error text that makes the configuration invalid. Core cannot see the drivers, so
 /// `opentag-drivers` registers its checks at start-up (`register_load_checks`).
 pub type LoadCheck = fn(&[Channel]) -> Result<Vec<String>, String>;
 
@@ -40,14 +34,14 @@ static LOAD_CHECKS: std::sync::Mutex<Vec<LoadCheck>> = std::sync::Mutex::new(Vec
 
 /// Add a driver check to every following load (a check already added is not added twice).
 pub fn register_load_check(check: LoadCheck) {
-    let mut checks = LOAD_CHECKS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut checks = lock(&LOAD_CHECKS);
     if !checks.iter().any(|c| std::ptr::fn_addr_eq(*c, check)) {
         checks.push(check);
     }
 }
 
 fn run_load_checks(channels: &[Channel], warnings: &mut Vec<String>) -> Result<(), ConfigError> {
-    let checks: Vec<LoadCheck> = LOAD_CHECKS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let checks: Vec<LoadCheck> = lock(&LOAD_CHECKS).clone();
     for check in checks {
         warnings.extend(check(channels).map_err(invalid)?);
     }
@@ -61,17 +55,17 @@ pub struct LoadedConfig {
     pub channels: Vec<Channel>,
     pub excluded: Vec<ExcludedDevice>,
     pub warnings: Vec<String>,
-    /// Project v2 `name` (system tag `_ProjectName`); `None` = the config directory's name.
+    /// The project's `name` (system tag `_ProjectName`); `None` = the config directory's name.
     pub project_name: Option<String>,
-    /// Project v2 `title` (system tag `_ProjectTitle`).
+    /// The project's `title` (system tag `_ProjectTitle`).
     pub project_title: String,
-    /// Project v2 derived tags (docs/spec/derived-tags.md); empty for a v1 config.
+    /// Derived tags (docs/spec/derived-tags.md).
     pub derived: Vec<super::derived::DerivedSpec>,
-    /// Project v2 alarm definitions (docs/spec/alarms.md); empty for a v1 config.
+    /// Alarm definitions (docs/spec/alarms.md).
     pub alarms: Vec<super::alarms::AlarmSpec>,
-    /// Project v2 data logger groups (docs/spec/data-logger.md); empty for a v1 config.
+    /// Data logger groups (docs/spec/data-logger.md).
     pub log_groups: Vec<super::logger::LogGroup>,
-    /// Project v2 output streams (RFC 0006); empty for a v1 config.
+    /// Output streams (RFC 0006).
     pub streams: Vec<super::streams::StreamSpec>,
 }
 
@@ -90,10 +84,9 @@ impl LoadedConfig {
 
 #[derive(Debug)]
 pub enum ConfigError {
-    /// `devices.json` is missing (Python: FileNotFoundError).
+    /// The directory has no `project.json`: it is empty, or it holds the files of the old layout (D-424).
     NotFound(String),
-    /// Unreadable file, bad JSON/YAML, or a value the schema rejects (Python: ValueError /
-    /// pydantic ValidationError).
+    /// An unreadable file, bad JSON or YAML, or a value the schema or a rule of the project refuses.
     Invalid(String),
 }
 
@@ -117,13 +110,18 @@ pub fn read_yaml(path: &Path) -> Result<Map<String, Json>, ConfigError> {
         return Ok(Map::new());
     }
     let text = std::fs::read_to_string(path).map_err(|e| invalid(format!("{}: cannot read: {e}", path.display())))?;
+    yaml_from(path, &text)
+}
+
+/// `text` as a mapping; `path` is how a message names the file.
+fn yaml_from(path: &Path, text: &str) -> Result<Map<String, Json>, ConfigError> {
     let has_content =
         text.lines().any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#') && l.trim() != "---");
     if !has_content {
         return Ok(Map::new());
     }
     let data: Json =
-        serde_yaml_ng::from_str(&text).map_err(|e| invalid(format!("{}: invalid YAML: {e}", path.display())))?;
+        serde_yaml_ng::from_str(text).map_err(|e| invalid(format!("{}: invalid YAML: {e}", path.display())))?;
     match data {
         Json::Null => Ok(Map::new()),
         Json::Object(m) => Ok(m),
@@ -147,7 +145,7 @@ fn model<T: DeserializeOwned>(what: &Path, value: Json) -> Result<T, ConfigError
     from_json(value).map_err(|e| invalid(format!("{}: {e}", what.display())))
 }
 
-/// Deserialize with the failing field's location in front, as pydantic reports it
+/// Deserialize with the failing field's location in front
 /// (`channels.0.devices.0.port: invalid type: ...`), so the message names what to fix.
 pub fn from_json<T: DeserializeOwned>(value: Json) -> Result<T, String> {
     serde_path_to_error::deserialize(value).map_err(|e| {
@@ -161,7 +159,7 @@ pub fn from_json<T: DeserializeOwned>(value: Json) -> Result<T, String> {
     })
 }
 
-/// pydantic's `loc` spelling: dotted, list indexes as plain numbers (`tags.1.dtype`).
+/// A location in a document: dotted, list indexes as plain numbers (`tags.1.dtype`).
 fn py_path(path: &serde_path_to_error::Path) -> String {
     use serde_path_to_error::Segment;
     let parts: Vec<String> = path
@@ -176,11 +174,11 @@ fn py_path(path: &serde_path_to_error::Path) -> String {
     parts.join(".")
 }
 
-/// YAML 1.1 spellings PyYAML reads as booleans; serde_yaml_ng (YAML 1.2) reads them as strings.
+/// Words people write for a boolean that serde_yaml_ng (YAML 1.2) reads as strings (`true` and `false` when quoted).
 const YAML11_BOOLS: [&str; 10] = ["yes", "no", "on", "off", "y", "n", "true", "false", "t", "f"];
 
-/// Turn serde's `invalid type: string "yes", expected a boolean` into an explicit message
-/// (ADR-0002, D-032: same files as Python, so say what to change instead of a type error).
+/// Turn serde's `invalid type: string "yes", expected a boolean` into a message that says what to change (D-032):
+/// people write `yes` and `on` because other YAML tools take them.
 fn explain_yaml11_bool(msg: String) -> String {
     const HEAD: &str = "invalid type: string \"";
     if let Some(rest) = msg.strip_prefix(HEAD) {
@@ -196,7 +194,7 @@ fn explain_yaml11_bool(msg: String) -> String {
     msg
 }
 
-/// Cross-file rules of `sparkplug` (#51, Python `_sparkplug_checks`). Errors only while enabled.
+/// The rules of `sparkplug` that need the project's devices (#51). Errors only while enabled.
 fn sparkplug_checks(poller: &PollerConfig, channels: &[Channel]) -> Result<Vec<String>, String> {
     use crate::pyfmt::py_repr_str as r;
     let cfg = &poller.sparkplug;
@@ -206,7 +204,7 @@ fn sparkplug_checks(poller: &PollerConfig, channels: &[Channel]) -> Result<Vec<S
         .devices
         .keys()
         .filter(|dev| !ids.contains(dev.as_str()))
-        .map(|dev| format!("{POLLER_FILE}: sparkplug.devices: unknown device id {}; entry ignored", r(dev)))
+        .map(|dev| format!("{NODE_FILE}: sparkplug.devices: unknown device id {}; entry ignored", r(dev)))
         .collect();
     if !cfg.enabled {
         return Ok(warnings);
@@ -215,11 +213,11 @@ fn sparkplug_checks(poller: &PollerConfig, channels: &[Channel]) -> Result<Vec<S
     for d in channels.iter().flat_map(|c| &c.devices).filter(|d| d.enabled) {
         let sp = cfg.device_id(d);
         if let Some(err) = crate::config::models::sparkplug_id_error(&format!("device id of {}", r(&d.id)), &sp) {
-            return Err(format!("{POLLER_FILE}: {err}; map it in sparkplug.devices"));
+            return Err(format!("{NODE_FILE}: {err}; map it in sparkplug.devices"));
         }
         if let Some(other) = seen.get(&sp) {
             return Err(format!(
-                "{POLLER_FILE}: sparkplug: {} and {} both get the Sparkplug device id {}; map one in sparkplug.devices",
+                "{NODE_FILE}: sparkplug: {} and {} both get the Sparkplug device id {}; map one in sparkplug.devices",
                 r(other),
                 r(&d.id),
                 r(&sp)
@@ -250,9 +248,19 @@ fn duplicate_warnings(devices: &[&Device]) -> Vec<String> {
     out
 }
 
-/// `poller.yaml` / `node.yaml`: parse and validate the node settings (missing file = defaults).
+/// `node.yaml`: parse and validate the node's settings (missing file = defaults).
 pub fn load_node(path: &Path) -> Result<PollerConfig, ConfigError> {
-    let poller: PollerConfig = model(path, Json::Object(read_yaml(path)?))?;
+    node_model(path, read_yaml(path)?)
+}
+
+/// `text` as the node's settings, checked as [`load_node`] does; messages name the file without a directory.
+pub fn node_from_text(text: &str) -> Result<PollerConfig, ConfigError> {
+    let path = Path::new(NODE_FILE);
+    node_model(path, yaml_from(path, text)?)
+}
+
+fn node_model(path: &Path, settings: Map<String, Json>) -> Result<PollerConfig, ConfigError> {
+    let poller: PollerConfig = model(path, Json::Object(settings))?;
     poller.mqtt.validate().map_err(|e| invalid(format!("{}: mqtt: {e}", path.display())))?;
     poller.api.validate().map_err(|e| invalid(format!("{}: api: {e}", path.display())))?;
     poller.payload.validate().map_err(|e| invalid(format!("{}: {e}", path.display())))?;
@@ -286,8 +294,9 @@ pub fn is_v2(config_dir: &Path) -> bool {
     config_dir.join(PROJECT_FILE).exists()
 }
 
-/// The files of the v1 layout, which this version no longer reads.
-const LEGACY_FILES: [&str; 4] = ["poller.yaml", "devices.json", "devices_map.yaml", "overrides.yaml"];
+/// The files of the old layout, which are not read (D-424): a directory with only these is refused, beside a project
+/// each one is a warning.
+pub(super) const LEGACY_FILES: [&str; 4] = ["poller.yaml", "devices.json", "devices_map.yaml", "overrides.yaml"];
 
 /// Load the config directory: a project v2 (`project.json` + `node.yaml`). A directory with the files of the old
 /// layout, or with no configuration at all, is refused with one message that says what to do.
@@ -312,12 +321,27 @@ pub fn load_config(config_dir: &Path) -> Result<LoadedConfig, ConfigError> {
     }))
 }
 
+/// The configuration of `config_dir` and its revision, read apart from the async threads: a large one takes seconds (D-656).
+pub async fn read_config(config_dir: &Path) -> Result<(String, LoadedConfig), ConfigError> {
+    let dir = config_dir.to_path_buf();
+    let read = tokio::task::spawn_blocking(move || {
+        let revision = config_revision(&dir); // before the read: an edit in between shows as pending
+        load_config(&dir).map(|loaded| (revision, loaded))
+    });
+    read.await.unwrap_or_else(|e| Err(invalid(format!("the configuration cannot be read: {e}"))))
+}
+
 // --- project v2 (ADR-0013, #186) --------------------------------------------------------
 
 /// Parse and validate `project.json`.
 pub fn load_project(path: &Path) -> Result<ProjectV2, ConfigError> {
     let raw = std::fs::read(path).map_err(|e| invalid(format!("{}: cannot read: {e}", path.display())))?;
-    let raw = raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&raw); // utf-8-sig
+    project_from(path, &raw)
+}
+
+/// `raw` as a project; `path` is how a message names the file.
+fn project_from(path: &Path, raw: &[u8]) -> Result<ProjectV2, ConfigError> {
+    let raw = raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(raw); // utf-8-sig
     let data: Json =
         serde_json::from_slice(raw).map_err(|e| invalid(format!("{}: invalid JSON: {e}", path.display())))?;
     if let Json::Object(o) = &data {
@@ -337,6 +361,19 @@ pub fn load_project(path: &Path) -> Result<ProjectV2, ConfigError> {
 
 /// Project v2: `project.json` as written plus `node.yaml`, then the finalize steps.
 pub fn load_v2(config_dir: &Path) -> Result<LoadedConfig, ConfigError> {
+    load_from(config_dir, || load_project(&config_dir.join(PROJECT_FILE)))
+}
+
+/// The directory as [`load_config`] would load it with `project` as the text of its `project.json`. Nothing is written;
+/// messages name the project's file without a directory.
+pub fn load_with(config_dir: &Path, project: &str) -> Result<LoadedConfig, ConfigError> {
+    load_from(config_dir, || project_from(Path::new(PROJECT_FILE), project.as_bytes()))
+}
+
+fn load_from(
+    config_dir: &Path,
+    project: impl FnOnce() -> Result<ProjectV2, ConfigError>,
+) -> Result<LoadedConfig, ConfigError> {
     let mut warnings: Vec<String> = Vec::new();
     let node = load_node(&config_dir.join(NODE_FILE))?;
     for name in LEGACY_FILES {
@@ -344,12 +381,13 @@ pub fn load_v2(config_dir: &Path) -> Result<LoadedConfig, ConfigError> {
             warnings.push(format!("{name} is not read: {PROJECT_FILE} and {NODE_FILE} are the configuration"));
         }
     }
-    finalize_project(&load_project(&config_dir.join(PROJECT_FILE))?, node, warnings)
+    finalize_project(&project()?, node, warnings)
 }
 
-/// The load-time steps a project v2 shares with v1: unmapped serial devices disabled, default
-/// topics, SubDeviceId and duplicate warnings. `project` is not changed. The serial endpoint
-/// check (host, port and transport of each serial device) happens where the driver is built.
+/// Make a parsed project ready to run: group settings folded into the tags, the naming rules, the checks between
+/// sections and against the node's settings, unmapped serial devices disabled, default topics, the warnings about
+/// SubDeviceIds and shared topics, and the driver crates' checks. `project` is not changed. The serial endpoint check
+/// (host, port and transport of each serial device) happens where the driver is built.
 pub fn finalize_project(
     project: &ProjectV2,
     node: PollerConfig,
@@ -367,7 +405,7 @@ pub fn finalize_project(
     let mut problems = underscore_names(&project.channels);
     problems.extend(name_rule_problems(&project.channels));
     if !problems.is_empty() {
-        // warnings in v1, errors in a project v2 (system-tags spec 3.2, PRJ-13)
+        // errors, not warnings: system tags and paths rely on the names (system-tags spec 3.2, PRJ-13)
         let mut shown = problems.iter().take(LIST_LIMIT).cloned().collect::<Vec<_>>().join("; ");
         if problems.len() > LIST_LIMIT {
             shown.push_str(&format!("; ... (+{} more)", problems.len() - LIST_LIMIT));
@@ -383,7 +421,7 @@ pub fn finalize_project(
         super::grants::grant_warnings(&project.channels, &node.writes, cfg!(feature = "writes"))
             .map_err(|e| invalid(format!("{PROJECT_FILE}: {e}")))?,
     );
-    // RFC 0006: streams are validated against the node's connections and limits; no build runs them yet
+    // RFC 0006: streams are validated against the node's connections and limits
     warnings.extend(
         super::streams::check_streams(&project.streams, &node).map_err(|e| invalid(format!("{PROJECT_FILE}: {e}")))?,
     );
@@ -398,7 +436,7 @@ pub fn finalize_project(
         let mut devices: Vec<Device> = Vec::new();
         for device in &ch.devices {
             let mut new = device.clone();
-            if SERIAL_DRIVERS.contains(&new.driver.as_str()) {
+            if driver_info(&new.driver).is_some_and(|d| d.serial().is_some()) {
                 let transport = new.params.get("transport").and_then(Json::as_str).filter(|t| !t.is_empty());
                 if transport.unwrap_or("tcp").trim().to_lowercase() == "unmapped" {
                     if new.enabled {
@@ -506,7 +544,8 @@ mod tests {
         write(&d, PROJECT_FILE, &project(c).to_string());
         let e = load_config(&d).unwrap_err().to_string();
         assert!(e.contains("Site 001/8 PUMP: driver: Input should be 'modbus_tcp', 'ab_logix'"), "{e}");
-        assert!(e.contains("'iec104' or 'enip' (got 'profibus')"), "{e}");
+        let last = super::super::drivers::DRIVERS.last().unwrap().name;
+        assert!(e.contains(&format!(" or '{last}' (got 'profibus')")), "{e}");
     }
 
     #[test]

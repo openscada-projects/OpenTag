@@ -7,6 +7,7 @@ use serde_json::Value as Json;
 use super::{Code, Refusal};
 use crate::config::grants::TagWrite;
 use crate::config::{DType, Scale, ScaleType, Tag};
+use crate::decode::integer;
 use crate::value::Value;
 
 /// An accepted value.
@@ -22,18 +23,6 @@ pub struct Validated {
 
 fn bad(code: Code, msg: impl Into<String>) -> Refusal {
     Refusal::new(code, msg)
-}
-
-fn int_range(d: DType) -> Option<(i128, i128)> {
-    Some(match d {
-        DType::Int16 => (i16::MIN.into(), i16::MAX.into()),
-        DType::Uint16 => (0, u16::MAX.into()),
-        DType::Int32 => (i32::MIN.into(), i32::MAX.into()),
-        DType::Uint32 => (0, u32::MAX.into()),
-        DType::Int64 => (i64::MIN.into(), i64::MAX.into()),
-        DType::Uint64 => (0, u64::MAX.into()),
-        _ => return None,
-    })
 }
 
 fn json_number(v: &Json) -> Option<f64> {
@@ -94,6 +83,12 @@ pub fn validate(tag: &Tag, grant: &TagWrite, input: &Json) -> Result<Validated, 
     if let Some(why) = crate::config::grants::dtype_write_refusal(tag.dtype) {
         return Err(bad(Code::Type, format!("{}: {why}", tag.name)));
     }
+    let check_allowed = |eng: &Value| match &grant.allowed {
+        Some(allowed) if !allowed_has(allowed, eng) => {
+            Err(bad(Code::NotAllowed, "the value is not in the allowed set"))
+        }
+        _ => Ok(()),
+    };
     match tag.dtype {
         DType::String => {
             let Json::String(s) = input else {
@@ -105,11 +100,7 @@ pub fn validate(tag: &Tag, grant: &TagWrite, input: &Json) -> Result<Validated, 
                 }
             }
             let v = Value::Str(s.clone());
-            if let Some(allowed) = &grant.allowed {
-                if !allowed_has(allowed, &v) {
-                    return Err(bad(Code::NotAllowed, "the value is not in the allowed set"));
-                }
-            }
+            check_allowed(&v)?;
             Ok(Validated { eng: v.clone(), raw: v, effective: None })
         }
         DType::Bool => {
@@ -117,11 +108,7 @@ pub fn validate(tag: &Tag, grant: &TagWrite, input: &Json) -> Result<Validated, 
                 return Err(bad(Code::Type, format!("{} takes true or false", tag.name)));
             };
             let v = Value::Bool(*b);
-            if let Some(allowed) = &grant.allowed {
-                if !allowed_has(allowed, &v) {
-                    return Err(bad(Code::NotAllowed, "the value is not in the allowed set"));
-                }
-            }
+            check_allowed(&v)?;
             Ok(Validated { eng: v.clone(), raw: v, effective: None })
         }
         dtype => {
@@ -136,10 +123,6 @@ pub fn validate(tag: &Tag, grant: &TagWrite, input: &Json) -> Result<Validated, 
                     Ok(())
                 }
             };
-            let check_allowed = |eng: &Value| match &grant.allowed {
-                Some(a) if !allowed_has(a, eng) => Err(bad(Code::NotAllowed, "the value is not in the allowed set")),
-                _ => Ok(()),
-            };
             if let Some(scale) = &tag.scale {
                 let x = json_number(input).ok_or_else(|| {
                     bad(Code::Type, format!("{} takes a finite number (engineering units)", tag.name))
@@ -153,13 +136,14 @@ pub fn validate(tag: &Tag, grant: &TagWrite, input: &Json) -> Result<Validated, 
                 } else {
                     (scale.raw_hi, scale.raw_lo)
                 };
-                if let Some((lo, hi)) = int_range(dtype) {
+                if dtype.int_range().is_some() {
                     let r = raw.round();
-                    if r < rlo || r > rhi || (r as i128) < lo || (r as i128) > hi {
-                        return Err(bad(Code::Scale, format!("the raw value {r} is outside the tag's raw range")));
+                    let outside = || bad(Code::Scale, format!("the raw value {r} is outside the tag's raw range"));
+                    if !(rlo..=rhi).contains(&r) {
+                        return Err(outside());
                     }
-                    let effective = scale.apply(r).ok();
-                    Ok(Validated { eng, raw: Value::Int(r as i64).fit(dtype, r), effective })
+                    let raw = integer(r as i128, dtype).map_err(|_| outside())?;
+                    Ok(Validated { eng, raw, effective: scale.apply(r).ok() })
                 } else {
                     if raw < rlo - 1e-9 * rlo.abs() || raw > rhi + 1e-9 * rhi.abs() {
                         return Err(bad(Code::Scale, format!("the raw value {raw} is outside the tag's raw range")));
@@ -169,14 +153,11 @@ pub fn validate(tag: &Tag, grant: &TagWrite, input: &Json) -> Result<Validated, 
                     }
                     Ok(Validated { eng, raw: Value::Float(raw), effective: Some(x) })
                 }
-            } else if let Some((lo, hi)) = int_range(dtype) {
+            } else if dtype.int_range().is_some() {
                 let n = json_integer(input)
                     .ok_or_else(|| bad(Code::Type, format!("{} takes an integer ({})", tag.name, dtype.as_str())))?;
-                if n < lo || n > hi {
-                    return Err(bad(Code::Range, format!("{n} does not fit {}", dtype.as_str())));
-                }
+                let v = integer(n, dtype).map_err(|e| bad(Code::Range, e))?;
                 check_range(n as f64)?;
-                let v = if n > i64::MAX as i128 { Value::UInt(n as u64) } else { Value::Int(n as i64) };
                 check_allowed(&v)?;
                 Ok(Validated { eng: v.clone(), raw: v, effective: Some(n as f64) })
             } else {
@@ -191,21 +172,6 @@ pub fn validate(tag: &Tag, grant: &TagWrite, input: &Json) -> Result<Validated, 
                 check_allowed(&v)?;
                 Ok(Validated { eng: v.clone(), raw: v, effective: Some(x) })
             }
-        }
-    }
-}
-
-trait Fit {
-    fn fit(self, dtype: DType, r: f64) -> Value;
-}
-
-impl Fit for Value {
-    /// `Int` for what fits `i64`, `UInt` above it (uint64).
-    fn fit(self, _dtype: DType, r: f64) -> Value {
-        if r > i64::MAX as f64 {
-            Value::UInt(r as u64)
-        } else {
-            self
         }
     }
 }
@@ -344,6 +310,24 @@ mod tests {
             _ => unreachable!(),
         });
         assert!((back.clone().unwrap() - -30.0).abs() < 0.1, "{back:?}");
+    }
+
+    #[test]
+    fn a_scaled_uint64_tag_is_written_with_the_raw_value_that_was_checked() {
+        let two_to_the = |n: i32| 2f64.powi(n);
+        let mut t = tag(DType::Uint64);
+        t.scale = scaled(ScaleType::Linear, false).scale;
+        let scale = t.scale.as_mut().unwrap();
+        (scale.raw_hi, scale.eng_hi) = (two_to_the(64), two_to_the(64));
+        let g = grant(Some(0.0), Some(two_to_the(64)));
+        for (eng, raw) in [
+            (two_to_the(62), Value::Int(1 << 62)),
+            (two_to_the(63), Value::UInt(1 << 63)),
+            (two_to_the(63) + 2048.0, Value::UInt((1 << 63) + 2048)),
+        ] {
+            assert_eq!(validate(&t, &g, &json!(eng)).unwrap().raw, raw, "{eng}");
+        }
+        assert_eq!(code(validate(&t, &g, &json!(two_to_the(64)))), Code::Scale, "one more than a uint64 holds");
     }
 
     #[test]

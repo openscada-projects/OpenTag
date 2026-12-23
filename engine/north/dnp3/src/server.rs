@@ -5,27 +5,25 @@
 //! `idle_timeout_s` (counted from the last byte it sent, whatever else happens) is closed. A write that does not complete in [`WRITE_TIMEOUT`] closes the connection.
 
 use std::collections::{BTreeMap, HashSet};
-use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use serde_json::{json, Value as Json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Semaphore;
-use tokio::task::JoinSet;
-use tokio_util::sync::CancellationToken;
-use tracing::{debug, error, info, warn};
+use tokio::net::TcpListener;
+use tracing::{debug, info, warn};
 
 use opentag_core::config::dnp3_server::Dnp3ServerCfg;
 use opentag_core::config::Device;
 use opentag_core::store::{Change, TagStoreReader};
+use opentag_core::sync::lock;
 use opentag_core::value::now_utc;
 use opentag_dnp3::request::function;
 use opentag_north::plugin::{NorthContext, NorthError, NorthPlugin};
-use opentag_north::server_status::{unresolved_of, ConnGuard, ServerStatus, NO_MASTER};
-use serde_json::{json, Value as Json};
+use opentag_north::server::{Connection, Server, ServerReport, ServerSocket};
+use opentag_north::server_status::{ConnGuard, ServerStatus, NO_MASTER};
 
 use crate::link::{Event, Link};
 use crate::map::PointMap;
@@ -33,13 +31,9 @@ use crate::session::{Kind, Session, SessionConfig};
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// What the server has done, for logs and the status.
+/// What the protocol counts, for logs and the status API (connections and requests are in [`ServerStatus`]).
 #[derive(Debug, Default)]
 pub struct Counters {
-    pub connections: AtomicU64,
-    /// Connections turned away: a client that is not allowed, or too many.
-    pub refused_connections: AtomicU64,
-    pub active: AtomicU64,
     /// Application requests of every kind.
     pub requests: AtomicU64,
     pub reads: AtomicU64,
@@ -66,24 +60,19 @@ pub struct Counters {
     pub unsolicited_timeouts: AtomicU64,
 }
 
-/// What the running DNP3 outstation reports (`GET /api/v1/dnp3-server/status`, `/metrics`, `/health`). The handle is made
-/// before the server starts and outlives it: a server that could not start is still described, with its error.
+/// What the running DNP3 outstation reports (`GET /api/v1/dnp3-server/status`, `/metrics`, `/health`).
 #[derive(Debug, Clone)]
 pub struct Dnp3Status {
-    pub bind: String,
-    pub mapped: usize,
-    /// Map entries whose tag the project does not have (`<channel>.<device>.<tag>`).
-    pub skipped: Vec<String>,
     pub counters: Arc<Counters>,
     /// Refused requests by function code.
     pub refusals: Arc<Mutex<BTreeMap<u8, u64>>>,
     /// The outstation's link address and the master addresses it serves (empty: any).
-    pub outstation_address: i64,
-    pub master_addresses: Vec<i64>,
+    outstation_address: i64,
+    master_addresses: Vec<i64>,
     /// Events kept per class in each connection's buffer.
-    pub event_buffer_size: i64,
+    event_buffer_size: i64,
     /// `dnp3_server.unsolicited`: ENABLE_UNSOLICITED is answered and enabled classes are reported without a poll.
-    pub unsolicited: bool,
+    unsolicited: bool,
     core: ServerStatus,
 }
 
@@ -111,40 +100,12 @@ pub fn is_command_function(f: u8) -> bool {
     )
 }
 
-impl Dnp3Status {
-    /// A server that is not running (yet): the settings and zeros.
-    pub fn new(cfg: &Dnp3ServerCfg) -> Self {
-        Self {
-            bind: format!("{}:{}", cfg.bind, cfg.port),
-            mapped: 0,
-            skipped: Vec::new(),
-            counters: Arc::new(Counters::default()),
-            refusals: Arc::new(Mutex::new(BTreeMap::new())),
-            outstation_address: cfg.outstation_address,
-            master_addresses: cfg.master_addresses.clone(),
-            event_buffer_size: cfg.event_buffer_size,
-            unsolicited: cfg.unsolicited,
-            core: ServerStatus::new(crate::KIND, cfg.enabled, &cfg.bind, cfg.port, cfg.max_connections),
-        }
-    }
-
-    /// The part every north server shares: listening, connections, requests, points, last error.
-    pub fn core(&self) -> &ServerStatus {
+impl ServerReport for Dnp3Status {
+    fn core(&self) -> &ServerStatus {
         &self.core
     }
 
-    /// Record why the server is not serving (a start that failed). The error goes when the server listens.
-    pub fn set_start_error(&self, error: impl Into<String>) {
-        self.core.set_start_error(error);
-    }
-
-    /// Show the error of the server this one replaces until it has an error of its own.
-    pub fn inherit_error(&self, old: &Dnp3Status) {
-        self.core.inherit_error(&old.core);
-    }
-
-    /// `GET /api/v1/dnp3-server/status`.
-    pub fn snapshot(&self) -> Json {
+    fn snapshot(&self) -> Json {
         let mut v = self.core.snapshot(&|s, m| {
             let master = s.master.load(Ordering::Relaxed);
             m.insert("master".into(), if master == NO_MASTER { Json::Null } else { json!(master) });
@@ -152,10 +113,7 @@ impl Dnp3Status {
         });
         let c = &self.counters;
         let n = |a: &AtomicU64| a.load(Ordering::Relaxed);
-        let by_function: Vec<Json> = self
-            .refusals
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        let by_function: Vec<Json> = lock(&self.refusals)
             .iter()
             .map(|(code, count)| json!({"code": code, "name": function::name(*code), "count": count}))
             .collect();
@@ -187,30 +145,41 @@ pub struct Dnp3North {
     listener: Option<TcpListener>,
 }
 
-impl Dnp3North {
-    /// `devices` are the project's enabled devices; map entries naming a tag that is not there are skipped (and listed in
-    /// the status): a renamed device must not take the other tags off the air.
-    pub fn new(cfg: Dnp3ServerCfg, devices: &[Device]) -> Result<Self, String> {
+impl Server for Dnp3North {
+    const KIND: &'static str = "dnp3";
+    type Cfg = Dnp3ServerCfg;
+    type Status = Dnp3Status;
+
+    fn new(cfg: Dnp3ServerCfg, devices: &[Device]) -> Result<Self, String> {
         cfg.validate()?;
-        let (map, skipped) = PointMap::build(&cfg.map, devices);
-        let skipped: Vec<String> = skipped.into_iter().map(|(_, tag)| tag).collect();
-        for tag in &skipped {
-            warn!(tag = %tag, "dnp3_server_tag_not_in_project");
-        }
-        let status = Dnp3Status::new(&cfg);
-        status.core.set_points(map.len(), unresolved_of(devices, &skipped));
-        let status = Dnp3Status { mapped: map.len(), skipped, ..status };
+        let (map, missing) = PointMap::build(&cfg.map, devices);
+        let status = Self::off(&cfg);
+        status.core.set_points(map.len(), devices, &missing);
         Ok(Self { cfg, map: Arc::new(map), status, listener: None })
     }
 
+    fn off(cfg: &Dnp3ServerCfg) -> Dnp3Status {
+        Dnp3Status {
+            counters: Arc::default(),
+            refusals: Arc::default(),
+            outstation_address: cfg.outstation_address,
+            master_addresses: cfg.master_addresses.clone(),
+            event_buffer_size: cfg.event_buffer_size,
+            unsolicited: cfg.unsolicited,
+            core: ServerStatus::new(Self::KIND, cfg.enabled, &cfg.bind, cfg.port, cfg.max_connections),
+        }
+    }
+
+    fn status(&self) -> Dnp3Status {
+        self.status.clone()
+    }
+}
+
+impl Dnp3North {
     /// Serve on a listener already bound (tests bind port 0).
     pub fn with_listener(mut self, listener: TcpListener) -> Self {
         self.listener = Some(listener);
         self
-    }
-
-    pub fn status(&self) -> Dnp3Status {
-        self.status.clone()
     }
 }
 
@@ -233,31 +202,23 @@ fn now_ms() -> u64 {
 #[async_trait]
 impl NorthPlugin for Dnp3North {
     fn kind(&self) -> &'static str {
-        crate::KIND
+        Self::KIND
     }
 
     async fn run(self: Box<Self>, ctx: NorthContext) -> Result<(), NorthError> {
         let Dnp3North { cfg, map, status, listener } = *self;
+        let Dnp3Status { counters, refusals, core, .. } = status;
         // every connection subscribes to the change bus itself, so that it has its own events
         let NorthContext { store, shutdown, events, .. } = ctx;
         drop(events);
-        let listener = match listener {
-            Some(l) => l,
-            None => match TcpListener::bind((cfg.bind.as_str(), cfg.port as u16)).await {
-                Ok(l) => l,
-                Err(e) => {
-                    let why = format!("cannot listen on {}: {e}", status.bind);
-                    status.core.set_start_error(why.clone());
-                    status.core.set_stopped();
-                    return Err(NorthError::Other(format!("dnp3_server: {why}")));
-                }
-            },
-        };
-        let local = listener.local_addr().map(|a| a.to_string()).unwrap_or_else(|_| status.bind.clone());
-        status.core.set_listening(&local);
-        info!(bind = %local, mapped = status.mapped, skipped = status.skipped.len(), outstation = cfg.outstation_address, "dnp3_server_started");
-        let allowed: Vec<IpAddr> = cfg.allowed_clients.iter().filter_map(|c| c.parse().ok()).collect();
-        let slots = Arc::new(Semaphore::new(cfg.max_connections as usize));
+        let socket = ServerSocket::listen(&core, &cfg.allowed_clients, listener).await?;
+        info!(
+            bind = %socket.local(),
+            mapped = core.mapped(),
+            skipped = core.unresolved(),
+            outstation = cfg.outstation_address,
+            "dnp3_server_started"
+        );
         let shared = Arc::new(Shared {
             local: cfg.outstation_address as u16,
             masters: cfg.master_addresses.iter().map(|a| *a as u16).collect(),
@@ -269,57 +230,17 @@ impl NorthPlugin for Dnp3North {
                 unsolicited: cfg.unsolicited,
             },
             map,
-            counters: status.counters.clone(),
-            refusals: status.refusals.clone(),
-            core: status.core.clone(),
+            counters: counters.clone(),
+            refusals,
+            core: core.clone(),
         });
-        let counters = status.counters.clone();
-        let mut tasks: JoinSet<()> = JoinSet::new();
-        loop {
-            tokio::select! {
-                _ = shutdown.cancelled() => break,
-                Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
-                accepted = listener.accept() => {
-                    let (stream, peer) = match accepted {
-                        Ok(a) => a,
-                        Err(e) => {
-                            error!(error = %e, "dnp3_server_accept_failed");
-                            status.core.set_error(format!("accept failed: {e}"));
-                            tokio::time::sleep(Duration::from_millis(100)).await;
-                            continue;
-                        }
-                    };
-                    if !allowed.is_empty() && !allowed.contains(&peer.ip()) {
-                        counters.refused_connections.fetch_add(1, Ordering::Relaxed);
-                        status.core.turn_away();
-                        debug!(peer = %peer, "dnp3_server_client_not_allowed");
-                        continue;
-                    }
-                    let Ok(permit) = slots.clone().try_acquire_owned() else {
-                        counters.refused_connections.fetch_add(1, Ordering::Relaxed);
-                        status.core.turn_away();
-                        warn!(peer = %peer, max = cfg.max_connections, "dnp3_server_too_many_connections");
-                        continue;
-                    };
-                    counters.connections.fetch_add(1, Ordering::Relaxed);
-                    counters.active.fetch_add(1, Ordering::Relaxed);
-                    let (shared, store, token) = (shared.clone(), store.clone(), shutdown.child_token());
-                    // the guard goes with the task: a connection that is aborted at a stop is removed all the same
-                    let guard = status.core.open(peer);
-                    tasks.spawn(async move {
-                        serve_connection(stream, peer, &shared, store, token, &guard).await;
-                        drop(guard);
-                        shared.counters.active.fetch_sub(1, Ordering::Relaxed);
-                        drop(permit);
-                    });
-                }
-            }
-        }
-        tasks.abort_all();
-        while tasks.join_next().await.is_some() {}
-        status.core.set_stopped();
+        let serve = socket.serve(&shutdown, |conn| {
+            let (shared, store) = (shared.clone(), store.clone());
+            async move { serve_connection(conn, &shared, store).await }
+        });
+        serve.await;
         info!(
-            connections = counters.connections.load(Ordering::Relaxed),
+            connections = core.connections_total(),
             requests = counters.requests.load(Ordering::Relaxed),
             refused_requests = counters.refused_requests.load(Ordering::Relaxed),
             events_dropped = counters.events_dropped.load(Ordering::Relaxed),
@@ -337,21 +258,13 @@ async fn until(deadline: Option<Instant>) {
     }
 }
 
-async fn serve_connection(
-    mut stream: TcpStream,
-    peer: SocketAddr,
-    shared: &Shared,
-    store: TagStoreReader,
-    stop: CancellationToken,
-    guard: &ConnGuard,
-) {
-    let _ = stream.set_nodelay(true);
-    debug!(peer = %peer, "dnp3_server_connected");
+async fn serve_connection(conn: Connection, shared: &Shared, store: TagStoreReader) {
+    let Connection { mut stream, peer, guard, stop } = conn;
     let counters = &shared.counters;
     let mut link = Link::new(shared.local, shared.masters.clone());
     let mut session = Session::new(shared.map.clone(), shared.session);
     // subscribe first: a change between the two is seen twice at worst, never missed
-    let mut changes = store.subscribe(crate::KIND);
+    let mut changes = store.subscribe(Dnp3North::KIND);
     session.rebaseline(&store, now_ms());
     let mut refused_logged: HashSet<u8> = HashSet::new();
     let mut buf = [0u8; 2048];
@@ -379,7 +292,7 @@ async fn serve_connection(
             }
         }
         mirror_unsolicited(&session, &mut unsol_seen, counters);
-        mirror_events(&session, &mut events_seen, counters, guard);
+        mirror_events(&session, &mut events_seen, counters, &guard);
         let read = stream.read(&mut buf);
         let n = tokio::select! {
             _ = stop.cancelled() => break 'conn,
@@ -439,7 +352,7 @@ async fn serve_connection(
                         Kind::Refused(f) | Kind::RefusedSilently(f) => {
                             counters.refused_requests.fetch_add(1, Ordering::Relaxed);
                             guard.refused(is_command_function(*f));
-                            *shared.refusals.lock().unwrap_or_else(|e| e.into_inner()).entry(*f).or_default() += 1;
+                            *lock(&shared.refusals).entry(*f).or_default() += 1;
                             if refused_logged.insert(*f) {
                                 // once per connection and function: a master that retries must not fill the log
                                 warn!(peer = %peer, function = function::name(*f), code = *f, read_only = true, "dnp3_server_request_refused");
@@ -457,7 +370,7 @@ async fn serve_connection(
                 }
             }
         }
-        mirror_events(&session, &mut events_seen, counters, guard);
+        mirror_events(&session, &mut events_seen, counters, &guard);
         let stats = link.stats();
         let frames = stats.dropped + stats.transport_errors + link.bad_frames();
         if frames > frames_dropped {
@@ -477,7 +390,7 @@ async fn serve_connection(
         }
     }
     mirror_unsolicited(&session, &mut unsol_seen, counters);
-    mirror_events(&session, &mut events_seen, counters, guard);
+    mirror_events(&session, &mut events_seen, counters, &guard);
     debug!(peer = %peer, "dnp3_server_closed");
 }
 

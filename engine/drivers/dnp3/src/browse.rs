@@ -1,6 +1,7 @@
 //! Browse: the points the outstation reported in its integrity poll, grouped by point type, so that tags can be
 //! generated from them. Pure over the [`Station`].
 
+use opentag_core::config::DType;
 use opentag_core::driver::{BrowseNode, BrowseRequest, BrowseResult, BrowseSink, BROWSE_MAX_DEPTH};
 use opentag_dnp3::response::{PointKind, PointValue};
 
@@ -8,20 +9,20 @@ use crate::address::{prefix, title, KINDS};
 use crate::station::{quality_of, Point, Station};
 
 /// The data type a new tag for this point starts with: what the outstation's static variation holds.
-pub fn dtype_of(kind: PointKind, point: &Point) -> &'static str {
+pub fn dtype_of(kind: PointKind, point: &Point) -> DType {
     match kind {
-        PointKind::BinaryInput | PointKind::BinaryOutput => "bool",
-        PointKind::DoubleBitInput => "uint16",
-        PointKind::Counter | PointKind::FrozenCounter => "uint32",
+        PointKind::BinaryInput | PointKind::BinaryOutput => DType::Bool,
+        PointKind::DoubleBitInput => DType::Uint16,
+        PointKind::Counter | PointKind::FrozenCounter => DType::Uint32,
         PointKind::AnalogInput | PointKind::AnalogOutput => match (point.group, point.variation) {
-            (30, 1 | 3) | (40, 1) => "int32",
-            (30, 2 | 4) | (40, 2) => "int16",
-            (30, 6) | (40, 4) => "float64",
-            (30, 5) | (40, 3) => "float32",
+            (30, 1 | 3) | (40, 1) => DType::Int32,
+            (30, 2 | 4) | (40, 2) => DType::Int16,
+            (30, 6) | (40, 4) => DType::Float64,
+            (30, 5) | (40, 3) => DType::Float32,
             // known from events only
             _ => match point.value {
-                PointValue::Float(_) => "float64",
-                _ => "int32",
+                PointValue::Float(_) => DType::Float64,
+                _ => DType::Int32,
             },
         },
     }

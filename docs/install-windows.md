@@ -70,7 +70,7 @@ Without a service: `opentag-engine.exe run --config example-config` in a termina
 | Program | `C:\Program Files\OpenTag\opentag-engine.exe` |
 | Project (`project.json`) and `node.yaml` | `C:\ProgramData\opentag\config` |
 | Outbox, alarm store | `C:\ProgramData\opentag\data` |
-| Log (JSON lines; rotate or trim it yourself) | `C:\ProgramData\opentag\logs\opentag-engine.log` |
+| Log (JSON lines; at 10 MB it becomes `opentag-engine.log.1`) | `C:\ProgramData\opentag\logs\opentag-engine.log` |
 | Secrets (`KEY=VALUE` lines) | `C:\ProgramData\opentag\opentag.env` |
 | Windows events | Event Viewer > Windows Logs > Application, source `opentag-engine` |
 

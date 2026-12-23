@@ -49,7 +49,7 @@ Installed-Size: $size
 Depends: libc6 (>= 2.31)
 Recommends: mosquitto
 Homepage: https://github.com/openscada-projects/OpenTag
-Description: opentag read-only PLC connectivity server
+Description: opentag PLC connectivity server
  Polls PLCs (Modbus, Logix, S7, OPC UA and more) and publishes the values to
  MQTT, Sparkplug B and an OPC UA server. Installs the opentagd systemd service;
  it is not started until you set a token and a broker (see
@@ -72,7 +72,7 @@ if command -v rpmbuild >/dev/null 2>&1; then
 Name: opentag-engine
 Version: $rpmver
 Release: $rpmrel
-Summary: opentag read-only PLC connectivity server
+Summary: opentag PLC connectivity server
 License: Apache-2.0
 URL: https://github.com/openscada-projects/OpenTag
 BuildArch: $rpmarch

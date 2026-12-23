@@ -1,20 +1,20 @@
 //! Drift test for the frozen configuration schemas (`schema/*.json`).
 //!
-//! The schemas used to be generated from the Python models; they are now committed files, edited by
-//! hand together with the Rust models. This test fails when the two disagree: every valid conformance
-//! fixture is loaded by the Rust models and serialized again, and the result is checked against the
-//! committed schema. A key the Rust models write that the schema does not list (the schema forbids
-//! additional properties), or a `required` key the Rust models do not write, is a drift.
+//! The schemas are committed files, edited by hand together with the Rust models (D-157). These tests fail
+//! when the two disagree: every valid conformance fixture is loaded by the Rust models and serialized
+//! again, and the result is checked against the committed schema. A key the Rust models write that the
+//! schema does not list (the schema forbids additional properties), a `required` key the Rust models do not write, or a
+//! value the schema's `enum` does not have, is a drift. So are lists of dtypes or drivers that differ, and a difference
+//! between the two schemas of a node's settings. Not compared: types, ranges, defaults and what no fixture uses.
+
+mod common;
 
 use std::path::{Path, PathBuf};
 
+use common::repo;
 use opentag_core::config::loader::from_json;
-use opentag_core::config::{DevicesFile, PollerConfig, ProjectV2};
+use opentag_core::config::{DType, DevicesFile, PollerConfig, ProjectV2, KNOWN_DRIVERS};
 use serde_json::Value;
-
-fn repo(path: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(path)
-}
 
 fn read(path: &Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
@@ -54,6 +54,9 @@ fn check(root: &Value, node: &Value, value: &Value, at: &str, out: &mut Vec<Stri
             }
             return;
         }
+    }
+    if let Some(allowed) = node.get("enum").and_then(Value::as_array).filter(|allowed| !allowed.contains(value)) {
+        out.push(format!("{at}: Rust writes {value}, the schema allows only {}", Value::from(allowed.clone())));
     }
     match (node.get("type").and_then(Value::as_str), value) {
         (Some("null"), Value::Null) => {}
@@ -109,6 +112,31 @@ fn the_frozen_schemas_exist_and_say_what_they_are() {
     }
 }
 
+/// `poller.schema.json` is `node.schema.json` under its older name (`schema/README.md`).
+#[test]
+fn the_two_schemas_of_the_settings_of_a_node_are_the_same() {
+    let [node, poller] = ["node", "poller"].map(|document| {
+        let mut schema = read(&repo(&schema_file(document)));
+        for own in ["$id", "title", "description"] {
+            schema.as_object_mut().expect("a schema is an object").shift_remove(own);
+        }
+        schema
+    });
+    let (node, poller) = (node.as_object().unwrap(), poller.as_object().unwrap());
+    assert!(node.keys().eq(poller.keys()));
+    for (key, of_node) in node {
+        let of_poller = &poller[key];
+        let differ: std::collections::BTreeSet<&String> = match (of_node.as_object(), of_poller.as_object()) {
+            (Some(a), Some(b)) => a.keys().chain(b.keys()).filter(|k| a.get(*k) != b.get(*k)).collect(),
+            _ => (of_node != of_poller).then_some(key).into_iter().collect(),
+        };
+        assert!(
+            differ.is_empty(),
+            "{key}: {differ:?} in node.schema.json and poller.schema.json: change the two together"
+        );
+    }
+}
+
 #[test]
 fn what_the_rust_models_write_matches_the_frozen_schemas() {
     let dir = repo("tests/conformance/config/valid");
@@ -135,37 +163,53 @@ fn what_the_rust_models_write_matches_the_frozen_schemas() {
     assert!(drift.is_empty(), "the Rust models and schema/*.json disagree (edit both):\n{}", drift.join("\n"));
 }
 
-/// Every list of dtypes in the schemas is the list the Rust models accept (`DType::ALL`), in the same order: a dtype
-/// added to the code and not to a schema, or the other way round, is a drift (D-470).
-#[test]
-fn every_dtype_enum_in_the_schemas_is_the_models_list() {
-    fn walk(v: &Value, at: &str, found: &mut Vec<(String, Vec<String>)>) {
-        match v {
-            Value::Object(o) => {
-                if let Some(Value::Array(items)) = o.get("enum") {
-                    let names: Vec<String> = items.iter().filter_map(|i| i.as_str().map(str::to_string)).collect();
-                    if names.iter().any(|n| n == "float64") && names.iter().any(|n| n == "uint16") {
-                        found.push((at.to_string(), names));
-                    }
-                }
-                for (k, child) in o {
-                    walk(child, &format!("{at}/{k}"), found);
+/// Every `enum` below `v` that has all of `members`, with where it is.
+fn enums_with(v: &Value, members: &[&str], at: &str, found: &mut Vec<(String, Vec<String>)>) {
+    match v {
+        Value::Object(o) => {
+            if let Some(Value::Array(items)) = o.get("enum") {
+                let names: Vec<String> = items.iter().filter_map(|i| i.as_str().map(str::to_string)).collect();
+                if members.iter().all(|m| names.iter().any(|n| n == m)) {
+                    found.push((at.to_string(), names));
                 }
             }
-            Value::Array(a) => a.iter().enumerate().for_each(|(i, c)| walk(c, &format!("{at}/{i}"), found)),
-            _ => {}
+            for (k, child) in o {
+                enums_with(child, members, &format!("{at}/{k}"), found);
+            }
         }
+        Value::Array(a) => a.iter().enumerate().for_each(|(i, c)| enums_with(c, members, &format!("{at}/{i}"), found)),
+        _ => {}
     }
-    let want: Vec<String> = opentag_core::config::DType::ALL.iter().map(|d| d.as_str().to_string()).collect();
+}
+
+/// Every enum of `files` that has all of `members` is `want`, in the same order. Returns how many there are.
+fn assert_enums(files: &[&str], members: &[&str], want: &[&str]) -> usize {
     let mut seen = 0;
-    for file in ["schema/devices.schema.json", "schema/project.schema.json"] {
+    for file in files {
         let mut found = Vec::new();
-        walk(&read(&repo(file)), file, &mut found);
-        assert!(!found.is_empty(), "{file} has no dtype list");
+        enums_with(&read(&repo(file)), members, file, &mut found);
+        assert!(!found.is_empty(), "{file} has no list with {members:?}");
         for (at, names) in found {
             assert_eq!(names, want, "{at}");
             seen += 1;
         }
     }
+    seen
+}
+
+/// Every list of dtypes in the schemas is the list the Rust models accept (`DType::ALL`), in the same order: a dtype
+/// added to the code and not to a schema, or the other way round, is a drift (D-470).
+#[test]
+fn every_dtype_enum_in_the_schemas_is_the_models_list() {
+    let files = ["schema/devices.schema.json", "schema/project.schema.json"];
+    let seen = assert_enums(&files, &["float64", "uint16"], &DType::ALL.map(|d| d.as_str()));
     assert!(seen >= 3, "{seen}");
+}
+
+/// The same for the drivers: every list of them, in the API contract too, is the driver table (`config/drivers.rs`).
+#[test]
+fn every_driver_enum_in_the_schemas_is_the_driver_table() {
+    let files = ["schema/devices.schema.json", "schema/project.schema.json", "api/openapi.json"];
+    let seen = assert_enums(&files, &["modbus_tcp", "simulator"], &KNOWN_DRIVERS);
+    assert!(seen >= 6, "{seen}");
 }

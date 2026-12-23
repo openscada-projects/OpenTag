@@ -7,9 +7,13 @@ Pre-releases (`1.1.0-rc.1`) are marked as such and are not `:latest`.
 
 ## Unreleased
 
+- **Check this before you update, OPC UA client:** a device with a user name and password and `security_policy` None no longer
+  connects, because the password would travel unencrypted. Set a security policy, or `allow_insecure_password: true` to go on as before.
+- **Desktop app for Windows and Linux, built anew:** it starts and stops the engine of the computer with itself, starts it again
+  after a crash, and gives its memory back while it is in the tray. The project, the outbox and the port of 1.0.1 stay.
 - **First-login setup page:** a fresh node asks for the admin token and the MQTT broker in the browser; they are kept in `opentag.ui.env` next to `node.yaml`.
 - **Output streams, your own rows without a template or SQL:** a [Fields tab](configuration/streams.md#step-by-step-readings-into-a-database-table) names the fields of a message, with type, unit conversion and decimals, a row per reading or one of all tags; the database sink takes a table name and writes the INSERT itself, each row once with a key column; the preview shows the exact row and finds a misspelt field before the stream is saved.
-- **Web UI fixes:** the Project tab, the wizard, alarm saving and several display bugs.
+- **Web UI fixes:** the Project tab, the wizard, alarm saving, a second save right after the first one that was refused as somebody else's change, and several display bugs.
 - **Documentation:** a [Features](features.md) page, a [Build from source](build.md) page, and the docs no longer talk about a "project v2": there is one project format, `project.json` plus `node.yaml`.
 
 ## 1.0.1

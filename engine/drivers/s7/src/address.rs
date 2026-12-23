@@ -1,4 +1,4 @@
-//! Kepware "Siemens TCP/IP Ethernet" address parser (Python `parse_s7_address`, D-049).
+//! Kepware "Siemens TCP/IP Ethernet" address parser (D-049).
 //!
 //! ```text
 //! <area><type><byte>[.bit | .len][[rows][cols]]   area I/E, Q/A, M/F
@@ -27,7 +27,7 @@ pub const MAX_TC: u128 = 65535;
 pub const MAX_STRING: u128 = 254;
 pub const MAX_RAW_STRING: u128 = 932;
 
-/// Kind of value (Python `S7Address.kind`).
+/// Kind of value an address names; with the tag's dtype it decides the decoding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Bit,
@@ -70,8 +70,8 @@ impl Kind {
     }
 }
 
-/// Memory area. The derived order is the Python string order of the area names
-/// (`C < DB < I < M < Q < T`), which the planner relies on.
+/// Memory area. The derived order is the alphabetical order of the names (`C < DB < I < M < Q < T`).
+/// It is the order of the planned blocks, which the conformance vectors `s7/plan` pin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Area {
     C,
@@ -124,11 +124,11 @@ pub struct S7Address {
     pub dtype: DType,
     pub count: u128,
     pub bit: Option<u32>,
-    pub dims: Vec<u128>,
+    pub dims: Vec<u32>,
     pub str_len: Option<u128>,
 }
 
-pub type AddrKey = (Area, u128, u128, &'static str, u128, u128, &'static str, i64, Vec<u128>, u128);
+pub type AddrKey = (Area, u128, u128, &'static str, u128, u128, &'static str, i64, Vec<u32>, u128);
 
 impl S7Address {
     pub fn nbytes(&self) -> u128 {
@@ -149,8 +149,9 @@ impl S7Address {
         self.start.saturating_add(self.units())
     }
 
-    /// Identity of the data read (ignores the spelling). Tuple order as in Python, so planning
-    /// is identical (`Area` orders like the Python area names; the kind is its name).
+    /// Identity of the data read (ignores the spelling): equal keys are read and decoded once. The
+    /// planner sorts with it, so the field order, and the kind and dtype as names, decide the order of
+    /// items, which the conformance vectors `s7/plan` pin.
     pub fn key(&self) -> AddrKey {
         (
             self.area,
@@ -243,7 +244,8 @@ fn is_int(d: DType) -> bool {
     matches!(d, DType::Int16 | DType::Uint16 | DType::Int32 | DType::Uint32 | DType::Int64 | DType::Uint64)
 }
 
-/// Parse a Kepware S7 address for a tag of `dtype`. The error is Python's `ValueError` text.
+/// Parse a Kepware S7 address for a tag of `dtype`. The conformance vectors `s7/plan` pin the
+/// error texts.
 pub fn parse_s7_address(address: &str, dtype: DType, p: &S7Params) -> Result<S7Address, String> {
     let bad = |reason: &str| format!("s7 address {} ({}): {reason}", py_repr_str(address), dtype.as_str());
     let text = address.trim();
@@ -510,6 +512,8 @@ fn parse_rest(
             ADDRESS_SPACE - 1
         )));
     }
+    // the address space bounds every one of them
+    let dims = dims.iter().map(|d| *d as u32).collect();
     Ok(S7Address { text: text.to_string(), area, db, start: offset, kind, size, dtype, count, bit, dims, str_len })
 }
 

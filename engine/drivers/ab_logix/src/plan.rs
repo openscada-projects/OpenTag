@@ -1,5 +1,5 @@
-//! Planning (Python `AbLogixDriver.plan`, `LogixBlock`): distinct names grouped into reads of
-//! at most `max_batch` names, and an estimate of the CIP round trips each read costs.
+//! Planning: distinct names grouped into reads of at most `max_batch` names, and an estimate of
+//! the CIP round trips each read costs.
 //!
 //! An array tag (D-472) is one read of its name with the element count of its shape: `Recipe` with `array: [8]` reads
 //! eight elements from the first, `Recipe[4]` with `array: [4]` the four from element 4 (the index in a Logix address
@@ -24,15 +24,13 @@ pub const FRAGMENT_REPLY_OVERHEAD: usize = 8;
 /// A bit is read through its host integer: assume a DINT.
 const BIT_HOST_SIZE: usize = 4;
 
-/// Reply data bytes per value, from the configured dtype (CIP atomic sizes; STRING is the
-/// 88-byte Logix STRING structure).
+/// Reply data bytes per value, from the configured dtype: CIP atomic sizes, where a BOOL is a byte and a date a LINT, and
+/// the 88-byte Logix STRING structure.
 fn dtype_size(dtype: DType) -> usize {
     match dtype {
-        DType::Bool | DType::Int8 | DType::Uint8 => 1,
-        DType::Int16 | DType::Uint16 | DType::Bcd16 => 2,
-        DType::Int32 | DType::Uint32 | DType::Float32 | DType::Bcd32 => 4,
-        DType::Int64 | DType::Uint64 | DType::Float64 | DType::Date => 8,
         DType::String => 88,
+        DType::Date => 8,
+        _ => dtype.bytes().unwrap_or(1),
     }
 }
 
@@ -95,7 +93,7 @@ impl LogixBlock {
         out
     }
 
-    /// Estimated CIP round trips (Python `wire_requests`).
+    /// Estimated CIP round trips of this block, for the request budget.
     pub fn estimate_wire_requests(&self) -> usize {
         let conn = self.connection_size;
         if self.micro800 || self.reads.len() == 1 {

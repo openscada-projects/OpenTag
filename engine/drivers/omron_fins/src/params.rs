@@ -3,14 +3,13 @@
 
 use std::net::IpAddr;
 
-use serde_json::{Map, Value as Json};
-
 use opentag_core::config::Device;
-use opentag_core::pyfmt::py_repr_json;
+use opentag_core::params::Params;
+use opentag_core::pyfmt::py_repr_str;
 
 pub const MODELS: [&str; 3] = ["CS1", "CJ1", "CJ2"];
 /// KEPServerEX "Request Size" choices, bytes.
-pub const REQUEST_SIZES: [i64; 7] = [32, 64, 128, 256, 512, 1024, 1984];
+pub const REQUEST_SIZES: [u32; 7] = [32, 64, 128, 256, 512, 1024, 1984];
 /// 0101 over Ethernet: (2012 - 14) / 2 words (W342 5-2-2).
 pub const MAX_READ_WORDS: u32 = 999;
 /// 0104 items over Ethernet (W342 5-3-5).
@@ -24,7 +23,7 @@ pub enum Transport {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct FinsParams {
-    pub model: String,
+    pub model: &'static str,
     pub transport: Transport,
     /// DNA, DA1, DA2: the CPU. DA1 None = the last octet of the device's IPv4 address
     /// (KEPServerEX's default); over TCP the node the unit reports in the handshake is used.
@@ -48,88 +47,41 @@ pub struct FinsParams {
     pub local_port: u16,
 }
 
-fn get<'a>(p: &'a Map<String, Json>, key: &str) -> Option<&'a Json> {
-    p.get(key).filter(|v| !v.is_null())
-}
-
-fn int(p: &Map<String, Json>, key: &str, lo: i64, hi: i64) -> Result<Option<i64>, String> {
-    match get(p, key) {
-        None => Ok(None),
-        Some(Json::Number(n)) if n.is_i64() => {
-            let v = n.as_i64().expect("i64");
-            if (lo..=hi).contains(&v) {
-                Ok(Some(v))
-            } else {
-                Err(format!("omron_fins param {key}={v}: must be {lo}..{hi}"))
-            }
-        }
-        Some(v) => Err(format!("omron_fins param {key}={}: expected an integer", py_repr_json(v))),
-    }
-}
-
-fn boolean(p: &Map<String, Json>, key: &str, default: bool) -> Result<bool, String> {
-    match get(p, key) {
-        None => Ok(default),
-        Some(Json::Bool(b)) => Ok(*b),
-        Some(Json::Number(n)) if n.as_i64() == Some(0) || n.as_i64() == Some(1) => Ok(n.as_i64() == Some(1)),
-        Some(v) => Err(format!("omron_fins param {key}={}: expected true or false", py_repr_json(v))),
-    }
-}
-
 impl FinsParams {
     pub fn from_device(device: &Device) -> Result<Self, String> {
-        let p = &device.params;
-        let model = match get(p, "model") {
-            None => "CJ1".to_string(),
-            Some(Json::String(s)) => {
-                let m = s.trim().to_uppercase();
-                MODELS.iter().find(|x| m == **x).map(|x| x.to_string()).ok_or_else(|| {
-                    format!(
-                        "omron_fins param model={}: must be CS1, CJ1 or CJ2 (C-mode and CV-mode CPUs are not supported)",
-                        py_repr_json(&Json::String(s.clone()))
-                    )
-                })?
-            }
-            Some(v) => return Err(format!("omron_fins param model={}: must be CS1, CJ1 or CJ2", py_repr_json(v))),
-        };
-        let transport = match get(p, "transport") {
-            None => Transport::Udp,
-            Some(Json::String(s)) if s.trim().eq_ignore_ascii_case("udp") => Transport::Udp,
-            Some(Json::String(s)) if s.trim().eq_ignore_ascii_case("tcp") => Transport::Tcp,
-            Some(v) => return Err(format!("omron_fins param transport={}: must be udp or tcp", py_repr_json(v))),
-        };
-        let request_size = match get(p, "request_size") {
-            None => 512,
-            Some(Json::Number(n)) if n.as_i64().is_some_and(|v| REQUEST_SIZES.contains(&v)) => n.as_i64().expect("i64"),
-            Some(v) => {
-                return Err(format!(
-                    "omron_fins param request_size={}: must be one of 32, 64, 128, 256, 512, 1024, 1984 (bytes)",
-                    py_repr_json(v)
-                ))
-            }
-        };
-        let gateway_count = int(p, "gateway_count", 0, 7)?.unwrap_or(2) as u8;
+        let p = Params::new("omron_fins", &device.params);
+        let model = p.choice(
+            "model",
+            &MODELS.map(|m| (m, m)),
+            "must be CS1, CJ1 or CJ2 (C-mode and CV-mode CPUs are not supported)",
+        )?;
+        let transports = [("udp", Transport::Udp), ("tcp", Transport::Tcp)];
+        let request_size = p.get("request_size").map(|v| {
+            v.as_u64()
+                .and_then(|n| REQUEST_SIZES.into_iter().find(|size| u64::from(*size) == n))
+                .ok_or_else(|| p.bad("request_size", "must be one of 32, 64, 128, 256, 512, 1024, 1984 (bytes)"))
+        });
         let out = Self {
-            model,
-            transport,
-            dest_network: int(p, "dest_network", 0, 127)?.unwrap_or(0) as u8,
-            dest_node: int(p, "dest_node", 1, 254)?.map(|v| v as u8),
-            dest_unit: int(p, "dest_unit", 0, 255)?.unwrap_or(0) as u8,
-            src_network: int(p, "src_network", 0, 127)?.unwrap_or(0) as u8,
-            src_node: int(p, "src_node", 1, 254)?.map(|v| v as u8),
-            src_unit: int(p, "src_unit", 0, 255)?.unwrap_or(0) as u8,
-            gateway_count,
-            request_size: request_size as u32,
-            max_gap: int(p, "max_gap", 0, 999)?.unwrap_or(8) as u32,
-            first_word_low: boolean(p, "first_word_low", true)?,
-            tc_bcd: boolean(p, "tc_bcd", true)?,
-            multi_read: boolean(p, "multi_read", true)?,
-            local_port: int(p, "local_port", 0, 65535)?.unwrap_or(0) as u16,
+            model: model.unwrap_or("CJ1"),
+            transport: p.choice("transport", &transports, "must be udp or tcp")?.unwrap_or(Transport::Udp),
+            dest_network: p.int("dest_network", 0..=127)?.unwrap_or(0),
+            dest_node: p.int("dest_node", 1..=254)?,
+            dest_unit: p.int("dest_unit", 0..=u8::MAX)?.unwrap_or(0),
+            src_network: p.int("src_network", 0..=127)?.unwrap_or(0),
+            src_node: p.int("src_node", 1..=254)?,
+            src_unit: p.int("src_unit", 0..=u8::MAX)?.unwrap_or(0),
+            gateway_count: p.int("gateway_count", 0..=7)?.unwrap_or(2),
+            request_size: request_size.transpose()?.unwrap_or(512),
+            max_gap: p.int("max_gap", 0..=999)?.unwrap_or(8),
+            first_word_low: p.flag("first_word_low", true)?,
+            tc_bcd: p.flag("tc_bcd", true)?,
+            multi_read: p.flag("multi_read", true)?,
+            local_port: p.int("local_port", 0..=u16::MAX)?.unwrap_or(0),
         };
         if out.transport == Transport::Udp && out.dest_node.is_none() && default_node(&device.host).is_none() {
             return Err(format!(
                 "omron_fins: host {} is not an IPv4 address, so the CPU's FINS node cannot default to its last octet; set params.dest_node",
-                py_repr_json(&Json::String(device.host.clone()))
+                py_repr_str(&device.host)
             ));
         }
         Ok(out)

@@ -22,7 +22,7 @@
 //! Lock order: [`DynamicNodes`]' own lock, then the registry's, then the address space's. No lock is held across an await.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use opcua::server::address_space::{AccessLevel, NodeType, VariableBuilder};
@@ -31,9 +31,10 @@ use opcua::server::{MonitoredItemHandle, SubscriptionCache};
 use opcua::types::{DataTypeId, NodeId, QualifiedName, StatusCode};
 use tracing::{info, warn};
 
-use opentag_core::config::{DType, Device, Tag};
+use opentag_core::config::{Device, Tag};
 use opentag_core::dynamic::{slot_name, split_spec, DynamicTags, Refusal, SpecError, SLOT_PREFIX};
 use opentag_core::store::TagStoreReader;
+use opentag_core::sync::lock;
 use opentag_core::value::{Quality, TagValue};
 
 use crate::manager::TagNodeManager;
@@ -119,10 +120,6 @@ pub struct DynamicNodes {
     logged: Mutex<HashMap<String, Instant>>,
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// A value of the store that says something (a reading, or why there is none), not the placeholder of a tag nobody read yet.
 pub fn answered(tv: &TagValue) -> bool {
     tv.value.is_some() || tv.quality != Quality::Stale
@@ -160,11 +157,6 @@ impl DynamicNodes {
     pub fn bind(&self, ns: u16, store: TagStoreReader) {
         let _ = self.ns.set(ns);
         let _ = self.store.set(store);
-    }
-
-    /// Dynamic nodes in the address space now.
-    pub fn node_count(&self) -> usize {
-        lock(&self.inner).nodes.len()
     }
 
     /// The device and the text after `Channel.Device.` of a NodeId of the tag namespace, for a device that has the feature on.
@@ -426,19 +418,6 @@ impl DynamicNodes {
             self.cfg.status.set_dynamic_tags(self.cfg.registry.count());
         }
         idle.len()
-    }
-
-    /// The server stops (or starts): every dynamic node and tag goes; the sessions that held them are gone too.
-    pub fn clear(&self) {
-        let mut inner = lock(&self.inner);
-        *inner = Inner::default();
-        self.cfg.registry.clear();
-        self.cfg.status.set_dynamic_tags(0);
-    }
-
-    /// The engine tag of the dtype `d` (for tests and the status).
-    pub fn data_type_of(d: DType) -> DataTypeId {
-        data_type_id(&Tag::new("", "", d))
     }
 
     /// The store slot name prefix: a change batch whose device name starts with it is a dynamic slot's.

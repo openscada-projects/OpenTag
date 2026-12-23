@@ -1,5 +1,5 @@
-//! Simulator driver: computed values for demos, the UI, desktop tests and benchmarks (#124,
-//! the Rust port of #12; docs/driver_params.md, "simulator", decision D-071).
+//! Simulator driver: computed values for demos, the UI, desktop tests and benchmarks (#12, #124;
+//! docs/driver_params.md, "simulator", decision D-071).
 //!
 //! No socket and no protocol library. `connect()` succeeds unless `params.fail_connect`, and
 //! `read()` computes each tag's value from its address and the injected clock, so a run is
@@ -24,7 +24,8 @@ use serde_json::{Map, Value as Json};
 
 use opentag_core::config::{DType, Device, Tag};
 use opentag_core::driver::{Block, BlockRef, Driver, DriverError, Plan, ReadResult};
-use opentag_core::pyfmt::{py_float_repr, py_repr_str};
+use opentag_core::params::Params;
+use opentag_core::pyfmt::{py_float_repr, py_repr_json, py_repr_str};
 use opentag_core::value::{iso_utc, now_utc, Quality, TagValue, Value};
 
 const GOLDEN_GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -69,7 +70,7 @@ impl fmt::Display for Num {
     }
 }
 
-/// `a < b` the way Python compares an int with a float.
+/// `a < b`: two integers exactly, everything else as `f64`.
 fn lt(a: Num, b: Num) -> bool {
     match (a, b) {
         (Num::Int(x), Num::Int(y)) => x < y,
@@ -146,18 +147,14 @@ fn literal(text: &str) -> Result<Lit, String> {
 
 // --- dtypes ---------------------------------------------------------------------------------
 
-/// The whole numbers an integer dtype holds. There is no wire here, so a `bcd16` or `bcd32` tag is simply an integer of
-/// 0 to 9999 or 0 to 99999999 (D-470).
-fn int_range(d: DType) -> Option<(i128, i128)> {
-    d.int_range()
-}
+// There is no wire here, so a `bcd16` or `bcd32` tag is simply an integer of 0 to 9999 or 0 to 99999999 (D-470).
 
 fn is_numeric(d: DType) -> bool {
-    int_range(d).is_some() || matches!(d, DType::Float32 | DType::Float64)
+    d.int_range().is_some() || matches!(d, DType::Float32 | DType::Float64)
 }
 
 fn check_int_fits(value: Num, dtype: DType, what: &str) -> Result<(), String> {
-    let (lo, hi) = int_range(dtype).expect("integer dtype");
+    let (lo, hi) = dtype.int_range().expect("integer dtype");
     let whole = match value {
         Num::Int(_) => true,
         Num::Float(f) => f.is_finite() && f.fract() == 0.0,
@@ -206,7 +203,7 @@ fn check_value_for_dtype(value: &Lit, dtype: DType, what: &str) -> Result<(), St
             let Lit::Num(n) = value else {
                 return Err(format!("{what} {value} is not a number (tag is {d})"));
             };
-            if int_range(dtype).is_some() {
+            if dtype.int_range().is_some() {
                 check_int_fits(*n, dtype, what)?;
             } else if dtype == DType::Float32 && n.as_f64().abs() > F32_MAX {
                 return Err(format!("{what} {value} is out of range for float32"));
@@ -236,57 +233,22 @@ pub struct SimParams {
     pub no_answer_writes: bool,
 }
 
-fn flag(p: &Map<String, Json>, key: &str) -> Result<bool, String> {
-    match p.get(key) {
-        None | Some(Json::Null) => Ok(false),
-        Some(Json::Bool(b)) => Ok(*b),
-        Some(Json::Number(n)) if n.as_i64().is_some_and(|i| i == 0 || i == 1) => Ok(n.as_i64() == Some(1)),
-        Some(v) => Err(format!("simulator param {key}={}: expected true or false", py_json(v))),
-    }
-}
-
-fn count(p: &Map<String, Json>, key: &str) -> Result<u64, String> {
-    match p.get(key) {
-        None | Some(Json::Null) => Ok(0),
-        Some(Json::Number(n)) if n.is_u64() => Ok(n.as_u64().unwrap_or(0)),
-        Some(v) => Err(format!("simulator param {key}={}: expected an integer >= 0", py_json(v))),
-    }
-}
-
-/// A JSON value as Python's `repr` writes it (for the messages).
-fn py_json(v: &Json) -> String {
-    match v {
-        Json::Null => "None".into(),
-        Json::Bool(true) => "True".into(),
-        Json::Bool(false) => "False".into(),
-        Json::String(s) => py_repr_str(s),
-        other => other.to_string(),
-    }
-}
-
-fn parse_epoch(v: Option<&Json>) -> Result<i64, String> {
-    let bad = |v: &Json| {
-        format!(
-            "simulator param epoch={}: expected ms since 1970 or an ISO 8601 time with a zone, e.g. \"2026-01-01T00:00:00Z\"",
-            py_json(v)
-        )
-    };
-    match v {
-        None | Some(Json::Null) => Ok(0),
-        Some(j @ Json::Bool(_)) => Err(bad(j)),
-        Some(j @ Json::Number(n)) => n.as_i64().ok_or_else(|| bad(j)),
-        Some(j @ Json::String(s)) => {
-            DateTime::parse_from_rfc3339(&s.trim().replace('z', "Z")).map(|t| t.timestamp_millis()).map_err(|_| bad(j))
+fn epoch(p: &Params) -> Result<i64, String> {
+    let found = match p.get("epoch") {
+        None => Some(0),
+        Some(Json::String(s)) => {
+            DateTime::parse_from_rfc3339(&s.trim().replace('z', "Z")).ok().map(|t| t.timestamp_millis())
         }
-        Some(j) => Err(bad(j)),
-    }
+        Some(v) => v.as_i64(),
+    };
+    found.ok_or_else(|| {
+        p.bad("epoch", "expected ms since 1970 or an ISO 8601 time with a zone, e.g. \"2026-01-01T00:00:00Z\"")
+    })
 }
 
-fn parse_memory(v: Option<&Json>) -> Result<BTreeMap<u32, Lit>, String> {
-    let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(BTreeMap::new()) };
-    let Json::Object(map) = v else {
-        return Err(format!("simulator param memory={}: expected a mapping like {{\"K0\": 12.5}}", py_json(v)));
-    };
+fn memory(p: &Params) -> Result<BTreeMap<u32, Lit>, String> {
+    let Some(v) = p.get("memory") else { return Ok(BTreeMap::new()) };
+    let map = v.as_object().ok_or_else(|| p.bad("memory", "expected a mapping like {\"K0\": 12.5}"))?;
     let mut out = BTreeMap::new();
     for (key, val) in map {
         let n = REGISTER_RE
@@ -307,7 +269,7 @@ fn parse_memory(v: Option<&Json>) -> Result<BTreeMap<u32, Lit>, String> {
             other => {
                 return Err(format!(
                     "simulator param memory.{key}={}: expected a number, true/false or a string",
-                    py_json(other)
+                    py_repr_json(other)
                 ))
             }
         };
@@ -318,29 +280,26 @@ fn parse_memory(v: Option<&Json>) -> Result<BTreeMap<u32, Lit>, String> {
     Ok(out)
 }
 
+fn tag_names(p: &Params, key: &str) -> Result<HashSet<String>, String> {
+    let Some(v) = p.get(key) else { return Ok(HashSet::new()) };
+    let names = v.as_array().and_then(|a| a.iter().map(|n| n.as_str().map(str::to_string)).collect());
+    names.ok_or_else(|| p.bad(key, "expected a list of tag names"))
+}
+
 impl SimParams {
-    /// Validate `Device.params`. The error names the offending key.
-    pub fn from_map(p: &Map<String, Json>) -> Result<Self, String> {
-        let names = match p.get("bad_decode_tags") {
-            None | Some(Json::Null) => HashSet::new(),
-            Some(Json::Array(a)) if a.iter().all(Json::is_string) => {
-                a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect()
-            }
-            Some(v) => {
-                return Err(format!("simulator param bad_decode_tags={}: expected a list of tag names", py_json(v)))
-            }
-        };
+    pub fn from_map(params: &Map<String, Json>) -> Result<Self, String> {
+        let p = Params::new("simulator", params);
         Ok(Self {
-            epoch_ms: parse_epoch(p.get("epoch"))?,
-            memory: parse_memory(p.get("memory"))?,
-            fail_connect: flag(p, "fail_connect")?,
-            fail_every_n_reads: count(p, "fail_every_n_reads")?,
-            latency_ms: count(p, "latency_ms")?,
-            bad_decode_tags: names,
+            epoch_ms: epoch(&p)?,
+            memory: memory(&p)?,
+            fail_connect: p.flag("fail_connect", false)?,
+            fail_every_n_reads: p.at_least("fail_every_n_reads", 0)?.unwrap_or(0),
+            latency_ms: p.at_least("latency_ms", 0)?.unwrap_or(0),
+            bad_decode_tags: tag_names(&p, "bad_decode_tags")?,
             #[cfg(feature = "writes")]
-            fail_writes: flag(p, "fail_writes")?,
+            fail_writes: p.flag("fail_writes", false)?,
             #[cfg(feature = "writes")]
-            no_answer_writes: flag(p, "no_answer_writes")?,
+            no_answer_writes: p.flag("no_answer_writes", false)?,
         })
     }
 }
@@ -471,7 +430,7 @@ pub fn parse_address(address: &str, dtype: DType, params: &SimParams) -> Result<
             if is_zero(step) {
                 return Err("RAMP step must not be 0".into());
             }
-            if int_range(dtype).is_some() {
+            if dtype.int_range().is_some() {
                 check_int_fits(step, dtype, "RAMP step")?;
             }
             args.push(step);
@@ -492,7 +451,7 @@ pub fn parse_address(address: &str, dtype: DType, params: &SimParams) -> Result<
         }
         _ => {}
     }
-    if int_range(dtype).is_some() {
+    if dtype.int_range().is_some() {
         check_int_fits(low, dtype, &format!("{name} low"))?;
         check_int_fits(high, dtype, &format!("{name} high"))?;
     } else if dtype == DType::Bool {
@@ -537,7 +496,7 @@ fn coerce(raw: Num, dtype: DType) -> Value {
 }
 
 fn wrap(n: u64, dtype: DType) -> i128 {
-    let (lo, hi) = int_range(dtype).expect("integer dtype");
+    let (lo, hi) = dtype.int_range().expect("integer dtype");
     (i128::from(n) - lo).rem_euclid(hi - lo + 1) + lo
 }
 
@@ -576,7 +535,7 @@ fn waveform(addr: &SimAddress, dtype: DType, elapsed_ms: i128) -> Value {
             let Num::Int(seed) = addr.args[3] else { unreachable!("seed is an integer") };
             let u = (splitmix64(seed as u64, n as u64) >> 11) as f64 / (1u64 << 53) as f64;
             match (low, high) {
-                (Num::Int(l), Num::Int(h)) if int_range(dtype).is_some() || dtype == DType::Bool => {
+                (Num::Int(l), Num::Int(h)) if dtype.int_range().is_some() || dtype == DType::Bool => {
                     let span = h - l;
                     coerce(Num::Int(l + ((u * (span + 1) as f64).floor() as i128).min(span)), dtype)
                 }
@@ -616,7 +575,7 @@ fn compute_at(addr: &SimAddress, dtype: DType, now: DateTime<Utc>, epoch_ms: i64
     match addr.func {
         Func::Const | Func::K => static_value(addr, dtype),
         Func::Time => Value::Str(iso_utc(now)),
-        Func::Counter if int_range(dtype).is_some() => int_value(wrap(reads, dtype)),
+        Func::Counter if dtype.int_range().is_some() => int_value(wrap(reads, dtype)),
         Func::Counter => coerce(Num::Int(i128::from(reads)), dtype),
         _ => waveform(addr, dtype, i128::from(now.timestamp_millis()) - i128::from(epoch_ms) + shift_ms),
     }

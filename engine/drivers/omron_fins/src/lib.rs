@@ -1,14 +1,13 @@
-//! Omron FINS driver for CS1/CJ1/CJ2 CPUs over FINS/UDP and FINS/TCP, written Rust-first
-//! (ADR-0002 §4) from docs/protocols/omron-fins.md and accepted against the Python-harness
-//! simulator (tests/helpers/fins_sim.py). KEPServerEX "Omron FINS Ethernet" address syntax.
+//! Omron FINS driver for CS1/CJ1/CJ2 CPUs over FINS/UDP and FINS/TCP (D-091), written from
+//! docs/protocols/omron-fins.md. KEPServerEX "Omron FINS Ethernet" address syntax.
 //!
 //! Read-only (ADR-0008): only MEMORY AREA READ (0101), MULTIPLE MEMORY AREA READ (0104) and
 //! CPU UNIT DATA READ (0501) can be framed (`wire::Command`), and every frame is checked again
 //! before it is sent.
 //!
-//! Errors: end codes per the protocol notes §4 (`wire::end_code_is_config`) -> BlockConfigError
-//! or CommError; no reply within `timeout_ms` -> CommError (a late reply is dropped by its
-//! SID); a socket error -> ConnectionLost. A 0104 refused with 0401/0402 switches the device to
+//! Errors: end codes per the protocol notes §4 (`wire::end_code_is_config`) -> `BlockConfig`
+//! or `Comm`; no reply within `timeout_ms` -> `Comm` (a late reply is dropped by its
+//! SID); a socket error -> `ConnectionLost`. A 0104 refused with 0401/0402 switches the device to
 //! 0101 reads (counted in `wire_requests()` from then on); a 0104 refused with a configuration
 //! end code is re-read range by range, so only the ranges the CPU rejects become `bad_config`.
 
@@ -30,11 +29,13 @@ use serde_json::{Map, Value as Json};
 use tracing::{debug, info, warn};
 
 use opentag_core::config::{Device, Tag};
+use opentag_core::decode::tag_values;
 use opentag_core::driver::{Block, BlockRef, Driver, DriverError, Plan, ReadResult};
+use opentag_core::sync::lock;
 use opentag_core::value::{now_utc, Quality, TagValue};
 
 pub use address::{parse_fins_address, AddressError, Area, FinsAddress, Kind, Reason};
-pub use decode::{decode_range, DecodeError};
+pub use decode::decode_range;
 pub use params::{FinsParams, Transport};
 pub use plan::{plan_requests, FinsItem, FinsRange, Request};
 
@@ -45,7 +46,7 @@ use wire::{Command, Route};
 static NO_MULTI: LazyLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = LazyLock::new(Default::default);
 
 fn no_multi_for(device_id: &str) -> Arc<AtomicBool> {
-    NO_MULTI.lock().expect("registry").entry(device_id.to_string()).or_default().clone()
+    lock(&NO_MULTI).entry(device_id.to_string()).or_default().clone()
 }
 
 #[derive(Debug)]
@@ -88,9 +89,8 @@ pub fn plan_tags<'a>(p: &FinsParams, tags: impl IntoIterator<Item = &'a Tag>, no
         if !tag.enabled {
             continue;
         }
-        let dtype = tag.dtype.as_str();
-        match parse_fins_address(&tag.address, Some(dtype), &p.model) {
-            Ok(a) => parsed.push((tag.name.clone(), a, dtype.to_string())),
+        match parse_fins_address(&tag.address, Some(tag.dtype), p.model) {
+            Ok(a) => parsed.push((tag.name.clone(), a, tag.dtype)),
             Err(e) => {
                 invalid.insert(tag.name.clone(), e.message);
             }
@@ -126,7 +126,7 @@ enum Failure {
 }
 
 impl FinsDriver {
-    /// Errors (bad params) are refused when the device is planned, like Python's ValueError.
+    /// Refuses bad params, so the device is refused when it is planned.
     pub fn new(device: &Device) -> Result<Self, String> {
         Ok(Self {
             params: FinsParams::from_device(device)?,
@@ -358,18 +358,9 @@ impl Driver for FinsDriver {
                 continue;
             }
             let bytes = data[i].take().expect("read");
-            for (name, v) in decode_range(r, &bytes, &self.params) {
-                out.insert(
-                    name.clone(),
-                    match v {
-                        Ok(v) => TagValue::good(v, ts),
-                        Err(e) => {
-                            debug!(device = %self.device.id, tag = %name, reason = %e.0, "omron_fins decode error");
-                            TagValue::bad(Quality::BadDecode, Some(ts))
-                        }
-                    },
-                );
-            }
+            out.extend(tag_values(decode_range(r, &bytes, &self.params), ts, |tag, e| {
+                debug!(device = %self.device.id, %tag, reason = %e, "omron_fins decode error");
+            }));
         }
         Ok(out)
     }
@@ -393,7 +384,7 @@ impl Driver for FinsDriver {
         out.insert("transport".into(), Json::from(if tcp { "tcp" } else { "udp" }));
         out.insert("node".into(), Json::from(route.da1));
         out.insert("source_node".into(), Json::from(route.sa1));
-        out.insert("model_family".into(), Json::from(self.params.model.clone()));
+        out.insert("model_family".into(), Json::from(self.params.model));
         info!(device = %self.device.id, model = %out.get("model").and_then(|v| v.as_str()).unwrap_or(""), "omron_fins.identity");
         out
     }

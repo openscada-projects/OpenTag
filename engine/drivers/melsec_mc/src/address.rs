@@ -1,4 +1,4 @@
-//! Kepware "Mitsubishi Ethernet" (Q Series) address parser (Python `parse_address`, D-054).
+//! Kepware "Mitsubishi Ethernet" (Q Series) address parser (D-054).
 //!
 //! ```text
 //! D0000002          word device, 1/2/4 words by dtype (16/32/64-bit)
@@ -56,8 +56,9 @@ const fn narrow(name: &'static str, base: u32, last: u128, code: u8) -> DeviceSp
     DeviceSpec { name, kind: Kind::Word, base, last, code, bit_access: false, strings: false, wide: false }
 }
 
-/// Kepware "Mitsubishi Ethernet" Q Series Address Descriptions (ranges and radix), in the
-/// Python table's order; device codes from the MELSEC communication protocol reference.
+/// Kepware "Mitsubishi Ethernet" Q Series Address Descriptions (ranges and radix); device codes
+/// from the MELSEC communication protocol reference. The "supported devices" error text lists the
+/// names in this order, and the conformance vectors `melsec_mc/plan` pin that text.
 pub static DEVICES: [DeviceSpec; 26] = [
     bit("X", 16, 0x3FFF, 0x9C),
     bit("DX", 16, 0x3FFF, 0xA2),
@@ -99,15 +100,13 @@ pub fn format_number(device: &str, number: u128) -> String {
     }
 }
 
-/// Word-unit count of a dtype (`WORDS_PER_DTYPE`); `None` for bool and string, and for the dtypes that have no MELSEC
-/// form ([`no_melsec_form`] refuses those before anything asks).
-pub fn words_per_dtype(dtype: DType) -> Option<u128> {
-    Some(match dtype {
-        DType::Int16 | DType::Uint16 | DType::Bcd16 => 1,
-        DType::Int32 | DType::Uint32 | DType::Float32 | DType::Bcd32 => 2,
-        DType::Int64 | DType::Uint64 | DType::Float64 => 4,
-        DType::Bool | DType::String | DType::Int8 | DType::Uint8 | DType::Date => return None,
-    })
+/// Bits in a word.
+pub const WORD: u32 = 16;
+
+/// Words one number takes; `None` for bool and string, and for the dtypes that have no MELSEC form ([`no_melsec_form`]
+/// refuses those before anything asks).
+pub fn words_per_dtype(dtype: DType) -> Option<u32> {
+    dtype.bits().map(|bits| bits / WORD).filter(|words| *words > 0)
 }
 
 /// Why a dtype cannot be read from any MELSEC device (D-470).
@@ -138,7 +137,7 @@ pub struct McAddress {
     /// bool: bit of the (1- or 2-word) value, 0 = LSB.
     pub bit: Option<u32>,
     /// Array dimensions, empty = scalar.
-    pub dims: Vec<u128>,
+    pub dims: Vec<u32>,
     pub str_len: Option<u128>,
     /// "H" (first char in the high byte) or "L".
     pub str_order: Option<char>,
@@ -151,7 +150,8 @@ impl McAddress {
     }
 
     /// Identity of the data read (ignores the spelling): equal keys are read and decoded once.
-    /// The order is Python's tuple order, so planning is identical.
+    /// The planner sorts with it, so the field order decides the order of blocks and items, which the
+    /// conformance vectors `melsec_mc/plan` pin.
     pub fn key(&self) -> AddrKey {
         (
             self.device,
@@ -166,7 +166,7 @@ impl McAddress {
     }
 }
 
-pub type AddrKey = (&'static str, u128, u128, &'static str, i64, Vec<u128>, u128, String);
+pub type AddrKey = (&'static str, u128, u128, &'static str, i64, Vec<u32>, u128, String);
 
 struct Prefix {
     text: String,
@@ -219,8 +219,8 @@ fn parse_int(text: &str, base: u32) -> u128 {
     u128::from_str_radix(text, base).unwrap_or(u128::MAX)
 }
 
-/// Parse a Kepware Mitsubishi (Q Series) address for a tag of `dtype`. The error is Python's
-/// `ValueError` text.
+/// Parse a Kepware Mitsubishi (Q Series) address for a tag of `dtype`. The conformance vectors
+/// `melsec_mc/plan` pin the error texts.
 pub fn parse_address(address: &str, dtype: DType) -> Result<McAddress, String> {
     let bad = |reason: &str| format!("melsec address {} ({}): {reason}", py_repr_str(address), dtype.as_str());
 
@@ -320,7 +320,7 @@ pub fn parse_address(address: &str, dtype: DType) -> Result<McAddress, String> {
                     )));
                 }
                 start = number / 16;
-                words = words_per_dtype(dtype).expect("integer dtype");
+                words = words_per_dtype(dtype).expect("integer dtype").into();
                 last_point = number.saturating_add(16 * words - 1);
             }
         } else {
@@ -347,7 +347,7 @@ pub fn parse_address(address: &str, dtype: DType) -> Result<McAddress, String> {
                         "bool on word device {name} needs a .bit suffix, e.g. {name}{num_text}.00"
                     )));
                 }
-                let per = words_per_dtype(dtype).expect("numeric dtype");
+                let per = u128::from(words_per_dtype(dtype).expect("numeric dtype"));
                 if !spec.wide && per > 1 {
                     return Err(bad(&format!("{name} holds 16-bit values only (int16/uint16)")));
                 }
@@ -376,7 +376,8 @@ pub fn parse_address(address: &str, dtype: DType) -> Result<McAddress, String> {
         start,
         words,
         bit,
-        dims,
+        // the last device bounds every one of them
+        dims: dims.iter().map(|d| *d as u32).collect(),
         str_len,
         str_order: order,
     })

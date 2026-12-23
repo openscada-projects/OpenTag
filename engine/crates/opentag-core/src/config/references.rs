@@ -1,12 +1,12 @@
 //! What of a project names a tag, and what a rename or a delete of that tag, or of a group of tags, does to it
-//! (D-482 for groups, D-512 for a single tag; the module was the middle of `group_edit` before).
+//! (D-482 for groups, D-512 for a single tag).
 //!
 //! The things that name a tag by its path `Channel/Device/Tag.Name` are an alarm's `tag`, the inputs of a derived tag,
 //! the columns of a wide log group, the fields of a stream's snapshot row (`shape.fields[].tag`), the `select` lists of
-//! streams and log groups (a literal path, a `group:` entry, or a pattern), the tags of the conditions of a log group (its `condition` trigger and its `run` window), and, inside the
-//! devices themselves, the interlocks of a write grant. The rule for all of them is the one
-//! the group routes always had: **a reference either follows the change or the change is refused with the list, and is
-//! never left dangling silently.**
+//! streams and log groups (a literal path, a `group:` entry, or a pattern), the tags of the conditions of a log group
+//! (its `condition` trigger and its `run` window), and, inside the devices themselves, the interlocks of a write grant.
+//! One rule holds for all of them: **a reference either follows the change or the change is refused with the list, and
+//! is never left dangling silently.**
 //!
 //! * a rename rewrites what names the tag literally (an alarm's `tag`, an input, a column, a field, a literal `select`
 //!   entry);
@@ -22,20 +22,12 @@
 //!
 //! The scan is on the project's JSON, so it reads a project the model would refuse as well.
 
-use std::fs;
-
 use serde_json::{json, Map, Value as Json};
 
-use super::audit::{Actor, AuditLog, Change};
-use super::config_revision;
 use super::groups::{ancestors, is_under};
-use super::loader::{from_json, PROJECT_FILE};
-use super::models::DevicesFile;
-use super::reader::without_nulls;
-use super::stream_edit::read_project;
+use super::project_doc::{locate, names};
 use super::streams::path_pattern_matches;
-use super::writer::{check_if_match, write_files};
-use super::writes::{check_grants_unchanged, devices_json_text, ConfigWriter, Outcome, WriteFailure};
+use super::writes::WriteFailure;
 
 /// What a change is about: a group of tags (every tag whose name lies below its path), one tag, or a list of tags
 /// (a delete of several).
@@ -86,22 +78,6 @@ impl Subject<'_> {
             Self::Tags(l) => l.iter().any(|t| name.contains(t.as_str())),
         }
     }
-}
-
-// ------------------------------------------------------------------------------------------- the device's JSON
-
-pub(super) fn locate(doc: &Json, id: &str) -> Result<(usize, usize), WriteFailure> {
-    doc["channels"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .find_map(|(ci, c)| c["devices"].as_array()?.iter().position(|d| d["id"] == json!(id)).map(|di| (ci, di)))
-        .ok_or_else(|| WriteFailure::new(404, format!("unknown device {id:?}")))
-}
-
-pub(super) fn names(dev: &Json, list: &str, key: &str) -> Vec<String> {
-    dev[list].as_array().into_iter().flatten().filter_map(|t| t[key].as_str().map(str::to_string)).collect()
 }
 
 // --------------------------------------------------------------------------------------------------- references
@@ -528,6 +504,32 @@ pub(super) fn delete_blockers(doc: &Json, id: &str, subject: &Subject) -> Option
     })
 }
 
+/// The refusal of [`delete_blockers`], or the warnings of a delete that goes ahead: a stream's shape text that mentions
+/// a tag, and the write grants that go with `gone`, the tags of the subject.
+pub(super) fn delete_check(
+    doc: &Json,
+    id: &str,
+    subject: &Subject,
+    gone: &[Json],
+) -> Result<Vec<String>, WriteFailure> {
+    if let Some(refusal) = delete_blockers(doc, id, subject) {
+        return Err(refusal);
+    }
+    let mut warnings = Vec::new();
+    shape_mentions(doc, subject, &mut warnings);
+    warnings.extend(grants_went(tag_grants(gone)));
+    Ok(warnings)
+}
+
+fn grants_went(count: usize) -> Option<String> {
+    (count > 0).then(|| format!("{count} write grant(s) went with the deleted tags"))
+}
+
+/// How many of `tags` carry a write grant.
+pub(super) fn tag_grants<'a>(tags: impl IntoIterator<Item = &'a Json>) -> usize {
+    tags.into_iter().filter(|t| t.get("write").is_some_and(|w| !w.is_null())).count()
+}
+
 /// What of the project stands in the way of a change that drops tags in bulk (D-515): the delete of a device, the
 /// delete of a channel, a replacement of a device whose body leaves tags out. `dropped` is, per device id, the names
 /// of the tags the change removes; `doc` is the project as the change leaves it. The rule is the single tag's
@@ -577,106 +579,15 @@ pub(super) fn drop_check(
     }
     let mut seen = std::collections::HashSet::new();
     warnings.retain(|w| seen.insert(w.clone()));
-    if grants > 0 {
-        warnings.push(format!("{grants} write grant(s) went with the deleted tags"));
-    }
+    warnings.extend(grants_went(grants));
     Ok(warnings)
 }
 
 /// The tag names of a device JSON, and how many write grants it carries (those of its tags, and its own `writes`).
 pub(super) fn tags_and_grants(dev: &Json) -> (Vec<String>, usize) {
-    let tags = names(dev, "tags", "name");
-    let grants =
-        dev["tags"].as_array().into_iter().flatten().filter(|t| t.get("write").is_some_and(|w| !w.is_null())).count()
-            + usize::from(dev.get("writes").is_some_and(|w| !w.is_null()));
-    (tags, grants)
-}
-
-// ------------------------------------------------------------------------------------------------------- writes
-
-pub(super) struct Applied {
-    pub(super) before: Json,
-    pub(super) after: Json,
-    pub(super) data: Json,
-    pub(super) warnings: Vec<String>,
-    /// What a rename rewrote elsewhere in the project: `{kind, id, field, from, to}` (the answer's
-    /// `references_updated`, and a second change of the audit entry).
-    pub(super) references_updated: Vec<Json>,
-}
-
-impl ConfigWriter {
-    /// One change that may touch the devices and the lists that name their tags (`alarms`, `derived`, `streams`,
-    /// `log_groups`) together: `apply` edits the whole project document.
-    pub(super) fn run_project(
-        &self,
-        audit: &AuditLog,
-        actor: &Actor,
-        action: &str,
-        target: &str,
-        if_match: Option<&str>,
-        apply: impl FnOnce(&mut Json) -> Result<Applied, WriteFailure>,
-    ) -> Result<Outcome, WriteFailure> {
-        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
-        let current = config_revision(&self.dir);
-        check_if_match(if_match, &current)?;
-        self.require_project()?;
-        let old_doc = read_project(&self.dir)?;
-        if !old_doc.is_object() {
-            return Err(WriteFailure::new(409, format!("{PROJECT_FILE} is not an object; fix it by hand first")));
-        }
-        let mut doc = old_doc.clone();
-        let Applied { before, after, data, warnings: mut notes, references_updated } = apply(&mut doc)?;
-        check_grants_unchanged(&old_doc, &doc)?;
-        // the channels go through the model, as every write of a device or tag does
-        let devices = json!({"version": 1, "channels": doc.get("channels").cloned().unwrap_or_else(|| json!([])),
-                             "excluded": doc.get("excluded").cloned().unwrap_or_else(|| json!([]))});
-        let model: DevicesFile = from_json(devices).map_err(|e| WriteFailure::invalid(e, &[PROJECT_FILE]))?;
-        let dumped = without_nulls(serde_json::to_value(&model).map_err(|e| WriteFailure::new(500, e.to_string()))?);
-        doc["channels"] = dumped["channels"].clone();
-        let new_text = devices_json_text(&doc);
-        let mut warnings = self.probe_project("channels", &new_text, "")?;
-        warnings.append(&mut notes);
-        let outcome = |revision: String, files: Vec<String>, changes: Vec<Json>| Outcome {
-            action: action.into(),
-            target: target.into(),
-            revision,
-            files,
-            changes,
-            warnings: warnings.clone(),
-            data: data.clone(),
-            comments_lost: Vec::new(),
-            references_updated: references_updated.clone(),
-        };
-        let old_text = fs::read_to_string(self.dir.join(PROJECT_FILE)).ok();
-        if old_text.as_deref() == Some(new_text.as_str()) {
-            return Ok(outcome(current, Vec::new(), Vec::new()));
-        }
-        write_files(&self.dir, &[(PROJECT_FILE, &new_text)])?;
-        let revision = config_revision(&self.dir);
-        let mut changes = vec![json!({"path": "", "old": before, "new": after})];
-        if !references_updated.is_empty() {
-            changes.push(json!({"path": "references", "old": Json::Null, "new": references_updated}));
-        }
-        let files = vec![PROJECT_FILE.to_string()];
-        let entry = Change {
-            action: action.into(),
-            target: target.into(),
-            revision: Some(revision.clone()),
-            files: Some(files.clone()),
-            changes: Some(changes.clone()),
-            detail: None,
-        };
-        if let Err(e) = audit.record(actor, &entry) {
-            // an unaudited change is not made: put the old file back
-            let restore = old_text.unwrap_or_else(|| devices_json_text(&old_doc));
-            let _ = write_files(&self.dir, &[(PROJECT_FILE, &restore)]);
-            return Err(WriteFailure::new(
-                503,
-                format!("the audit log cannot be written, so the change was not made: {e}"),
-            ));
-        }
-        Ok(outcome(revision, files, changes))
-    }
+    let grants = tag_grants(dev["tags"].as_array().into_iter().flatten())
+        + usize::from(dev.get("writes").is_some_and(|w| !w.is_null()));
+    (names(dev, "tags", "name"), grants)
 }
 
 #[cfg(test)]

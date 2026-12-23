@@ -10,10 +10,10 @@ name: Rust engine
 on:
   push:
     branches: [main]          # other branches run through their pull request (#38)
-    paths: ["engine/**", "proto/**", "tests/conformance/**", "tests/fixtures/**", "config/**", "deploy/opentagd.service", ".github/workflows/rust-engine.yml"]
+    paths: ["engine/**", "proto/**", "tests/conformance/**", "tests/fixtures/**", "deploy/opentagd.service", ".github/workflows/rust-engine.yml"]
   pull_request:
     types: [opened, synchronize, reopened, labeled]     # `labeled`: the label `windows` adds the Windows job
-    paths: ["engine/**", "proto/**", "tests/conformance/**", "tests/fixtures/**", "config/**", "deploy/opentagd.service", ".github/workflows/rust-engine.yml"]
+    paths: ["engine/**", "proto/**", "tests/conformance/**", "tests/fixtures/**", "deploy/opentagd.service", ".github/workflows/rust-engine.yml"]
   workflow_call:                  # the release workflow's gate (release.yml)
   workflow_dispatch:
 

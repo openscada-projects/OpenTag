@@ -1,5 +1,5 @@
-//! What the dtypes added by D-470 mean, in one place for every driver and consumer: packed BCD, the `date` value, and
-//! the range checks of the small integers.
+//! What a raw value means where several drivers and consumers must agree: packed BCD, the `date` value (both D-470), and the
+//! floats that are not normal numbers.
 //!
 //! - **BCD** (`bcd16`, `bcd32`): each 4 bits are one decimal digit, most significant first. A nibble above 9 is not a
 //!   number: [`bcd_decode`] returns an error and the driver reports `bad_decode`, never a value.
@@ -7,8 +7,12 @@
 //!   (`2026-11-16T10:15:00.000Z`), the format of the payload's own timestamps. [`date_value`] writes it and
 //!   [`parse_date`] reads it back for the consumers that have a native time type (OPC UA `DateTime`, Sparkplug
 //!   `DateTime`).
+//! - **floats** ([`NonNormal`]): the drivers with the parameter `nonnormal_float` read a NaN, an infinity and a denormal
+//!   number as 0 unless it says otherwise, as KEPServerEX does.
 
-use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use std::num::FpCategory;
+
+use chrono::{DateTime, TimeZone, Utc};
 
 use crate::config::DType;
 use crate::value::{iso_utc, Value};
@@ -39,16 +43,6 @@ pub fn bcd_digits(dtype: DType) -> Option<u32> {
     }
 }
 
-/// `n` as a value of the integer dtype `dtype` when it is inside the dtype's range, else why not. For the callers that
-/// read a wider or differently typed number from the device and must not wrap it silently.
-pub fn int_in_range(n: i128, dtype: DType) -> Result<Value, String> {
-    let Some((lo, hi)) = dtype.int_range() else { return Err(format!("{} is not an integer dtype", dtype.as_str())) };
-    if n < lo || n > hi {
-        return Err(format!("{n} does not fit {}", dtype.as_str()));
-    }
-    Ok(if n > i128::from(i64::MAX) { Value::UInt(n as u64) } else { Value::Int(n as i64) })
-}
-
 /// The value of a `date` tag for the instant `ts`.
 pub fn date_value(ts: DateTime<Utc>) -> Value {
     Value::Str(iso_utc(ts))
@@ -59,26 +53,39 @@ pub fn parse_date(text: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(text).ok().map(|t| t.to_utc())
 }
 
+/// The parameter `nonnormal_float`: what a NaN, an infinity or a denormal number reads as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NonNormal {
+    /// 0, KEPServerEX's default.
+    Zero,
+    Unmodified,
+}
+
+impl NonNormal {
+    /// The value of the 32 bits of a `float32`.
+    pub fn float32(self, bits: u32) -> f64 {
+        let x = f32::from_bits(bits);
+        // asked of the 32-bit float: a denormal one is a normal number as a `f64`
+        self.read(f64::from(x), x.classify())
+    }
+
+    /// The value of the 64 bits of a `float64`.
+    pub fn float64(self, bits: u64) -> f64 {
+        let x = f64::from_bits(bits);
+        self.read(x, x.classify())
+    }
+
+    fn read(self, x: f64, category: FpCategory) -> f64 {
+        match (self, category) {
+            (NonNormal::Unmodified, _) | (NonNormal::Zero, FpCategory::Normal | FpCategory::Zero) => x,
+            (NonNormal::Zero, _) => 0.0,
+        }
+    }
+}
+
 /// Milliseconds since 1970-01-01 UTC as an instant, `None` outside chrono's range.
 pub fn from_unix_millis(ms: i64) -> Option<DateTime<Utc>> {
     Utc.timestamp_millis_opt(ms).single()
-}
-
-/// An OLE automation date (KEPServerEX Date on the wire: days since 1899-12-30 as a double, the fraction is the time
-/// of day) as a calendar date and time. It has no zone: the caller says whose clock it is.
-pub fn from_ole_date(days: f64) -> Result<NaiveDateTime, String> {
-    // OLE's documented range: 0100-01-01 to 9999-12-31
-    if !days.is_finite() || !(-657_434.0..2_958_466.0).contains(&days) {
-        return Err(format!("{days} is not an OLE date (days since 1899-12-30, years 100 to 9999)"));
-    }
-    let base = NaiveDate::from_ymd_opt(1899, 12, 30).expect("a date").and_hms_opt(0, 0, 0).expect("midnight");
-    // before the epoch the fraction still counts forward from the whole day (the OLE convention)
-    let whole = days.trunc();
-    let frac = (days - whole).abs();
-    let ms = (frac * 86_400_000.0).round() as i64;
-    base.checked_add_signed(Duration::days(whole as i64))
-        .and_then(|d| d.checked_add_signed(Duration::milliseconds(ms)))
-        .ok_or_else(|| format!("{days} is not an OLE date"))
 }
 
 #[cfg(test)]
@@ -106,17 +113,6 @@ mod tests {
     }
 
     #[test]
-    fn integers_fit_their_dtype_or_are_refused() {
-        assert_eq!(int_in_range(-128, DType::Int8), Ok(Value::Int(-128)));
-        assert_eq!(int_in_range(255, DType::Uint8), Ok(Value::Int(255)));
-        assert_eq!(int_in_range(128, DType::Int8).unwrap_err(), "128 does not fit int8");
-        assert_eq!(int_in_range(-1, DType::Uint8).unwrap_err(), "-1 does not fit uint8");
-        assert_eq!(int_in_range(10_000, DType::Bcd16).unwrap_err(), "10000 does not fit bcd16");
-        assert_eq!(int_in_range(i128::from(u64::MAX), DType::Uint64), Ok(Value::UInt(u64::MAX)));
-        assert!(int_in_range(1, DType::Float32).is_err());
-    }
-
-    #[test]
     fn a_date_value_is_iso_utc_text_and_reads_back() {
         let t = Utc.with_ymd_and_hms(2026, 11, 16, 10, 15, 0).unwrap();
         assert_eq!(date_value(t), Value::Str("2026-11-16T10:15:00.000Z".into()));
@@ -127,16 +123,21 @@ mod tests {
     }
 
     #[test]
-    fn ole_dates_at_the_epoch_and_the_edges() {
-        let text = |d: f64| from_ole_date(d).map(|t| t.format("%Y-%m-%dT%H:%M:%S%.3f").to_string());
-        assert_eq!(text(0.0).as_deref(), Ok("1899-12-30T00:00:00.000"));
-        assert_eq!(text(25_569.0).as_deref(), Ok("1970-01-01T00:00:00.000"));
-        assert_eq!(text(25_569.5).as_deref(), Ok("1970-01-01T12:00:00.000"));
-        assert_eq!(text(-1.25).as_deref(), Ok("1899-12-29T06:00:00.000"));
-        assert_eq!(text(2_958_465.0).as_deref(), Ok("9999-12-31T00:00:00.000"));
-        assert_eq!(text(-657_434.0).as_deref(), Ok("0100-01-01T00:00:00.000"));
-        for bad in [f64::NAN, f64::INFINITY, 2_958_466.0, -657_435.0] {
-            assert!(from_ole_date(bad).is_err(), "{bad}");
+    fn a_float_that_is_not_a_normal_number_reads_as_zero_or_as_it_is() {
+        let (zero, keep) = (NonNormal::Zero, NonNormal::Unmodified);
+        for x in [42.5f32, -1.0, 0.0, -0.0, f32::MIN_POSITIVE, f32::MAX] {
+            assert_eq!(zero.float32(x.to_bits()).to_bits(), f64::from(x).to_bits(), "{x}");
+        }
+        for x in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::from_bits(1), -f32::from_bits(0x7F_FFFF)] {
+            assert_eq!(zero.float32(x.to_bits()), 0.0, "{x}");
+            assert_eq!(keep.float32(x.to_bits()).to_bits(), f64::from(x).to_bits(), "{x}");
+        }
+        for x in [42.5f64, -0.0, f64::MIN_POSITIVE, f64::MAX] {
+            assert_eq!(zero.float64(x.to_bits()).to_bits(), x.to_bits(), "{x}");
+        }
+        for x in [f64::NAN, f64::INFINITY, f64::from_bits(1)] {
+            assert_eq!(zero.float64(x.to_bits()), 0.0, "{x}");
+            assert_eq!(keep.float64(x.to_bits()).to_bits(), x.to_bits(), "{x}");
         }
     }
 }

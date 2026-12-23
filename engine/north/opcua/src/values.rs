@@ -1,4 +1,4 @@
-//! Tag values as OPC UA variants and status codes (Python `variant_type`, `coerce`, `status_code`).
+//! Tag values as OPC UA variants and status codes.
 
 use chrono::{DateTime as ChronoDateTime, Utc};
 use opcua::types::{Array, DataTypeId, DataValue, DateTime, StatusCode, Variant, VariantTypeId};
@@ -180,13 +180,8 @@ fn to_opc_time(ts: Option<ChronoDateTime<Utc>>) -> Option<DateTime> {
     ts.map(DateTime::from)
 }
 
-/// The DataValue for a store entry: the value (or the type's default when it does not fit or there
-/// is none), the mapped status, the source timestamp.
-pub fn data_value(t: DataTypeId, tv: &TagValue) -> DataValue {
-    shaped_value(t, None, tv)
-}
-
-/// [`data_value`] for a variable of shape `dims`: `None` is a single value, `Some` an array tag (D-471).
+/// The DataValue for a store entry of a variable of shape `dims` (`None` is a single value, `Some` an array tag, D-471): the
+/// value, or the type's default when it does not fit or there is none, the mapped status and the source timestamp.
 pub fn shaped_value(t: DataTypeId, dims: Option<&[u32]>, tv: &TagValue) -> DataValue {
     let mut status = status_code(tv);
     let default = || dims.map_or_else(|| default_variant(t), |d| default_array(t, d));

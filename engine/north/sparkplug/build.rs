@@ -1,8 +1,8 @@
 //! Generate the Sparkplug B protobuf types with prost from the vendored, unmodified
 //! `proto/third_party/sparkplug_b.proto` (Eclipse Tahu v1.0.19, EPL-2.0; see its README there).
 //! protox compiles the .proto in Rust, so no system `protoc` is needed. The descriptor set is
-//! also written to OUT_DIR: `tests/vectors.rs` checks that the copy the Python conformance
-//! generator uses (`tests/conformance/sparkplug/sparkplug_b.desc`) is identical.
+//! also written to OUT_DIR: `tests/vectors.rs` checks that the copy beside the conformance vectors
+//! (`tests/conformance/sparkplug/sparkplug_b.desc`), the schema they were made with, is identical.
 
 use std::path::PathBuf;
 

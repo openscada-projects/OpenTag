@@ -335,7 +335,7 @@ jobs:
           opentag-$VERSION-image-linux-arm64.spdx.json
           opentag-engine-$VERSION-linux-x86_64.tar.gz
           opentag-engine-$VERSION-windows-x86_64.zip"
-          # plus one installer of each kind (named by Tauri after the desktop app's own version), and the
+          # plus one installer of each kind (named by Tauri), and the
           # engine's own Windows installer (windows-installer.yml), which is checked by name
           test -f "opentag-engine-$VERSION-windows-x86_64.msi" || { echo "::error::the engine MSI is missing"; ls -l; exit 1; }
           # the engine's own packages (linux-packages.yml; a pre-release version has "~" for "-" in them)

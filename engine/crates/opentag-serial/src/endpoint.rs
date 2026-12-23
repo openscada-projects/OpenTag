@@ -1,16 +1,23 @@
-//! Where a serial line is reached (Python `_serial.Endpoint` / `endpoint_for`).
+//! Where a serial line is reached: `params.transport` with the device's host and port, checked against what its driver
+//! supports.
 
 use std::fmt;
 
+use opentag_core::config::drivers::{driver_info, SerialLink};
 use opentag_core::config::Device;
-use opentag_core::pyfmt::py_repr_json;
+use opentag_core::pyfmt::{py_repr_json, py_str, py_truthy};
 use serde_json::Value as Json;
 
 use crate::settings::SerialSettings;
-use crate::{py_str, py_truthy};
 
-/// `params.transport` values, in Python's order.
+/// The `params.transport` values a configuration may hold. `rfc2217` (a Telnet COM-port-control server) is a name no driver
+/// supports yet: the driver table says which ones a driver runs on.
 pub const TRANSPORTS: [&str; 4] = ["tcp", "serial", "rfc2217", "unmapped"];
+
+/// The serial side of the device's driver (the driver table); `None` when it is not a serial driver.
+pub(crate) fn serial_link(device: &Device) -> Option<&'static SerialLink> {
+    driver_info(&device.driver)?.serial()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -18,8 +25,6 @@ pub enum Kind {
     Tcp,
     /// a local serial port; `host` is the device path (`/dev/ttyUSB0`, `COM3`)
     Serial,
-    /// a Telnet COM-port-control server (RFC 2217)
-    Rfc2217,
 }
 
 impl Kind {
@@ -27,7 +32,6 @@ impl Kind {
         match self {
             Kind::Tcp => "tcp",
             Kind::Serial => "serial",
-            Kind::Rfc2217 => "rfc2217",
         }
     }
 
@@ -35,7 +39,6 @@ impl Kind {
         match text {
             "tcp" => Some(Kind::Tcp),
             "serial" => Some(Kind::Serial),
-            "rfc2217" => Some(Kind::Rfc2217),
             _ => None,
         }
     }
@@ -68,9 +71,10 @@ impl Endpoint {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EndpointError {
-    /// `transport: unmapped` (Python `TransportUnmapped`): the COM port is not mapped yet.
+    /// `transport: unmapped`: a project import knows the COM port of the device, but not how to reach it from this host.
+    /// The loader skips such a device with a warning.
     Unmapped(String),
-    /// Anything else wrong with the transport params (Python `ValueError`).
+    /// Anything else wrong with the transport params.
     Invalid(String),
 }
 
@@ -84,12 +88,11 @@ impl fmt::Display for EndpointError {
 
 impl std::error::Error for EndpointError {}
 
-/// The endpoint of a serial-line device, checking `transport` against the kinds the driver
-/// supports. Same checks and messages as Python `endpoint_for`.
-pub fn endpoint_for(device: &Device, allowed: &[Kind]) -> Result<Endpoint, EndpointError> {
+/// The endpoint of a serial-line device, checking `transport` against the ones its driver supports.
+pub fn endpoint_for(device: &Device) -> Result<Endpoint, EndpointError> {
     let params = &device.params;
     let raw = params.get("transport");
-    let kind_text = if py_truthy(raw) { py_str(raw.expect("truthy")).trim().to_lowercase() } else { "tcp".to_string() };
+    let kind_text = raw.filter(|v| py_truthy(v)).map_or_else(|| "tcp".to_string(), |v| py_str(v).trim().to_lowercase());
     if !TRANSPORTS.contains(&kind_text.as_str()) {
         return Err(EndpointError::Invalid(format!(
             "{}: param transport={}: must be one of {}",
@@ -99,30 +102,27 @@ pub fn endpoint_for(device: &Device, allowed: &[Kind]) -> Result<Endpoint, Endpo
         )));
     }
     if kind_text == "unmapped" {
-        let com_raw = params.get("com_port");
-        let com = if py_truthy(com_raw) {
-            py_str(com_raw.expect("truthy"))
-        } else if !device.host.is_empty() {
-            device.host.clone()
-        } else {
-            "the serial port".to_string()
+        let com = match params.get("com_port").filter(|v| py_truthy(v)) {
+            Some(port) => py_str(port),
+            None if !device.host.is_empty() => device.host.clone(),
+            None => "the serial port".to_string(),
         };
         return Err(EndpointError::Unmapped(format!(
-            "{}: {com} is not mapped to a transport; map it in overrides.yaml serial_ports \
-             (e.g. {com}: 192.0.2.50:4001 for a serial-over-TCP gateway, or {com}: /dev/ttyUSB0)",
+            "{}: {com} has no transport yet: set the param transport to tcp with the host and port of a serial-over-TCP \
+             gateway (e.g. 192.0.2.50 and 4001), or to serial with the port of this computer as the host (e.g. COM3 or \
+             /dev/ttyUSB0)",
             device.id
         )));
     }
-    let kind = Kind::parse(&kind_text).expect("checked against TRANSPORTS");
-    if !allowed.contains(&kind) {
-        let names: Vec<&str> = allowed.iter().map(|k| k.as_str()).collect();
+    let supported = serial_link(device).map_or(&[][..], |s| s.transports);
+    let Some(kind) = Kind::parse(&kind_text).filter(|k| supported.contains(&k.as_str())) else {
         return Err(EndpointError::Invalid(format!(
             "{}: transport {kind_text} is not supported by {} (supported: {})",
             device.id,
             device.driver,
-            names.join(", ")
+            supported.join(", ")
         )));
-    }
+    };
     let settings = SerialSettings::from_params(params).map_err(EndpointError::Invalid)?;
     let host = device.host.trim().to_string();
     if kind == Kind::Serial {
@@ -139,8 +139,8 @@ pub fn endpoint_for(device: &Device, allowed: &[Kind]) -> Result<Endpoint, Endpo
     }
     if !(1..=65535).contains(&device.port) {
         return Err(EndpointError::Invalid(format!(
-            "{}: transport {kind_text} needs a port 1..65535, got {} (host {}); map the COM port in \
-             overrides.yaml serial_ports",
+            "{}: transport {kind_text} needs a port 1..65535, got {} (host {}); for a serial port of this \
+             computer set the param transport to serial",
             device.id,
             device.port,
             opentag_core::pyfmt::py_repr_str(&host)
@@ -162,10 +162,7 @@ pub fn serial_device_path(host: &str, windows: bool) -> Result<String, String> {
         return Ok(bare.to_string());
     }
     if is_com(host) || host.starts_with(r"\\.\") {
-        return Err(format!(
-            "{host} is a Windows COM port name; on this host use the device path (e.g. /dev/ttyUSB0) or map \
-             the port in overrides.yaml serial_ports"
-        ));
+        return Err(format!("{host} is a Windows COM port name; on this host use the device path (e.g. /dev/ttyUSB0)"));
     }
     Ok(host.to_string())
 }
@@ -181,34 +178,43 @@ mod tests {
         d
     }
 
-    const RTU: [Kind; 2] = [Kind::Tcp, Kind::Serial];
+    #[test]
+    fn every_transport_of_the_driver_table_can_be_opened() {
+        for driver in &opentag_core::config::drivers::DRIVERS {
+            for t in driver.serial().map_or(&[][..], |s| s.transports) {
+                assert_eq!(Kind::parse(t).map(Kind::as_str), Some(*t), "{}: {t}", driver.name);
+            }
+        }
+    }
 
     #[test]
     fn tcp_is_the_default_and_hosts_compare_without_case() {
-        let ep = endpoint_for(&dev("GW.example", 4001, json!({})), &RTU).unwrap();
+        let ep = endpoint_for(&dev("GW.example", 4001, json!({}))).unwrap();
         assert_eq!((ep.kind, ep.port), (Kind::Tcp, 4001));
         assert_eq!(ep.describe(), "tcp GW.example:4001");
         assert_eq!(ep.key(), (Kind::Tcp, "gw.example".to_string(), 4001));
-        let ep = endpoint_for(&dev("192.0.2.50", 4001, json!({"transport": ""})), &RTU).unwrap();
+        let ep = endpoint_for(&dev("192.0.2.50", 4001, json!({"transport": ""}))).unwrap();
         assert_eq!(ep.kind, Kind::Tcp);
-        let ep =
-            endpoint_for(&dev(" /dev/ttyUSB0 ", 0, json!({"transport": " Serial ", "baudrate": 9600})), &RTU).unwrap();
+        let ep = endpoint_for(&dev(" /dev/ttyUSB0 ", 0, json!({"transport": " Serial ", "baudrate": 9600}))).unwrap();
         assert_eq!((ep.kind, ep.host.as_str(), ep.port), (Kind::Serial, "/dev/ttyUSB0", 0));
         assert_eq!(ep.describe(), "serial /dev/ttyUSB0 9600 8N1");
     }
 
     #[test]
-    fn errors_are_pythons() {
-        let e = |host: &str, port, params| endpoint_for(&dev(host, port, params), &RTU).unwrap_err();
+    fn an_error_names_the_device_and_what_to_set() {
+        let e = |host: &str, port, params| endpoint_for(&dev(host, port, params)).unwrap_err();
         assert_eq!(
             e("COM4", 0, json!({"transport": "unmapped", "com_port": "COM4"})),
             EndpointError::Unmapped(
-                "SITE/PLC: COM4 is not mapped to a transport; map it in overrides.yaml serial_ports (e.g. COM4: \
-                 192.0.2.50:4001 for a serial-over-TCP gateway, or COM4: /dev/ttyUSB0)"
+                "SITE/PLC: COM4 has no transport yet: set the param transport to tcp with the host and port of a \
+                 serial-over-TCP gateway (e.g. 192.0.2.50 and 4001), or to serial with the port of this computer as the \
+                 host (e.g. COM3 or /dev/ttyUSB0)"
                     .into()
             )
         );
-        assert!(e("", 0, json!({"transport": "unmapped"})).to_string().contains("the serial port is not mapped"));
+        assert!(e("", 0, json!({"transport": "unmapped"}))
+            .to_string()
+            .contains("the serial port has no transport yet"));
         assert_eq!(
             e("h", 1, json!({"transport": "udp"})).to_string(),
             "SITE/PLC: param transport='udp': must be one of tcp, serial, rfc2217, unmapped"
@@ -224,8 +230,8 @@ mod tests {
         assert_eq!(e("", 4001, json!({})).to_string(), "SITE/PLC: transport tcp needs a host");
         assert_eq!(
             e("COM112", 0, json!({})).to_string(),
-            "SITE/PLC: transport tcp needs a port 1..65535, got 0 (host 'COM112'); map the COM port in overrides.yaml \
-             serial_ports"
+            "SITE/PLC: transport tcp needs a port 1..65535, got 0 (host 'COM112'); for a serial port of this computer \
+             set the param transport to serial"
         );
         assert_eq!(e("h", 1, json!({"baudrate": 1})).to_string(), "serial param baudrate=1: must be 50..4000000");
     }

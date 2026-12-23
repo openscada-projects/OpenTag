@@ -1,14 +1,13 @@
-//! Modbus TCP driver, following Kepware "Modbus TCP/IP Ethernet" semantics (Python
-//! `src/opentag/drivers/modbus_tcp.py`).
+//! Modbus TCP driver, following Kepware "Modbus TCP/IP Ethernet" semantics.
 //!
 //! The pure part (address parser, block planner, register decoder) needs no socket. The
-//! I/O part uses tokio-modbus with one TCP connection per device. The engine is read-only:
-//! only FC01/02/03/04 and FC43/14 are ever sent; there is no write path.
+//! I/O part uses tokio-modbus with one TCP connection per device. The read path sends only
+//! FC01/02/03/04 and FC43/14. The write path (RFC 0002) is in `write.rs`, behind the feature `writes`.
 //!
-//! I/O contract (docs/phase1_contracts.md §1): every call makes one attempt bounded by
-//! `device.timeout_ms`. Timeout -> close the socket when `close_on_timeout`, then
-//! `CommError`. Socket gone -> `ConnectionLost`. Exceptions 01/02/03 -> `BlockConfigError`;
-//! other exception codes -> `CommError`. Retries, backoff and scaling belong to the worker.
+//! I/O contract (`opentag_core::driver`): every call makes one attempt bounded by
+//! `device.timeout_ms`. Timeout -> close the socket when `close_on_timeout`, then `Comm`.
+//! Socket gone -> `ConnectionLost`. Exceptions 01/02/03 -> `BlockConfig`; other exception
+//! codes -> `Comm`. Retries, backoff and scaling belong to the worker.
 
 pub mod address;
 pub mod decode;
@@ -28,11 +27,12 @@ use tokio_modbus::Slave;
 use tracing::debug;
 
 use opentag_core::config::{Device, Tag};
+use opentag_core::decode::tag_values;
 use opentag_core::driver::{Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult};
-use opentag_core::value::{now_utc, Quality, TagValue};
+use opentag_core::value::{now_utc, TagValue};
 
 pub use address::{parse_address, ModbusAddress};
-pub use decode::{decode_block, DecodeError, Reply};
+pub use decode::{decode_block, Reply};
 pub use params::ModbusParams;
 pub use plan::{plan_blocks, ModbusBlock, ModbusItem};
 
@@ -82,7 +82,7 @@ pub fn plan_tags<'a>(params: &ModbusParams, tags: impl IntoIterator<Item = &'a T
         if !tag.enabled {
             continue;
         }
-        match parse_address(&tag.address, tag.dtype.as_str(), params) {
+        match parse_address(&tag.address, tag.dtype, params) {
             Ok(a) => parsed.push((tag.name.clone(), a)),
             Err(e) => {
                 invalid.insert(tag.name.clone(), e);
@@ -101,24 +101,9 @@ pub fn values_from_reply(
     params: &ModbusParams,
     device_id: &str,
 ) -> HashMap<String, TagValue> {
-    let ts = now_utc();
-    let decoded = decode_block(block, reply, params);
-    let mut out = HashMap::with_capacity(block.tags.len());
-    for name in &block.tags {
-        match decoded.get(name) {
-            Some(Ok(v)) => {
-                out.insert(name.clone(), TagValue::good(v.clone(), ts));
-            }
-            Some(Err(e)) => {
-                debug!(device = %device_id, tag = %name, reason = %e.0, "modbus decode error");
-                out.insert(name.clone(), TagValue::bad(Quality::BadDecode, Some(ts)));
-            }
-            None => {
-                out.insert(name.clone(), TagValue::bad(Quality::BadDecode, Some(ts)));
-            }
-        }
-    }
-    out
+    tag_values(decode_block(block, reply, params), now_utc(), |tag, e| {
+        debug!(device = %device_id, %tag, reason = %e, "modbus decode error");
+    })
 }
 
 /// FC43/14 objects as `opentag identity` prints them (sorted by object id, blanks dropped).
@@ -147,7 +132,7 @@ enum Data {
 }
 
 impl ModbusTcpDriver {
-    /// Errors (bad params) carry the same text as Python's ValueError.
+    /// Refuses bad params; the conformance vectors `modbus/plan` pin the texts.
     pub fn new(device: &Device) -> Result<Self, String> {
         Ok(Self { params: ModbusParams::from_map(&device.params)?, device: device.clone(), ctx: None })
     }

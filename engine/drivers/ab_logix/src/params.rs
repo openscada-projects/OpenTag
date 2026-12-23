@@ -1,12 +1,15 @@
-//! Typed view of `Device.params` for ab_logix (Python `AbLogixDriver.__init__`,
-//! `parse_batching`, `connection_path`), with the same validation order and messages.
-//! Values keep Python's lenient reading: `micro800` is any truthy value, `slot` goes through
-//! `int()`, `max_batch` is `int(x or 40)`.
+//! Typed view of `Device.params` for ab_logix (docs/driver_params.md). The conformance vectors
+//! `ab_logix/plan` pin the messages, with a refused value written as Python's `repr` does
+//! (`'500'`, `True`), and which values are taken.
+//!
+//! Three values are read leniently. `micro800` is off for null, false, 0 and an empty value and on
+//! for everything else, so the text `"false"` is on. `slot` and `max_batch` may be a number or its
+//! text ([`py_int`]), and a `max_batch` of 0 or null means the default.
 
 use serde_json::{Map, Value as Json};
 
 use opentag_core::config::Device;
-use opentag_core::pyfmt::py_repr_json;
+use opentag_core::pyfmt::{py_repr_json, py_str, py_truthy};
 
 pub const DEFAULT_PORT: i64 = 44818;
 pub const DEFAULT_MAX_BATCH: i64 = 40;
@@ -23,7 +26,7 @@ pub enum Batching {
 }
 
 impl Batching {
-    /// `params.batching` (Python `parse_batching`): booleans and the strings auto/on/off.
+    /// `params.batching`: a boolean, or one of the strings auto/on/off.
     pub fn parse(value: Option<&Json>) -> Result<Self, String> {
         match value {
             None | Some(Json::Null) => Ok(Batching::Auto),
@@ -73,27 +76,8 @@ pub struct AbParams {
     pub port: u16,
 }
 
-/// Python truthiness of a JSON value.
-pub fn py_truthy(v: &Json) -> bool {
-    match v {
-        Json::Null => false,
-        Json::Bool(b) => *b,
-        Json::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Json::String(s) => !s.is_empty(),
-        Json::Array(a) => !a.is_empty(),
-        Json::Object(o) => !o.is_empty(),
-    }
-}
-
-/// Python `str(v)` for a JSON value.
-fn py_str(v: &Json) -> String {
-    match v {
-        Json::String(s) => s.clone(),
-        other => py_repr_json(other),
-    }
-}
-
-/// Python `int(v)`; `None` where Python raises.
+/// The integer in a param, by the rules of Python's `int()` (the behaviour the vectors pin): a number loses its
+/// fraction, `true` is 1, and a text may have blanks, a sign and single `_` between digits. `None` = not an integer.
 pub fn py_int(v: &Json) -> Option<i64> {
     match v {
         Json::Bool(b) => Some(*b as i64),
@@ -167,9 +151,9 @@ fn parse_hop(port: &str, link: &str) -> Result<Hop, String> {
     Ok(Hop { port, link })
 }
 
-/// pycomm3 path of a device (Python `connection_path`): `host:port` for a Micro800,
-/// `host:port/<slot>` for a Logix slot, `host:port/<port>/<link>/...` for a longer route in
-/// `params.path`. Also the parsed route.
+/// The path of a device as text (pycomm3's notation), its route, host and port. The text is `host:port` for a
+/// Micro800, `host:port/<slot>` for a Logix slot and `host:port/<port>/<link>/...` for a longer route in
+/// `params.path`.
 #[allow(clippy::type_complexity)]
 fn connection_path(device: &Device) -> Result<(String, Vec<Hop>, String, u16), String> {
     let params = &device.params;

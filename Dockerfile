@@ -60,7 +60,7 @@ RUN case "$TARGETARCH" in \
 FROM ${RUNTIME_IMAGE}
 
 LABEL org.opencontainers.image.title="opentag" \
-      org.opencontainers.image.description="Open-source, read-only PLC connectivity server: polls PLCs and publishes to MQTT" \
+      org.opencontainers.image.description="Open-source PLC connectivity server: reads PLCs and serves their values to SCADA, MQTT, databases and the web; read-only by default" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.source="https://github.com/openscada-projects/OpenTag"
 

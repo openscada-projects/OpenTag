@@ -6,84 +6,79 @@
 //! `SystemTime`) may label a record or a status, never decide a duration. Each use below is a label; a new one fails this
 //! test until it is read and added, with the reason, to the list.
 
-use std::path::{Path, PathBuf};
+use opentag_testkit::guard::{self, Source};
 
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-/// Lines of non-test code that name a wall-clock source.
-fn wall_clock_lines(file: &Path) -> Vec<String> {
-    let src = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-    // everything before the unit tests of the file
-    let code = src.split("#[cfg(test)]").next().unwrap_or(&src);
-    code.lines()
-        .map(str::trim)
-        .filter(|l| !l.starts_with("//"))
-        .filter(|l| {
-            l.contains("Utc::now") || l.contains("now_utc()") || l.contains("SystemTime") || l.contains("UNIX_EPOCH")
-        })
-        .map(String::from)
-        .collect()
-}
-
-fn audit(file: &str, allowed: &[&str]) {
-    let path = root().join(file);
-    let found = wall_clock_lines(&path);
-    let unexpected: Vec<&String> = found.iter().filter(|l| !allowed.iter().any(|a| l.contains(a))).collect();
+/// The sources below `prefix` name the wall clock only where `labels` says: a file, and what is in the line.
+fn audit(files: &[Source], prefix: &str, labels: &[(&str, &[&str])]) {
+    let files: Vec<&Source> = files.iter().filter(|f| f.name.starts_with(prefix)).collect();
+    assert!(!files.is_empty(), "nothing is called {prefix}");
+    for (name, _) in labels {
+        assert!(files.iter().any(|f| f.name == format!("{prefix}{name}")), "nothing is called {prefix}{name}");
+    }
+    let mut unexpected = Vec::new();
+    for f in files {
+        let known = labels.iter().filter(|(name, _)| f.name == format!("{prefix}{name}")).flat_map(|(_, lines)| *lines);
+        let known: Vec<&&str> = known.collect();
+        for (n, line) in f.code.lines().enumerate() {
+            let reads = ["Utc::now", "now_utc()", "SystemTime", "UNIX_EPOCH"].iter().any(|clock| line.contains(clock));
+            if reads && !known.iter().any(|k| line.contains(**k)) {
+                unexpected.push(format!("  {}:{}: {}", f.name, n + 1, line.trim()));
+            }
+        }
+    }
     assert!(
         unexpected.is_empty(),
-        "{file}: wall-clock time in code that must run on the monotonic clock; read it, then list it in tests/clock_audit.rs with the reason:\n{}",
-        unexpected.iter().map(|l| format!("  {l}")).collect::<Vec<_>>().join("\n")
+        "wall-clock time in code that must run on the monotonic clock; read it, then list it in tests/clock_audit.rs with the reason:\n{}",
+        unexpected.join("\n")
     );
 }
 
 #[test]
 fn the_redundancy_pair_keeps_time_with_the_monotonic_clock() {
-    // two labels shown on the status page: when the standby last copied the alarms and the project
     audit(
-        "crates/opentag-engine/src/redundancy.rs",
-        &["alarm_synced_at = Some(chrono::Utc::now()", "project_synced_at = Some(chrono::Utc::now()"],
+        &guard::sources(env!("CARGO_MANIFEST_DIR")),
+        "redundancy",
+        &[
+            // shown on the status page: when the standby last copied the project and the alarms
+            ("/task.rs", &["*at = Some(Utc::now()"]),
+            // the time a file of the project was written, to see whether it changed
+            ("/copy.rs", &["type Stamp = ", "use std::time::", "SystemTime::UNIX_EPOCH"]),
+        ],
     );
-    // the witness table's leases are `Instant`s
-    audit("crates/opentag-engine/src/witness.rs", &[]);
 }
 
 #[test]
 fn alarm_delays_and_windows_use_the_monotonic_clock() {
     // `Now { ms: mono(), utc: now_utc() }`: `ms` decides, `utc` is the timestamp of the record
-    audit("north/alarms/src/service.rs", &["utc: now_utc()"]);
-    for f in ["machine.rs", "monitor.rs", "record.rs", "store.rs", "engine.rs"] {
-        let p = format!("north/alarms/src/{f}");
-        if root().join(&p).exists() {
-            audit(&p, &[]);
-        }
-    }
+    audit(&guard::sources_in("north"), "north/alarms/src/", &[("service.rs", &["utc: now_utc()"])]);
 }
 
 #[test]
 fn the_data_logger_stamps_records_with_the_wall_clock_and_the_retention_cutoff_goes_through_the_guard() {
-    // record, status and error times
     audit(
-        "north/datalogger/src/engine.rs",
+        &guard::sources_in("north"),
+        "north/datalogger/src/",
         &[
-            "c.last_row = Some(iso_utc(Utc::now()))",
-            "running.group.changed(d, &values, now, Utc::now())",
-            "running.group.tick(&values, now, Utc::now())",
+            // record, status and error times
+            (
+                "engine.rs",
+                &[
+                    "c.last_row = Some(iso_utc(Utc::now()))",
+                    "running.group.changed(d, &values, now, Utc::now())",
+                    "running.group.tick(&values, now, Utc::now())",
+                ],
+            ),
+            ("destination.rs", &["iso_utc(Utc::now())"]),
+            // the retention cutoff (`retain_days`) was the one wall-clock decision (docs/known-gaps.md, "Clock steps"): it is
+            // now `now - days` with `now` from `sink::prune`, which refuses a pass when the wall clock has moved against the
+            // monotonic clock by more than `logger.prune_step_limit_s`. `SystemClock::wall` is the only place the wall clock
+            // is read for it; no sink reads it for a cutoff.
+            ("sink/prune.rs", &["Utc::now()"]),
+            // a CSV file is closed after `max_age_s` by the wall clock: a step closes it early or late and deletes nothing;
+            // its retention is the guard's
+            ("sink/csv.rs", &["Self::with_clock(dir, rotation, Utc::now)"]),
         ],
     );
-    audit("north/datalogger/src/destination.rs", &["iso_utc(Utc::now())"]);
-    // the retention cutoff (`retain_days`) was the one wall-clock decision (docs/known-gaps.md, "Clock steps"): it is now
-    // `now - days` with `now` from `sink::prune`, which refuses a pass when the wall clock has moved against the monotonic
-    // clock by more than `logger.prune_step_limit_s`. `SystemClock::wall` is the only place the wall clock is read for it;
-    // no sink reads it for a cutoff.
-    audit("north/datalogger/src/sink/prune.rs", &["Utc::now()"]);
-    for sink in ["sqlite.rs", "postgres.rs", "odbc.rs", "odbc_dialect.rs", "mod.rs"] {
-        audit(&format!("north/datalogger/src/sink/{sink}"), &[]);
-    }
-    // a CSV file is closed after `max_age_s` by the wall clock: a step closes it early or late and deletes nothing; its
-    // retention is the guard's
-    audit("north/datalogger/src/sink/csv.rs", &["Self::with_clock(dir, rotation, Utc::now)"]);
 }
 
 /// The retention cutoff of the logger, run with an injected clock: a wall clock that jumps forward between two passes

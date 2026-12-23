@@ -11,6 +11,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
+use crate::lock;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SlaveBehaviour {
     #[default]
@@ -73,7 +75,7 @@ impl ModbusSlave {
                             return;
                         }
                         let (reply, close) = {
-                            let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+                            let mut s = lock(&st);
                             s.log.push((std::time::Instant::now(), head[6]));
                             handle(&mut s, &pdu)
                         };
@@ -121,7 +123,7 @@ impl ModbusSlave {
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
-        f(&mut self.state.lock().unwrap_or_else(|e| e.into_inner()))
+        f(&mut lock(&self.state))
     }
 
     /// Every request so far: its time and unit id.
@@ -187,7 +189,7 @@ async fn serve_rtu(mut sock: tokio::net::TcpStream, st: Arc<Mutex<State>>, units
             }
             let unit = body[0];
             let (reply, close) = {
-                let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+                let mut s = lock(&st);
                 s.log.push((std::time::Instant::now(), unit));
                 if unit != 0 && !units.contains(&unit) {
                     (None, false) // nobody there: silence, like a serial bus

@@ -21,12 +21,13 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
 
 use opentag_core::device_time::DeviceZone;
 use opentag_core::push::{PushSink, PushUpdate};
+use opentag_core::sync::lock;
 use opentag_core::value::{now_utc, TagValue};
 
 use crate::codec::{filetime_to_utc, Stamp};
@@ -117,14 +118,10 @@ pub struct Listener {
     unreported: AtomicU64,
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 fn value_of(zone: &DeviceZone, slice: &Slice, bytes: &[u8], base: Option<u32>, ts: DateTime<Utc>) -> TagValue {
     match crate::slice_value(zone, slice, bytes, base) {
         Ok(v) => TagValue::good(v, ts),
-        Err(r) => TagValue::bad(r.quality, Some(ts)),
+        Err(e) => TagValue::bad(e.quality, Some(ts)),
     }
 }
 
@@ -341,19 +338,20 @@ impl Receiver for Listener {
 mod tests {
     use super::*;
     use crate::codec::Sample;
+    use opentag_core::config::DType;
     use opentag_core::push::PushQueue;
     use opentag_core::value::{Quality, Value};
 
-    fn slice(tag: &str, dtype: &str, len: usize) -> Slice {
-        Slice { tag: tag.into(), dtype: dtype.into(), at: 0, len, bit: None, dims: None }
+    fn slice(tag: &str, dtype: DType, len: usize) -> Slice {
+        Slice { tag: tag.into(), dtype, at: 0, len, bit: None, dims: None }
     }
 
-    fn entry(offset: u32, tags: &[(&str, &str)], len: u32) -> Entry {
+    fn entry(offset: u32, tags: &[(&str, DType)], len: u32) -> Entry {
         Entry {
             group: 0x4020,
             offset,
             length: len,
-            slices: tags.iter().map(|(t, d)| (slice(t, d, len as usize), None)).collect(),
+            slices: tags.iter().map(|(t, d)| (slice(t, *d, len as usize), None)).collect(),
         }
     }
 
@@ -381,7 +379,7 @@ mod tests {
 
     #[test]
     fn a_read_and_the_frames_around_it_are_delivered_in_the_order_of_the_frames() {
-        let (q, l) = setup(vec![entry(0, &[("A", "uint16")], 2)]);
+        let (q, l) = setup(vec![entry(0, &[("A", DType::Uint16)], 2)]);
         l.set_handle(0, 7);
         // 1: a sample older than the read, 2: the read's answer, 3: a newer sample
         l.notification(1, frame(7, FT_2026, &[1, 0]));
@@ -397,7 +395,10 @@ mod tests {
 
     #[test]
     fn several_stamps_and_samples_in_one_frame_keep_their_order_and_times() {
-        let (q, l) = setup(vec![entry(0, &[("A", "uint16")], 2), entry(2, &[("B", "uint16"), ("B2", "int16")], 2)]);
+        let (q, l) = setup(vec![
+            entry(0, &[("A", DType::Uint16)], 2),
+            entry(2, &[("B", DType::Uint16), ("B2", DType::Int16)], 2),
+        ]);
         l.set_handle(0, 1);
         l.set_handle(1, 2);
         l.release(vec![]);
@@ -425,7 +426,7 @@ mod tests {
 
     #[test]
     fn a_filetime_that_is_no_time_falls_back_to_the_arrival_time() {
-        let (q, l) = setup(vec![entry(0, &[("A", "uint16")], 2)]);
+        let (q, l) = setup(vec![entry(0, &[("A", DType::Uint16)], 2)]);
         l.set_handle(0, 1);
         l.release(vec![]);
         let before = now_utc();
@@ -436,7 +437,7 @@ mod tests {
 
     #[test]
     fn a_check_delivers_a_change_nobody_reported_and_a_silent_place_is_found_dead() {
-        let (q, l) = setup(vec![entry(0, &[("A", "uint16")], 2), entry(2, &[("B", "uint16")], 2)]);
+        let (q, l) = setup(vec![entry(0, &[("A", DType::Uint16)], 2), entry(2, &[("B", DType::Uint16)], 2)]);
         l.set_handle(0, 1);
         l.set_handle(1, 2);
         l.release(vec![
@@ -472,7 +473,7 @@ mod tests {
 
     #[test]
     fn a_flood_while_starting_keeps_the_newest_and_counts_the_rest() {
-        let (_q, l) = setup(vec![entry(0, &[("A", "uint16")], 2)]);
+        let (_q, l) = setup(vec![entry(0, &[("A", DType::Uint16)], 2)]);
         l.set_handle(0, 1);
         for i in 0..(HELD_MAX_SAMPLES as u64 + 10) {
             l.notification(i + 1, frame(1, FT_2026, &[1, 0]));
@@ -482,7 +483,7 @@ mod tests {
 
     #[test]
     fn a_refused_read_gives_the_tag_a_bad_quality() {
-        let (q, l) = setup(vec![entry(0, &[("A", "uint16")], 2)]);
+        let (q, l) = setup(vec![entry(0, &[("A", DType::Uint16)], 2)]);
         l.set_handle(0, 1);
         l.release(vec![PlaceRead { entry: 0, result: Err(0x703), seq: 1 }]);
         assert_eq!(q.take()[0].value.quality, Quality::BadConfig);

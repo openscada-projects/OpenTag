@@ -33,8 +33,8 @@ When the engine starts with **no token at all** and has a config folder it can w
 
 The token and the broker password are written to **`opentag.ui.env`** next to `node.yaml` (mode 0600), never to
 `node.yaml`, which gets only the broker's host, port, user name and the *name* of the password variable. The engine reads
-`opentag.ui.env` when it starts; a variable that is already set (your own `opentag.env`, the service environment) wins over
-it, and the file you manage yourself is never rewritten. The broker link is built when the engine starts, so **restart the
+`opentag.ui.env` when it starts; a variable that already has a value (your own `opentag.env`, the service environment) wins
+over it, and the file you manage yourself is never rewritten. The broker link is built when the engine starts, so **restart the
 engine** after changing the broker; the page tells you when that is needed. **Skip for now** keeps the UI read-only.
 
 The setup is open only while no token exists and only to requests for `localhost` that carry the UI's own header, so
@@ -71,7 +71,7 @@ With an admin token you can create, change and delete channels, devices and tags
 2. Select the channel and choose **New Device**: name, driver (a list of the drivers this engine has), host, port, scan and
    timeout settings. Picking a driver fills in its usual port and shows that driver's own settings (byte order, unit id, rack
    and slot, ...) as a form with the defaults and a hint for each; **All settings as JSON** holds the same values for anything
-   the form does not cover. **Test connection** connects with the unsaved device and reads its tags once; nothing is stored. A new device has no tags yet, so for it the button only checks the configuration and says nothing was read: add a tag, then edit the device and test again. The result tells how many tags could be read and why the others could not (for example `bad_comm`).
+   the form does not cover. **Test connection** connects with the unsaved device and reads its tags once; nothing is stored. Without tags it only opens the connection. Over UDP or a serial line that does not show that a device is there: add a tag. The result tells how many tags could be read and why the others could not (for example `bad_comm`).
 3. Select a device and choose **New Tag**: name, address (in the syntax of the device's driver), data type, scan rate,
    description and, if you want, scaling. A tag under a group (`Pump.Motor.Speed`) starts with its group in the name.
    **Add tags in bulk** takes one tag per line: `name, address[, data type]`.
@@ -288,9 +288,15 @@ Languages: the UI follows the browser's language and falls back to English.
 ![The desktop app](assets/features/desktop-app.png)
 
 
-The desktop app (Linux AppImage and deb, Windows MSI) keeps **connection profiles** (a name and an engine address) and
-opens each engine's UI in its own window. It shows each engine's health and says plainly when the engine is
-unreachable, needs a token or refused it. Tokens are stored in the system keychain, never in a file. Preferences, all off
-by default: a tray icon, keep running in the tray when the window is closed, and start at login.
+The desktop app (Linux AppImage and deb, Windows MSI) brings an engine for **this computer** and keeps a list of engines on
+other computers. It opens each one's UI in its own window and says how each is: unreachable, without a token, refused, or how many
+of its devices answer. Tokens are in the keychain of the system, never in a file.
+
+- The engine of this computer runs as long as the app does. *Open* starts it if it has to. For a plant that has to be polled day
+  and night, [install the engine as a service](install.md) and add it to the list.
+- Preferences, all off by default: start at login, keep running in the tray when the last window is closed, start the engine with
+  the app, and open the engine you opened last.
+- Starting the app a second time shows the one that runs.
+- An engine that does not answer is not opened: the list says why.
 
 ![Dark theme](assets/ui/ws-dark.png)

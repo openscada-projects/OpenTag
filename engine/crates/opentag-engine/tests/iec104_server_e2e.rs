@@ -7,7 +7,6 @@
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -31,26 +30,10 @@ fn node(name: &str, port: u16, l_ioa: u32, enabled: bool) -> Node {
 }
 
 fn write_server(n: &Node, port: u16, l_ioa: u32, enabled: bool, bind: &str, allow_remote: bool) {
-    let yaml = n.dir.join("cfg/node.yaml");
-    let text = std::fs::read_to_string(&yaml).unwrap();
-    let text: String =
-        text.lines().take_while(|l| !l.starts_with("iec104_server:")).map(|l| format!("{l}\n")).collect();
-    std::fs::write(
-        yaml,
-        format!(
-            "{text}iec104_server:\n  enabled: {enabled}\n  bind: {bind}\n  port: {port}\n  allow_remote: {allow_remote}\n  time_zone: UTC\n  t1_s: 5\n  t2_s: 1\n  map:\n    - {{tag: Sim.S1.N, ioa: 1, type: M_ME_NB_1}}\n    - {{tag: Sim.S1.L, ioa: {l_ioa}, type: M_ME_NC_1}}\n"
-        ),
-    )
-    .unwrap();
-}
-
-fn raw_get(n: &Node, path: &str) -> String {
-    let mut s = TcpStream::connect(("127.0.0.1", n.port)).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-    write!(s, "GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: Bearer t-vera\r\n\r\n").unwrap();
-    let mut raw = String::new();
-    s.read_to_string(&mut raw).unwrap();
-    raw
+    n.cut_yaml("iec104_server");
+    n.add_yaml(&format!(
+            "iec104_server:\n  enabled: {enabled}\n  bind: {bind}\n  port: {port}\n  allow_remote: {allow_remote}\n  time_zone: UTC\n  t1_s: 5\n  t2_s: 1\n  map:\n    - {{tag: Sim.S1.N, ioa: 1, type: M_ME_NB_1}}\n    - {{tag: Sim.S1.L, ioa: {l_ioa}, type: M_ME_NC_1}}\n"
+    ));
 }
 
 fn hex(s: &str) -> Vec<u8> {
@@ -228,7 +211,7 @@ fn a_master_interrogates_gets_changes_and_a_command_is_refused() {
     );
     let (_, health) = n.try_http("GET", "/health", None, &[], None).unwrap();
     assert_eq!(health["north_servers"]["iec104"], json!({"enabled": true, "running": true, "connections": 1}));
-    let metrics = raw_get(&n, "/metrics");
+    let metrics = n.metrics();
     for series in ["iec104_server_connections 1", "iec104_server_points 2", "iec104_server_refused_commands_total 1"] {
         assert!(metrics.contains(series), "{series} in /metrics:\n{metrics}");
     }
@@ -286,14 +269,8 @@ fn a_reload_restarts_the_server_and_a_bad_node_file_changes_nothing() {
     let mut m3 = Master::started(port);
     assert!(m3.interrogate().iter().any(|o| o.1 == 20), "still the map that loaded");
     // `check` says why
-    let out = Command::new(env!("CARGO_BIN_EXE_opentag-engine"))
-        .args(["check", "--config"])
-        .arg(n.dir.join("cfg"))
-        .output()
-        .unwrap();
-    assert!(!out.status.success());
-    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    assert!(text.contains("allow_remote"), "{text}");
+    let (code, text) = n.cli(&["check"]);
+    assert!(code != 0 && text.contains("allow_remote"), "{text}");
     n.stop();
 }
 

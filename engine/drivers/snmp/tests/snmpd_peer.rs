@@ -396,10 +396,10 @@ async fn browse_of_snmpd_names_the_system_group_and_the_pass_objects() {
             .clone()
     };
     assert_eq!(
-        (tag("sysLocation").dtype.as_deref(), tag("sysLocation").address.as_deref()),
-        (Some("string"), Some("1.3.6.1.2.1.1.6.0"))
+        (tag("sysLocation").dtype, tag("sysLocation").address.as_deref()),
+        (Some(DType::String), Some("1.3.6.1.2.1.1.6.0"))
     );
-    assert_eq!(tag("sysUpTime").dtype.as_deref(), Some("uint32"));
+    assert_eq!(tag("sysUpTime").dtype, Some(DType::Uint32));
     assert_eq!(tag("sysLocation").description.as_deref(), Some("OCTET STRING: Peer rack"));
     let own =
         d.browse(&BrowseRequest { parent: Some("1.3.6.1.4.1.54321".into()), depth: 3, limit: 1000 }).await.unwrap();
@@ -407,7 +407,7 @@ async fn browse_of_snmpd_names_the_system_group_and_the_pass_objects() {
     assert!(folder_20.has_children);
     assert_eq!(own.nodes.iter().filter(|n| n.parent.as_deref() == Some("1.3.6.1.4.1.54321.20")).count(), 300);
     let scalar = own.nodes.iter().find(|n| n.address.as_deref() == Some("1.3.6.1.4.1.54321.4.0")).unwrap();
-    assert_eq!(scalar.dtype.as_deref(), Some("string"));
+    assert_eq!(scalar.dtype, Some(DType::String));
     assert_eq!(scalar.name, "enterprises_54321_4");
 }
 

@@ -11,16 +11,16 @@
 
 #![cfg(unix)]
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use opcua::client::{ClientBuilder, IdentityToken, Session};
-use opcua::types::{AttributeId, MessageSecurityMode, NodeId, ReadValueId, StatusCode, TimestampsToReturn, Variant};
-use opentag_testkit::{CountingProxy, ModbusSlave};
+use opcua::client::Session;
+use opcua::types::{AttributeId, NodeId, ReadValueId, StatusCode, TimestampsToReturn, Variant};
+use opentag_testkit::{wait::eventually, CountingProxy, ModbusSlave};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 mod common;
-use common::{free_port, Node};
+use common::{free_port, opcua::connect_when_ready, Node};
 
 const PLC1: &str = "Plant/PLC1";
 const PLC2: &str = "Plant/PLC2";
@@ -49,26 +49,6 @@ fn sha(node: &Node) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-async fn connect(port: u16) -> (std::sync::Arc<Session>, tokio::task::JoinHandle<StatusCode>) {
-    let mut client = ClientBuilder::new()
-        .application_name("t")
-        .application_uri("urn:t")
-        .product_uri("urn:t")
-        .trust_server_certs(true)
-        .create_sample_keypair(false)
-        .session_retry_limit(0)
-        .client()
-        .unwrap();
-    let url = format!("opc.tcp://127.0.0.1:{port}/opentag");
-    let (session, event_loop) = client
-        .connect_to_matching_endpoint((url.as_str(), "None", MessageSecurityMode::None), IdentityToken::Anonymous)
-        .await
-        .expect("connect");
-    let handle = event_loop.spawn();
-    assert!(tokio::time::timeout(Duration::from_secs(10), session.wait_for_connection()).await.unwrap());
-    (session, handle)
-}
-
 async fn read(s: &Session, node: &str) -> (StatusCode, Option<Variant>) {
     let rv = ReadValueId {
         node_id: NodeId::new(2, node.to_string()),
@@ -93,24 +73,15 @@ async fn a_client_reads_a_register_nobody_configured_and_the_project_stays_what_
     let proxy2 = CountingProxy::start(slave2.addr()).await.unwrap();
     let opcua = free_port();
     let mut node = Node::prepare("dynamic", project(proxy1.addr().port(), proxy2.addr().port()), true);
-    {
-        let yaml = node.dir.join("cfg/node.yaml");
-        let mut text = std::fs::read_to_string(&yaml).unwrap();
-        text.push_str(&format!(
-            "opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:{opcua}/opentag\n  anonymous: true\n  dynamic_tags_anonymous: true\n  update_ms: 50\n"
-        ));
-        std::fs::write(&yaml, text).unwrap();
-    }
+    node.add_yaml(&format!(
+        "opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:{opcua}/opentag\n  anonymous: true\n  dynamic_tags_anonymous: true\n  update_ms: 50\n"
+    ));
     node.start();
-    let t0 = Instant::now();
-    while node.value(PLC1, "STATUS") != json!(1) {
-        assert!(t0.elapsed() < Duration::from_secs(20), "the device was not read");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    eventually("the device to be read", 20, || node.value(PLC1, "STATUS") == json!(1)).await;
     let before = sha(&node);
     let reads_before = proxy1.reads();
 
-    let (s, _h) = connect(opcua).await;
+    let (s, _h) = connect_when_ready(opcua).await;
     // the value is the register of the slave, in the type the address implies, and in another spelling of it
     let (status, value) = read(&s, "Plant.PLC1.400005").await;
     assert_eq!((status, value), (StatusCode::Good, Some(Variant::UInt16(1234))));
@@ -176,15 +147,10 @@ async fn a_client_reads_a_register_nobody_configured_and_the_project_stays_what_
     // a tag nobody holds is dropped after idle_s (5 s here): the device is not read for it any more
     let (_, body) = node.http("GET", &path(PLC1, "dynamic-tags"), "vera", None);
     assert!(body["count"].as_u64().unwrap() <= 3, "{body}");
-    let deadline = Instant::now() + Duration::from_secs(25);
-    loop {
-        let (_, body) = node.http("GET", &path(PLC1, "dynamic-tags"), "vera", None);
-        if body["count"] == 0 {
-            break;
-        }
-        assert!(Instant::now() < deadline, "the idle tags were not dropped: {body}");
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
+    eventually("the idle tags to be dropped", 25, || {
+        node.http("GET", &path(PLC1, "dynamic-tags"), "vera", None).1["count"] == json!(0)
+    })
+    .await;
     let (_, values) = node.http("GET", &path(PLC1, "values"), "vera", None);
     assert_eq!(values.as_object().unwrap().keys().collect::<Vec<_>>(), vec!["STATUS"]);
     assert_eq!(sha(&node), before);

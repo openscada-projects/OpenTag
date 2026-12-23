@@ -1,4 +1,4 @@
-//! PCCC STS / EXT STS texts and their classification (DF1 manual 1770-6.5.16; Python `ab_pccc`).
+//! PCCC STS / EXT STS texts and their classification (DF1 manual 1770-6.5.16).
 
 pub const EXT_STS_FOLLOWS: u8 = 0xF0;
 

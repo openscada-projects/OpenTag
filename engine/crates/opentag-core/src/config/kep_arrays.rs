@@ -13,6 +13,7 @@
 //! place to correct a number.
 
 use super::arrays::{driver_reads_arrays, element_count, single_value_advice, MAX_ELEMENTS};
+use super::drivers::{driver_info, KepArrays};
 
 /// The array code of a scalar type is its scalar code plus this.
 pub const ARRAY_CODE_OFFSET: i64 = 20;
@@ -48,39 +49,6 @@ pub fn array_type_name(base: i64) -> Option<&'static str> {
     ARRAY_TYPES.iter().find(|(_, c)| *c == base).map(|(n, _)| *n)
 }
 
-/// How a driver family writes the dimensions of an array.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Syntax {
-    /// `400001 [10]`, `N7:0[10]`, `D100 [2][5]`: brackets after the address, a space or not; the address itself has none.
-    Attached,
-    /// `Tag[0] [2,3]`, `MAIN.aValues [10]`: a bracket in the address is an element, so the dimensions are the
-    /// brackets after a space.
-    Spaced,
-    /// A bracket is an element index and the length of the array is in no address.
-    Element,
-}
-
-fn syntax(driver: &str) -> Option<Syntax> {
-    Some(match driver {
-        "modbus_tcp" | "modbus_rtu" | "s7" | "melsec_mc" | "omron_fins" | "ab_pccc" | "ab_df1" => Syntax::Attached,
-        "ab_logix" | "ads" | "opcua_client" => Syntax::Spaced,
-        "bacnet_ip" => Syntax::Element,
-        _ => return None,
-    })
-}
-
-fn example(driver: &str) -> &'static str {
-    match driver {
-        "modbus_tcp" | "modbus_rtu" => "400001 [10]",
-        "s7" => "DB1.DBW0 [5]",
-        "melsec_mc" | "omron_fins" => "D100 [10]",
-        "ab_pccc" | "ab_df1" => "N7:0 [10]",
-        "ab_logix" => "Recipe [8], Grid[0] [2,3]",
-        "ads" => "MAIN.aValues [10]",
-        _ => "ns=2;s=Line1.Values [10]",
-    }
-}
-
 /// The bracket groups at the end of `text`, last first: `(index of '[', inner text)`; each group is `[` to `]` with no
 /// bracket inside.
 fn trailing_groups(text: &str) -> Vec<(usize, &str)> {
@@ -110,20 +78,14 @@ pub fn split_array_address(driver: &str, address: &str) -> Result<(String, Vec<u
     if !driver_reads_arrays(driver) {
         return Err(format!("the {driver} driver reads single values only: {}", single_value_advice(driver)));
     }
-    let Some(syntax) = syntax(driver) else {
-        return Err(format!("the {driver} driver has no array syntax in a KEPServerEX address"));
-    };
-    if syntax == Syntax::Element {
-        return Err("a bracket in a BACnet address is an element index and the length of a BACnet array is in no \
-                    KEPServerEX address: add the tag by hand with array [n]"
-            .to_string());
-    }
     let text = address.trim();
     let groups = trailing_groups(text);
     // the groups that are dimensions: all of them (Attached), or the run that starts after a space (Spaced)
-    let taken = match syntax {
-        Syntax::Attached => groups.len(),
-        _ => {
+    let (taken, example) = match driver_info(driver).and_then(|d| d.kep_arrays) {
+        None => return Err(format!("the {driver} driver has no array syntax in a KEPServerEX address")),
+        Some(KepArrays::Element(why)) => return Err(why.to_string()),
+        Some(KepArrays::Attached(example)) => (groups.len(), example),
+        Some(KepArrays::Spaced(example)) => {
             let before = |open: usize| text[..open].chars().next_back();
             // groups are last first: the dimensions end at the first group (from the right) that follows a space
             let mut n = 0;
@@ -136,13 +98,12 @@ pub fn split_array_address(driver: &str, address: &str) -> Result<(String, Vec<u
                     break;
                 }
             }
-            n
+            (n, example)
         }
     };
     if taken == 0 {
         return Err(format!(
-            "the address has no dimension: KEPServerEX gives the size of an array in its address, as in {}",
-            example(driver)
+            "the address has no dimension: KEPServerEX gives the size of an array in its address, as in {example}"
         ));
     }
     let groups = &groups[..taken];

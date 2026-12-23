@@ -11,8 +11,8 @@
 //! `gi_interval_s`, and a counter interrogation every `counter_interval_s` when a tag reads a counter).
 //!
 //! Errors: TCP failures, a t1 that expires, a sequence error, STOPDT from the station and a closed connection ->
-//! ConnectionLost; an interrogation nobody answers -> ConnectionLost at connect, CommError later; every common
-//! address refused -> BlockConfigError; one common address refused -> its tags are `bad_config`; an object the station
+//! ConnectionLost; an interrogation nobody answers -> ConnectionLost at connect, Comm later; every common
+//! address refused -> BlockConfig; one common address refused -> its tags are `bad_config`; an object the station
 //! never reports after a complete interrogation -> `bad_config`; an object of another kind than the address says ->
 //! `bad_decode`.
 
@@ -34,13 +34,14 @@ use tracing::{debug, info, warn};
 
 use opentag_core::config::{DType, Device, Tag};
 use opentag_core::driver::{Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult};
+use opentag_core::sync::lock;
 use opentag_iec104::asdu::{cot, Family};
 
 pub use address::{parse_address, AddressError, Attribute, Flag, PointAddress, Reason};
 pub use params::Iec104Params;
 pub use station::{quality_of, Notice, Station};
 
-use conn::{lock, InterrogationError, Kind, Session, Settings};
+use conn::{InterrogationError, Kind, Session, Settings};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Iec104Tag {
@@ -60,11 +61,6 @@ impl Iec104Block {
     /// The common addresses the block's tags name.
     pub fn common_addresses(&self) -> BTreeSet<u16> {
         self.points.iter().map(|p| p.address.common_address).collect()
-    }
-
-    /// Some tag reads integrated totals, which the station only sends when asked (or on a counter interrogation).
-    pub fn reads_counters(&self) -> bool {
-        self.points.iter().any(|p| p.address.family == Some(Family::IntegratedTotals))
     }
 }
 

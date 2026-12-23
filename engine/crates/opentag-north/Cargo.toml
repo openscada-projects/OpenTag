@@ -16,7 +16,7 @@ async-trait.workspace = true
 base64.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
-indexmap.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 rumqttc.workspace = true
 rusqlite.workspace = true
@@ -29,7 +29,6 @@ fs4 = "1.1.1"
 futures-util.workspace = true
 
 [dev-dependencies]
-serde.workspace = true
 opentag-testkit = { path = "../opentag-testkit" }
 tokio = { workspace = true, features = ["test-util"] }
 

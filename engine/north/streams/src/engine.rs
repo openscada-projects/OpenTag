@@ -2,8 +2,9 @@
 //! events and the passing of time into messages, with the pure parts of this crate (select, trigger, frame, shape).
 //!
 //! The task owns every stream's trigger state and reads the store only (`NorthContext`): it cannot touch a device and
-//! has no write path (`tests/no_write_path.rs`). Messages go to a [`MessageSink`]; the outbox and the MQTT sink are the
-//! next steps, until then the runtime gives it a counting sink, so a stream shows its numbers but sends nothing.
+//! has no write path (`no_write_path.rs` of `opentag-north`). Messages go to a [`MessageSink`]. The engine's puts each one
+//! into the outbox of its stream's connection (`opentag-engine`, `streams/route.rs`), so what this task does never waits for
+//! a broker, a web service or a database.
 //!
 //! Time comes from a [`Clock`] so the tests drive it with tokio's paused time. A bus lag (`Change::Lagged`) rebuilds
 //! each stream from a snapshot (frames marked `resync`). A stream that cannot be built (a shape that is not available
@@ -17,6 +18,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
 use opentag_core::config::streams::{QualityFilter, ShapeSpec, StreamSpec, TriggerSpec, STREAM_EVENTS};
 use opentag_core::store::{Change, ChangeBatch, DeviceId, TagLayout, TagStoreReader};
+use opentag_core::sync::lock;
 use opentag_core::value::{Quality, TagValue};
 use opentag_north::plugin::{NorthContext, NorthError, NorthPlugin};
 use serde_json::{Map, Value as Json};
@@ -36,15 +38,8 @@ pub type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 
 /// Where a stream's messages go.
 pub trait MessageSink: Send + Sync + 'static {
-    /// One message of `stream`, produced at `at`. Must not block: the outbox (next step) only appends.
+    /// One message of `stream`, produced at `at`. Must not block: the stream task waits for it (an outbox only appends).
     fn deliver(&self, stream: &str, at: DateTime<Utc>, message: Message);
-}
-
-/// Drops every message (the stream's counters still count it).
-pub struct NullSink;
-
-impl MessageSink for NullSink {
-    fn deliver(&self, _: &str, _: DateTime<Utc>, _: Message) {}
 }
 
 /// Keeps every message, for tests and tools.
@@ -55,11 +50,12 @@ pub struct CollectingSink {
 
 impl MessageSink for CollectingSink {
     fn deliver(&self, stream: &str, at: DateTime<Utc>, message: Message) {
-        self.messages.lock().unwrap_or_else(|e| e.into_inner()).push((stream.to_string(), at, message));
+        lock(&self.messages).push((stream.to_string(), at, message));
     }
 }
 
-/// The numbers of one stream (RFC 0006 §11.1; exposed as system tags and Prometheus by the runtime step).
+/// The numbers of one stream (RFC 0006 §11.1). `opentag-engine` shows them in `GET /api/v1/streams/_status`, as system tags
+/// and in `/metrics` (`runtime/streams.rs`).
 #[derive(Default)]
 pub struct StreamStats {
     /// Frames a trigger produced (after the quality filter).
@@ -86,22 +82,22 @@ impl StreamStats {
     }
 
     pub fn last_error(&self) -> Option<(DateTime<Utc>, String)> {
-        self.last_error.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.last_error).clone()
     }
 
     /// Why the state of a persisting script stream was not restored or not written (the latest), when it was not.
     pub fn state_problem(&self) -> Option<String> {
-        self.state_problem.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.state_problem).clone()
     }
 
     fn set_state_problem(&self, p: Option<String>) {
-        *self.state_problem.lock().unwrap_or_else(|e| e.into_inner()) = p;
+        *lock(&self.state_problem) = p;
     }
 
     /// Record an error; true when it should be logged (the first, then at most once a minute).
     fn fail(&self, at: DateTime<Utc>, message: String) -> bool {
         self.errors.fetch_add(1, Ordering::Relaxed);
-        let mut g = self.last_error.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = lock(&self.last_error);
         let log = g.as_ref().is_none_or(|(t, _)| at - *t >= Duration::seconds(60));
         *g = Some((at, message));
         log

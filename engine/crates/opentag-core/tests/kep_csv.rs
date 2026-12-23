@@ -1,4 +1,5 @@
-//! The KEPServerEX tag CSV (`opentag-core::config::kep_csv`): the cases of the Python tests it replaces.
+//! The KEPServerEX tag CSV (`opentag-core::config::kep_csv`): what a row becomes, what is refused and why, and the
+//! round trip.
 
 use std::path::{Path, PathBuf};
 

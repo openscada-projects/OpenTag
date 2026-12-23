@@ -10,6 +10,7 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
+opentag-shared.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
@@ -28,12 +29,14 @@ tokio.workspace = true
 tracing.workspace = true
 unicode-normalization.workspace = true
 
-# RFC 0002: the write path. Not in `default` and not in the release build (D-115, D-176).
+# RFC 0002: the write path. Off in this crate's own build; `opentag-engine` has it in its default features (D-420), so
+# every release build contains it, and it is off at run time until the node, the device and the tag allow a write.
 [features]
 writes = []
 
 [dev-dependencies]
 criterion = { version = "0.7", default-features = false }
+opentag-testkit = { path = "../opentag-testkit" }
 tokio = { workspace = true, features = ["test-util"] }
 
 # Tag store and event bus (#41): `cargo bench -p opentag-core`; numbers in

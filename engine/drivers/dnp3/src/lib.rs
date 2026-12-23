@@ -19,7 +19,7 @@
 //! sent. Everything on the wire is still READ, CONFIRM and ENABLE_UNSOLICITED.
 //!
 //! Errors: TCP failures and a closed connection -> ConnectionLost; no response within `timeout_ms` or a response
-//! that cannot be decoded -> CommError (the second request in a row without a reply also closes the connection, so
+//! that cannot be decoded -> Comm (the second request in a row without a reply also closes the connection, so
 //! that a dead but open one is replaced); a tag whose point the outstation never reports -> `bad_config`.
 
 pub mod address;
@@ -44,6 +44,7 @@ use opentag_core::driver::{
     Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult, SubscribeRequest, Subscribed,
 };
 use opentag_core::push::PushSink;
+use opentag_core::sync::lock;
 use opentag_dnp3::app::{ReadItem, Request};
 use opentag_dnp3::response::Iin;
 
@@ -51,7 +52,7 @@ pub use address::{parse_address, parse_point, AddressError, Attribute, PointAddr
 pub use params::{DeviceTime, DnpParams};
 pub use station::{quality_of, Notice, Station};
 
-use conn::{lock, ExchangeError, Session, Settings};
+use conn::{ExchangeError, Session, Settings};
 use subscribe::Listener;
 
 /// Requests in a row without a reply after which the connection is given up.
@@ -99,11 +100,6 @@ impl Block for DnpBlock {
     fn as_any(&self) -> &dyn Any {
         self
     }
-}
-
-/// Parse every address. Class polls return everything the outstation has, so one block serves all of them.
-pub fn plan_tags<'a>(tags: impl IntoIterator<Item = &'a Tag>) -> Plan {
-    plan_tags_with(tags, false)
 }
 
 /// [`plan_tags`] for a device that is polled (`subscribed` false) or subscribes (D-495).

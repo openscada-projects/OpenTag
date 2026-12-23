@@ -2555,7 +2555,7 @@
   "$id": "https://github.com/openscada-projects/OpenTag/schema/project.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Schema of config/project.json, the v2 project: the single editable document.\n\nChannels, devices and tags with everything that v1 layers on at load time already applied\n(overrides, `devices_map.yaml` publish settings, mapped serial ports), so the loader reads\nit as is. `revision` counts saved versions (the v2 store, #37 part 2, bumps it).",
+  "description": "Schema of config/project.json, the project: channels, devices and tags, and the streams,\nderived tags, alarms and log groups on them. `revision` counts the saved versions.",
   "properties": {
     "alarms": {
       "items": {

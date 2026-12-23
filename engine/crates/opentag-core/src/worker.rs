@@ -1,4 +1,4 @@
-//! ChannelWorker: polls every device of one channel (Python `opentag.core.channel_worker`).
+//! ChannelWorker: polls every device of one channel.
 //!
 //! Concurrency
 //! - One worker per channel. Each polled device runs its own rate-group loop (a tokio
@@ -12,9 +12,10 @@
 //! - The worker is the single writer of its devices in the tag store (ADR-0005): each
 //!   device registers once and keeps the `DeviceWriter` it gets; the poll loop and the
 //!   stale housekeeping both write through it. Every cycle is one store write (one
-//!   `ChangeBatch` on the bus); north plugins subscribe to the bus instead of `on_cycle`.
+//!   `ChangeBatch` on the bus). Whoever wants values subscribes to the bus; `on_cycle` only
+//!   tells the engine that a device finished a cycle (system tags, readiness).
 //!
-//! Faults (same rules as Python; health rules are in `health.rs`)
+//! Faults (health rules are in `health.rs`)
 //! - CommError / safety-net timeout: retry up to `device.retries`, then the block's tags are
 //!   `bad_comm` (last value kept). A safety-net timeout also closes the connection. Before
 //!   a retry, if the driver reports its connection closed (close_on_timeout), the worker
@@ -56,6 +57,7 @@
 //!   and then closes it, so nothing from an abandoned session reaches the store later.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
@@ -82,6 +84,7 @@ use crate::push::{queue_capacity, PushQueue, PushUpdate};
 use crate::registry::DevicePlan;
 use crate::scheduler::{DeviceSchedule, START_JITTER};
 use crate::store::{DeviceWriter, Snapshot, TagIndex, TagLayout, TagStore};
+use crate::sync::lock;
 use crate::value::{mono, now_utc, Quality, TagValue, Value};
 
 pub const SAFETY_FACTOR: f64 = 1.25;
@@ -178,7 +181,7 @@ pub struct PushStatus {
     pub queue_capacity: usize,
 }
 
-/// Python `device_status()`: health status plus cycle_ms, last_error, connected.
+/// The status of a device: its health, plus what the last cycles and the connection say.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeviceStatus {
     pub state: State,
@@ -228,6 +231,9 @@ pub enum BrowseError {
     #[error("{0}")]
     Failed(String),
 }
+
+/// What a caller hears of a worker that has stopped.
+const STOPPED: &str = "channel worker stopped";
 
 /// Cycle-time summary between two `device.stats` log lines.
 #[derive(Debug, Default, Clone)]
@@ -483,10 +489,6 @@ impl DynRun {
     fn registered(&self) -> Option<Arc<Registered>> {
         lock(&self.registered).clone()
     }
-}
-
-fn lock<T>(m: &StdMutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn round1(x: f64) -> f64 {
@@ -1776,11 +1778,19 @@ impl Runner {
         if !st.connected {
             return Ok(None);
         }
-        let Some(drv) = st.driver.as_mut() else { return Ok(None) };
-        let _wire = w.wire().await;
-        match tokio::time::timeout(Duration::from_secs_f64(self.safety_s), drv.identity()).await {
+        let answer = {
+            let Some(drv) = st.driver.as_mut() else { return Ok(None) };
+            let _wire = w.wire().await;
+            tokio::time::timeout(Duration::from_secs_f64(self.safety_s), drv.identity()).await
+        };
+        match answer {
             Ok(map) => Ok(Some(map)),
-            Err(_) => Err(ReadOnceError::Unusable(format!("{}: the identity request timed out", self.id))),
+            Err(_) => {
+                // the answer may still come, and must not be read as the one of the next request
+                self.drop_conn(&mut st, w, "identity timed out").await;
+                self.refresh_status(&st, w);
+                Err(ReadOnceError::Unusable(format!("{}: the identity request timed out", self.id)))
+            }
         }
     }
 
@@ -1927,14 +1937,6 @@ impl ChannelWorker {
         })
     }
 
-    pub fn channel(&self) -> &str {
-        &self.shared.channel
-    }
-
-    pub fn device_ids(&self) -> Vec<String> {
-        self.runners.keys().cloned().collect()
-    }
-
     /// Start polling (one task per polled device, plus the stale/stats housekeeping task).
     pub fn start(self: &Arc<Self>) {
         if self.stopped.load(Ordering::SeqCst) || self.started.swap(true, Ordering::SeqCst) {
@@ -1969,7 +1971,7 @@ impl ChannelWorker {
         info!(channel = %w.channel, devices = polled.len(), "channel.started");
     }
 
-    /// Stop polling and any `read_once()`, close every driver.
+    /// Stop polling and what callers have asked for ([`one_shot`](Self::one_shot)), close every driver.
     pub async fn stop(&self) {
         if self.stopped.swap(true, Ordering::SeqCst) {
             return;
@@ -1991,13 +1993,32 @@ impl ChannelWorker {
         info!(channel = %self.shared.channel, "channel.closed");
     }
 
+    /// What a caller asks of a device, in a task of its own: it comes to its end when the caller gives up waiting, because
+    /// an answer nobody has read would be taken for the one of the next request (D-724). `Err`: why it did not, for example
+    /// because `stop()` ended it.
+    async fn one_shot<T, F>(&self, request: F) -> Result<T, String>
+    where
+        T: Send + 'static,
+        F: Future<Output = T> + Send + 'static,
+    {
+        let task = {
+            // under the lock: `stop()` says that it stops before it takes the list, so none begins behind its back
+            let mut oneshots = lock(&self.oneshots);
+            if self.stopped.load(Ordering::SeqCst) {
+                return Err(STOPPED.into());
+            }
+            let task = tokio::spawn(request);
+            oneshots.retain(|h| !h.is_finished());
+            oneshots.push(task.abort_handle());
+            task
+        };
+        task.await.map_err(|e| if e.is_panic() { "the driver failed" } else { STOPPED }.to_string())
+    }
+
     /// One full cycle (every rate group) of the device now; returns its store snapshot.
     /// Works on disabled devices and without `start()` (CLI), ignores demotion, makes one
     /// connect attempt even during backoff, and feeds health like any cycle.
     pub async fn read_once(&self, device_id: &str) -> Result<Snapshot, ReadOnceError> {
-        if self.stopped.load(Ordering::SeqCst) {
-            return Err(ReadOnceError::Unusable("channel worker stopped".into()));
-        }
         let runner = self
             .runners
             .get(device_id)
@@ -2007,16 +2028,7 @@ impl ChannelWorker {
             return Err(ReadOnceError::Unusable(format!("{device_id}: {reason}")));
         }
         let w = self.shared.clone();
-        let handle = tokio::spawn(async move { runner.read_once(&w).await });
-        {
-            let mut oneshots = lock(&self.oneshots);
-            oneshots.retain(|h| !h.is_finished());
-            oneshots.push(handle.abort_handle());
-        }
-        match handle.await {
-            Ok(result) => result,
-            Err(_) => Err(ReadOnceError::Unusable("channel worker stopped".into())),
-        }
+        self.one_shot(async move { runner.read_once(&w).await }).await.map_err(ReadOnceError::Unusable)?
     }
 
     /// The device's identity over its existing connection (`None`: not connected right now).
@@ -2024,38 +2036,35 @@ impl ChannelWorker {
         &self,
         device_id: &str,
     ) -> Result<Option<serde_json::Map<String, serde_json::Value>>, ReadOnceError> {
-        if self.stopped.load(Ordering::SeqCst) {
-            return Err(ReadOnceError::Unusable("channel worker stopped".into()));
-        }
         let runner = self
             .runners
             .get(device_id)
             .cloned()
             .ok_or_else(|| ReadOnceError::UnknownDevice(device_id.into(), self.shared.channel.clone()))?;
-        runner.identity(&self.shared).await
+        let w = self.shared.clone();
+        self.one_shot(async move { runner.identity(&w).await }).await.map_err(ReadOnceError::Unusable)?
     }
 
     /// The device's address space (`Driver::browse`), over its connection. Opens the connection when it is not
     /// open (one attempt). The device must be one of this channel's.
     pub async fn browse(&self, device_id: &str, req: &BrowseRequest) -> Result<BrowseResult, BrowseError> {
-        if self.stopped.load(Ordering::SeqCst) {
-            return Err(BrowseError::Failed("channel worker stopped".into()));
-        }
         let runner = self
             .runners
             .get(device_id)
             .cloned()
             .ok_or_else(|| BrowseError::UnknownDevice(device_id.into(), self.shared.channel.clone()))?;
-        runner.browse(&self.shared, req).await
+        let (w, req) = (self.shared.clone(), req.clone());
+        self.one_shot(async move { runner.browse(&w, &req).await }).await.map_err(BrowseError::Failed)?
     }
 
     /// Send one approved frame (RFC 0002): see `Runner::write_frame`. Nothing on the wire comes back as
-    /// `NotSent`.
+    /// `NotSent`. No [`one_shot`](Self::one_shot): `stop()` waits for a write that is on the wire, and whoever asks for one
+    /// waits for its outcome.
     #[cfg(feature = "writes")]
     pub async fn write(&self, device_id: &str, frame: &crate::writes::WriteFrame) -> crate::writes::WriteOutcome {
         use crate::writes::WriteOutcome;
         if self.stopped.load(Ordering::SeqCst) {
-            return WriteOutcome::NotSent { reason: "channel worker stopped".into() };
+            return WriteOutcome::NotSent { reason: STOPPED.into() };
         }
         let Some(runner) = self.runners.get(device_id).cloned() else {
             return WriteOutcome::NotSent {

@@ -12,6 +12,7 @@ use opentag_core::value::{Quality, TagValue, Value};
 use opentag_driver_snmp::trap::{self, Event};
 use opentag_driver_snmp::{EnvFn, SnmpDriver};
 use opentag_testkit::snmp::notify::{self, Sender};
+use opentag_testkit::wait::eventually;
 use opentag_testkit::{SimValue, SnmpOptions, SnmpSim};
 use serde_json::json;
 
@@ -427,27 +428,19 @@ async fn under_the_worker_a_trap_reaches_the_store_long_before_the_next_scan() {
         move || store.get(&id, tag).is_some_and(|v| v.quality == Quality::Good && v.value == Some(want.clone()))
     };
     // the first scan reads the polled tags
-    wait_until("the first scan", has("Int", Value::Int(42))).await;
+    eventually("the first scan", 10, has("Int", Value::Int(42))).await;
     let local: std::net::SocketAddr = ([127, 0, 0, 1], port).into();
-    wait_until("the listener", move || std::net::UdpSocket::bind(local).is_err()).await;
+    eventually("the listener", 10, move || std::net::UdpSocket::bind(local).is_err()).await;
     // a trap: the value is in the store at once, the next scan is a minute away
     let agent = Sender::bind("127.0.0.1").await.unwrap();
     let binds = [(&format!("{E}.1.0")[..], SimValue::Integer(77))];
     agent.send(port, &notify::v2c_trap("trapcomm", 1, &binds, TRAP_OID, 1)).await.unwrap();
     let t0 = Instant::now();
-    wait_until("the trap's value", has("Int", Value::Int(77))).await;
+    eventually("the trap's value", 10, has("Int", Value::Int(77))).await;
     assert!(t0.elapsed() < Duration::from_secs(5));
-    wait_until("the special tags", has("Last", Value::Str(TRAP_OID.into()))).await;
-    wait_until("the count", has("Count", Value::Int(1))).await;
+    eventually("the special tags", 10, has("Last", Value::Str(TRAP_OID.into()))).await;
+    eventually("the count", 10, has("Count", Value::Int(1))).await;
     assert_eq!(sim.counters().get, 2, "the connect probe and one scan: the trap cost no request");
     worker.stop().await;
     std::net::UdpSocket::bind(local).expect("stopping the worker closed the socket");
-}
-
-async fn wait_until(what: &str, pred: impl Fn() -> bool) {
-    let t0 = Instant::now();
-    while !pred() {
-        assert!(t0.elapsed() < Duration::from_secs(10), "timed out waiting for {what}");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
 }

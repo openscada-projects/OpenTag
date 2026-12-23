@@ -1,28 +1,29 @@
-//! Typed view of `Device.params` for melsec_mc (Python `McParams`), with the same validation
-//! order and messages. `null` means "default", `0`/`1` are accepted for the boolean, unknown
-//! keys are ignored.
+//! Typed view of `Device.params` for melsec_mc (docs/driver_params.md). The error texts of the names and the numbers are its
+//! own, not the shared ones: the conformance vectors have them.
+
+use std::ops::RangeInclusive;
 
 use serde_json::{Map, Value as Json};
 
-use opentag_core::pyfmt::py_repr_json;
+use opentag_core::dtypes::NonNormal;
+use opentag_core::params::Params;
 
 pub const PLC_TYPES: [&str; 5] = ["Q", "L", "QnA", "iQ-L", "iQ-R"];
 pub const PROTOCOLS: [&str; 2] = ["tcp", "udp"];
 pub const FRAMES: [&str; 1] = ["3E"];
-pub const NONNORMAL_FLOAT_MODES: [&str; 2] = ["zero", "unmodified"];
 
 /// MC 3E per-request limit: batch read in word units.
-pub const MAX_WORDS: i64 = 960;
+pub const MAX_WORDS: usize = 960;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McParams {
-    pub plc_type: String,
-    pub protocol: String,
+    pub plc_type: &'static str,
+    pub protocol: &'static str,
     pub first_word_low: bool,
-    pub frame: String,
+    pub frame: &'static str,
     pub max_words: usize,
     pub max_gap: usize,
-    pub nonnormal_float: String,
+    pub nonnormal_float: NonNormal,
     pub network: u8,
     pub pc: u8,
     pub dest_moduleio: u16,
@@ -32,13 +33,13 @@ pub struct McParams {
 impl Default for McParams {
     fn default() -> Self {
         Self {
-            plc_type: "Q".into(),
-            protocol: "tcp".into(),
+            plc_type: "Q",
+            protocol: "tcp",
             first_word_low: true,
-            frame: "3E".into(),
-            max_words: MAX_WORDS as usize,
+            frame: "3E",
+            max_words: MAX_WORDS,
             max_gap: 16,
-            nonnormal_float: "zero".into(),
+            nonnormal_float: NonNormal::Zero,
             network: 0,
             pc: 0xFF,
             dest_moduleio: 0x3FF,
@@ -47,65 +48,38 @@ impl Default for McParams {
     }
 }
 
-/// Python tuple repr of a tuple of strings: `('Q', 'L')`, `('3E',)`.
-fn tuple_repr(items: &[&str]) -> String {
-    let inner: Vec<String> = items.iter().map(|s| format!("'{s}'")).collect();
-    if inner.len() == 1 {
-        format!("({},)", inner[0])
-    } else {
-        format!("({})", inner.join(", "))
-    }
+/// One of `names`, spelled as there.
+fn name(p: &Params, key: &str, names: &[&'static str]) -> Result<Option<&'static str>, String> {
+    let Some(v) = p.get(key) else { return Ok(None) };
+    let found = names.iter().find(|n| v.as_str() == Some(n));
+    found.map(|n| Some(*n)).ok_or_else(|| {
+        let comma = if names.len() == 1 { "," } else { "" };
+        p.bad(key, format!("expected one of ('{}'{comma})", names.join("', '")))
+    })
 }
 
-fn string_param(params: &Map<String, Json>, name: &str, allowed: &[&str], default: &str) -> Result<String, String> {
-    match params.get(name) {
-        None | Some(Json::Null) => Ok(default.to_string()),
-        Some(Json::String(s)) if allowed.contains(&s.as_str()) => Ok(s.clone()),
-        Some(v) => Err(format!("melsec_mc param {name}={}: expected one of {}", py_repr_json(v), tuple_repr(allowed))),
-    }
-}
-
-fn int_param(params: &Map<String, Json>, name: &str, lo: i64, hi: i64, default: i64) -> Result<i64, String> {
-    match params.get(name) {
-        None | Some(Json::Null) => Ok(default),
-        Some(Json::Number(n)) if n.as_i64().is_some_and(|i| (lo..=hi).contains(&i)) => Ok(n.as_i64().unwrap()),
-        Some(v) => Err(format!("melsec_mc param {name}={}: expected an integer {lo}..{hi}", py_repr_json(v))),
-    }
+fn number<T: TryFrom<i64>>(p: &Params, key: &str, range: RangeInclusive<i64>) -> Result<Option<T>, String> {
+    let Some(v) = p.get(key) else { return Ok(None) };
+    let found = v.as_i64().filter(|n| range.contains(n)).and_then(|n| T::try_from(n).ok());
+    found.map(Some).ok_or_else(|| p.bad(key, format!("expected an integer {}..{}", range.start(), range.end())))
 }
 
 impl McParams {
-    /// Python `McParams.from_mapping(device.params)`; the error text is Python's `ValueError`.
     pub fn from_map(params: &Map<String, Json>) -> Result<Self, String> {
-        let plc_type = string_param(params, "plc_type", &PLC_TYPES, "Q")?;
-        let protocol = string_param(params, "protocol", &PROTOCOLS, "tcp")?;
-        let first_word_low = match params.get("first_word_low") {
-            None | Some(Json::Null) => true,
-            Some(Json::Bool(b)) => *b,
-            Some(Json::Number(n)) if n.as_i64() == Some(0) || n.as_i64() == Some(1) => n.as_i64() == Some(1),
-            Some(v) => {
-                return Err(format!("melsec_mc param first_word_low={}: expected true or false", py_repr_json(v)))
-            }
-        };
-        let frame = string_param(params, "frame", &FRAMES, "3E")?;
-        let max_words = int_param(params, "max_words", 1, MAX_WORDS, MAX_WORDS)?;
-        let max_gap = int_param(params, "max_gap", 0, 1_000_000, 16)?;
-        let nonnormal_float = string_param(params, "nonnormal_float", &NONNORMAL_FLOAT_MODES, "zero")?;
-        let network = int_param(params, "network", 0, 0xFF, 0)?;
-        let pc = int_param(params, "pc", 0, 0xFF, 0xFF)?;
-        let dest_moduleio = int_param(params, "dest_moduleio", 0, 0xFFFF, 0x3FF)?;
-        let dest_modulesta = int_param(params, "dest_modulesta", 0, 0xFF, 0)?;
+        let p = Params::new("melsec_mc", params);
+        let d = Self::default();
         Ok(Self {
-            plc_type,
-            protocol,
-            first_word_low,
-            frame,
-            max_words: max_words as usize,
-            max_gap: max_gap as usize,
-            nonnormal_float,
-            network: network as u8,
-            pc: pc as u8,
-            dest_moduleio: dest_moduleio as u16,
-            dest_modulesta: dest_modulesta as u8,
+            plc_type: name(&p, "plc_type", &PLC_TYPES)?.unwrap_or(d.plc_type),
+            protocol: name(&p, "protocol", &PROTOCOLS)?.unwrap_or(d.protocol),
+            first_word_low: p.flag("first_word_low", d.first_word_low)?,
+            frame: name(&p, "frame", &FRAMES)?.unwrap_or(d.frame),
+            max_words: number(&p, "max_words", 1..=MAX_WORDS as i64)?.unwrap_or(d.max_words),
+            max_gap: number(&p, "max_gap", 0..=1_000_000)?.unwrap_or(d.max_gap),
+            nonnormal_float: p.nonnormal_float()?,
+            network: number(&p, "network", 0..=0xFF)?.unwrap_or(d.network),
+            pc: number(&p, "pc", 0..=0xFF)?.unwrap_or(d.pc),
+            dest_moduleio: number(&p, "dest_moduleio", 0..=0xFFFF)?.unwrap_or(d.dest_moduleio),
+            dest_modulesta: number(&p, "dest_modulesta", 0..=0xFF)?.unwrap_or(d.dest_modulesta),
         })
     }
 

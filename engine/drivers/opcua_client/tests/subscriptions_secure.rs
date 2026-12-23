@@ -23,6 +23,7 @@ use opentag_core::value::{mono, now_utc, Quality, TagValue, Value};
 use opentag_driver_opcua_client::{keys, EnvFn};
 use opentag_north::plugin::{DeviceStatusReader, NorthContext, NorthPlugin};
 use opentag_north_opcua::{trust, OpcUaNorth};
+use opentag_testkit::wait::eventually;
 
 use common::*;
 
@@ -233,7 +234,7 @@ fn client_env(password: &'static str) -> EnvFn {
 }
 
 async fn initial_values(c: &Client) {
-    wait_for("the initial values", 30.0, || c.int("Pv") == Some(0) && c.int("Count") == Some(1)).await;
+    eventually("the initial values", 30.0, || c.int("Pv") == Some(0) && c.int("Count") == Some(1)).await;
 }
 
 /// Five changes of `Pv`, each with its own source time, arrive in order; returns what the store saw.
@@ -245,7 +246,7 @@ async fn five_changes_in_order(s: &Server, c: &Client, first: i64) {
         // pacing of the stimulus: the server takes its values every 10 ms
         tokio::time::sleep(Duration::from_millis(60)).await;
     }
-    wait_for("the last change", 30.0, || c.int("Pv") == Some(first + 5)).await;
+    eventually("the last change", 30.0, || c.int("Pv") == Some(first + 5)).await;
     let mut seen = Vec::new();
     changes_of(&mut rx, "Pv", &mut seen);
     let got: Vec<(Option<Value>, Option<DateTime<Utc>>)> =
@@ -307,7 +308,7 @@ async fn initial_values_or_later(c: &Client, last_base: i64) {
     if last_base == 10 {
         initial_values(c).await;
     } else {
-        wait_for("the current values", 30.0, || c.int("Pv").is_some() && c.int("Count") == Some(1)).await;
+        eventually("the current values", 30.0, || c.int("Pv").is_some() && c.int("Count") == Some(1)).await;
     }
 }
 
@@ -320,13 +321,13 @@ async fn a_server_certificate_that_is_not_trusted_is_refused_with_the_reason_unt
         client_env(PASSWORD),
     );
     // fail closed: no session, no subscription, a reason that names the certificate, the tags are bad
-    wait_for("the refusal", 30.0, || c.last_error().is_some()).await;
+    eventually("the refusal", 30.0, || c.last_error().is_some()).await;
     let why = c.last_error().unwrap();
     assert!(why.contains("connect failed") && why.contains("rejected") && why.contains("trusted"), "{why}");
     assert!(!c.push().live);
     assert_ne!(c.get("Pv").quality, Quality::Good);
     // the stack keeps the refused certificate for the administrator
-    wait_for("the rejected certificate", 20.0, || {
+    eventually("the rejected certificate", 20.0, || {
         std::fs::read_dir(cpki.dir.join("rejected")).map(|d| d.count() > 0).unwrap_or(false)
     })
     .await;
@@ -361,7 +362,7 @@ async fn a_client_certificate_the_server_does_not_trust_is_refused_and_works_onc
         device(s.port, &ClientPki::new(true), "Basic256Sha256", "SignAndEncrypt", json!({})),
         client_env(PASSWORD),
     );
-    wait_for("the refusal", 30.0, || c.last_error().is_some()).await;
+    eventually("the refusal", 30.0, || c.last_error().is_some()).await;
     assert!(c.last_error().unwrap().contains("connect failed"), "{:?}", c.last_error());
     assert!(!c.push().live);
     // the server listed the certificate for review
@@ -393,7 +394,7 @@ async fn a_wrong_password_fails_cleanly_names_the_refusal_keeps_the_secret_out_a
         device(s.port, &ClientPki::new(true), "Basic256Sha256", "SignAndEncrypt", json!({})),
         env,
     );
-    wait_for("the refusals", 30.0, || s.status.snapshot()["auth_failures"].as_u64().unwrap_or(0) >= 2).await;
+    eventually("the refusals", 30.0, || s.status.snapshot()["auth_failures"].as_u64().unwrap_or(0) >= 2).await;
     let why = c.last_error().unwrap();
     assert!(why.contains("connect failed"), "{why}");
     assert!(why.contains("BadIdentityTokenRejected") || why.contains("BadUserAccessDenied"), "{why}");
@@ -404,7 +405,7 @@ async fn a_wrong_password_fails_cleanly_names_the_refusal_keeps_the_secret_out_a
     *password.lock().unwrap() = PASSWORD.to_string();
     c.subscribed().await;
     initial_values(&c).await;
-    wait_for("state ok", 20.0, || c.worker.device_status(&c.dev.id).unwrap().state == State::Ok).await;
+    eventually("state ok", 20.0, || c.worker.device_status(&c.dev.id).unwrap().state == State::Ok).await;
     c.worker.stop().await;
     s.stop().await;
 }
@@ -438,7 +439,7 @@ async fn the_secure_channels_token_is_renewed_while_the_subscription_lives_and_n
         n += 1;
         s.set("Pv", 1000 + n, now_utc());
         sent.push(1000 + n);
-        wait_for("the change across the renewals", 20.0, || c.int("Pv") == Some(1000 + n)).await;
+        eventually("the change across the renewals", 20.0, || c.int("Pv") == Some(1000 + n)).await;
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     // one connection the whole time: the renewals were in place, the session and the subscription were kept
@@ -471,21 +472,21 @@ async fn a_cut_link_gives_a_new_session_and_subscription_with_the_last_value_and
     c.subscribed().await;
     initial_values(&c).await;
     s.set("Pv", 7, now_utc());
-    wait_for("a change", 20.0, || c.int("Pv") == Some(7)).await;
+    eventually("a change", 20.0, || c.int("Pv") == Some(7)).await;
     let mut rx = c.store.subscribe("cut");
 
     // the link goes away and the server stays: the client's session is over, the server's lingers until it times out
     proxy.refuse(true);
     proxy.cut();
-    wait_for("the loss to be noticed", 20.0, || !c.push().live).await;
+    eventually("the loss to be noticed", 20.0, || !c.push().live).await;
     s.set("Pv", 8, now_utc()); // changes while nobody listens
     s.set("Pv", 9, now_utc());
     tokio::time::sleep(Duration::from_millis(300)).await; // (the link stays down a while: the stimulus)
     proxy.refuse(false);
     c.subscribed().await;
-    wait_for("the value of the new subscription", 30.0, || c.int("Pv") == Some(9)).await;
+    eventually("the value of the new subscription", 30.0, || c.int("Pv") == Some(9)).await;
     s.set("Pv", 10, now_utc());
-    wait_for("a change on the new subscription", 20.0, || c.int("Pv") == Some(10)).await;
+    eventually("a change on the new subscription", 20.0, || c.int("Pv") == Some(10)).await;
 
     let mut seen = Vec::new();
     changes_of(&mut rx, "Pv", &mut seen);
@@ -499,16 +500,16 @@ async fn a_cut_link_gives_a_new_session_and_subscription_with_the_last_value_and
     // the last value before the cut is not repeated, the value that was current on return arrives once, then the change
     assert_eq!(values, vec![9, 10], "{values:?}");
     assert!(proxy.accepted() >= 2);
-    wait_for("state ok", 20.0, || c.worker.device_status(&c.dev.id).unwrap().state == State::Ok).await;
+    eventually("state ok", 20.0, || c.worker.device_status(&c.dev.id).unwrap().state == State::Ok).await;
 
     // a second cut with no change meanwhile: the new subscription reports the same value again, which is no change
     let connections = proxy.accepted();
     proxy.cut();
-    wait_for("the client to connect again", 30.0, || proxy.accepted() > connections).await;
+    eventually("the client to connect again", 30.0, || proxy.accepted() > connections).await;
     c.subscribed().await;
     s.set("Pv", 11, now_utc());
     // well inside the 15 s the keep-alive watchdog needs: the stack reconnecting by itself once stalled the subscription for that long
-    wait_for("the next change", 8.0, || c.int("Pv") == Some(11)).await;
+    eventually("the next change", 8.0, || c.int("Pv") == Some(11)).await;
     let mut seen = Vec::new();
     changes_of(&mut rx, "Pv", &mut seen);
     let again: Vec<i64> = seen
@@ -541,21 +542,21 @@ async fn a_session_the_server_dropped_behind_a_silent_link_is_replaced_and_value
     let c = Client::start_with_env(dev, client_env(PASSWORD));
     c.subscribed().await;
     initial_values(&c).await;
-    wait_for("the server to count the session", 30.0, || s.status.snapshot()["sessions"]["current"] == 1).await;
+    eventually("the server to count the session", 30.0, || s.status.snapshot()["sessions"]["current"] == 1).await;
     let sessions_before = 1;
     let _ = sessions_before;
 
     proxy.hold(true);
-    wait_for("the silence to be noticed", 30.0, || !c.push().live).await;
+    eventually("the silence to be noticed", 30.0, || !c.push().live).await;
     s.set("Pv", 31, now_utc());
     // the server drops the session that nobody uses any more (requested timeout: 1 s)
-    wait_for("the server to drop the session", 30.0, || s.status.snapshot()["sessions"]["current"] == 0).await;
+    eventually("the server to drop the session", 30.0, || s.status.snapshot()["sessions"]["current"] == 0).await;
     proxy.cut();
     proxy.hold(false);
     c.subscribed().await;
-    wait_for("the value that changed meanwhile", 30.0, || c.int("Pv") == Some(31)).await;
+    eventually("the value that changed meanwhile", 30.0, || c.int("Pv") == Some(31)).await;
     s.set("Pv", 32, now_utc());
-    wait_for("a change", 20.0, || c.int("Pv") == Some(32)).await;
+    eventually("a change", 20.0, || c.int("Pv") == Some(32)).await;
     c.worker.stop().await;
     s.stop().await;
 }
@@ -573,10 +574,10 @@ async fn a_restarted_secured_server_gets_its_subscription_again_with_its_current
     c.subscribed().await;
     initial_values(&c).await;
     s.set("Pv", 5, now_utc());
-    wait_for("a change", 20.0, || c.int("Pv") == Some(5)).await;
+    eventually("a change", 20.0, || c.int("Pv") == Some(5)).await;
 
     s.stop().await;
-    wait_for("bad_comm without a server", 30.0, || c.get("Pv").quality == Quality::BadComm).await;
+    eventually("bad_comm without a server", 30.0, || c.get("Pv").quality == Quality::BadComm).await;
     assert_eq!(c.get("Pv").value, Some(Value::Int(5)), "the last value is kept");
     assert!(!c.push().live);
     let mut rx = c.store.subscribe("restart");
@@ -585,12 +586,12 @@ async fn a_restarted_secured_server_gets_its_subscription_again_with_its_current
     // the new server starts from 0 and 1; a final value set at once is the one that must not be lost
     s.set("Pv", 77, now_utc());
     c.subscribed().await;
-    wait_for("the new server's final value", 30.0, || c.int("Pv") == Some(77)).await;
+    eventually("the new server's final value", 30.0, || c.int("Pv") == Some(77)).await;
     let before = c.push().updates;
     s.set("Pv", 78, now_utc());
-    wait_for("a change from the new subscription", 20.0, || c.int("Pv") == Some(78)).await;
+    eventually("a change from the new subscription", 20.0, || c.int("Pv") == Some(78)).await;
     assert!(c.push().updates > before);
-    wait_for("state ok", 20.0, || c.worker.device_status(&c.dev.id).unwrap().state == State::Ok).await;
+    eventually("state ok", 20.0, || c.worker.device_status(&c.dev.id).unwrap().state == State::Ok).await;
 
     let mut seen = Vec::new();
     changes_of(&mut rx, "Pv", &mut seen);

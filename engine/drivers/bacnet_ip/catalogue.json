@@ -1,0 +1,124 @@
+{
+  "transport": "udp (BACnet/IP)",
+  "supports_identity": true,
+  "supports_browse": true,
+  "address_examples": [
+    "AI:1",
+    "AV:3.PV",
+    "BI:2",
+    "MV:4",
+    "AI:1.Units",
+    "AO:1.PriorityArray[8]",
+    "AI:7 COV",
+    "AnalogValue.100.PresentValue",
+    "2.100.85"
+  ],
+  "params_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": true,
+    "description": "Unknown keys are ignored by the driver; a null value means the default. See docs/drivers/bacnet-ip/index.md.",
+    "properties": {
+      "bbmd": {
+        "description": "a BBMD to register with as a foreign device: host or host:port (null: none)",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "bbmd_ttl": {
+        "description": "foreign device time-to-live, s (renewed at half)",
+        "type": "integer",
+        "default": 600,
+        "minimum": 10,
+        "maximum": 65535
+      },
+      "cov_lifetime": {
+        "description": "SubscribeCOV lifetime of COV tags, s (renewed at half)",
+        "type": "integer",
+        "default": 300,
+        "minimum": 10,
+        "maximum": 86400
+      },
+      "cov_poll": {
+        "description": "read a COV object anyway after this long without news, s (0: never)",
+        "type": "integer",
+        "default": 60,
+        "minimum": 0,
+        "maximum": 86400
+      },
+      "device_instance": {
+        "description": "the device object instance (null: ask the device at host)",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 4194302
+      },
+      "discover": {
+        "default": false,
+        "description": "find the device with Who-Is: host is a broadcast address (not used with bbmd)",
+        "type": "boolean"
+      },
+      "local_port": {
+        "description": "local UDP port (0: any; devices that name the same port share it)",
+        "type": "integer",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 65535
+      },
+      "mac": {
+        "description": "the device's address on its network behind a router, hex (null: learned with Who-Is)",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "max_apdu": {
+        "description": "largest APDU accepted and planned for, bytes",
+        "type": "integer",
+        "default": 1476,
+        "minimum": 50,
+        "maximum": 1476
+      },
+      "max_per_request": {
+        "description": "properties per ReadPropertyMultiple",
+        "type": "integer",
+        "default": 20,
+        "minimum": 1,
+        "maximum": 200
+      },
+      "network": {
+        "description": "network number of a device behind a router (host is the router)",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1,
+        "maximum": 65534
+      },
+      "read_method": {
+        "default": "auto",
+        "description": "auto: ReadPropertyMultiple, ReadProperty for a device without it",
+        "enum": [
+          "auto",
+          "multiple",
+          "single"
+        ],
+        "type": "string"
+      },
+      "read_reliability": {
+        "default": false,
+        "description": "read Reliability with every present value, not only when in fault",
+        "type": "boolean"
+      },
+      "segmentation": {
+        "default": true,
+        "description": "accept segmented replies",
+        "type": "boolean"
+      }
+    },
+    "title": "bacnet_ip params",
+    "type": "object"
+  }
+}

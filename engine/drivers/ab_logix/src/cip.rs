@@ -1,14 +1,15 @@
 //! EtherNet/IP encapsulation and CIP message codec: the pure byte layer of the driver (no
 //! socket). Everything here is a builder or a parser over byte slices, so it is unit tested
-//! against hand-made frames and against the simulator's wire format.
+//! against hand-made frames.
 //!
-//! READ-ONLY BY CONSTRUCTION. The only way to make an object-level CIP request is
+//! READ-ONLY BY CONSTRUCTION. The only way this module can make an object-level CIP request is
 //! [`ObjectService`], an enum of read services (Read Tag, Read Tag Fragmented, Multiple
 //! Service Packet of reads, Get Attributes All, Get Attribute List, Get Instance Attribute
 //! List). There is no builder for Write Tag (0x4D), Write Tag Fragmented (0x53), Read-Modify-
 //! Write (0x4E on the Message Router) or Set Attribute (0x02/0x04/0x10), and [`object_request`]
 //! refuses a service code in [`WRITE_SERVICES`] even if the enum were extended by mistake. The
-//! connection services (Forward Open/Close, RegisterSession) cannot touch tag data.
+//! connection services (Forward Open/Close, RegisterSession) cannot touch tag data. The one write
+//! request of the driver, Write Tag, is built in `write.rs` (feature `writes`).
 
 use opentag_core::value::Value;
 
@@ -33,9 +34,9 @@ pub const STATUS_SERVICE_NOT_SUPPORTED: u8 = 0x08;
 pub const STATUS_EMBEDDED_ERROR: u8 = 0x1E;
 pub const STATUS_GENERAL: u8 = 0xFF;
 
-/// CIP services that write or change something. Never built, never sent (Python
-/// `WRITE_SERVICES`; 0x4E is Forward Close on the Connection Manager, so it is guarded by
-/// there being no Message Router builder for it).
+/// CIP services that write or change something. The read path has no builder for them and
+/// `Conn::send_connected` refuses them; `write.rs` (feature `writes`) has its own door. 0x4E is
+/// also Forward Close on the Connection Manager, which goes out unconnected and is allowed.
 pub const WRITE_SERVICES: [u8; 6] = [0x02, 0x04, 0x10, 0x4D, 0x4E, 0x53];
 
 const SVC_GET_ATTRIBUTES_ALL: u8 = 0x01;
@@ -563,7 +564,7 @@ pub fn parse_multiple_reply(data: &[u8]) -> Result<Vec<CipReply>, String> {
     Ok(out)
 }
 
-/// Text for a CIP general status (the common ones; Python shows pycomm3's table).
+/// Text for a CIP general status (the common ones).
 pub fn status_text(status: u8) -> &'static str {
     match status {
         0x00 => "Success",
@@ -622,7 +623,7 @@ pub fn atomic_size(code: u8) -> Option<usize> {
     })
 }
 
-/// Python-visible name of an atomic type (as pycomm3 reports it).
+/// Name of an atomic CIP type, for messages.
 pub fn atomic_name(code: u8) -> &'static str {
     match code {
         0xC1 => "BOOL",

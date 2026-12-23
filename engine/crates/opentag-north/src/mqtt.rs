@@ -1,4 +1,4 @@
-//! MQTT link to the broker (Python `opentag.north.mqtt`), on rumqttc.
+//! MQTT link to the broker, on rumqttc.
 //!
 //! `publish()` only appends to the SQLite outbox and wakes the drainer: it never waits on
 //! the network. `run()` is the connect loop:
@@ -43,6 +43,7 @@ use tracing::{debug, error, info, warn};
 
 use opentag_core::config::{slug, MqttCfg};
 use opentag_core::metrics::METRICS;
+use opentag_core::sync::lock;
 use prometheus::{Histogram, IntCounter, IntGauge};
 
 use crate::pipe::{LinkEvent, Pipe};
@@ -186,10 +187,6 @@ pub struct MqttLink {
     /// outbox, lost when the process stops or the connection breaks while they are in flight.
     volatile: StdMutex<(VecDeque<OutMsg>, usize)>,
     metrics: LinkMetrics,
-}
-
-fn lock<T>(m: &StdMutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn qos_of(q: i64) -> QoS {

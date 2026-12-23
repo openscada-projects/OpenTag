@@ -15,6 +15,7 @@ use opentag_core::value::{Quality, TagValue, Value};
 use opentag_core::worker::{ChannelWorker, WorkerOptions};
 use opentag_driver_dnp3::DnpDriver;
 use opentag_testkit::dnp3::{Seen, Type, COMM_LOST, ONLINE};
+use opentag_testkit::wait::eventually;
 use opentag_testkit::Dnp3Outstation;
 
 const T0_MS: u64 = 1_767_323_045_678;
@@ -117,17 +118,8 @@ async fn start(
     Rig { sim, store, worker }
 }
 
-async fn wait_for(what: &str, timeout_s: f64, mut pred: impl FnMut() -> bool) -> Duration {
-    let t0 = Instant::now();
-    while !pred() {
-        assert!(t0.elapsed().as_secs_f64() < timeout_s, "timed out after {timeout_s} s waiting for {what}");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    t0.elapsed()
-}
-
 async fn live(rig: &Rig) {
-    wait_for("the subscription", 10.0, || rig.live()).await;
+    eventually("the subscription", 10.0, || rig.live()).await;
 }
 
 const TAGS: &[(&str, &str, DType)] =
@@ -161,17 +153,18 @@ async fn an_event_is_in_the_store_long_before_the_next_scan_with_the_outstations
     let rig = start(TAGS, json!({"event_poll_ms": 100}), |_| {}, 1000).await;
     live(&rig).await;
     // the integrity poll of the connect brought the values; the scan is a minute away
-    wait_for("initial values", 5.0, || rig.float("ai0") == Some(1.0) && rig.get("bi0").quality == Quality::Good).await;
+    eventually("initial values", 5.0, || rig.float("ai0") == Some(1.0) && rig.get("bi0").quality == Quality::Good)
+        .await;
     let push = rig.worker.device_status("S/D").unwrap().push.unwrap();
     assert_eq!((push.subscribed_tags, push.refused.len()), (3, 0), "{push:?}");
 
     rig.sim.change(Type::Analog, 0, 2.5, ONLINE, T0_MS + 5);
-    let took = wait_for("the event", 5.0, || rig.float("ai0") == Some(2.5)).await;
+    let took = eventually("the event", 5.0, || rig.float("ai0") == Some(2.5)).await;
     assert!(took < Duration::from_millis(1500), "took {took:?} with an event poll every 100 ms");
     assert_eq!(rig.get("ai0").source_ts, Some(t(T0_MS + 5)), "the outstation's time of the event");
     // a binary event with a quality flag maps the way a polled one does
     rig.sim.change(Type::Binary, 0, 0.0, ONLINE | COMM_LOST, T0_MS + 6);
-    wait_for("the flagged event", 5.0, || rig.get("bi0").quality == Quality::BadComm).await;
+    eventually("the flagged event", 5.0, || rig.get("bi0").quality == Quality::BadComm).await;
 
     let s = rig.clean();
     assert_eq!(integrity_polls(&s), 1, "one integrity poll, at the connect: {:?}", s.reads);
@@ -185,14 +178,14 @@ async fn an_event_is_in_the_store_long_before_the_next_scan_with_the_outstations
 async fn several_events_of_a_point_are_several_updates_in_order_each_with_its_time() {
     let rig = start(TAGS, json!({"event_poll_ms": 400}), |_| {}, 1000).await;
     live(&rig).await;
-    wait_for("initial values", 5.0, || rig.float("ai0") == Some(1.0)).await;
+    eventually("initial values", 5.0, || rig.float("ai0") == Some(1.0)).await;
     let mut rx = rig.rx();
     // three changes of one point and one of another between two event polls: one response, four events
     rig.sim.change(Type::Analog, 0, 10.0, ONLINE, T0_MS + 1);
     rig.sim.change(Type::Analog, 0, 20.0, ONLINE, T0_MS + 2);
     rig.sim.change(Type::Analog, 1, 77.0, ONLINE, T0_MS + 3);
     rig.sim.change(Type::Analog, 0, 30.0, ONLINE, T0_MS + 4);
-    wait_for("the last event", 5.0, || rig.float("ai0") == Some(30.0)).await;
+    eventually("the last event", 5.0, || rig.float("ai0") == Some(30.0)).await;
     let (mut seen, mut other) = (Vec::new(), Vec::new());
     changes_of(&mut rx, "ai0", &mut seen);
     assert_eq!(floats(&seen), vec![10.0, 20.0, 30.0], "every event, not the last one");
@@ -219,21 +212,21 @@ async fn unsolicited_responses_reach_the_store_without_an_event_poll_and_are_con
     )
     .await;
     live(&rig).await;
-    wait_for("initial values", 5.0, || rig.float("ai0") == Some(1.0)).await;
-    wait_for("unsolicited reporting on", 5.0, || rig.sim.unsolicited_enabled() == [true; 3]).await;
+    eventually("initial values", 5.0, || rig.float("ai0") == Some(1.0)).await;
+    eventually("unsolicited reporting on", 5.0, || rig.sim.unsolicited_enabled() == [true; 3]).await;
     assert_eq!(rig.sim.seen().enabled, vec![vec![1, 2, 3]], "ENABLE_UNSOLICITED for the three classes");
     let reads = rig.sim.seen().reads.len();
     let mut rx = rig.rx();
 
     rig.sim.change(Type::Analog, 0, 5.0, ONLINE, T0_MS + 10);
-    let took = wait_for("the unsolicited event", 5.0, || rig.float("ai0") == Some(5.0)).await;
+    let took = eventually("the unsolicited event", 5.0, || rig.float("ai0") == Some(5.0)).await;
     assert!(took < Duration::from_millis(500), "took {took:?}");
     assert_eq!(rig.get("ai0").source_ts, Some(t(T0_MS + 10)));
     // a burst: the first goes at once, the rest wait for its CONFIRM and go in one response, in order
     for n in 1..=4u64 {
         rig.sim.change(Type::Analog, 0, 5.0 + n as f64, ONLINE, T0_MS + 10 + n);
     }
-    wait_for("the burst", 5.0, || rig.float("ai0") == Some(9.0)).await;
+    eventually("the burst", 5.0, || rig.float("ai0") == Some(9.0)).await;
     let mut seen = Vec::new();
     changes_of(&mut rx, "ai0", &mut seen);
     assert_eq!(floats(&seen), vec![5.0, 6.0, 7.0, 8.0, 9.0]);
@@ -243,7 +236,7 @@ async fn unsolicited_responses_reach_the_store_without_an_event_poll_and_are_con
     );
     let s = rig.clean();
     assert_eq!(s.reads.len(), reads, "no event poll was needed: {:?}", s.reads);
-    wait_for("every response confirmed", 5.0, || {
+    eventually("every response confirmed", 5.0, || {
         let s = rig.sim.seen();
         s.unsolicited_sent >= 2 && s.unsolicited_confirms == s.unsolicited_sent
     })
@@ -268,22 +261,22 @@ async fn an_unsolicited_response_during_a_solicited_request_is_processed_and_the
     )
     .await;
     live(&rig).await;
-    wait_for("initial values", 10.0, || rig.float("ai0") == Some(1.0)).await;
-    wait_for("unsolicited reporting on", 10.0, || rig.sim.unsolicited_enabled() == [true; 3]).await;
+    eventually("initial values", 10.0, || rig.float("ai0") == Some(1.0)).await;
+    eventually("unsolicited reporting on", 10.0, || rig.sim.unsolicited_enabled() == [true; 3]).await;
     let pending = || {
         let s = rig.sim.seen();
         let answered: u64 = s.functions.iter().filter(|(f, _)| **f != 0).map(|(_, n)| *n).sum();
         s.requests_received > answered
     };
     let mut rx = rig.rx();
-    wait_for("a request waiting for its answer", 10.0, pending).await;
+    eventually("a request waiting for its answer", 10.0, pending).await;
     let polls = rig.sim.seen().reads.len();
     rig.sim.change(Type::Analog, 0, 42.0, ONLINE, T0_MS + 20);
     // the unsolicited response comes at once, not after the 300 ms of the request that is in the way
-    let took = wait_for("the unsolicited event", 5.0, || rig.float("ai0") == Some(42.0)).await;
+    let took = eventually("the unsolicited event", 5.0, || rig.float("ai0") == Some(42.0)).await;
     assert!(took < Duration::from_millis(250), "took {took:?}");
     // and the solicited answer of the request in the way still arrives and is taken: the polls go on
-    wait_for("a later poll answered", 10.0, || rig.sim.seen().reads.len() >= polls + 2).await;
+    eventually("a later poll answered", 10.0, || rig.sim.seen().reads.len() >= polls + 2).await;
     let mut seen = Vec::new();
     changes_of(&mut rx, "ai0", &mut seen);
     assert_eq!(floats(&seen), vec![42.0], "the event exactly once, by whichever way it came");
@@ -309,11 +302,11 @@ async fn a_retransmitted_unsolicited_response_is_confirmed_again_and_applied_onc
     )
     .await;
     live(&rig).await;
-    wait_for("unsolicited reporting on", 5.0, || rig.sim.unsolicited_enabled() == [true; 3]).await;
+    eventually("unsolicited reporting on", 5.0, || rig.sim.unsolicited_enabled() == [true; 3]).await;
     let mut rx = rig.rx();
     rig.sim.change(Type::Analog, 0, 8.0, ONLINE, T0_MS + 30);
-    wait_for("the event", 5.0, || rig.float("ai0") == Some(8.0)).await;
-    wait_for("the retransmission confirmed", 5.0, || rig.sim.seen().unsolicited_confirms == 1).await;
+    eventually("the event", 5.0, || rig.float("ai0") == Some(8.0)).await;
+    eventually("the retransmission confirmed", 5.0, || rig.sim.seen().unsolicited_confirms == 1).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     let mut seen = Vec::new();
     changes_of(&mut rx, "ai0", &mut seen);
@@ -338,8 +331,8 @@ async fn a_restart_asks_for_unsolicited_reporting_and_the_integrity_poll_again()
     )
     .await;
     live(&rig).await;
-    wait_for("initial values", 5.0, || rig.float("ai1") == Some(12.0)).await;
-    wait_for("unsolicited reporting on", 5.0, || rig.sim.unsolicited_enabled() == [true; 3]).await;
+    eventually("initial values", 5.0, || rig.float("ai1") == Some(12.0)).await;
+    eventually("unsolicited reporting on", 5.0, || rig.sim.unsolicited_enabled() == [true; 3]).await;
     let before = rig.sim.seen();
     assert_eq!((before.enabled.len(), integrity_polls(&before)), (1, 1), "asked for once at the connect");
     assert_eq!(before.unsolicited_confirms, 1, "the start-up message was confirmed");
@@ -347,14 +340,14 @@ async fn a_restart_asks_for_unsolicited_reporting_and_the_integrity_poll_again()
     // the outstation restarts behind the master's back: its unsolicited reporting is off, its static data changed
     rig.sim.set(Type::Analog, 1, 99.0, ONLINE);
     rig.sim.restart_in_place();
-    wait_for("unsolicited reporting asked for again", 5.0, || rig.sim.seen().enabled.len() == 2).await;
-    wait_for("on again", 5.0, || rig.sim.unsolicited_enabled() == [true; 3]).await;
-    wait_for("the integrity poll", 5.0, || integrity_polls(&rig.sim.seen()) == 2).await;
+    eventually("unsolicited reporting asked for again", 5.0, || rig.sim.seen().enabled.len() == 2).await;
+    eventually("on again", 5.0, || rig.sim.unsolicited_enabled() == [true; 3]).await;
+    eventually("the integrity poll", 5.0, || integrity_polls(&rig.sim.seen()) == 2).await;
     // the outstation has counted the request; its answer still has to arrive and go through the push queue
-    wait_for("the static value that changed without an event", 5.0, || rig.float("ai1") == Some(99.0)).await;
+    eventually("the static value that changed without an event", 5.0, || rig.float("ai1") == Some(99.0)).await;
     // and events flow again, by unsolicited response (no event poll runs)
     rig.sim.change(Type::Analog, 0, 3.0, ONLINE, T0_MS + 40);
-    wait_for("an event after the restart", 5.0, || rig.float("ai0") == Some(3.0)).await;
+    eventually("an event after the restart", 5.0, || rig.float("ai0") == Some(3.0)).await;
     let s = rig.clean();
     assert_eq!(s.unsolicited_confirms, 3, "start-up, the restart's start-up and the event: {s:?}");
     assert!(s.forbidden.is_empty(), "the restart bit is not cleared by a WRITE");
@@ -365,18 +358,18 @@ async fn a_restart_asks_for_unsolicited_reporting_and_the_integrity_poll_again()
 async fn an_event_buffer_overflow_leads_to_an_integrity_poll_and_shows_in_the_status() {
     let rig = start(TAGS, json!({"event_poll_ms": 300}), |o| o.set_event_limit(5), 1000).await;
     live(&rig).await;
-    wait_for("initial values", 5.0, || rig.float("ai0") == Some(1.0)).await;
+    eventually("initial values", 5.0, || rig.float("ai0") == Some(1.0)).await;
     assert_eq!(integrity_polls(&rig.sim.seen()), 1);
     // an event of another point, then so many of ai0 that the first one is pushed out of the buffer
     rig.sim.change(Type::Analog, 1, 77.0, ONLINE, T0_MS + 1);
     for n in 1..=8u64 {
         rig.sim.change(Type::Analog, 0, 100.0 + n as f64, ONLINE, T0_MS + 1 + n);
     }
-    wait_for("the newest event", 5.0, || rig.float("ai0") == Some(108.0)).await;
-    wait_for("the integrity poll", 5.0, || integrity_polls(&rig.sim.seen()) == 2).await;
+    eventually("the newest event", 5.0, || rig.float("ai0") == Some(108.0)).await;
+    eventually("the integrity poll", 5.0, || integrity_polls(&rig.sim.seen()) == 2).await;
     // the event of ai1 was lost with the overflow; the integrity poll brings its value (the outstation has counted
     // the request; its answer still has to arrive and go through the push queue)
-    wait_for("the value of the lost event", 5.0, || rig.float("ai1") == Some(77.0)).await;
+    eventually("the value of the lost event", 5.0, || rig.float("ai1") == Some(77.0)).await;
     let t0 = Instant::now();
     let id = loop {
         let id = rig.worker.identity("S/D").await.unwrap().expect("connected");
@@ -396,26 +389,26 @@ async fn an_event_buffer_overflow_leads_to_an_integrity_poll_and_shows_in_the_st
 async fn a_lost_outstation_goes_bad_and_comes_back_with_its_subscription() {
     let rig = start(TAGS, json!({"event_poll_ms": 100, "_scan_ms": 500}), |_| {}, 300).await;
     live(&rig).await;
-    wait_for("initial values", 5.0, || rig.float("ai0") == Some(1.0)).await;
+    eventually("initial values", 5.0, || rig.float("ai0") == Some(1.0)).await;
     // it stops answering: two unanswered event polls end the connection, and the connect cannot be made
     rig.sim.set_behaviour(|b| b.mute = true);
-    wait_for("the tags to go bad", 20.0, || rig.get("ai0").quality != Quality::Good).await;
+    eventually("the tags to go bad", 20.0, || rig.get("ai0").quality != Quality::Good).await;
     assert!(matches!(rig.get("ai0").quality, Quality::BadComm | Quality::Stale), "{:?}", rig.get("ai0").quality);
     rig.sim.set(Type::Analog, 0, 6.0, ONLINE); // changed while it was away, without an event
     rig.sim.set_behaviour(|b| b.mute = false);
-    wait_for("the value again", 20.0, || rig.float("ai0") == Some(6.0)).await;
+    eventually("the value again", 20.0, || rig.float("ai0") == Some(6.0)).await;
     live(&rig).await;
     // and an event after the reconnect still arrives
     rig.sim.change(Type::Analog, 0, 7.0, ONLINE, T0_MS + 50);
-    wait_for("an event", 5.0, || rig.float("ai0") == Some(7.0)).await;
+    eventually("an event", 5.0, || rig.float("ai0") == Some(7.0)).await;
     assert!(rig.sim.seen().connections >= 2);
 
     // a dropped connection is found at once, not at the next scan (a minute away)
     let connections = rig.sim.seen().connections;
     rig.sim.set(Type::Analog, 0, 8.0, ONLINE);
     rig.sim.hang_up_now();
-    wait_for("the new connection", 10.0, || rig.sim.seen().connections > connections).await;
-    wait_for("the value after the hang-up", 10.0, || rig.float("ai0") == Some(8.0)).await;
+    eventually("the new connection", 10.0, || rig.sim.seen().connections > connections).await;
+    eventually("the value after the hang-up", 10.0, || rig.float("ai0") == Some(8.0)).await;
     let s = rig.sim.seen();
     assert_eq!(s.forbidden, Vec::<u8>::new());
     rig.stop().await;
@@ -432,7 +425,7 @@ async fn an_outstation_that_refuses_unsolicited_reporting_is_polled_for_its_even
     .await;
     live(&rig).await;
     rig.sim.change(Type::Analog, 0, 4.0, ONLINE, T0_MS + 60);
-    wait_for("the polled event", 5.0, || rig.float("ai0") == Some(4.0)).await;
+    eventually("the polled event", 5.0, || rig.float("ai0") == Some(4.0)).await;
     let id = rig.worker.identity("S/D").await.unwrap().unwrap();
     assert_eq!(id["unsolicited_enabled"], json!(false));
     rig.clean();

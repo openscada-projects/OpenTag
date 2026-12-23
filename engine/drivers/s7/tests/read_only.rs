@@ -1,11 +1,11 @@
 //! Read-only guard (ADR-0004 section 5, ADR-0008, CONTRIBUTING rule 1): no write var, PLC
-//! control, stop, download or upload PDU can be built or sent by this driver. Mirrors the
-//! Python `check_read_only` tests.
+//! control, stop, download or upload PDU can be built or sent by this driver.
 
 use opentag_driver_s7::proto::{
     check_read_only, read_szl, read_szl_followup, read_var, setup_communication, ReadItem, REFUSED_JOB_FUNCTIONS,
     WL_BYTE,
 };
+use opentag_testkit::guard;
 
 #[test]
 fn every_buildable_request_is_a_read() {
@@ -51,24 +51,13 @@ fn write_var_plc_control_and_block_services_are_refused() {
 }
 
 #[test]
-fn driver_sources_never_build_a_write() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = 0;
-    for entry in std::fs::read_dir(&dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_some_and(|e| e == "rs") {
-            files += 1;
-            // proto.rs names the refused function codes once, in the refusal list; errors.rs is a
-            // table of error texts
-            if path.file_name().is_some_and(|n| n == "proto.rs" || n == "errors.rs") {
-                continue;
-            }
-            let text = std::fs::read_to_string(&path).unwrap();
-            for needle in ["write_var", "build_write", "plc_control", "plc_stop", "download", "upload", "0x28", "0x29"]
-            {
-                assert!(!text.contains(needle), "{} mentions {needle:?}", path.display());
-            }
-        }
-    }
-    assert!(files >= 7);
+fn the_sources_never_build_a_write() {
+    let mut files = guard::sources(env!("CARGO_MANIFEST_DIR"));
+    // proto.rs names the refused function codes once, in the refusal list; errors.rs is a table of error texts
+    files.retain(|f| f.name != "proto.rs" && f.name != "errors.rs");
+    guard::assert_never_named(
+        &files,
+        &["write_var", "build_write", "plc_control", "plc_stop", "download", "upload", "0x28", "0x29"],
+        "the S7 driver is read-only (ADR-0008)",
+    );
 }

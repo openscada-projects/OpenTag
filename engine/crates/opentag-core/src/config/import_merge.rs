@@ -1,4 +1,4 @@
-//! The three-way merge of a KEPServerEX import into an existing project v2 (ADR-0013, step 2 of the v2 import).
+//! The three-way merge of a KEPServerEX import into an existing project (ADR-0013).
 //!
 //! * **base**: the previous import, as it was written (`config/.import-base.json`; `None` for the first import into a
 //!   project that was not made by one);
@@ -284,10 +284,6 @@ impl Protect {
 
     fn tag(&self, device: &str, tag: &str) -> Option<String> {
         self.tags.get(&format!("{device}#{tag}")).map(|u| format!("still used by {}", u.join(", ")))
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.devices.is_empty() && self.tags.is_empty()
     }
 }
 

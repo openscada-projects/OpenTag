@@ -1,17 +1,16 @@
-//! The KEPServerEX importer (`opentag-core::config::kep_import`): the golden output of the Python importer for
-//! the sample export, and the cases the heuristics and the device mappings turn on.
+//! The KEPServerEX importer (`opentag-core::config::kep_import`): the pinned result for the sample export
+//! (`tests/conformance/kep_import/`), and the cases the heuristics and the device mappings turn on.
 
-use std::path::{Path, PathBuf};
+mod common;
 
+use std::path::PathBuf;
+
+use common::repo;
 use opentag_core::config::kep_import::{
     classify_pair, env_slug, import_kep, parse_device_id, same_address_csv_text, stub_sub_device_id,
 };
 use opentag_core::config::{DeviceDefaults, PollerConfig};
 use serde_json::{json, Value};
-
-fn repo(p: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(p)
-}
 
 fn defaults() -> DeviceDefaults {
     PollerConfig::default().defaults
@@ -316,7 +315,7 @@ fn a_file_that_is_not_an_export_is_refused() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-// --- the v2 output (RFC 0006 / ADR-0013: an import in the shape of a project v2) ---------------------------------
+// --- the files an import writes: a project (ADR-0013) ------------------------------------------------------------
 
 #[test]
 fn the_project_output_loads_and_names_its_stubs() {
@@ -353,7 +352,7 @@ fn the_project_output_loads_and_names_its_stubs() {
 #[test]
 fn the_v2_output_refuses_a_directory_that_has_a_config() {
     use opentag_core::config::kep_import::write_outputs_v2;
-    for existing in ["project.json", "devices.json", "devices_map.yaml", "overrides.yaml"] {
+    for existing in ["project.json", "poller.yaml", "devices.json", "devices_map.yaml", "overrides.yaml"] {
         let d = tmp(&format!("v2-refuse-{existing}"));
         std::fs::create_dir_all(d.join("config")).unwrap();
         std::fs::write(d.join("config").join(existing), "{}").unwrap();

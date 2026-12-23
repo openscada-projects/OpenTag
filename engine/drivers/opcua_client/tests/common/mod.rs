@@ -30,14 +30,6 @@ pub fn scratch(tag: &str) -> std::path::PathBuf {
     d
 }
 
-pub async fn wait_for(what: &str, timeout_s: f64, mut pred: impl FnMut() -> bool) {
-    let deadline = mono() + timeout_s;
-    while !pred() {
-        assert!(mono() < deadline, "timed out after {timeout_s}s waiting for {what}");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-}
-
 /// A worker running one subscribing device, with the tag store it writes to.
 pub struct Client {
     pub dev: Device,

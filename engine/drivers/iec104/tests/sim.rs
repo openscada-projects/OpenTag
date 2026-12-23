@@ -9,6 +9,7 @@ use opentag_core::driver::{BrowseRequest, Driver, DriverError};
 use opentag_core::value::{Quality, TagValue, Value};
 use opentag_driver_iec104::Iec104Driver;
 use opentag_testkit::iec104::{Data, Point, Tag as Time, BL, IV, NT, OV, SB};
+use opentag_testkit::wait::eventually;
 use opentag_testkit::Iec104Sim;
 use serde_json::{json, Value as Json};
 
@@ -32,14 +33,6 @@ async fn read(driver: &mut Iec104Driver, tags: &[Tag]) -> Result<HashMap<String,
     let plan = driver.plan(&refs);
     assert!(plan.invalid.is_empty(), "{:?}", plan.invalid);
     driver.read(&*plan.blocks[0]).await
-}
-
-async fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
-    let start = Instant::now();
-    while !ok() {
-        assert!(start.elapsed() < Duration::from_secs(10), "timed out waiting for {what}");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
 }
 
 fn float(v: &TagValue) -> f64 {
@@ -99,7 +92,7 @@ async fn every_monitor_type_is_read_after_the_interrogation() {
     assert_eq!(seen.counter_interrogations, [(1, 5)], "a counter tag asks for a counter interrogation (RQT 5, FRZ 0)");
     assert!(seen.forbidden.is_empty() && seen.freezes == 0);
     d.close().await;
-    wait_for("STOPDT", || sim.seen().stopdt == 1).await;
+    eventually("STOPDT", 10, || sim.seen().stopdt == 1).await;
     assert_eq!(sim.seen().startdt, 1);
 }
 
@@ -292,13 +285,13 @@ async fn the_w_window_sends_s_frames_and_t2_sends_the_rest() {
         sim.spontaneous(1, 1, Point::new(Data::Float(f32::from(n))));
     }
     // 10 frames with w = 4: S frames after the 4th and 8th at once, then the last two after t2
-    wait_for("the last value", || sim.seen().s_frames.len() >= before + 3).await;
+    eventually("the last value", 10, || sim.seen().s_frames.len() >= before + 3).await;
     let s = &sim.seen().s_frames;
     let first = s[before];
     assert_eq!(s[before + 1], first + 4);
     assert_eq!(s[before + 2], first + 8, "N(R) counts the acknowledged frames");
     // the last two were acknowledged by t2
-    wait_for("the t2 acknowledgement", || sim.seen().s_frames.len() >= before + 3).await;
+    eventually("the t2 acknowledgement", 10, || sim.seen().s_frames.len() >= before + 3).await;
     let v = read(&mut d, &tags).await.unwrap();
     assert_eq!(float(&v["a"]), 10.0);
     assert!(sim.seen().bad_client_sequence == 0);
@@ -311,9 +304,9 @@ async fn t3_sends_testfr_and_the_station_s_testfr_is_answered() {
     let tags = vec![tag("a", "1.1", DType::Float32)];
     let mut d = Iec104Driver::new(&device(sim.port(), json!({"t3_s": 0.3}), tags.clone())).unwrap();
     d.connect().await.unwrap();
-    wait_for("TESTFR act from the client", || sim.seen().testfr_act >= 1).await;
+    eventually("TESTFR act from the client", 10, || sim.seen().testfr_act >= 1).await;
     sim.send_testfr();
-    wait_for("TESTFR con from the client", || sim.seen().testfr_con >= 1).await;
+    eventually("TESTFR con from the client", 10, || sim.seen().testfr_con >= 1).await;
     assert!(d.connected());
     read(&mut d, &tags).await.unwrap();
 }
@@ -327,7 +320,7 @@ async fn an_unanswered_testfr_closes_the_connection_after_t1() {
         Iec104Driver::new(&device(sim.port(), json!({"t3_s": 0.2, "t1_s": 0.6, "t2_s": 0.2}), tags.clone())).unwrap();
     d.connect().await.unwrap();
     sim.set_behaviour(|b| b.ignore_testfr = true);
-    wait_for("the connection to be given up", || !d.connected()).await;
+    eventually("the connection to be given up", 10, || !d.connected()).await;
     assert!(matches!(read(&mut d, &tags).await, Err(DriverError::ConnectionLost(_))));
 }
 
@@ -368,7 +361,7 @@ async fn a_bad_sequence_number_closes_the_connection_and_a_reconnect_recovers() 
     d.connect().await.unwrap();
     sim.set_behaviour(|b| b.bad_sequence = true);
     sim.spontaneous(1, 106, Point::new(Data::Float(1.0)));
-    wait_for("the sequence error", || !d.connected()).await;
+    eventually("the sequence error", 10, || !d.connected()).await;
     assert!(matches!(read(&mut d, &tags).await, Err(DriverError::ConnectionLost(_))));
     d.connect().await.unwrap();
     assert_eq!(float(&read(&mut d, &tags).await.unwrap()["a"]), 1.0, "the new connection interrogates again");
@@ -384,10 +377,12 @@ async fn an_acknowledgement_of_frames_never_sent_closes_the_connection() {
     sim.set_behaviour(|b| b.bad_ack = true);
     // the station's next S frame comes after the client's next I frame: provoke one
     sim.restart(1);
-    wait_for("the end of initialisation to be taken in", || d.station().lock().unwrap().counters.initialisations == 1)
-        .await;
+    eventually("the end of initialisation to be taken in", 10, || {
+        d.station().lock().unwrap().counters.initialisations == 1
+    })
+    .await;
     let _ = read(&mut d, &tags).await;
-    wait_for("the sequence error", || !d.connected()).await;
+    eventually("the sequence error", 10, || !d.connected()).await;
 }
 
 #[tokio::test]
@@ -397,7 +392,7 @@ async fn the_station_hanging_up_is_a_lost_connection() {
     let mut d = Iec104Driver::new(&device(sim.port(), json!({}), tags.clone())).unwrap();
     d.connect().await.unwrap();
     sim.disconnect();
-    wait_for("the close", || !d.connected()).await;
+    eventually("the close", 10, || !d.connected()).await;
     assert!(matches!(read(&mut d, &tags).await, Err(DriverError::ConnectionLost(_))));
 }
 
@@ -425,10 +420,10 @@ async fn a_truncated_frame_and_garbage_close_the_connection() {
     d.connect().await.unwrap();
     // a frame that claims 3 octets: shorter than a control field
     sim.send_raw(&[0x68, 3, 0, 0, 0]);
-    wait_for("the framing error", || !d.connected()).await;
+    eventually("the framing error", 10, || !d.connected()).await;
     d.connect().await.unwrap();
     sim.send_raw(&[0x55, 0x55]);
-    wait_for("the framing error", || !d.connected()).await;
+    eventually("the framing error", 10, || !d.connected()).await;
     // a frame cut short and then nothing: the connection stays up until t3 finds the station silent
     d.connect().await.unwrap();
     sim.send_raw(&[0x68, 20, 0, 0]);
@@ -546,7 +541,7 @@ async fn the_station_sees_only_interrogations() {
         tokio::time::sleep(Duration::from_millis(600)).await;
     }
     d.close().await;
-    wait_for("stop", || sim.seen().stopdt == 1).await;
+    eventually("stop", 10, || sim.seen().stopdt == 1).await;
     let s = sim.seen();
     assert!(s.forbidden.is_empty(), "commands reached the station: {:?}", s.forbidden);
     assert!(s.types.keys().all(|t| [100, 101].contains(t)), "{:?}", s.types);
@@ -567,10 +562,10 @@ async fn browse_lists_the_objects_by_common_address() {
     let ca1 = d.browse(&BrowseRequest { parent: Some("1".into()), ..BrowseRequest::default() }).await.unwrap();
     assert_eq!(ca1.nodes.len(), 9);
     let nc = ca1.nodes.iter().find(|n| n.id == "1.106").unwrap();
-    assert_eq!((nc.address.as_deref(), nc.dtype.as_deref()), (Some("1.106"), Some("float32")));
+    assert_eq!((nc.address.as_deref(), nc.dtype), (Some("1.106"), Some(DType::Float32)));
     assert!(nc.description.as_deref().unwrap().starts_with("M_ME_NC_1, now 231.5"), "{:?}", nc.description);
     let it = ca1.nodes.iter().find(|n| n.id == "1.107").unwrap();
-    assert_eq!(it.dtype.as_deref(), Some("int32"));
+    assert_eq!(it.dtype, Some(DType::Int32));
     let ca2 = d.browse(&BrowseRequest { parent: Some("2".into()), ..BrowseRequest::default() }).await.unwrap();
     assert!(ca2.nodes[0].description.as_deref().unwrap().contains("stale"));
     assert!(d.browse(&BrowseRequest { parent: Some("9".into()), ..BrowseRequest::default() }).await.is_err());

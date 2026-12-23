@@ -1,45 +1,17 @@
 //! Which driver reads which of the dtypes D-470 added (`int8`, `uint8`, `bcd16`, `bcd32`, `date`), for the code that
 //! chooses a dtype without a driver at hand: the KEPServerEX importers.
 //!
-//! The drivers themselves decide per tag in `plan()` (a `bcd16` on an S7 bit is refused there); this table only says
-//! whether a driver reads the type at *some* address. `opentag-drivers/tests/dtype_matrix.rs` plans a tag of each type
-//! with every driver and fails when the table and a driver disagree.
+//! The drivers themselves decide per tag in `plan()` (a `bcd16` on an S7 bit is refused there); this only says whether a
+//! driver reads the type at *some* address. `opentag-drivers/tests/dtype_matrix.rs` plans a tag of each type with every
+//! driver and fails when the driver table and a driver disagree.
 
+use super::drivers::{driver_info, every_driver_reads};
 use super::models::DType;
 
-/// Whether `driver` reads tags of `dtype` at all. The ten older dtypes are not this table's business: `true`.
+/// Whether `driver` reads tags of `dtype` at all (the driver table). Of a driver that is not in the table: the dtypes every
+/// driver reads.
 pub fn driver_reads(driver: &str, dtype: DType) -> bool {
-    match dtype {
-        // a byte in the device's memory, or a value that says its own type and is checked against the range
-        DType::Int8 | DType::Uint8 => matches!(
-            driver,
-            "s7" | "ab_logix"
-                | "opcua_client"
-                | "ads"
-                | "bacnet_ip"
-                | "snmp"
-                | "dnp3"
-                | "iec104"
-                | "enip"
-                | "simulator"
-        ),
-        // the word-based protocols: BCD is a way to read a 16 or 32 bit word
-        DType::Bcd16 | DType::Bcd32 => matches!(
-            driver,
-            "modbus_tcp"
-                | "modbus_rtu"
-                | "s7"
-                | "ab_logix"
-                | "ab_pccc"
-                | "ab_df1"
-                | "melsec_mc"
-                | "omron_fins"
-                | "simulator"
-        ),
-        // the protocols with a time type of their own
-        DType::Date => matches!(driver, "s7" | "ab_logix" | "opcua_client" | "ads" | "dnp3" | "iec104" | "simulator"),
-        _ => true,
-    }
+    driver_info(driver).map_or_else(|| every_driver_reads(dtype), |d| d.reads(dtype))
 }
 
 /// What an import says about a tag whose KEPServerEX type has no exact dtype on the target driver.

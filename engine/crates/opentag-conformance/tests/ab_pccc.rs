@@ -2,7 +2,7 @@
 
 use serde_json::{json, Map, Value as Json};
 
-use opentag_conformance::{decode_value, encode_decode_error, encode_value, run_area};
+use opentag_conformance::{decode_value, encode_decoded, run_area};
 use opentag_core::config::Tag;
 use opentag_core::driver::Plan;
 use opentag_driver_ab_pccc::{decode_block, plan_pccc, PcccBlock, PcccParams};
@@ -53,19 +53,6 @@ fn ab_pccc_decode() {
             }
             _ => Some(vec![decode_value(&input["value"])?]),
         };
-        let decoded = decode_block(pccc_block(&plan, 0), seq.as_deref());
-        let values: Map<String, Json> = decoded
-            .iter()
-            .map(|(k, r)| {
-                (
-                    k.clone(),
-                    match r {
-                        Ok(v) => encode_value(Some(v)),
-                        Err(e) => encode_decode_error(&e.0),
-                    },
-                )
-            })
-            .collect();
-        Ok(json!({"values": values}))
+        Ok(json!({"values": encode_decoded(&decode_block(pccc_block(&plan, 0), seq.as_deref()))}))
     });
 }

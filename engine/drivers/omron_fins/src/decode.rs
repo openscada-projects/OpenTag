@@ -1,128 +1,72 @@
-//! Decoder: one range's bytes -> {tag: value or DecodeError} (docs/protocols/omron-fins.md §3.1).
+//! Decoder: one range's bytes to the value of each tag (docs/protocols/omron-fins.md §3.1).
 //! Words are big-endian; 32/64-bit values take consecutive words, low word first unless
 //! `first_word_low` is false; index registers are one 4-byte element, most significant byte
 //! first; BCD as KEPServerEX (the `D` suffix: Word/DWord unsigned, Short/Long signed with the
 //! most significant bit as sign; timer/counter present values when `tc_bcd`).
 
+use opentag_core::config::DType;
+use opentag_core::decode::{combine_words, element, latin1, shape, until_nul, words_text, DecodeError};
+use opentag_core::dtypes::{bcd_decode, NonNormal};
 use opentag_core::value::Value;
 
-use crate::address::{Area, Kind};
+use crate::address::{words_of, Area, Kind, WORD};
 use crate::params::FinsParams;
 use crate::plan::{FinsItem, FinsRange};
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct DecodeError(pub String);
-
-/// BCD digits -> value; an error on a nibble above 9.
-pub fn from_bcd(raw: u64, digits: u32) -> Result<u64, String> {
-    let mut value = 0u64;
-    let mut mult = 1u64;
-    for i in 0..digits {
-        let d = (raw >> (4 * i)) & 0xF;
-        if d > 9 {
-            return Err(format!("0x{raw:X} is not BCD"));
-        }
-        value += d * mult;
-        mult *= 10;
-    }
-    Ok(value)
-}
 
 pub fn decode_range(range: &FinsRange, data: &[u8], p: &FinsParams) -> Vec<(String, Result<Value, DecodeError>)> {
     let mut out = Vec::new();
     for item in &range.items {
-        let v =
-            decode_item(item, data, p).map_err(|e| DecodeError(format!("{} ({}): {e}", item.addr.text, item.dtype)));
-        for name in &item.names {
-            out.push((name.clone(), v.clone()));
-        }
+        let value = decode_item(item, data, p).map_err(|e| e.at(format_args!("{} ({})", item.addr.text, item.dtype)));
+        out.extend(item.names.iter().map(|name| (name.clone(), value.clone())));
     }
     out
 }
 
-fn decode_item(item: &FinsItem, data: &[u8], p: &FinsParams) -> Result<Value, String> {
+fn decode_item(item: &FinsItem, data: &[u8], p: &FinsParams) -> Result<Value, DecodeError> {
     let a = &item.addr;
     let lo = item.offset as usize;
-    let need = |n: usize| -> Result<&[u8], String> {
+    let bytes = |n: usize| {
         data.get(lo..lo + n).ok_or_else(|| format!("short reply: need {n} bytes at {lo}, got {}", data.len()))
     };
+    let words = |n: u32| -> Result<Vec<u16>, String> {
+        Ok(bytes(n as usize * 2)?.chunks_exact(2).map(|w| u16::from_be_bytes([w[0], w[1]])).collect())
+    };
     match a.kind {
-        Kind::Flag => return Ok(Value::Bool(need(1)?[0] != 0)),
-        Kind::Bit => {
-            let w = need(2)?;
-            return Ok(Value::Bool((u16::from_be_bytes([w[0], w[1]]) >> a.bit.unwrap_or(0)) & 1 == 1));
-        }
+        Kind::Flag => Ok(Value::Bool(bytes(1)?[0] != 0)),
+        Kind::Bit => Ok(Value::Bool((words(1)?[0] >> a.bit.unwrap_or(0)) & 1 == 1)),
         Kind::String => {
-            let n = a.str_len.unwrap_or(0) as usize;
-            let order = a.str_order.unwrap_or('H');
-            let words = if matches!(order, 'D' | 'E') { n } else { n.div_ceil(2) };
-            let raw = need(words * 2)?;
-            let mut bytes = Vec::with_capacity(words * 2);
-            for w in raw.chunks(2) {
-                match order {
-                    'H' => bytes.extend_from_slice(&[w[0], w[1]]),
-                    'L' => bytes.extend_from_slice(&[w[1], w[0]]),
-                    'D' => bytes.push(w[0]),
-                    _ => bytes.push(w[1]),
-                }
-            }
-            bytes.truncate(n);
-            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-            return Ok(Value::Str(bytes[..end].iter().map(|&b| char::from(b)).collect()));
+            let words = words(a.words(None))?;
+            // `D` and `E`: one character in each word, in its high or its low byte
+            let single = |byte: fn(&u16) -> u8| latin1(until_nul(&words.iter().map(byte).collect::<Vec<_>>()));
+            Ok(Value::Str(match a.str_order {
+                Some('D') => single(|w| (w >> 8) as u8),
+                Some('E') => single(|w| *w as u8),
+                order => words_text(&words, a.str_len.unwrap_or(0) as usize, order != Some('L')),
+            }))
         }
-        Kind::Word => {}
-    }
-    let dtype = item.dtype.as_str();
-    if a.area == Area::Ir {
-        let b = need(4)?;
-        let u = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
-        return Ok(match dtype {
-            "int32" => Value::Int(i64::from(u as i32)),
-            "float32" => Value::Float(f64::from(f32::from_bits(u))),
-            _ => Value::Int(i64::from(u)),
-        });
-    }
-    let n = crate::address::words_of(dtype) as usize;
-    let elements = if a.dims.is_empty() { 1 } else { (a.rows() * a.cols()) as usize };
-    let raw = need(n * 2 * elements)?;
-    let tc_bcd = matches!(a.area, Area::T | Area::C) && p.tc_bcd;
-    let mut values = Vec::with_capacity(elements);
-    for e in 0..elements {
-        let mut words: Vec<u64> =
-            (0..n).map(|i| u64::from(u16::from_be_bytes([raw[(e * n + i) * 2], raw[(e * n + i) * 2 + 1]]))).collect();
-        if !p.first_word_low {
-            words.reverse();
+        Kind::Word => {
+            let n = words_of(item.dtype);
+            // an index register is one element of four bytes: its high word comes first whatever the CPU does elsewhere
+            let first_word_low = p.first_word_low && a.area != Area::Ir;
+            let numbers = words(n * a.rows() * a.cols())?;
+            let numbers = numbers.chunks(n as usize).map(|w| number(combine_words(w, first_word_low), n, item, p));
+            Ok(shape(numbers.collect::<Result<_, _>>()?, &a.dims))
         }
-        // low word first from here on
-        let u = words.iter().enumerate().fold(0u64, |acc, (i, w)| acc | (w << (16 * i)));
-        let bits = 16 * n as u32;
-        values.push(if a.bcd || tc_bcd || dtype.starts_with("bcd") {
-            let signed = a.bcd && dtype.starts_with("int");
-            if signed {
-                let sign = 1u64 << (bits - 1);
-                let v = from_bcd(u & !sign, bits / 4)? as i64;
-                Value::Int(if u & sign != 0 { -v } else { v })
-            } else {
-                Value::from_u64(from_bcd(u, bits / 4)?)
-            }
-        } else {
-            match dtype {
-                "float32" => Value::Float(f64::from(f32::from_bits(u as u32))),
-                "float64" => Value::Float(f64::from_bits(u)),
-                d if d.starts_with("int") => {
-                    let shift = 64 - bits;
-                    Value::Int(((u << shift) as i64) >> shift)
-                }
-                _ => Value::from_u64(u),
-            }
-        });
     }
-    Ok(match a.dims.len() {
-        0 => values.remove(0),
-        1 => Value::List(values),
-        _ => {
-            let cols = a.cols() as usize;
-            Value::List(values.chunks(cols).map(|c| Value::List(c.to_vec())).collect())
-        }
-    })
+}
+
+/// The number in the bits of `words` words.
+fn number(raw: u64, words: u32, item: &FinsItem, p: &FinsParams) -> Result<Value, String> {
+    let (a, bits) = (&item.addr, words * WORD);
+    let digits = bits / 4;
+    if a.bcd && matches!(item.dtype, DType::Int16 | DType::Int32 | DType::Int64) {
+        // signed BCD: the most significant bit is the sign
+        let sign = 1u64 << (bits - 1);
+        let n = bcd_decode(raw & !sign, digits)? as i64;
+        return Ok(Value::Int(if raw & sign == 0 { n } else { -n }));
+    }
+    if a.bcd || (matches!(a.area, Area::T | Area::C) && p.tc_bcd) {
+        return Ok(Value::from_u64(bcd_decode(raw, digits)?));
+    }
+    element(raw, bits, item.dtype, NonNormal::Unmodified)
 }

@@ -1,4 +1,4 @@
-//! Reading logged values back from a SQLite destination (`docs/spec/history-api.md`, D-690 to D-699).
+//! Reading logged values back from a SQLite destination (`docs/spec/history-api.md`, D-690 to D-695).
 //!
 //! The reader opens its **own read-only connection** for every call. The writer keeps the file in WAL mode, so a reader
 //! never blocks it and the writer never blocks a reader: a read sees the file as it was when its statement began. Nothing

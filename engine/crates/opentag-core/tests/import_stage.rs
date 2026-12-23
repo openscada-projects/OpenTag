@@ -1,21 +1,16 @@
 //! The staged KEPServerEX import (`config::import_stage`) into a project: upload, review, apply, discard.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use opentag_core::config::audit::{Actor, AuditLog};
+use common::{actor, directory, repo};
+use opentag_core::config::audit::AuditLog;
 use opentag_core::config::import_stage::{devices_file_diff, STAGED_FILE, STAGING_DIR};
 use opentag_core::config::writes::ConfigWriter;
 use opentag_core::config::{config_revision, load_config};
 use serde_json::{json, Value};
-
-fn repo(p: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(p)
-}
-
-fn actor() -> Actor {
-    Actor { who: "ops".into(), role: "admin".into(), via: "api".into() }
-}
 
 fn sample() -> Vec<u8> {
     fs::read(repo("tests/fixtures/project_sample.json")).unwrap()
@@ -23,17 +18,10 @@ fn sample() -> Vec<u8> {
 
 /// A project that already has a device (with a confirmed SubDeviceId).
 fn setup(name: &str) -> (PathBuf, ConfigWriter, AuditLog) {
-    let d = std::env::temp_dir().join(format!("opentag-import-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
-    fs::write(d.join("node.yaml"), "instance: t\n").unwrap();
-    fs::write(
-        d.join("project.json"),
-        r#"{"version": 2, "revision": 1, "channels": [{"name": "Old", "devices": [{"id": "Old/D1", "channel": "Old", "name": "D1", "driver": "simulator", "host": "192.0.2.1", "port": 502, "publish": {"sub_device_id": "KEEP_ME"}, "tags": [{"name": "T1", "address": "1", "dtype": "int16"}]}]}]}"#,
-    )
-    .unwrap();
-    let audit = AuditLog::new(Some(d.join("audit.jsonl")));
-    (d.clone(), ConfigWriter::new(d), audit)
+    let project = json!({"version": 2, "revision": 1, "channels": [{"name": "Old", "devices": [
+        {"id": "Old/D1", "channel": "Old", "name": "D1", "driver": "simulator", "host": "192.0.2.1", "port": 502,
+         "publish": {"sub_device_id": "KEEP_ME"}, "tags": [{"name": "T1", "address": "1", "dtype": "int16"}]}]}]});
+    directory(&format!("import-{name}"), &project, "instance: t\n")
 }
 
 /// The credential values in the sample export (the importer must name environment variables instead).

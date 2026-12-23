@@ -1,6 +1,6 @@
 //! Loader for the shared conformance vectors (`tests/conformance`, ADR-0014) plus the value
-//! codec and comparison every area needs. Nothing here knows an area: a driver port adds an
-//! adapter (`input` JSON -> result JSON in the shape of `expected`) and calls [`run_area`].
+//! codec and comparison every area needs. Nothing here knows an area: a test adds an adapter
+//! (`input` JSON -> result JSON in the shape of `expected`) and calls [`run_area`].
 //!
 //! Format and rules: `tests/conformance/README.md`. Failures are collected and reported
 //! once, each with its key, description and the paths that differ.
@@ -9,8 +9,9 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use serde_json::{json, Value as Json};
+use serde_json::{json, Map, Value as Json};
 
+use opentag_core::decode::DecodeError;
 use opentag_core::pyfmt::py_float_repr;
 use opentag_core::value::Value;
 
@@ -128,7 +129,8 @@ pub fn decode_value(v: &Json) -> Result<Option<Value>, String> {
     }))
 }
 
-/// Python `repr(float)` text back to a double: `nan`, `inf`, `-inf`, `-0.0`, `1e+16`.
+/// The float text of the vectors (the notation of `opentag_core::pyfmt::py_float_repr`) back to a double: `nan`, `inf`,
+/// `-inf`, `-0.0`, `1e+16`.
 fn parse_py_float(s: &str) -> Option<f64> {
     match s {
         "nan" => Some(f64::NAN),
@@ -153,9 +155,13 @@ pub fn encode_value(v: Option<&Value>) -> Json {
     }
 }
 
-/// A per-tag decode failure as the vectors encode it.
-pub fn encode_decode_error(reason: &str) -> Json {
-    json!({"t": "decode_error", "v": reason})
+/// What a decoder gave for each tag, the way the vectors write it: a value, or `decode_error` with its reason.
+pub fn encode_decoded<'a>(decoded: impl IntoIterator<Item = (&'a String, &'a Result<Value, DecodeError>)>) -> Json {
+    let encode = |result: &Result<Value, DecodeError>| match result {
+        Ok(v) => encode_value(Some(v)),
+        Err(e) => json!({"t": "decode_error", "v": e.reason}),
+    };
+    decoded.into_iter().map(|(tag, result)| (tag.clone(), encode(result))).collect::<Map<_, _>>().into()
 }
 
 // --- comparing ------------------------------------------------------------------------------

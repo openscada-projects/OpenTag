@@ -17,32 +17,32 @@ fn decode(address: &str, dtype: DType, data: &[u16], params: Json) -> Result<Val
     let p = d.plan_tags(&tags);
     assert!(p.invalid.is_empty(), "{:?}", p.invalid);
     let b = p.blocks[0].as_any().downcast_ref::<ModbusBlock>().unwrap().clone();
-    decode_block(&b, Reply::Registers(data), &d.params)["X"].clone().map_err(|e| e.0)
+    decode_block(&b, Reply::Registers(data), &d.params)["X"].clone().map_err(|e| e.reason)
 }
 
 #[test]
 fn bcd_addresses_take_one_and_two_registers() {
     let p = ModbusParams::default();
     for area in ["400010", "300010"] {
-        assert_eq!(parse_address(area, "bcd16", &p).unwrap().count, 1);
-        assert_eq!(parse_address(area, "bcd32", &p).unwrap().count, 2);
+        assert_eq!(parse_address(area, DType::Bcd16, &p).unwrap().count, 1);
+        assert_eq!(parse_address(area, DType::Bcd32, &p).unwrap().count, 2);
     }
-    assert_eq!(parse_address("400010[3]", "bcd32", &p).unwrap().count, 6);
+    assert_eq!(parse_address("400010[3]", DType::Bcd32, &p).unwrap().count, 6);
     // a BCD value is a register: not a coil, not a bit, not a string
-    assert!(parse_address("000010", "bcd16", &p).unwrap_err().contains("bool only"));
-    assert!(parse_address("400010.3", "bcd16", &p).unwrap_err().contains("must have dtype bool"));
-    assert!(parse_address("400010.020H", "bcd32", &p).unwrap_err().contains("needs dtype string"));
+    assert!(parse_address("000010", DType::Bcd16, &p).unwrap_err().contains("bool only"));
+    assert!(parse_address("400010.3", DType::Bcd16, &p).unwrap_err().contains("must have dtype bool"));
+    assert!(parse_address("400010.020H", DType::Bcd32, &p).unwrap_err().contains("needs dtype string"));
 }
 
 #[test]
 fn the_dtypes_without_a_modbus_form_are_refused_with_the_reason() {
     let p = ModbusParams::default();
-    for d in ["int8", "uint8"] {
+    for d in [DType::Int8, DType::Uint8] {
         let e = parse_address("400001", d, &p).unwrap_err();
         assert!(e.contains("a Modbus register is 16 bits") && e.contains("use int16 or uint16"), "{e}");
         assert!(e.starts_with(&format!("modbus address '400001' ({d}):")), "{e}");
     }
-    let e = parse_address("400001", "date", &p).unwrap_err();
+    let e = parse_address("400001", DType::Date, &p).unwrap_err();
     assert!(e.contains("Modbus has no date type"), "{e}");
     // the planner reports them as invalid: nothing goes on the wire
     let tags = [

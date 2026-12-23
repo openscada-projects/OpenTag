@@ -8,7 +8,7 @@ the OPC UA server is tested in CI with the OPC UA client stacks SCADA products u
 Ignition's OPC UA client is Eclipse Milo, so the Milo client is the closest CI stand-in for
 Ignition ([ADR-0009](../../docs/adr/0009-scada-connectivity-strategy.md)).
 
-The suite starts the engine as a child process (`opentag run -c <config dir>`; nothing but
+The suite starts the engine as a child process (`opentag-engine run -c <config dir>`; nothing but
 the config directory is shared) with simulated Modbus devices, and runs one scenario client
 per OPC UA stack against it. Each client reports what it saw as JSON; `test_l1.py` judges the
 three reports by the same rules.

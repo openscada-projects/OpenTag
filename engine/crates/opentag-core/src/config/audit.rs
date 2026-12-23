@@ -1,8 +1,8 @@
-//! The audit log (G7, RFC 0002 §11): one JSON line per accepted change, append-only, fsynced.
-//! Configuration writes use it now; the PLC write audit uses the same file later. Shape of a
-//! line (as the Python engine's): `ts`, `who`, `role`, `via`, `action`, `target`, then
-//! optionally `revision`, `files`, `changes`, `detail`. A refused change is not logged (nothing
-//! changed).
+//! The audit log (G7, RFC 0002 §11): one JSON line per entry, append-only, fsynced. Configuration changes and PLC
+//! writes share the file. Shape of a line: `ts`, `who`, `role`, `via`, `action`, `target`, then optionally `revision`,
+//! `files`, `changes`, `detail`. A configuration change that is refused is not logged (nothing changed). A write request
+//! that reaches the write pipeline is logged, accepted or refused; one that the API turns away before that (a token
+//! without the role, a malformed request) is not.
 //!
 //! **Hash chain.** Every line also carries `seq` (1, 2, 3, ...) and `prev`: the SHA-256, in hex, of the
 //! previous line's bytes (without the newline); the first line of a log has the all-zero `prev`. A line
@@ -22,6 +22,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use crate::sync::lock;
+use crate::text::hex;
 use chrono::{DateTime, Utc};
 use serde_json::{json, Map, Value};
 
@@ -102,7 +104,7 @@ pub struct AuditLog {
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    ring::digest::digest(&ring::digest::SHA256, bytes).as_ref().iter().map(|b| format!("{b:02x}")).collect()
+    hex(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref())
 }
 
 impl AuditLog {
@@ -167,7 +169,7 @@ impl AuditLog {
     /// `(seq, hash of the last line)`: keep it elsewhere to detect a removed last line. `None`: empty log.
     pub fn head(&self) -> Option<(u64, String)> {
         self.path.as_ref()?;
-        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut st = lock(&self.state);
         let head = st.head.get_or_insert_with(|| self.head_from_disk());
         head.as_ref().map(|h| (h.seq, h.hash.clone()))
     }
@@ -195,7 +197,7 @@ impl AuditLog {
             e.insert("detail".into(), d.clone());
         }
         let Some(path) = &self.path else { return Ok(Value::Object(e)) };
-        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut st = lock(&self.state);
         let head = st.head.get_or_insert_with(|| self.head_from_disk()).clone();
         let (seq, prev) = match &head {
             Some(h) => (h.seq + 1, h.hash.clone()),

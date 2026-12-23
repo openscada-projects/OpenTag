@@ -10,7 +10,7 @@
 //! one registered after the server's own, so it is `ns=2`.
 //!
 //! Values are copied from the tag store when the change bus reports them; the SourceTimestamp is the
-//! store's `source_ts`; the StatusCode follows ADR-0006 (`quality::status_code`).
+//! store's `source_ts`; the StatusCode follows ADR-0006 ([`values::status_code`]).
 //!
 //! Read-only (ADR-0008): every variable has `AccessLevel = CurrentRead`, the node manager offers no
 //! write callback, and the server's own services refuse writes, method calls, history updates and

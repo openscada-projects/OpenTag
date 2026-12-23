@@ -2,12 +2,12 @@
 //! logger destination is made unusable, filled, held, purged and restarted through the API and the file system, and
 //! the node keeps running, says what is wrong, and recovers. No broker or server is needed.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
 mod common;
-use common::Node;
+use common::{until, Node};
 
 const AGENT: &str = "logger-db";
 
@@ -23,36 +23,21 @@ fn project() -> Value {
 /// A node whose only durable agent is the logger destination `db`; `saf` is added to the `saf:` line of node.yaml.
 fn node(name: &str, saf: &str, destination: &str) -> Node {
     let node = Node::prepare(name, project(), false);
-    let yaml = node.dir.join("cfg/node.yaml");
-    let mut text = std::fs::read_to_string(&yaml).unwrap();
     if !saf.is_empty() {
-        text = text.replacen("saf: {path:", &format!("saf: {{{saf}, path:"), 1);
+        node.change_yaml("saf: {path:", &format!("saf: {{{saf}, path:"));
     }
-    text.push_str(&format!(
+    node.add_yaml(&format!(
         "logger:\n  outbox_dir: '{}'\n  destinations:\n    db: {{type: sqlite, path: '{}'}}\n",
         node.dir.join("outbox").display(),
         node.dir.join(destination).display(),
     ));
-    std::fs::write(&yaml, text).unwrap();
     node
-}
-
-fn until(what: &str, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(60), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(150));
-    }
 }
 
 fn outbox(n: &Node) -> Value {
     let (code, body) = n.http("GET", &format!("/api/v1/north/{AGENT}/outbox"), "vera", None);
     assert_eq!(code, 200, "{body}");
     body
-}
-
-fn health(n: &Node) -> Value {
-    n.try_http("GET", "/health", None, &[], None).unwrap().1
 }
 
 fn post(n: &Node, token: &str, action: &str, if_match: Option<&str>) -> (u16, Value) {
@@ -68,13 +53,8 @@ fn written(n: &Node) -> u64 {
         .map_or(0, |d| d["written_rows"].as_u64().unwrap_or(0))
 }
 
-fn events(n: &Node) -> Vec<Value> {
-    let (_, body) = n.http("GET", "/api/v1/events?limit=500", "vera", None);
-    body["items"].as_array().or(body.as_array()).cloned().unwrap_or_default()
-}
-
 fn has_event(n: &Node, name: &str) -> bool {
-    events(n).iter().any(|e| e["event"] == name && e["agent"] == AGENT)
+    n.events().iter().any(|e| e["event"] == name && e["agent"] == AGENT)
 }
 
 #[test]
@@ -85,14 +65,14 @@ fn an_outbox_that_cannot_be_opened_degrades_the_node_and_recovers_when_the_direc
     n.start();
 
     // the engine runs, and says what is wrong
-    let h = health(&n);
+    let h = n.health();
     assert_eq!(
         (h["status"].clone(), h["saf_ok"].clone(), h["saf_problem"].clone()),
         (json!("degraded"), json!(false), json!("unavailable")),
         "{h}"
     );
     assert_eq!(h["saf_problem_agents"], json!([AGENT]));
-    until("rows to wait in memory", || outbox(&n)["memory_messages"].as_u64().unwrap_or(0) >= 3);
+    until("rows to wait in memory", 60, || outbox(&n)["memory_messages"].as_u64().unwrap_or(0) >= 3);
     let o = outbox(&n);
     assert_eq!(
         (o["state"].clone(), o["available"].clone(), o["kind"].clone()),
@@ -100,14 +80,14 @@ fn an_outbox_that_cannot_be_opened_degrades_the_node_and_recovers_when_the_direc
         "{o}"
     );
     assert!(o["last_error"].is_string(), "{o}");
-    assert!(has_event(&n, "saf.open_failed"), "{:?}", events(&n));
+    assert!(has_event(&n, "saf.open_failed"), "{:?}", n.events());
     let listed = n.http("GET", "/api/v1/outboxes", "vera", None).1;
     assert!(
         listed["items"].as_array().unwrap().iter().any(|i| i["agent"] == AGENT && i["state"] == "degraded"),
         "{listed}"
     );
     // the system tags say it too
-    until("the agent's _System._North folder", || {
+    until("the agent's _System._North folder", 60, || {
         let (_, tags) = n.http("GET", "/api/v1/system/tags", "vera", None);
         tags.to_string().contains("_System._North.logger-db._OutboxMemoryMessages")
     });
@@ -115,11 +95,11 @@ fn an_outbox_that_cannot_be_opened_degrades_the_node_and_recovers_when_the_direc
 
     // fixed: the next housekeeping opens the file, the rows in memory move into it and are written
     std::fs::remove_file(n.dir.join("outbox")).unwrap();
-    until("the outbox to recover", || outbox(&n)["state"] == "ok");
-    until("the rows to be written", || written(&n) >= 5);
-    let h = health(&n);
+    until("the outbox to recover", 60, || outbox(&n)["state"] == "ok");
+    until("the rows to be written", 60, || written(&n) >= 5);
+    let h = n.health();
     assert_eq!((h["status"].clone(), h["saf_ok"].clone()), (json!("ok"), json!(true)), "{h}");
-    assert!(has_event(&n, "saf.recovered"), "{:?}", events(&n));
+    assert!(has_event(&n, "saf.recovered"), "{:?}", n.events());
     assert_eq!(outbox(&n)["memory_messages"], 0);
 }
 
@@ -127,7 +107,7 @@ fn an_outbox_that_cannot_be_opened_degrades_the_node_and_recovers_when_the_direc
 fn pause_resume_and_purge_under_load_are_admin_only_audited_and_guarded() {
     let mut n = node("controls", "", "log.sqlite");
     n.start();
-    until("rows to be written", || written(&n) >= 3);
+    until("rows to be written", 60, || written(&n) >= 3);
 
     // viewers and operators may look, not touch
     for token in ["vera", "olga"] {
@@ -148,7 +128,7 @@ fn pause_resume_and_purge_under_load_are_admin_only_audited_and_guarded() {
     assert!(outbox(&n)["messages"].as_u64().unwrap() > queued, "the outbox keeps queueing while paused");
     let o = outbox(&n);
     assert!(o["bytes"].as_u64().unwrap() > 0 && o["oldest_age_s"].as_f64().unwrap() > 1.0, "{o}");
-    assert_eq!(health(&n)["status"], "ok", "a pause is not a fault");
+    assert_eq!(n.health()["status"], "ok", "a pause is not a fault");
 
     // purge needs the count the operator saw
     assert_eq!(post(&n, "ada", "purge", None).0, 428);
@@ -175,8 +155,8 @@ fn pause_resume_and_purge_under_load_are_admin_only_audited_and_guarded() {
     // resume: forwarding goes on with what came in since
     let (code, body) = post(&n, "ada", "resume", None);
     assert_eq!((code, body["state"].clone()), (200, json!("ok")), "{body}");
-    until("rows to flow again", || written(&n) > rows);
-    until("the backlog to drain", || outbox(&n)["messages"].as_u64().unwrap() <= 3);
+    until("rows to flow again", 60, || written(&n) > rows);
+    until("the backlog to drain", 60, || outbox(&n)["messages"].as_u64().unwrap() <= 3);
 
     // every action is in the audit log, in order, and the log verifies
     let actions: Vec<String> = n
@@ -188,8 +168,7 @@ fn pause_resume_and_purge_under_load_are_admin_only_audited_and_guarded() {
     assert_eq!(actions, ["outbox.pause", "outbox.purge", "outbox.resume"]);
     assert!(n.audit_verify());
     // and /metrics has the per-agent gauges
-    let (_, _) = n.try_http("GET", "/metrics", Some("vera"), &[], None).unwrap();
-    let text = raw_get(&n, "/metrics");
+    let text = n.metrics();
     for name in
         ["north_backlog_messages", "north_backlog_bytes", "north_backlog_age_seconds", "saf_available", "saf_paused"]
     {
@@ -197,23 +176,12 @@ fn pause_resume_and_purge_under_load_are_admin_only_audited_and_guarded() {
     }
 }
 
-/// The body of a GET that is not JSON.
-fn raw_get(n: &Node, path: &str) -> String {
-    use std::io::{Read, Write};
-    let mut s = std::net::TcpStream::connect(("127.0.0.1", n.port)).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-    write!(s, "GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: Bearer t-vera\r\n\r\n").unwrap();
-    let mut raw = String::new();
-    s.read_to_string(&mut raw).unwrap();
-    raw
-}
-
 #[test]
 fn a_disk_below_the_reserve_stops_the_outbox_growing_and_the_status_says_so() {
     // a reserve no disk has: the volume is always below it
     let mut n = node("reserve", "min_free_bytes: 562949953421312, disk_policy: refuse", "log.sqlite");
     n.start();
-    until("messages to be refused", || outbox(&n)["dropped_disk"].as_u64().unwrap_or(0) >= 3);
+    until("messages to be refused", 60, || outbox(&n)["dropped_disk"].as_u64().unwrap_or(0) >= 3);
     let o = outbox(&n);
     assert_eq!(
         (o["state"].clone(), o["disk_low"].clone(), o["messages"].clone()),
@@ -221,9 +189,9 @@ fn a_disk_below_the_reserve_stops_the_outbox_growing_and_the_status_says_so() {
         "{o}"
     );
     assert_eq!(o["disk_policy"], "refuse");
-    let h = health(&n);
+    let h = n.health();
     assert_eq!((h["status"].clone(), h["saf_problem"].clone()), (json!("degraded"), json!("disk_low")), "{h}");
-    assert!(has_event(&n, "saf.disk_low"), "{:?}", events(&n));
+    assert!(has_event(&n, "saf.disk_low"), "{:?}", n.events());
     assert_eq!(written(&n), 0, "a refused message is not written");
 }
 
@@ -233,7 +201,7 @@ fn a_backlog_survives_a_restart_and_drains_once_the_destination_works() {
     // the database can not be opened: its rows wait in the outbox
     std::fs::write(n.dir.join("blocker"), "not a directory").unwrap();
     n.start();
-    until("a backlog", || outbox(&n)["messages"].as_u64().unwrap_or(0) >= 10);
+    until("a backlog", 60, || outbox(&n)["messages"].as_u64().unwrap_or(0) >= 10);
     n.stop();
     let file = n.dir.join("outbox/db.sqlite");
     assert!(file.exists(), "the outbox is a file of its own, per agent");
@@ -248,18 +216,15 @@ fn a_backlog_survives_a_restart_and_drains_once_the_destination_works() {
     let held = o["messages"].as_u64().unwrap();
     std::fs::remove_file(n.dir.join("blocker")).unwrap();
     std::fs::create_dir(n.dir.join("blocker")).unwrap();
-    until("the backlog to drain", || written(&n) >= held);
-    until("the outbox to be empty", || outbox(&n)["messages"].as_u64().unwrap() <= 3);
+    until("the backlog to drain", 60, || written(&n) >= held);
+    until("the outbox to be empty", 60, || outbox(&n)["messages"].as_u64().unwrap() <= 3);
 }
 
 fn sparkplug_node(name: &str) -> Node {
     let mut p = project();
     p.as_object_mut().unwrap().remove("log_groups");
     let node = Node::prepare(name, p, false);
-    let yaml = node.dir.join("cfg/node.yaml");
-    let mut text = std::fs::read_to_string(&yaml).unwrap();
-    text.push_str("sparkplug: {enabled: true}\n");
-    std::fs::write(&yaml, text).unwrap();
+    node.add_yaml("sparkplug: {enabled: true}\n");
     node
 }
 
@@ -317,7 +282,7 @@ fn when_both_the_old_and_the_new_sparkplug_outbox_exist_the_new_one_is_used_and_
     n.start();
     assert!(sparkplug_outbox(&n)["messages"].as_u64().unwrap() >= 3, "the new file's three messages");
     assert!(legacy.exists(), "nothing is deleted that was not asked to be");
-    assert!(events(&n).iter().any(|e| e["event"] == "saf.legacy_ignored"), "{:?}", events(&n));
+    assert!(n.events().iter().any(|e| e["event"] == "saf.legacy_ignored"), "{:?}", n.events());
 }
 
 #[test]

@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 opentag-bacnet.workspace = true
+serde_json.workspace = true
 tokio.workspace = true
 
 [lints]

@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use opentag_bacnet::{BacValue, BitString};
+use opentag_core::config::DType;
 use opentag_driver_bacnet_ip::decode::{error_quality, quality, Flags};
 use opentag_driver_bacnet_ip::parse_bacnet_address;
 use serde_json::{json, Value as Json};
@@ -27,11 +28,12 @@ fn check(area: &str, file: &str, least: usize, run: impl Fn(&Json) -> Json) {
 }
 
 fn address(input: &Json) -> Json {
-    match parse_bacnet_address(input["address"].as_str().expect("address"), input["dtype"].as_str()) {
+    let dtype = input["dtype"].as_str().map(|d| DType::parse(d).expect("a dtype"));
+    match parse_bacnet_address(input["address"].as_str().expect("address"), dtype) {
         Err(e) => json!({"error": e.reason.as_str()}),
         Ok(a) => {
             // the text opentag writes reads back as the same address
-            assert_eq!(parse_bacnet_address(&a.text(), input["dtype"].as_str()).expect("round trip"), a);
+            assert_eq!(parse_bacnet_address(&a.text(), dtype).expect("round trip"), a);
             json!({
                 "object_type": a.object.object_type,
                 "instance": a.object.instance,

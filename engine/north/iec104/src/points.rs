@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use opentag_core::config::iec104_server::{Iec104MapEntry, Iec104Type};
 use opentag_core::config::Device;
+use opentag_north::server::resolve_tag;
 
 /// One mapped tag, resolved against the project: `device` is the tag store's device id.
 #[derive(Debug, Clone, PartialEq)]
@@ -18,21 +19,6 @@ pub struct Point {
     pub deadband: f64,
 }
 
-/// Where the tag `<channel>.<device>.<tag>` is: the device whose `<channel>.<name>.` is a prefix of it, and a tag that
-/// device has. The longest device name wins (a channel may hold `A` and `A.B`).
-pub fn resolve_tag<'d>(devices: &'d [Device], path: &str) -> Option<(&'d Device, String)> {
-    let mut best: Option<(&Device, String)> = None;
-    for d in devices {
-        let base = format!("{}.{}.", d.channel, d.name);
-        if let Some(rest) = path.strip_prefix(&base) {
-            if d.tags.iter().any(|t| t.name == rest) && best.as_ref().is_none_or(|(b, _)| b.name.len() < d.name.len()) {
-                best = Some((d, rest.to_string()));
-            }
-        }
-    }
-    best
-}
-
 /// The points of the map in the order of their common address and object address (the order of an interrogation).
 #[derive(Debug, Clone, Default)]
 pub struct Points {
@@ -44,14 +30,13 @@ pub struct Points {
 }
 
 impl Points {
-    /// Entries whose tag the project has; the rest come back as the paths that were skipped, so that the caller can say
-    /// which were.
+    /// Entries whose tag the project has, and the paths of those it does not have.
     pub fn build(entries: &[Iec104MapEntry], default_ca: u16, devices: &[Device]) -> (Points, Vec<String>) {
         let mut resolved = Vec::new();
-        let mut skipped = Vec::new();
+        let mut missing = Vec::new();
         for e in entries {
             let Some((dev, tag)) = resolve_tag(devices, &e.tag) else {
-                skipped.push(e.tag.clone());
+                missing.push(e.tag.clone());
                 continue;
             };
             resolved.push(Point {
@@ -59,7 +44,7 @@ impl Points {
                 ioa: e.ioa as u32,
                 kind: e.kind,
                 device: dev.id.clone(),
-                tag,
+                tag: tag.name.clone(),
                 group: e.group.map(|g| g as u8),
                 deadband: e.deadband,
             });
@@ -72,7 +57,7 @@ impl Points {
             p.cas.insert(point.ca);
         }
         p.points = resolved;
-        (p, skipped)
+        (p, missing)
     }
 
     pub fn len(&self) -> usize {
@@ -160,15 +145,5 @@ mod tests {
         );
         assert_eq!(skipped, ["SITE.PLC.Gone"]);
         assert_eq!(p.len(), 1);
-    }
-
-    #[test]
-    fn the_longest_device_name_wins() {
-        let d = devices();
-        let (dev, tag) = resolve_tag(&d, "SITE.PLC.B.Level").unwrap();
-        assert_eq!((dev.id.as_str(), tag.as_str()), ("SITE/PLC.B", "Level"));
-        let (dev, tag) = resolve_tag(&d, "SITE.PLC.Level").unwrap();
-        assert_eq!((dev.id.as_str(), tag.as_str()), ("SITE/PLC", "Level"));
-        assert!(resolve_tag(&d, "SITE.PLC.B.Run").is_none());
     }
 }

@@ -28,7 +28,7 @@ matrix: [ADR-0009](https://github.com/openscada-projects/OpenTag/blob/main/docs/
   KEPServerEX uses, so a project that references KEPServerEX NodeIds needs only a new endpoint. If your client resolves the
   namespace by URI, set `namespace_uri: KEPServerEX` in `opcua_server` (the configured URI is always index 2).
 - **Quality.** OpenTag's qualities map to OPC UA status codes (`engine/north/opcua/src/values.rs`): good is `Good`; a stale tag that still has a value is `UncertainLastUsableValue`; a failed read is `BadCommunicationError`, a bad configuration `BadConfigurationError`, an undecodable value `BadDataEncodingInvalid`.
-- **Import.** `opentag import-kep` brings the channels, devices and tags over, so the paths are the ones you had
+- **Import.** `opentag-engine import-kep` brings the channels, devices and tags over, so the paths are the ones you had
   ([import guide](../import/index.md)).
 
 ## What changes

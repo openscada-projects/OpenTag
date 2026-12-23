@@ -13,6 +13,7 @@ use opentag_core::store::TagStore;
 use opentag_core::value::{Quality, TagValue, Value};
 use opentag_core::worker::{ChannelWorker, WorkerOptions};
 use opentag_driver_bacnet_ip::BacnetDriver;
+use opentag_testkit::wait::eventually;
 use opentag_testkit::{BacnetOptions, BacnetSim};
 use serde_json::{json, Value as Json};
 
@@ -92,17 +93,8 @@ async fn start(tags: &[(&str, &str, DType)], params: Json, scan_ms: i64, prepare
     Rig { sim, store, worker }
 }
 
-async fn wait_for(what: &str, timeout_s: f64, mut pred: impl FnMut() -> bool) -> Duration {
-    let t0 = Instant::now();
-    while !pred() {
-        assert!(t0.elapsed().as_secs_f64() < timeout_s, "timed out after {timeout_s} s waiting for {what}");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    t0.elapsed()
-}
-
 async fn live(rig: &Rig) {
-    wait_for("the subscription", 10.0, || rig.live()).await;
+    eventually("the subscription", 10.0, || rig.live()).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -112,7 +104,7 @@ async fn a_change_is_in_the_store_long_before_the_next_scan() {
             .await;
     live(&rig).await;
     // the initial notifications bring the values; the scan is a minute away
-    wait_for("initial values", 5.0, || rig.float("t") == Some(21.5) && rig.get("fan").quality == Quality::Good).await;
+    eventually("initial values", 5.0, || rig.float("t") == Some(21.5) && rig.get("fan").quality == Quality::Good).await;
     let status = rig.worker.device_status("S/D").unwrap();
     let push = status.push.unwrap();
     assert_eq!((push.subscribed_tags, push.refused.len()), (2, 0));
@@ -122,7 +114,7 @@ async fn a_change_is_in_the_store_long_before_the_next_scan() {
     // a change reaches the store when its notification arrives
     let t0 = Instant::now();
     rig.sim.present_value(ai(1), BacValue::Real(23.25));
-    let took = wait_for("the change", 5.0, || rig.float("t") == Some(23.25)).await;
+    let took = eventually("the change", 5.0, || rig.float("t") == Some(23.25)).await;
     assert!(took < Duration::from_millis(500), "took {took:?}");
     let v = rig.get("t");
     let arrived = v.source_ts.expect("the arrival time");
@@ -131,9 +123,9 @@ async fn a_change_is_in_the_store_long_before_the_next_scan() {
     for n in 0..5u8 {
         rig.sim.present_value(ai(1), BacValue::Real(30.0 + f32::from(n)));
     }
-    wait_for("the last change", 5.0, || rig.float("t") == Some(34.0)).await;
+    eventually("the last change", 5.0, || rig.float("t") == Some(34.0)).await;
     rig.sim.present_value(bi(1), BacValue::Enumerated(0));
-    wait_for("the binary change", 5.0, || rig.get("fan").value == Some(Value::Bool(false))).await;
+    eventually("the binary change", 5.0, || rig.get("fan").value == Some(Value::Bool(false))).await;
     // an unsolicited notification that reports nothing new changes nothing and is not an error
     rig.sim.notify(ai(1));
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -151,13 +143,13 @@ async fn confirmed_notifications_are_acknowledged_and_delivered() {
     })
     .await;
     live(&rig).await;
-    wait_for("the initial value", 5.0, || rig.float("t") == Some(21.5)).await;
+    eventually("the initial value", 5.0, || rig.float("t") == Some(21.5)).await;
     rig.sim.present_value(ai(1), BacValue::Real(22.5));
-    wait_for("the change", 5.0, || rig.float("t") == Some(22.5)).await;
+    eventually("the change", 5.0, || rig.float("t") == Some(22.5)).await;
     rig.sim.present_value(ai(1), BacValue::Real(23.5));
-    wait_for("the next change", 5.0, || rig.float("t") == Some(23.5)).await;
+    eventually("the next change", 5.0, || rig.float("t") == Some(23.5)).await;
     // every confirmed notification (the one at subscription and two changes) was answered with a SimpleACK
-    wait_for("the acknowledgements", 5.0, || rig.sim.counters().cov_acks == 3).await;
+    eventually("the acknowledgements", 5.0, || rig.sim.counters().cov_acks == 3).await;
     assert_eq!(rig.sim.counters().notifications, 3);
     assert_eq!(rig.sim.counters().other_services, 0);
     rig.stop().await;
@@ -175,9 +167,9 @@ async fn a_subscription_is_renewed_before_its_lifetime_ends_and_nothing_overlaps
     )
     .await;
     live(&rig).await;
-    wait_for("values", 5.0, || rig.float("t") == Some(21.5) && rig.float("polled") == Some(18.0)).await;
+    eventually("values", 5.0, || rig.float("t") == Some(21.5) && rig.float("polled") == Some(18.0)).await;
     let started = Instant::now();
-    wait_for("both renewals", 15.0, || rig.sim.counters().subscribe >= 6).await;
+    eventually("both renewals", 15.0, || rig.sim.counters().subscribe >= 6).await;
     assert!(started.elapsed() >= Duration::from_secs(4), "renewed at half the lifetime, not before");
     // past the first lifetime: the subscription is the renewed one, and a change still arrives at once
     let past = Duration::from_millis(10_800).saturating_sub(started.elapsed());
@@ -185,7 +177,7 @@ async fn a_subscription_is_renewed_before_its_lifetime_ends_and_nothing_overlaps
     assert_eq!(rig.sim.subscriptions(), 2, "both objects are still subscribed after 10 s");
     rig.sim.faults(|f| f.delay = None);
     rig.sim.present_value(ai(1), BacValue::Real(40.0));
-    let took = wait_for("a change after the first lifetime", 3.0, || rig.float("t") == Some(40.0)).await;
+    let took = eventually("a change after the first lifetime", 3.0, || rig.float("t") == Some(40.0)).await;
     assert!(took < Duration::from_millis(500), "{took:?}");
     let c = rig.sim.counters();
     assert_eq!(c.max_outstanding, 1, "a request only after the previous one was answered: {c:?}");
@@ -201,7 +193,7 @@ async fn objects_the_device_refuses_are_polled_and_the_others_are_not() {
         })
         .await;
     live(&rig).await;
-    wait_for("both values", 5.0, || rig.float("ok") == Some(21.5) && rig.float("no") == Some(4.0)).await;
+    eventually("both values", 5.0, || rig.float("ok") == Some(21.5) && rig.float("no") == Some(4.0)).await;
     let push = rig.worker.device_status("S/D").unwrap().push.unwrap();
     assert_eq!(push.subscribed_tags, 1);
     assert_eq!(push.refused.keys().collect::<Vec<_>>(), vec!["no"]);
@@ -209,10 +201,10 @@ async fn objects_the_device_refuses_are_polled_and_the_others_are_not() {
     // the subscribed one arrives at once, the refused one with the next scan
     rig.sim.present_value(ai(1), BacValue::Real(25.0));
     rig.sim.present_value(ai(2), BacValue::Real(6.0));
-    let took = wait_for("the subscribed change", 5.0, || rig.float("ok") == Some(25.0)).await;
+    let took = eventually("the subscribed change", 5.0, || rig.float("ok") == Some(25.0)).await;
     assert!(took < Duration::from_millis(500), "{took:?}");
     assert_eq!(rig.float("no"), Some(4.0), "the refused object waits for its scan");
-    wait_for("the polled change", 10.0, || rig.float("no") == Some(6.0)).await;
+    eventually("the polled change", 10.0, || rig.float("no") == Some(6.0)).await;
     rig.stop().await;
 }
 
@@ -226,7 +218,7 @@ async fn a_tag_on_a_property_a_notification_does_not_carry_is_polled() {
     )
     .await;
     live(&rig).await;
-    wait_for("the units", 5.0, || rig.get("unit").quality == Quality::Good).await;
+    eventually("the units", 5.0, || rig.get("unit").quality == Quality::Good).await;
     let push = rig.worker.device_status("S/D").unwrap().push.unwrap();
     assert_eq!(push.subscribed_tags, 1, "{push:?}");
     assert!(rig.float("t").is_some());
@@ -238,18 +230,18 @@ async fn a_device_that_forgot_its_subscriptions_is_subscribed_again() {
     // a power cycle: no notifications until the driver finds out, which a quiet-object read does
     let rig = start(&[("fan", "BI:1 COV", DType::Bool)], json!({"cov_poll": 2}), LONG_SCAN_MS, |_| {}).await;
     live(&rig).await;
-    wait_for("the value", 5.0, || rig.get("fan").value == Some(Value::Bool(true))).await;
+    eventually("the value", 5.0, || rig.get("fan").value == Some(Value::Bool(true))).await;
     rig.sim.restart();
     assert_eq!(rig.sim.subscriptions(), 0);
     rig.sim.present_value(bi(1), BacValue::Enumerated(0)); // nobody hears of it
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(rig.get("fan").value, Some(Value::Bool(true)), "not noticed yet");
     // within cov_poll the object is read: the new value is in the store and the subscription is made again
-    wait_for("the value of the read", 6.0, || rig.get("fan").value == Some(Value::Bool(false))).await;
-    wait_for("a subscription again", 5.0, || rig.sim.subscriptions() == 1).await;
+    eventually("the value of the read", 6.0, || rig.get("fan").value == Some(Value::Bool(false))).await;
+    eventually("a subscription again", 5.0, || rig.sim.subscriptions() == 1).await;
     // and now a change is heard at once, with a scan a minute away
     rig.sim.present_value(bi(1), BacValue::Enumerated(1));
-    let took = wait_for("the change", 3.0, || rig.get("fan").value == Some(Value::Bool(true))).await;
+    let took = eventually("the change", 3.0, || rig.get("fan").value == Some(Value::Bool(true))).await;
     assert!(took < Duration::from_millis(500), "{took:?}");
     assert!(rig.sim.counters().subscribe >= 2);
     rig.stop().await;
@@ -264,12 +256,12 @@ async fn a_subscription_that_ended_early_is_found_by_the_quiet_read() {
         })
         .await;
     live(&rig).await;
-    wait_for("the value", 5.0, || rig.get("fan").value == Some(Value::Bool(true))).await;
+    eventually("the value", 5.0, || rig.get("fan").value == Some(Value::Bool(true))).await;
     tokio::time::sleep(Duration::from_millis(1300)).await;
     assert_eq!(rig.sim.subscriptions(), 0, "it expired");
     rig.sim.present_value(bi(1), BacValue::Enumerated(0));
-    wait_for("the read after cov_poll", 6.0, || rig.get("fan").value == Some(Value::Bool(false))).await;
-    wait_for("a new subscription", 5.0, || rig.sim.counters().subscribe >= 2).await;
+    eventually("the read after cov_poll", 6.0, || rig.get("fan").value == Some(Value::Bool(false))).await;
+    eventually("a new subscription", 5.0, || rig.sim.counters().subscribe >= 2).await;
     rig.stop().await;
 }
 
@@ -278,10 +270,10 @@ async fn a_small_analog_change_comes_with_the_quiet_read_and_does_not_resubscrib
     // below the object's COV increment the device sends nothing: the read after cov_poll brings it
     let rig = start(&[("t", "AI:1 COV", DType::Float32)], json!({"cov_poll": 2}), LONG_SCAN_MS, |_| {}).await;
     live(&rig).await;
-    wait_for("the value", 5.0, || rig.float("t") == Some(21.5)).await;
+    eventually("the value", 5.0, || rig.float("t") == Some(21.5)).await;
     rig.sim.faults(|f| f.never_notify = true);
     rig.sim.present_value(ai(1), BacValue::Real(21.75));
-    wait_for("the value of the read", 6.0, || rig.float("t") == Some(21.75)).await;
+    eventually("the value of the read", 6.0, || rig.float("t") == Some(21.75)).await;
     assert_eq!(rig.sim.counters().subscribe, 1, "the subscription is not taken to be lost");
     rig.stop().await;
 }
@@ -290,16 +282,16 @@ async fn a_small_analog_change_comes_with_the_quiet_read_and_does_not_resubscrib
 async fn a_fault_is_delivered_at_once_and_its_reliability_is_read_after_it() {
     let rig = start(&[("t", "AI:1 COV", DType::Float32)], json!({}), LONG_SCAN_MS, |_| {}).await;
     live(&rig).await;
-    wait_for("the value", 5.0, || rig.float("t") == Some(21.5)).await;
+    eventually("the value", 5.0, || rig.float("t") == Some(21.5)).await;
     rig.sim.reliability(ai(1), names::reliability::COMMUNICATION_FAILURE);
     rig.sim.status(ai(1), [false, true, false, false]);
     // the flags alone make it bad at once; the reliability, read once, says what kind
-    wait_for("a bad value", 5.0, || rig.get("t").quality != Quality::Good).await;
-    wait_for("the kind of fault", 5.0, || rig.get("t").quality == Quality::BadComm).await;
+    eventually("a bad value", 5.0, || rig.get("t").quality != Quality::Good).await;
+    eventually("the kind of fault", 5.0, || rig.get("t").quality == Quality::BadComm).await;
     assert_eq!(rig.sim.counters().read_property, 1, "{:?}", rig.sim.counters());
     rig.sim.status(ai(1), [false; 4]);
     rig.sim.reliability(ai(1), 0);
-    wait_for("good again", 5.0, || rig.float("t").is_some()).await;
+    eventually("good again", 5.0, || rig.float("t").is_some()).await;
     rig.stop().await;
 }
 
@@ -307,18 +299,18 @@ async fn a_fault_is_delivered_at_once_and_its_reliability_is_read_after_it() {
 async fn a_lost_device_goes_bad_and_comes_back_with_its_subscription() {
     let rig = start(&[("t", "AI:1 COV", DType::Float32)], json!({"cov_poll": 1}), 500, |_| {}).await;
     live(&rig).await;
-    wait_for("the value", 5.0, || rig.float("t") == Some(21.5)).await;
+    eventually("the value", 5.0, || rig.float("t") == Some(21.5)).await;
     rig.sim.faults(|f| f.mute = true);
     // the quiet read gets no answer: the subscription is lost, the connection cannot be made again
-    wait_for("bad quality", 10.0, || rig.get("t").quality != Quality::Good).await;
+    eventually("bad quality", 10.0, || rig.get("t").quality != Quality::Good).await;
     assert!(!rig.live());
     rig.sim.present_value(ai(1), BacValue::Real(26.0));
     rig.sim.faults(|f| f.mute = false);
-    wait_for("the value is back", 10.0, || rig.float("t") == Some(26.0)).await;
-    wait_for("a live subscription", 5.0, || rig.live()).await;
+    eventually("the value is back", 10.0, || rig.float("t") == Some(26.0)).await;
+    eventually("a live subscription", 5.0, || rig.live()).await;
     // and a change is heard at once again
     rig.sim.present_value(ai(1), BacValue::Real(27.0));
-    let took = wait_for("a change", 3.0, || rig.float("t") == Some(27.0)).await;
+    let took = eventually("a change", 3.0, || rig.float("t") == Some(27.0)).await;
     assert!(took < Duration::from_millis(500), "{took:?}");
     rig.stop().await;
 }
@@ -326,10 +318,10 @@ async fn a_lost_device_goes_bad_and_comes_back_with_its_subscription() {
 #[tokio::test(flavor = "multi_thread")]
 async fn polling_mode_is_unchanged_for_tags_without_cov() {
     let rig = start(&[("t", "AI:1", DType::Float32)], json!({}), 100, |_| {}).await;
-    wait_for("the value", 5.0, || rig.float("t") == Some(21.5)).await;
+    eventually("the value", 5.0, || rig.float("t") == Some(21.5)).await;
     assert!(rig.worker.device_status("S/D").unwrap().push.is_none(), "a polled device has no push status");
     rig.sim.present_value(ai(1), BacValue::Real(22.0));
-    wait_for("the next scan", 5.0, || rig.float("t") == Some(22.0)).await;
+    eventually("the next scan", 5.0, || rig.float("t") == Some(22.0)).await;
     let c = rig.sim.counters();
     assert_eq!((c.subscribe, c.notifications), (0, 0), "{c:?}");
     rig.stop().await;
@@ -376,7 +368,7 @@ async fn an_array_tag_stays_polled_next_to_a_cov_tag() {
     };
     live(&rig).await;
     let text = |l: &[&str]| Value::List(l.iter().map(|s| Value::Str((*s).into())).collect());
-    wait_for("the array", 10.0, || rig.get("states").value == Some(text(&["Spring", "Summer"]))).await;
+    eventually("the array", 10.0, || rig.get("states").value == Some(text(&["Spring", "Summer"]))).await;
     let push = rig.worker.device_status("S/D").unwrap().push.unwrap();
     assert_eq!((push.subscribed_tags, push.refused.len()), (1, 0), "only the COV tag is subscribed: {push:?}");
     rig.sim.set(
@@ -384,7 +376,8 @@ async fn an_array_tag_stays_polled_next_to_a_cov_tag() {
         opentag_bacnet::names::property::STATE_TEXT,
         opentag_testkit::bacnet::Prop::Array(vec![BacValue::Text("Mild".into()), BacValue::Text("Hot".into())]),
     );
-    wait_for("the changed array, with a scan", 10.0, || rig.get("states").value == Some(text(&["Mild", "Hot"]))).await;
+    eventually("the changed array, with a scan", 10.0, || rig.get("states").value == Some(text(&["Mild", "Hot"])))
+        .await;
     rig.stop().await;
 }
 

@@ -1,29 +1,29 @@
 //! Modbus RTU driver: a local serial port, or RTU frames on a TCP socket (a serial-over-TCP
-//! gateway in transparent mode / RTU over TCP). Python `src/opentag/drivers/modbus_rtu.py`,
-//! docs/decisions.md D-033, D-036.
+//! gateway in transparent mode / RTU over TCP). docs/decisions.md D-033, D-036, D-070.
 //!
 //! Everything above the wire is `modbus_tcp`'s: the Kepware address parser, the block
 //! planner, the register decoder and every `ModbusParams` key (`unit_id`, word order, block
 //! sizes, ...), so an RTU device plans and decodes exactly like a Modbus TCP device with the
 //! same tags. The wire is tokio-modbus' RTU client over an `opentag-serial` byte stream (TCP or
-//! a local port). Only FC01-04 and FC43/14 are sent by the read path. The write path (RFC 0002 phase 3) is one module,
-//! `write.rs`, compiled only with the `writes` feature; without it there is no write path.
+//! a local port). Only FC01-04 and FC43/14 are sent by the read path. The write path (RFC 0002
+//! phase 3) is one module, `write.rs`, compiled only with the `writes` feature.
 //!
 //! Serial-line specifics
 //! - Every unit id on one line shares one connection ([`opentag_serial::LinkPool`]): a serial
 //!   port opens once, many gateways accept one TCP client. An error that closes the line closes
 //!   it for every unit on it; they reconnect on their next request.
 //! - RTU has no transaction id: a reply arriving after its request timed out could be taken for
-//!   the next request's. `close_on_timeout` (default true when the device is alone on its line, false on a multi-drop line unless set explicitly) closes the line
-//!   after a timeout, throwing such late bytes away. A reply from another unit id, or with
-//!   another function code, also closes it then (the line is out of step).
+//!   the next request's. `close_on_timeout` (default true when the device is alone on its line,
+//!   false on a multi-drop line unless set explicitly) closes the line after a timeout, throwing
+//!   such late bytes away. A reply from another unit id, or with another function code, also
+//!   closes it then (the line is out of step).
 //! - CRC errors: tokio-modbus drops bytes until a frame with a valid CRC arrives; a corrupted
-//!   reply is therefore silence, and the request ends in the timeout (CommError), as in Python.
+//!   reply is therefore silence, and the request ends in the timeout (`DriverError::Comm`).
 //! - Inter-frame gap: before each request the driver waits until `inter_frame_ms` have passed
 //!   since the last request/reply on the line (default 3.5 characters at `baudrate`, at least
 //!   1.75 ms, Modbus over serial line V1.02 2.5.1.1).
 //! - `local_echo: true` drops the echo of our own request that some 2-wire RS-485 adapters
-//!   return (serial transport only, as pymodbus).
+//!   return (serial transport only).
 
 #[cfg(feature = "writes")]
 mod write;
@@ -51,12 +51,11 @@ use opentag_serial::{
     SerialSettings,
 };
 
-/// Transports a Modbus RTU line can use (RFC 2217 is not offered, as in Python).
-pub const RTU_TRANSPORTS: [Kind; 2] = [Kind::Tcp, Kind::Serial];
 /// Modbus over serial line V1.02, 2.5.1.1: fixed above 19200 baud.
 pub const MIN_INTER_FRAME_S: f64 = 0.00175;
 
-/// The gap the driver keeps between frames on the line (Python `inter_frame_s`).
+/// The gap, in seconds, the driver keeps between frames on the line: `inter_frame_ms`, or else 3.5 characters and at
+/// least [`MIN_INTER_FRAME_S`].
 pub fn inter_frame_s(settings: &SerialSettings, inter_frame_ms: Option<&Json>) -> Result<f64, String> {
     let ms = match inter_frame_ms {
         None | Some(Json::Null) => return Ok((3.5 * settings.char_time_s()).max(MIN_INTER_FRAME_S)),
@@ -101,7 +100,8 @@ pub struct ModbusRtuDriver {
 }
 
 impl ModbusRtuDriver {
-    /// Errors (bad params) carry the same text as Python's ValueError, checked in the same order.
+    /// Refuses bad params: the Modbus ones first, then the serial line, then this driver's own. The first fault is
+    /// the error.
     pub fn new(device: &Device) -> Result<Self, String> {
         let params = ModbusParams::from_map(&device.params)?;
         let settings = SerialSettings::from_params(&device.params)?;
@@ -259,8 +259,7 @@ impl Driver for ModbusRtuDriver {
     /// Open (or join) the line: one attempt, bounded by `device.timeout_ms`.
     async fn connect(&mut self) -> Result<(), DriverError> {
         self.close().await;
-        let endpoint =
-            endpoint_for(&self.device, &RTU_TRANSPORTS).map_err(|e| DriverError::ConnectionLost(e.to_string()))?;
+        let endpoint = endpoint_for(&self.device).map_err(|e| DriverError::ConnectionLost(e.to_string()))?;
         self.endpoint = Some(endpoint.clone());
         let started = Instant::now();
         let (timeout, unit, echo) = (self.timeout(), Slave(self.params.unit_id as u8), self.local_echo);
@@ -309,10 +308,6 @@ impl Driver for ModbusRtuDriver {
         Ok(out)
     }
 
-    /// FC43/14 basic device identification. Empty when not connected or the unit does not
-    /// answer; never fails. A timeout here does not close the line (many devices ignore FC43);
-    /// instead the line waits out `LATE_REPLY_WINDOW` and the input is flushed before the next
-    /// request, so a late FC43 reply is never read as the answer to it (#167).
     /// No browse: Modbus has register numbers only, no names or types to list.
     async fn browse(&mut self, _request: &BrowseRequest) -> Result<BrowseResult, DriverError> {
         Err(DriverError::NotImplemented(
@@ -320,6 +315,10 @@ impl Driver for ModbusRtuDriver {
         ))
     }
 
+    /// FC43/14 basic device identification. Empty when not connected or the unit does not
+    /// answer; never fails. A timeout here does not close the line (many devices ignore FC43);
+    /// instead the line waits out `LATE_REPLY_WINDOW` and the input is flushed before the next
+    /// request, so a late FC43 reply is never read as the answer to it (#167).
     async fn identity(&mut self) -> Map<String, Json> {
         let (timeout, unit, gap) = (self.timeout(), self.params.unit_id, self.gap_s);
         let Some(lease) = self.lease.as_ref() else { return Map::new() };

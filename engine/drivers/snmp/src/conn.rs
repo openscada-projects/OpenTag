@@ -186,10 +186,6 @@ impl Conn {
         Ok(conn)
     }
 
-    pub fn version(&self) -> Version {
-        self.version
-    }
-
     async fn rebuild(&mut self) -> Result<(), ConnError> {
         self.session = None;
         let target = self.target.as_str();

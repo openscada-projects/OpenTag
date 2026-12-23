@@ -35,11 +35,13 @@ use async_trait::async_trait;
 use serde_json::{Map, Value as Json};
 use tracing::{debug, info, warn};
 
-use opentag_core::config::{Device, Tag};
+use opentag_core::config::{DType, Device, Tag};
+use opentag_core::decode::{tag_values, DecodeError};
 use opentag_core::driver::{
     Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult, SubscribeRequest, Subscribed,
 };
 use opentag_core::push::PushSink;
+use opentag_core::sync::lock;
 use opentag_core::value::{now_utc, Quality, TagValue};
 
 pub use address::{parse_snmp_address, AddressError, Reason, SnmpAddress};
@@ -67,7 +69,7 @@ pub struct Shared {
 static SHARED: LazyLock<Mutex<HashMap<String, Arc<Shared>>>> = LazyLock::new(Default::default);
 
 fn shared_for(device_id: &str) -> Arc<Shared> {
-    SHARED.lock().unwrap_or_else(|e| e.into_inner()).entry(device_id.to_string()).or_default().clone()
+    lock(&SHARED).entry(device_id.to_string()).or_default().clone()
 }
 
 /// Reads an environment variable; replaced in tests.
@@ -113,7 +115,7 @@ impl Block for SnmpBlock {
 #[derive(Debug)]
 pub struct NoticeBlock {
     tags: Vec<String>,
-    kinds: Vec<(String, String, trap::Special)>,
+    kinds: Vec<(String, DType, trap::Special)>,
 }
 
 impl Block for NoticeBlock {
@@ -141,14 +143,14 @@ impl Block for NoticeBlock {
 pub fn plan_tags<'a>(p: &SnmpParams, tags: impl IntoIterator<Item = &'a Tag>, shared: &Arc<Shared>) -> Plan {
     let mut parsed = Vec::new();
     let mut invalid = BTreeMap::new();
-    let mut notices: Vec<(String, String, trap::Special)> = Vec::new();
+    let mut notices: Vec<(String, DType, trap::Special)> = Vec::new();
     for tag in tags {
         if !tag.enabled {
             continue;
         }
         if let Some(special) = trap::special_address(&tag.address) {
             if p.traps {
-                notices.push((tag.name.clone(), tag.dtype.as_str().to_string(), special));
+                notices.push((tag.name.clone(), tag.dtype, special));
             } else {
                 invalid.insert(
                     tag.name.clone(),
@@ -157,12 +159,12 @@ pub fn plan_tags<'a>(p: &SnmpParams, tags: impl IntoIterator<Item = &'a Tag>, sh
             }
             continue;
         }
-        if let Some(why) = value::no_snmp_form(tag.dtype.as_str()) {
+        if let Some(why) = value::no_snmp_form(tag.dtype) {
             invalid.insert(tag.name.clone(), format!("{}: {why}", tag.address));
             continue;
         }
         match parse_snmp_address(&tag.address) {
-            Ok(a) => parsed.push((tag.name.clone(), a, tag.dtype.as_str().to_string())),
+            Ok(a) => parsed.push((tag.name.clone(), a, tag.dtype)),
             Err(e) => {
                 invalid.insert(tag.name.clone(), e.message);
             }
@@ -183,12 +185,8 @@ pub fn plan_tags<'a>(p: &SnmpParams, tags: impl IntoIterator<Item = &'a Tag>, sh
     Plan { blocks, invalid }
 }
 
-/// What was read of one object.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Cell {
-    Value(Raw),
-    Failed(Quality, String),
-}
+/// What was read of one object, or why there is nothing.
+pub(crate) type Cell = Result<Raw, DecodeError>;
 
 enum Failure {
     Comm(String),
@@ -207,21 +205,20 @@ pub struct SnmpDriver {
     sink: Option<PushSink>,
 }
 
-/// The error status of an SNMPv1/v2 PDU, as the quality of the one object it names.
-fn failed_for(status: u32) -> Cell {
+/// The error status of an SNMPv1/v2 PDU, for the one object it names.
+fn refused(status: u32) -> DecodeError {
+    let bad_config = |why| DecodeError::new(Quality::BadConfig, why);
     match status {
-        2 => Cell::Failed(Quality::BadConfig, "noSuchName: the agent has no such object".into()),
-        6 => Cell::Failed(Quality::BadConfig, "noAccess: the agent's view does not allow reading it".into()),
-        16 => {
-            Cell::Failed(Quality::BadConfig, "authorizationError: the agent does not allow this user to read it".into())
-        }
-        5 => Cell::Failed(Quality::BadComm, "genErr: the agent failed to read it".into()),
-        other => Cell::Failed(Quality::BadComm, format!("the agent answered error status {other}")),
+        2 => bad_config("noSuchName: the agent has no such object"),
+        6 => bad_config("noAccess: the agent's view does not allow reading it"),
+        16 => bad_config("authorizationError: the agent does not allow this user to read it"),
+        5 => DecodeError::new(Quality::BadComm, "genErr: the agent failed to read it"),
+        other => DecodeError::new(Quality::BadComm, format!("the agent answered error status {other}")),
     }
 }
 
 impl SnmpDriver {
-    /// Errors (bad params) are refused when the device is planned, like Python's ValueError.
+    /// Refuses bad params, so the device is refused when it is planned.
     pub fn new(device: &Device) -> Result<Self, String> {
         Self::with_env(device, Arc::new(|n| std::env::var(n).ok()))
     }
@@ -343,11 +340,8 @@ impl SnmpDriver {
                             .iter()
                             .find(|(o, _)| o == oid)
                             .or_else(|| (reply.varbinds.len() == chunk.len()).then(|| &reply.varbinds[i]));
-                        let cell = match found {
-                            Some((_, raw)) => Cell::Value(raw.clone()),
-                            None => Cell::Failed(Quality::BadDecode, "the agent's answer lacks this object".into()),
-                        };
-                        out.insert(oid.clone(), cell);
+                        let raw = found.map(|(_, raw)| raw.clone());
+                        out.insert(oid.clone(), raw.ok_or("the agent's answer lacks this object".into()));
                     }
                 }
                 1 if chunk.len() > 1 => {
@@ -358,20 +352,17 @@ impl SnmpDriver {
                     work.push(a.to_vec());
                 }
                 1 => {
-                    out.insert(
-                        chunk[0].clone(),
-                        Cell::Failed(Quality::BadDecode, "tooBig: the answer does not fit one message".into()),
-                    );
+                    out.insert(chunk[0].clone(), Err("tooBig: the answer does not fit one message".into()));
                 }
                 status => {
                     let at = reply.error_index as usize;
                     if (1..=chunk.len()).contains(&at) {
                         let mut rest = chunk;
                         let oid = rest.remove(at - 1);
-                        out.insert(oid, failed_for(status));
+                        out.insert(oid, Err(refused(status)));
                         work.push(rest);
                     } else if chunk.len() == 1 {
-                        out.insert(chunk[0].clone(), failed_for(status));
+                        out.insert(chunk[0].clone(), Err(refused(status)));
                     } else {
                         return Err(DriverError::Comm(format!(
                             "{}: {what}: the agent answered error status {status} without saying which object",
@@ -428,11 +419,11 @@ impl SnmpDriver {
         // what the special tags hold now: the count (0 until a notification came) and the last trap OID, if there was one
         let now = now_utc();
         for (name, dtype) in &routes.count {
-            sink.push(name.clone(), to_tag_value(&Raw::Counter64(state.count()), dtype, now));
+            sink.push(name.clone(), to_tag_value(&Raw::Counter64(state.count()), *dtype, now));
         }
         if let Some(oid) = state.last_oid() {
             for (name, dtype) in &routes.last_oid {
-                sink.push(name.clone(), to_tag_value(&Raw::Oid(oid.clone()), dtype, now));
+                sink.push(name.clone(), to_tag_value(&Raw::Oid(oid.clone()), *dtype, now));
             }
         }
         Ok(())
@@ -449,9 +440,9 @@ impl SnmpDriver {
             .map(|(name, dtype, kind)| {
                 let v = match (kind, self.lease.is_some()) {
                     (_, false) => TagValue::bad(Quality::BadComm, Some(ts)),
-                    (trap::Special::Count, true) => to_tag_value(&Raw::Counter64(state.count()), dtype, ts),
+                    (trap::Special::Count, true) => to_tag_value(&Raw::Counter64(state.count()), *dtype, ts),
                     (trap::Special::LastOid, true) => match state.last_oid() {
-                        Some(oid) => to_tag_value(&Raw::Oid(oid), dtype, ts),
+                        Some(oid) => to_tag_value(&Raw::Oid(oid), *dtype, ts),
                         None => TagValue::bad(Quality::BadComm, Some(ts)),
                     },
                 };
@@ -652,42 +643,37 @@ impl Driver for SnmpDriver {
         if self.conn.is_none() {
             return Err(DriverError::ConnectionLost(format!("{}: not connected", self.where_())));
         }
-        let mut out = HashMap::with_capacity(block.tags.len());
         let ts = now_utc();
-        let put = |read: &OidRead, cell: &Cell, out: &mut HashMap<String, TagValue>| {
+        let mut decoded = Vec::with_capacity(block.tags.len());
+        let mut put = |read: &OidRead, cell: &Cell| {
             for (name, dtype) in &read.tags {
-                let v = match cell {
-                    Cell::Failed(q, why) => {
-                        debug!(tag = %name, reason = %why, quality = q.as_str(), "snmp read");
-                        TagValue::bad(*q, Some(ts))
-                    }
-                    Cell::Value(raw) => to_tag_value(raw, dtype, ts),
-                };
-                out.insert(name.clone(), v);
+                let value = cell.as_ref().map_err(Clone::clone).and_then(|raw| value::decode(raw, *dtype));
+                decoded.push((name.clone(), value));
             }
         };
         match &block.request {
             Request::Get(reads) => {
                 let cells = self.get_cells(reads.iter().map(|r| r.oid.clone()).collect(), &what).await?;
                 for read in reads {
-                    let cell =
-                        cells.get(&read.oid).cloned().unwrap_or(Cell::Failed(Quality::BadDecode, "not read".into()));
-                    put(read, &cell, &mut out);
+                    put(read, cells.get(&read.oid).unwrap_or(&Err("not read".into())));
                 }
             }
             Request::Next(read) => {
                 let reply = self.exchange(&Op::GetNext(read.oid.clone()), &what).await?;
                 let cell = match (reply.error_status, reply.varbinds.first()) {
                     (0, Some((_, Raw::EndOfMibView))) | (2, _) => {
-                        Cell::Failed(Quality::BadConfig, "no object after this OID".into())
+                        Err(DecodeError::new(Quality::BadConfig, "no object after this OID"))
                     }
-                    (0, Some((_, raw))) => Cell::Value(raw.clone()),
-                    (0, None) => Cell::Failed(Quality::BadDecode, "the agent's answer lacks the object".into()),
-                    (status, _) => failed_for(status),
+                    (0, Some((_, raw))) => Ok(raw.clone()),
+                    (0, None) => Err("the agent's answer lacks the object".into()),
+                    (status, _) => Err(refused(status)),
                 };
-                put(read, &cell, &mut out);
+                put(read, &cell);
             }
         }
+        let mut out = tag_values(decoded, ts, |tag, e| {
+            debug!(device = %self.device.id, %tag, reason = %e, quality = e.quality.as_str(), "snmp read");
+        });
         if self.params.traps {
             // A notification that arrived while this poll was on the wire may be newer or older than what the agent
             // answered: the poll cannot tell, so the value the notification gave stands and the next poll corrects it.
@@ -727,7 +713,7 @@ impl Driver for SnmpDriver {
         let Ok(cells) = self.get_cells(oids.clone(), "identity").await else { return Map::new() };
         let mut out = Map::new();
         for (key, oid) in keys.iter().zip(&oids) {
-            if let Some(Cell::Value(raw)) = cells.get(oid) {
+            if let Some(Ok(raw)) = cells.get(oid) {
                 let json_key = match *key {
                     "sysDescr" => "model",
                     "sysObjectID" => "object_id",

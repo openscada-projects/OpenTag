@@ -16,6 +16,7 @@ use tracing::{info, warn};
 
 use opentag_core::config::{Device, OpcUaServerCfg};
 use opentag_core::store::Change;
+use opentag_core::sync::lock;
 use opentag_core::value::TagValue;
 use opentag_north::plugin::{NorthContext, NorthError, NorthPlugin};
 
@@ -136,7 +137,7 @@ impl OpcUaNorth {
     /// Serve on `listener`, bound by the caller (port 0 included). The endpoint in the configuration must
     /// still name the listener's port: it is what the server advertises to clients.
     pub fn with_listener(self, listener: tokio::net::TcpListener) -> Self {
-        *self.listener.lock().unwrap_or_else(|e| e.into_inner()) = Some(listener);
+        *lock(&self.listener) = Some(listener);
         self
     }
 
@@ -470,7 +471,7 @@ impl OpcUaNorth {
         // the tree is built: what the path index may hold of it (nothing yet, nobody is connected) is forgotten all the same
         tags.invalidate();
 
-        let given = self.listener.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let given = lock(&self.listener).take();
         status.set_running(true);
         let mut server_task = tokio::spawn(async move {
             match given {

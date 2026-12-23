@@ -1,8 +1,7 @@
 //! modbus_rtu against a small RTU-over-TCP slave written here: its own frame parser, bitwise
 //! CRC and reply encoder, independent of tokio-modbus, with fault switches (mute, exception,
-//! corrupted CRC) and a record of every function code and request time on the wire. The
-//! Python simulator suite (tests/integration/test_rust_engine_rtu.py) is the acceptance test;
-//! this one keeps the fault paths and line sharing in `cargo test` (also on Windows).
+//! corrupted CRC) and a record of every function code and request time on the wire. It covers
+//! the fault paths and line sharing, on Windows too.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -377,7 +376,10 @@ async fn connect_errors_say_why() {
     let mut dev = device("A", 0, json!({"transport": "unmapped", "com_port": "COM4"}));
     dev.host = "COM4".into();
     let err = ModbusRtuDriver::new(&dev).unwrap().connect().await.unwrap_err();
-    assert!(matches!(&err, DriverError::ConnectionLost(m) if m.starts_with("SITE/A: COM4 is not mapped")), "{err:?}");
+    assert!(
+        matches!(&err, DriverError::ConnectionLost(m) if m.starts_with("SITE/A: COM4 has no transport yet")),
+        "{err:?}"
+    );
     let mut dev = device("A", 0, json!({"transport": "serial"}));
     dev.host = if cfg!(windows) { "COM250".into() } else { "/dev/opentag-no-such-tty".into() };
     let err = ModbusRtuDriver::new(&dev).unwrap().connect().await.unwrap_err();

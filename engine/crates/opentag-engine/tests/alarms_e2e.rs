@@ -3,12 +3,10 @@
 //! an operator acknowledges; the process is killed and started again and the alarms are as they were. Simulator devices
 //! only; nothing here can reach a PLC.
 
-use std::time::{Duration, Instant};
-
 use serde_json::{json, Value};
 
 mod common;
-use common::Node;
+use common::{until, Node};
 
 const STATE: &str = "opentag/sim/s1/alarms/state";
 const EVENT: &str = "opentag/sim/s1/alarms/event";
@@ -38,28 +36,14 @@ fn project() -> Value {
     ]})
 }
 
-fn until(what: &str, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(45), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(100));
-    }
-}
-
-fn get(n: &Node, path: &str) -> Value {
-    let (code, body) = n.http("GET", path, "vera", None);
-    assert_eq!(code, 200, "{path}: {body}");
-    body
-}
-
 fn standing(n: &Node, key: &str) -> Option<Value> {
-    get(n, "/api/v1/alarms")["items"].as_array().unwrap().iter().find(|a| a["key"] == key).cloned()
+    n.get("/api/v1/alarms")["items"].as_array().unwrap().iter().find(|a| a["key"] == key).cloned()
 }
 
 fn history(n: &Node, key: &str) -> Vec<String> {
     let path = format!("/api/v1/alarms/history?limit=1000&key={key}");
     let mut events: Vec<String> =
-        get(n, &path)["items"].as_array().unwrap().iter().map(|r| r["event"].as_str().unwrap().to_string()).collect();
+        n.get(&path)["items"].as_array().unwrap().iter().map(|r| r["event"].as_str().unwrap().to_string()).collect();
     events.reverse();
     events
 }
@@ -104,8 +88,10 @@ fn alarms_follow_simulator_values_and_survive_a_killed_engine() {
     let mut n = Node::with_project("alarms", project(), false);
 
     // the constant, the derived tag (after its delay) and the ramp raise; the square wave raises and clears
-    until("the standing alarms", || ["stuck:hihi", "double:hi", "fill:rate"].iter().all(|k| standing(&n, k).is_some()));
-    until("the square wave to cross both limits twice", || {
+    until("the standing alarms", 45, || {
+        ["stuck:hihi", "double:hi", "fill:rate"].iter().all(|k| standing(&n, k).is_some())
+    });
+    until("the square wave to cross both limits twice", 45, || {
         let hi = history(&n, "level:hi");
         let lo = history(&n, "level:lo");
         hi.iter().filter(|e| *e == "cleared").count() >= 2 && lo.iter().any(|e| e == "activated")
@@ -120,7 +106,7 @@ fn alarms_follow_simulator_values_and_survive_a_killed_engine() {
     assert_eq!(standing(&n, "double:hi").unwrap()["value"], json!(198.0));
 
     // the events are in the engine's event log
-    let log = get(&n, "/api/v1/events?source=alarm&limit=500");
+    let log = n.get("/api/v1/events?source=alarm&limit=500");
     let activated: Vec<(&str, &Value)> = log["items"]
         .as_array()
         .unwrap()
@@ -133,7 +119,7 @@ fn alarms_follow_simulator_values_and_survive_a_killed_engine() {
     assert!(activated.iter().filter(|(k, _)| k.starts_with("level:")).count() >= 2, "{log}");
 
     // MQTT: events and the retained state, in the SubDevice envelope
-    until("the alarm messages in the outbox", || {
+    until("the alarm messages in the outbox", 45, || {
         let m = outbox(&n);
         events_of(&m, "level:hi").iter().any(|e| e["Alarm"]["Event"] == "cleared")
             && newest_state(&m).is_some_and(|s| s["Alarms"].as_array().unwrap().iter().any(|a| a["Id"] == "stuck:hihi"))
@@ -162,7 +148,7 @@ fn alarms_follow_simulator_values_and_survive_a_killed_engine() {
     let line = n.audit_lines().into_iter().find(|l| l["action"] == "alarm.ack").expect("an audit line");
     assert_eq!((&line["who"], &line["target"]), (&json!("olga"), &json!("stuck:hihi")));
     assert!(n.audit_verify(), "the audit chain holds");
-    until("the acknowledgement on the state topic", || {
+    until("the acknowledgement on the state topic", 45, || {
         newest_state(&outbox(&n)).is_some_and(|s| {
             s["Alarms"].as_array().unwrap().iter().any(|a| a["Id"] == "stuck:hihi" && a["AckBy"] == "olga")
         })
@@ -173,27 +159,25 @@ fn alarms_follow_simulator_values_and_survive_a_killed_engine() {
     let double = standing(&n, "double:hi").unwrap();
     n.stop();
     n.start();
-    until("the values to be read again", || n.value("Sim/S1", "STUCK") == json!(99.0));
-    until("the square wave after the restart", || history(&n, "level:hi").len() >= 6);
+    until("the values to be read again", 45, || n.value("Sim/S1", "STUCK") == json!(99.0));
+    until("the square wave after the restart", 45, || history(&n, "level:hi").len() >= 6);
     assert_eq!(standing(&n, "stuck:hihi").unwrap(), before, "unchanged by the restart");
     assert_eq!(standing(&n, "double:hi").unwrap()["active_since"], double["active_since"]);
     assert_eq!(history(&n, "stuck:hihi"), ["activated", "acknowledged"], "not raised a second time");
     assert_eq!(history(&n, "double:hi"), ["activated"]);
 
     // removing a definition and reloading drops its alarm, and the retained state follows
-    let rev = get(&n, "/api/v1/alarms/definitions")["revision"].as_str().unwrap().to_string();
-    let (code, gone) =
-        n.try_http("DELETE", "/api/v1/alarms/definitions/stuck", Some("ada"), &[("If-Match", rev)], None).unwrap();
+    let (code, gone) = n.change("DELETE", "/api/v1/alarms/definitions/stuck", None);
     assert_eq!(code, 200, "{gone}");
     assert_eq!(n.http("POST", "/api/v1/reload", "ada", None).0, 200);
-    until("the alarm to be dropped", || standing(&n, "stuck:hihi").is_none());
+    until("the alarm to be dropped", 45, || standing(&n, "stuck:hihi").is_none());
     assert_eq!(history(&n, "stuck:hihi"), ["activated", "acknowledged", "removed"]);
-    until("the state without it", || {
+    until("the state without it", 45, || {
         newest_state(&outbox(&n))
             .is_some_and(|s| s["Alarms"].as_array().unwrap().iter().all(|a| a["Id"] != "stuck:hihi"))
     });
     // the task of the new configuration still evaluates
     let seen = history(&n, "level:hi").len();
-    until("alarms after the reload", || history(&n, "level:hi").len() > seen);
+    until("alarms after the reload", 45, || history(&n, "level:hi").len() > seen);
     n.stop();
 }

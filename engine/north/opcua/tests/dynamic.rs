@@ -20,6 +20,7 @@ use opcua::types::{
 
 use opentag_core::config::DynamicTagsCfg;
 use opentag_north_opcua::dynamic::Gate;
+use opentag_testkit::wait::eventually;
 
 use common::dynamic_rig::*;
 use common::*;
@@ -189,12 +190,12 @@ async fn a_subscription_gets_the_first_value_and_the_changes() {
         .await
         .unwrap();
     assert!(res[0].result.status_code.is_good(), "{:?}", res[0].result.status_code);
-    eventually("the first value", || {
+    eventually("the first value", 20, || {
         seen.lock().unwrap().iter().any(|(st, v)| *st == StatusCode::Good && *v == Some(Variant::UInt16(10)))
     })
     .await;
     c.bump.store(5, Ordering::SeqCst);
-    eventually("the change", || seen.lock().unwrap().iter().any(|(_, v)| *v == Some(Variant::UInt16(15)))).await;
+    eventually("the change", 20, || seen.lock().unwrap().iter().any(|(_, v)| *v == Some(Variant::UInt16(15)))).await;
     // the item holds the tag
     let list = c.reg.list(PLC).unwrap().1;
     assert_eq!(list.len(), 1);
@@ -321,7 +322,7 @@ async fn an_idle_tag_goes_after_idle_s_and_is_made_again_by_the_next_read() {
     assert_eq!(read_value(&s, &id).await.status(), StatusCode::Good);
     assert_eq!(c.reg.count(), 1);
     // nobody holds it: gone within idle_s plus the sweep's second
-    eventually("the tag is dropped", || c.reg.count() == 0).await;
+    eventually("the tag is dropped", 20, || c.reg.count() == 0).await;
     assert_eq!(c.rig.status.dynamic_tags(), 0);
     // the node is gone with it: a path-less Read finds it again by making it
     assert_eq!(read_value(&s, &id).await.status(), StatusCode::Good);
@@ -354,7 +355,7 @@ async fn an_idle_tag_goes_after_idle_s_and_is_made_again_by_the_next_read() {
     assert_eq!(keys, vec!["40041@uint16".to_string()], "the read-only tag went, the monitored one stayed");
     // closing the session deletes its items and the tag then goes
     s.disconnect().await.unwrap();
-    eventually("the tag of a closed session is dropped", || c.reg.count() == 0).await;
+    eventually("the tag of a closed session is dropped", 20, || c.reg.count() == 0).await;
     c.stop().await;
 }
 

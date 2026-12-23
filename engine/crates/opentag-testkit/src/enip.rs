@@ -11,11 +11,12 @@
 //! refused with status 1. [`Counters`] and `services()` say what a client sent.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+
+use crate::lock;
 
 pub const CLASS_IDENTITY: u16 = 0x01;
 pub const CLASS_ASSEMBLY: u16 = 0x04;
@@ -83,13 +84,11 @@ struct State {
     next_session: u32,
     sessions: Vec<u32>,
     silent: bool,
-    drop_next: usize,
 }
 
 pub struct EnipSim {
     state: Arc<Mutex<State>>,
     port: u16,
-    delay_ms: Arc<AtomicU64>,
     epoch: tokio::sync::watch::Sender<u64>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -247,18 +246,16 @@ impl EnipSim {
             next_session: 0x0100_0001,
             sessions: Vec::new(),
             silent: false,
-            drop_next: 0,
         }));
-        let delay_ms = Arc::new(AtomicU64::new(0));
         let (epoch, _) = tokio::sync::watch::channel(0u64);
-        let (st, dl, ep) = (state.clone(), delay_ms.clone(), epoch.clone());
+        let (st, ep) = (state.clone(), epoch.clone());
         let task = tokio::spawn(async move {
             loop {
                 let Ok((sock, _)) = listener.accept().await else { break };
-                tokio::spawn(serve(sock, st.clone(), dl.clone(), ep.subscribe()));
+                tokio::spawn(serve(sock, st.clone(), ep.subscribe()));
             }
         });
-        Ok(Self { state, port, delay_ms, epoch, task })
+        Ok(Self { state, port, epoch, task })
     }
 
     pub fn port(&self) -> u16 {
@@ -266,7 +263,7 @@ impl EnipSim {
     }
 
     fn with<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
-        f(&mut self.state.lock().expect("sim state"))
+        f(&mut lock(&self.state))
     }
 
     /// The data of an assembly instance (attribute 3).
@@ -281,12 +278,6 @@ impl EnipSim {
         });
     }
 
-    pub fn remove_attribute(&self, class: u16, instance: u32, attribute: u16) {
-        self.with(|s| {
-            s.attrs.remove(&(class, instance, attribute));
-        });
-    }
-
     /// Answer Get_Attribute_Single for this attribute with a general status (for example 0x0F, privilege violation).
     pub fn refuse_attribute(&self, class: u16, instance: u32, attribute: u16, status: u8) {
         self.with(|s| {
@@ -297,16 +288,6 @@ impl EnipSim {
     /// Read requests but never answer them (a device that hangs).
     pub fn silence(&self, on: bool) {
         self.with(|s| s.silent = on);
-    }
-
-    /// Close the connection at the next request that comes `n` requests from now (0: the next one).
-    pub fn drop_after(&self, n: usize) {
-        self.with(|s| s.drop_next = n + 1);
-    }
-
-    /// Milliseconds every answer is held back.
-    pub fn set_delay_ms(&self, ms: u64) {
-        self.delay_ms.store(ms, Ordering::Relaxed);
     }
 
     /// Close every open connection.
@@ -332,23 +313,9 @@ impl EnipSim {
     pub fn reads(&self) -> Vec<(u8, u16, u32, u16)> {
         self.with(|s| s.reads.clone())
     }
-
-    pub fn clear_log(&self) {
-        self.with(|s| {
-            s.reads.clear();
-            s.counters = Counters::default();
-            s.by_service.clear();
-            s.by_command.clear();
-        });
-    }
 }
 
-async fn serve(
-    mut sock: TcpStream,
-    state: Arc<Mutex<State>>,
-    delay_ms: Arc<AtomicU64>,
-    mut epoch: tokio::sync::watch::Receiver<u64>,
-) {
+async fn serve(mut sock: TcpStream, state: Arc<Mutex<State>>, mut epoch: tokio::sync::watch::Receiver<u64>) {
     loop {
         let mut head = [0u8; 24];
         tokio::select! {
@@ -364,14 +331,8 @@ async fn serve(
             return;
         }
         let reply = {
-            let mut s = state.lock().expect("sim state");
+            let mut s = lock(&state);
             *s.by_command.entry(command).or_default() += 1;
-            if s.drop_next > 0 {
-                s.drop_next -= 1;
-                if s.drop_next == 0 {
-                    return;
-                }
-            }
             match command {
                 0x65 => {
                     s.counters.sessions += 1;
@@ -415,10 +376,6 @@ async fn serve(
                 }
             }
         };
-        let ms = delay_ms.load(Ordering::Relaxed);
-        if ms > 0 {
-            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
-        }
         if let Some(r) = reply {
             if sock.write_all(&r).await.is_err() {
                 return;

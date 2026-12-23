@@ -179,11 +179,3 @@ impl Rig {
         self.broker.push(&topic, body.as_bytes())
     }
 }
-
-pub async fn until(what: &str, secs: u64, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(secs), "timed out waiting for {what}");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-}

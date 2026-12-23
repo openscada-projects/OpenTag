@@ -21,7 +21,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 opentag-testkit = { path = "../../crates/opentag-testkit" }
-opentag-conformance = { path = "../../crates/opentag-conformance" }
 proptest = { version = "1", default-features = false, features = ["std"] }
 
 [lints]

@@ -15,7 +15,7 @@
 //!   The service account may modify `config`, `data` and `logs` but only read the root, where the
 //!   secrets file `opentag.env` lives (`KEY=VALUE` lines, loaded before the engine starts).
 //! - **Layout:** `%ProgramData%\opentag\` is the working directory, so relative paths in
-//!   `poller.yaml` (the outbox `data/saf.sqlite`) land there; the config defaults to its
+//!   `node.yaml` (the outbox `data/saf.sqlite`) land there; the config defaults to its
 //!   `config\` and the log goes to `logs\opentag-engine.log` (JSON lines, a service has no console).
 //! - **Stop and shutdown** become the same clean stop as SIGTERM on Linux: the API stops, the
 //!   poller stops, the outbox is kept and the `offline` status is published.
@@ -41,12 +41,13 @@ use windows_service::service_control_handler::{self, ServiceControlHandlerResult
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 use windows_service::{define_windows_service, service_dispatcher};
 
+use crate::run;
 use crate::svcplan::{self, Account};
 
 pub const SERVICE_NAME: &str = "opentag-engine";
 const DISPLAY_NAME: &str = "opentag engine";
 const DESCRIPTION: &str =
-    "opentag read-only PLC connectivity server (Rust engine): polls PLCs, publishes to MQTT. docs/deployment.md";
+    "opentag PLC connectivity server: reads PLCs and serves their values to SCADA, MQTT, databases and the web";
 
 #[derive(Subcommand)]
 pub enum ServiceCmd {
@@ -153,9 +154,7 @@ fn prepare_layout(account: &Account) -> Result<()> {
         run_tool("icacls", &call).context("set the folder permissions")?;
     }
     let config = base.join("config");
-    let has_config =
-        ["node.yaml", "project.json", "poller.yaml", "devices.json"].iter().any(|f| config.join(f).exists());
-    if !has_config {
+    if opentag_core::config::init::existing(&config).is_none() {
         std::fs::write(config.join("node.yaml"), svcplan::STARTER_NODE_YAML)?;
         std::fs::write(config.join("project.json"), svcplan::STARTER_PROJECT_JSON)?;
     }
@@ -166,11 +165,8 @@ fn install(config: &Path, account: &Account, password: Option<String>) -> Result
     if matches!(account, Account::Named(_)) && password.is_none() {
         eprintln!("note: no --password for the account; fine for a managed service account, otherwise the service cannot start");
     }
-    if !config.join("node.yaml").is_file()
-        && !config.join("poller.yaml").is_file()
-        && config != program_data().join("config")
-    {
-        eprintln!("note: {} has no node.yaml yet; the service will fail to start until it does", config.display());
+    if !opentag_core::config::is_v2(config) && config != program_data().join("config") {
+        eprintln!("note: {} has no project.json yet; the service will fail to start until it does", config.display());
     }
     if config != program_data().join("config") && account.icacls_name().is_some() {
         eprintln!(
@@ -315,7 +311,7 @@ fn status() -> Result<i32> {
 /// service account (RT-05).
 fn load_env_file(base: &Path) {
     if let Ok(text) = std::fs::read_to_string(base.join("opentag.env")) {
-        for (key, value) in svcplan::parse_env_file(&text) {
+        for (key, value) in opentag_core::config::setup::parse_env(&text) {
             std::env::set_var(key, value);
         }
     }
@@ -367,7 +363,6 @@ fn run_service() -> Result<i32> {
     }
     std::env::set_current_dir(&base)?;
     load_env_file(&base);
-    let _ = crate::LOG_FILE.set(base.join("logs").join("opentag-engine.log"));
     let config = CONFIG.get().cloned().unwrap_or_else(|| base.join("config"));
     opentag_core::config::setup::load_ui_env(&config); // what the web UI's first-login setup wrote
 
@@ -376,23 +371,25 @@ fn run_service() -> Result<i32> {
         set(ServiceState::StopPending, ServiceControlAccept::empty(), 0, Duration::from_secs(30));
         "service stop"
     };
-    let ready = move || {
+    let ready = move |_port| {
         set(ServiceState::Running, ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN, 0, Duration::ZERO);
         eventlog::report(eventlog::Level::Info, &format!("{SERVICE_NAME} started (config {})", config_label()));
     };
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
-    let result = rt.block_on(crate::cmd_run(&config, Vec::new(), stop, ready));
+    let log_file = Some(base.join("logs").join("opentag-engine.log"));
+    let args = run::Args { config, log_file, ..run::Args::default() };
+    let result = rt.block_on(run::run(&args, stop, ready));
     rt.shutdown_timeout(Duration::from_secs(2));
     let code = match result {
-        Ok(code) => code,
+        Ok(()) => {
+            eventlog::report(eventlog::Level::Info, &format!("{SERVICE_NAME} stopped"));
+            0
+        }
         Err(e) => {
-            eventlog::report(eventlog::Level::Error, &format!("{SERVICE_NAME} stopped on an error: {e:#}"));
+            eventlog::report(eventlog::Level::Error, &format!("{SERVICE_NAME} stopped on an error: {e}"));
             1
         }
     };
-    if code == 0 {
-        eventlog::report(eventlog::Level::Info, &format!("{SERVICE_NAME} stopped"));
-    }
     set(ServiceState::Stopped, ServiceControlAccept::empty(), code as u32, Duration::ZERO);
     Ok(code)
 }

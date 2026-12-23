@@ -59,14 +59,6 @@ impl<'a> Reader<'a> {
         self.pos >= self.data.len()
     }
 
-    pub fn position(&self) -> usize {
-        self.pos
-    }
-
-    pub fn rest(&self) -> &'a [u8] {
-        &self.data[self.pos.min(self.data.len())..]
-    }
-
     fn byte(&self, at: usize) -> Result<u8> {
         self.data.get(at).copied().ok_or_else(|| DecodeError::new("truncated tag"))
     }
@@ -382,10 +374,6 @@ impl Writer {
         } else {
             self.0.extend_from_slice(&[0xFF, n]);
         }
-    }
-
-    pub fn context(&mut self, n: u8, data: &[u8]) {
-        self.tagged(n, true, data);
     }
 
     pub fn context_unsigned(&mut self, n: u8, v: u64) {

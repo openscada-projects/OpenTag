@@ -24,6 +24,7 @@ prometheus.workspace = true
 futures-util.workspace = true
 
 [dev-dependencies]
+opentag-testkit = { path = "../../crates/opentag-testkit" }
 opcua = { package = "async-opcua", version = "0.19", default-features = false, features = ["server", "client"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time"] }
 

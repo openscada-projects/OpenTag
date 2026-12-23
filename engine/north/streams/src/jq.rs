@@ -23,6 +23,7 @@ use jaq_json::{read, Val};
 use serde_json::Value as Json;
 
 use crate::shape::{Message, ShapeError, ShapeLimits, Shaped, Target, TargetKind};
+use opentag_core::sync::lock;
 
 /// Native filters a stream's program may not call: `env` reads the process environment, where the secrets are.
 const BANNED_NATIVES: &[&str] = &["env"];
@@ -46,14 +47,14 @@ struct Abandon {
 
 impl Abandon {
     fn give_up(&self) {
-        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut st = lock(&self.state);
         if !st.0 && !st.1 {
             st.0 = true;
             STUCK.fetch_add(1, Ordering::SeqCst);
         }
     }
     fn exited(&self) {
-        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut st = lock(&self.state);
         st.1 = true;
         if st.0 {
             STUCK.fetch_sub(1, Ordering::SeqCst);
@@ -200,7 +201,7 @@ impl JqShaper {
     /// Whether the worker was given up on (and counted as busy) because its program stopped answering.
     #[cfg(test)]
     fn given_up(&self) -> bool {
-        self.abandon.state.lock().unwrap_or_else(|e| e.into_inner()).0
+        lock(&self.abandon.state).0
     }
 
     /// Compile the program. A compile error carries the line and column.
@@ -252,7 +253,7 @@ impl JqShaper {
         }
         let (reply_tx, reply_rx) = sync_channel(1);
         {
-            let guard = self.tx.lock().unwrap_or_else(|e| e.into_inner());
+            let guard = lock(&self.tx);
             let Some(tx) = guard.as_ref() else {
                 return Err(ShapeError::Render("jq: the program's worker is gone".into()));
             };
@@ -275,7 +276,7 @@ impl JqShaper {
                 }
                 self.suspended.store(true, Ordering::Relaxed);
                 // the worker may never come back: its queue is dropped and it ends if it ever returns
-                *self.tx.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                *lock(&self.tx) = None;
                 self.abandon.give_up();
                 return Err(ShapeError::Render(format!(
                     "jq: the program did not answer in {} ms, {SUSPEND_AFTER} frames in a row, and is suspended; reload to start it again",

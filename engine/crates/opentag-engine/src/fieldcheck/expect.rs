@@ -5,6 +5,7 @@
 //! value enum, and a tag's data type is taken by its name (`float32`), so a dtype this module does not know simply
 //! gets no bit-level hint.
 
+use opentag_core::config::driver_info;
 use serde_json::Value as Json;
 
 /// How far a number may be from the expected one.
@@ -407,19 +408,15 @@ fn reorderings(bits: u64, width: u32) -> Vec<(&'static str, u64)> {
     }
 }
 
-/// The params that set the word and byte order, for the drivers whose page documents them (docs/drivers/*).
-fn order_params(driver: &str) -> &'static str {
-    match driver {
-        "modbus_tcp" | "modbus_rtu" => " (params `first_word_low`, `byte_order_big`, `first_dword_low`)",
-        "melsec_mc" | "omron_fins" => " (param `first_word_low`)",
-        "s7" => " (param `byte_order_big`)",
-        _ => "",
+/// The params of `driver` that set the word and byte order, as the end of a hint: ` (param `x`)`, or nothing.
+fn order_params(driver: &str) -> String {
+    let params = driver_info(driver).map_or(&[][..], |d| d.order_params);
+    let names: Vec<String> = params.iter().map(|p| format!("`{p}`")).collect();
+    match names.len() {
+        0 => String::new(),
+        1 => format!(" (param {})", names[0]),
+        _ => format!(" (params {})", names.join(", ")),
     }
-}
-
-/// The drivers whose page documents `nonnormal_float` (default `zero`).
-fn zeroes_nonnormal_floats(driver: &str) -> bool {
-    matches!(driver, "modbus_tcp" | "modbus_rtu" | "melsec_mc" | "s7")
 }
 
 /// These bits are a denormal, infinite or not-a-number float of this width.
@@ -462,7 +459,11 @@ pub fn hints(read: &Json, exp: &Expectation, dtype: &str, driver: &str, scaled: 
     // A float that reads exactly 0: the drivers with `nonnormal_float` report a denormal, infinite or not-a-number
     // float as 0 by default, and a round value in the wrong word order is a denormal (42.5 is 0x422A0000; with its
     // words swapped, 0x0000422A). The bits that were read are gone, so this is worked out from the expected value.
-    if !scaled && zeroes_nonnormal_floats(driver) && got.as_f64() == 0.0 && want.as_f64() != 0.0 {
+    if !scaled
+        && driver_info(driver).is_some_and(|d| d.zeroes_nonnormal_floats)
+        && got.as_f64() == 0.0
+        && want.as_f64() != 0.0
+    {
         let orders: Vec<&str> = match to_bits(dtype, want) {
             Some((bits, width)) if dtype.starts_with("float") => reorderings(bits, width)
                 .into_iter()

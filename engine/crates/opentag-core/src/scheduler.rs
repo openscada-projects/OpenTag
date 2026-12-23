@@ -1,5 +1,4 @@
-//! Rate-group schedule of one device (Python `opentag.core.scheduler`). Pure: time is
-//! passed in as monotonic seconds.
+//! Rate-group schedule of one device. Pure: time is passed in as monotonic seconds.
 //!
 //! - One slot per rate group; start jitter `now + U(0, jitter * rate)` (one-sided).
 //! - `due()` = earliest due time; ties go to the faster rate, then the lower index.

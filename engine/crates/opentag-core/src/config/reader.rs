@@ -13,10 +13,10 @@ use serde_json::{json, Map, Value as Json};
 use super::cache::DirCache;
 use super::loader::{is_v2, load_project, PROJECT_FILE};
 use super::{config_revision, KNOWN_DRIVERS, V2_FILES};
-use super::{Channel, Device, ProjectV2};
+use super::{Channel, DType, Device, ProjectV2};
 use crate::pyfmt::py_repr_str as r;
 
-/// A failed read: the HTTP status, a message, and pydantic-style `{loc, msg, type}` errors (422).
+/// A failed read: the HTTP status, a message, and for a 422 one `{loc, msg, type}` per fault.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReadError {
     pub status: u16,
@@ -133,7 +133,7 @@ pub fn apply_query(mut items: Vec<Json>, query: &CollectionQuery, sort_fields: &
     Ok(Page { items: page, total, limit: query.limit, offset: query.offset })
 }
 
-/// Python `model_dump(mode="json", exclude_none=True)`: no `null` keys, at any depth.
+/// `v` without its `null` keys, at any depth: an option that is not set is left out of the files and the answers.
 pub(crate) fn without_nulls(v: Json) -> Json {
     match v {
         Json::Object(o) => {
@@ -306,7 +306,7 @@ impl ConfigReader {
                        "devices": channels.iter().map(|c| c.devices.len()).sum::<usize>(),
                        "tags": tags, "excluded": st.project.as_deref().map_or(0, |p| p.excluded.len())},
             "drivers": KNOWN_DRIVERS,
-            "dtypes": ["bool", "int16", "uint16", "int32", "uint32", "int64", "uint64", "float32", "float64", "string"],
+            "dtypes": DType::ALL,
         }))
     }
 }

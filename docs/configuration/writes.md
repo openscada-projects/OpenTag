@@ -1,10 +1,10 @@
-# PLC writes (RFC 0002, phase 1)
+# PLC writes (RFC 0002)
 
 **Everything is off by default.** OpenTag reads PLCs; it writes only where an engineer switched on every layer
 below, on a build that was compiled for it. [RFC 0002](../rfc/0002-write-safety.md) is the design, D-115 the decision.
-Phase 1 is REST writes (the web UI comes later) with a confirmation step and a two-person rule, for the
-**Modbus TCP** and **Logix** drivers, both native (no libplctag). Phase 3 adds drivers one at a time, each with its own
-simulator and its own tests and no shortcut past any layer (D-590): **Modbus RTU** (D-591) and **MELSEC MC** (D-592) so far. Every
+A write is a request over the REST API or in the web UI, with a confirmation step and a two-person rule. The drivers that can
+write are **Modbus TCP** and **Logix**, both native (no libplctag), **Modbus RTU** (D-591) and **MELSEC MC** (D-592); more are
+added one at a time, each with its own simulator and its own tests and no shortcut past any layer (D-590). Every
 other driver is read-only: a grant on it is refused when the project loads. The **simulator** driver is the test double.
 
 !!! warning "Two known gaps"
@@ -12,8 +12,10 @@ other driver is read-only: a grant on it is refused when the project loads. The 
        RTU slave, a MELSEC MC PLC and a ControlLogix simulator, with a counter on the wire). It has not run against a real controller until
        you run the [live check](../plan/writes-live-check.md) (written for Modbus TCP: one spare register, kill switch
        tested first; use the same steps for another driver) and send back what you saw.
-    2. **No fence between two nodes.** If two nodes both have writes on and a grant for the same tag, both can write it, and
-       nothing makes one stand down (the fence of ADR-0012 is not built). **Enable writes on one node per plant.**
+    2. **Two nodes that are not a pair do not know of each other.** If both have writes on and a grant for the same tag, both
+       can write it: enable writes on one of them only. In a [redundant pair](redundancy.md) the standby refuses every write
+       (`write.standby`); a pair without a witness on a third host can still have two active nodes while they are cut off
+       from each other.
 
 ## 1. A build that can write
 

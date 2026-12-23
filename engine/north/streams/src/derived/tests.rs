@@ -544,9 +544,9 @@ async fn the_task_runs_a_window_tag_on_its_interval_and_chains_it() {
         DerivedTask::new(w.store.clone(), &[win, twice], &float, &ScriptLimits::default(), state, w.clock(), None);
     let stop = CancellationToken::new();
     let h = tokio::spawn(task.run(stop.clone()));
-    until("the first window value", || w.get("D/C", "avg3").quality == Quality::Good).await;
+    eventually("the first window value", 10, || w.get("D/C", "avg3").quality == Quality::Good).await;
     assert_eq!(w.get("D/C", "avg3").value, Some(Value::Float(10.0)));
-    until("the chain", || w.get("D/C", "twice").value == Some(Value::Float(20.0))).await;
+    eventually("the chain", 10, || w.get("D/C", "twice").value == Some(Value::Float(20.0))).await;
     // the input changes; the clocks move: the average moves with the next evaluation, the chain follows
     w.set("a", 30.0);
     for _ in 0..30 {
@@ -579,7 +579,7 @@ async fn the_task_runs_a_window_tag_on_its_interval_and_chains_it() {
 
 // ------------------------------------------------------------------------------------- persisted totalizers
 
-use super::state::{load_into, write_atomic, PersistStatus, Persister};
+use super::state::{load_into, PersistStatus, Persister};
 
 fn tmp_dir(name: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!("opentag-derived-{name}-{}", std::process::id()));
@@ -692,7 +692,7 @@ async fn the_interval_write_happens_on_its_own() {
     let (p, _) = persister(&file, &st);
     let stop = CancellationToken::new();
     let h = tokio::spawn(Arc::new(p).run(Duration::from_millis(40), stop.clone()));
-    until("the file", || file.exists()).await;
+    eventually("the file", 10, || file.exists()).await;
     stop.cancel();
     h.await.unwrap();
     let text = std::fs::read_to_string(&file).unwrap();
@@ -772,20 +772,6 @@ async fn an_unwritable_state_file_is_reported_and_does_not_stop_anything() {
     // and the total is still counted
     assert!((total_after(&set, 1, 3600.0, false).await - 1.0).abs() < 1e-9);
     assert!((total_after(&set, 2, 3600.0, false).await - 2.0).abs() < 1e-9);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn the_write_is_atomic_a_leftover_temporary_file_is_harmless_and_the_old_file_stays_whole_until_the_rename() {
-    let dir = tmp_dir("atomic");
-    let file = dir.join("sub/derived-state.json");
-    write_atomic(&file, "one\n").unwrap();
-    // a crash left a half-written temporary file next to it
-    std::fs::write(dir.join("sub/.derived-state.json.tmp"), "half a fi").unwrap();
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\n", "the real file is never half written");
-    write_atomic(&file, "two\n").unwrap();
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "two\n");
-    assert!(!dir.join("sub/.derived-state.json.tmp").exists(), "the temporary file is renamed away");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1017,23 +1003,25 @@ async fn the_task_shows_a_reset_total_at_once_whatever_its_trigger() {
     );
     let stop = CancellationToken::new();
     let h = tokio::spawn(task.run(stop.clone()));
-    until("the first pass", || w.get("D/C", "tot").quality == Quality::Good).await;
+    eventually("the first pass", 10, || w.get("D/C", "tot").quality == Quality::Good).await;
     // five seconds of a rate of 1 a second
     w.now.fetch_add(5000, Ordering::Relaxed);
     w.set("a", 3600.5);
-    until(
+    eventually(
         "a total of about 5",
+        10,
         || matches!(w.get("D/C", "tot").value, Some(Value::Float(f)) if (f - 5.0).abs() < 0.01),
     )
     .await;
     let r = reset_total(&state.totals, &sp, 0.0).unwrap();
     assert!((r.previous - 5.0).abs() < 0.01, "{r:?}");
     shared.poke.tag("tot");
-    until("the tag to show the reset", || w.get("D/C", "tot").value == Some(Value::Float(0.0))).await;
+    eventually("the tag to show the reset", 10, || w.get("D/C", "tot").value == Some(Value::Float(0.0))).await;
     // and it counts on from the reset when the input next changes
     w.now.fetch_add(10_000, Ordering::Relaxed);
     w.set("a", 3600.0);
-    until("counting on", || matches!(w.get("D/C", "tot").value, Some(Value::Float(f)) if f > 9.9 && f < 10.2)).await;
+    eventually("counting on", 10, || matches!(w.get("D/C", "tot").value, Some(Value::Float(f)) if f > 9.9 && f < 10.2))
+        .await;
     stop.cancel();
     h.await.unwrap();
 }
@@ -1041,6 +1029,7 @@ async fn the_task_shows_a_reset_total_at_once_whatever_its_trigger() {
 // ------------------------------------------------------------------------------------------- the task, live
 
 use opentag_core::config::{Device, Tag as CfgTag};
+use opentag_testkit::wait::eventually;
 
 struct World {
     store: Arc<TagStore>,
@@ -1099,16 +1088,6 @@ impl World {
     }
 }
 
-async fn until(what: &str, mut ok: impl FnMut() -> bool) {
-    for _ in 0..400 {
-        if ok() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("timed out waiting for {what}");
-}
-
 #[tokio::test]
 async fn the_task_writes_a_virtual_device_that_follows_its_inputs_and_chains_in_one_pass() {
     let w = World::new();
@@ -1121,9 +1100,9 @@ async fn the_task_writes_a_virtual_device_that_follows_its_inputs_and_chains_in_
     ];
     let (stop, h, devices) = w.start(&specs);
     assert_eq!(devices, ["D/C"]);
-    until("the first pass", || w.get("D/C", "sum").quality == Quality::Good).await;
+    eventually("the first pass", 10, || w.get("D/C", "sum").quality == Quality::Good).await;
     assert_eq!(w.get("D/C", "sum").value, Some(Value::Float(3.0)));
-    until("the chain", || {
+    eventually("the chain", 10, || {
         w.get("D/C", "twice").quality == Quality::Good && w.get("D/C", "flag").quality == Quality::Good
     })
     .await;
@@ -1134,7 +1113,7 @@ async fn the_task_writes_a_virtual_device_that_follows_its_inputs_and_chains_in_
     // one input changes: the whole chain follows
     w.now.fetch_add(1000, Ordering::Relaxed);
     w.set("a", 10.0);
-    until("the chain to follow", || w.get("D/C", "flag").value == Some(Value::Bool(true))).await;
+    eventually("the chain to follow", 10, || w.get("D/C", "flag").value == Some(Value::Bool(true))).await;
     assert_eq!(
         (w.get("D/C", "sum").value, w.get("D/C", "twice").value),
         (Some(Value::Float(12.0)), Some(Value::Float(24.0)))
@@ -1143,13 +1122,13 @@ async fn the_task_writes_a_virtual_device_that_follows_its_inputs_and_chains_in_
     assert_eq!(w.get("D/C", "twice").source_ts, w.get("D/C", "sum").source_ts);
     // an input goes bad: every tag above it is bad with the same quality, and keeps its last value
     w.fail("b");
-    until("quality to propagate", || w.get("D/C", "flag").quality == Quality::BadComm).await;
+    eventually("quality to propagate", 10, || w.get("D/C", "flag").quality == Quality::BadComm).await;
     assert_eq!(w.get("D/C", "sum").quality, Quality::BadComm);
     assert_eq!(w.get("D/C", "sum").value, Some(Value::Float(12.0)), "the store keeps the last value, as for a PLC tag");
     // and it recovers
     w.now.fetch_add(1000, Ordering::Relaxed);
     w.set("b", 5.0);
-    until("recovery", || w.get("D/C", "flag").quality == Quality::Good).await;
+    eventually("recovery", 10, || w.get("D/C", "flag").quality == Quality::Good).await;
     assert_eq!(w.get("D/C", "sum").value, Some(Value::Float(15.0)));
     stop.cancel();
     h.await.unwrap();
@@ -1162,7 +1141,7 @@ async fn an_unchanged_result_is_not_written_again() {
     // `a > 0` stays true while `a` moves: the reading changes only through the timestamp, and a clock that does not move
     let specs = [expr_spec("pos", "bool", &[("a", "P/D/a")], "a > 0")];
     let (stop, h, _) = w.start(&specs);
-    until("first value", || w.get("D/C", "pos").quality == Quality::Good).await;
+    eventually("first value", 10, || w.get("D/C", "pos").quality == Quality::Good).await;
     let mut rx = w.store.subscribe("probe");
     w.set("a", 2.0); // same clock: same timestamp, same result
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -1187,16 +1166,16 @@ async fn an_interval_tag_runs_on_its_own_and_a_totalizer_counts_real_time() {
         spec(json!({"id": "tot", "path": "D/C/tot", "dtype": "float64", "kind": "totalizer", "inputs": {"a": "P/D/a"},
                           "rate": "a", "per": "hour", "trigger": {"kind": "interval", "every_ms": 50}}));
     let (stop, h, _) = w.start(&[every, tot]);
-    until("the interval tag", || w.get("D/C", "tick").quality == Quality::Good).await;
+    eventually("the interval tag", 10, || w.get("D/C", "tick").quality == Quality::Good).await;
     let before = w.get("D/C", "tick").source_ts;
     // the clock moves in steps of 40 ms, below the ten-period gap rule of the totalizer
     for _ in 0..25 {
         w.now.fetch_add(40, Ordering::Relaxed);
         tokio::time::sleep(Duration::from_millis(30)).await;
     }
-    until("an evaluation at the new time", || w.get("D/C", "tick").source_ts != before).await;
+    eventually("an evaluation at the new time", 10, || w.get("D/C", "tick").source_ts != before).await;
     // 3600 per hour is 1 per second: after about a second of clock the total is near 1
-    until("the totalizer", || matches!(w.get("D/C", "tot").value, Some(Value::Float(f)) if f >= 0.5)).await;
+    eventually("the totalizer", 10, || matches!(w.get("D/C", "tot").value, Some(Value::Float(f)) if f >= 0.5)).await;
     let Some(Value::Float(f)) = w.get("D/C", "tot").value else { panic!() };
     assert!(f <= 1.05, "{f}");
     stop.cancel();
@@ -1209,7 +1188,7 @@ async fn a_virtual_device_the_project_no_longer_has_is_not_kept_and_a_reload_kee
     w.set("a", 1.0);
     let s = expr_spec("one", "float64", &[("a", "P/D/a")], "a");
     let (stop, h, _) = w.start(std::slice::from_ref(&s));
-    until("value", || w.get("D/C", "one").quality == Quality::Good).await;
+    eventually("value", 10, || w.get("D/C", "one").quality == Quality::Good).await;
     stop.cancel();
     h.await.unwrap();
     // a second task over the same store (a reload) finds the tag there with its value until it writes
@@ -1231,7 +1210,7 @@ async fn only_the_task_can_write_a_virtual_device() {
     let w = World::new();
     w.set("a", 1.0);
     let (stop, h, _) = w.start(&[expr_spec("one", "float64", &[("a", "P/D/a")], "a")]);
-    until("value", || w.get("D/C", "one").quality == Quality::Good).await;
+    eventually("value", 10, || w.get("D/C", "one").quality == Quality::Good).await;
     // a second writer registered for the same layout makes the first stale: the engine registers each device once, so
     // the property to keep is that the task's writer is the only current one
     let layout = w.store.layout("D/C").unwrap();

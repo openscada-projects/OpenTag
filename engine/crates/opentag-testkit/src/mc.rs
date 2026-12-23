@@ -13,6 +13,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
+use crate::lock;
+
 /// Device codes of bit devices (a point is one bit); every other code is a word device.
 const BIT_CODES: [u8; 17] =
     [0x9C, 0xA2, 0x9D, 0xA3, 0xA0, 0xA1, 0x90, 0x91, 0x92, 0x93, 0x94, 0xC1, 0xC0, 0xC7, 0xC6, 0xC4, 0xC3];
@@ -58,7 +60,7 @@ impl McSim {
         let task = tokio::spawn(async move {
             loop {
                 let Ok((sock, _)) = listener.accept().await else { break };
-                st.lock().unwrap_or_else(|e| e.into_inner()).connections += 1;
+                lock(&st).connections += 1;
                 tokio::spawn(serve(sock, st.clone()));
             }
         });
@@ -70,7 +72,7 @@ impl McSim {
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
-        f(&mut self.state.lock().unwrap_or_else(|e| e.into_inner()))
+        f(&mut lock(&self.state))
     }
 
     pub fn set_behaviour(&self, b: McBehaviour) {
@@ -89,10 +91,6 @@ impl McSim {
     /// One point of a bit device (`0x90` is M).
     pub fn bit(&self, code: u8, number: u32) -> bool {
         self.with(|s| s.bits.get(&(code, number)).copied().unwrap_or(false))
-    }
-
-    pub fn set_bit(&self, code: u8, number: u32, v: bool) {
-        self.with(|s| s.bits.insert((code, number), v));
     }
 
     /// (command, subcommand) of every request so far.
@@ -123,7 +121,7 @@ async fn serve(mut sock: tokio::net::TcpStream, st: Arc<Mutex<State>>) {
             return;
         }
         let (reply, close) = {
-            let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
+            let mut s = lock(&st);
             handle(&mut s, &head, &body)
         };
         let Some((end, data)) = reply else {

@@ -8,24 +8,16 @@ use opentag_testkit::{SimValue, SnmpOptions, SnmpSim};
 use serde_json::{json, Value};
 
 mod common;
-use common::Node;
+use common::{until, Node};
 
 const DEV: &str = "NET/R1";
 const COMMUNITY: &str = "e2e-community-9f3a";
 
-/// The node with these channels as its project (and the harness's `node.yaml` without its `writes:` section).
-fn project_node(name: &str, devices: Value) -> Node {
-    let node = Node::prepare(name, json!({"version": 2, "revision": 1, "name": "x", "channels": []}), false);
-    let cfg = node.dir.join("cfg");
-    let yaml = std::fs::read_to_string(cfg.join("node.yaml")).unwrap();
-    let yaml: String = yaml.lines().take_while(|l| !l.starts_with("writes:")).map(|l| format!("{l}\n")).collect();
-    std::fs::write(cfg.join("node.yaml"), yaml).unwrap();
-    std::fs::write(
-        cfg.join("project.json"),
-        json!({"version": 2, "revision": 1, "name": "x", "channels": devices}).to_string(),
-    )
-    .unwrap();
-    node
+/// A node with these devices, which has the community in its environment.
+fn node(name: &str, devices: Value) -> Node {
+    let mut n = Node::prepare_channels(name, json!([{"name": "NET", "devices": devices}]));
+    n.set_env("OPENTAG_E2E_SNMP_COMMUNITY", COMMUNITY);
+    n
 }
 
 fn device(id: &str, host: &str, port: u16, tags: Value) -> Value {
@@ -39,27 +31,6 @@ fn tag(name: &str, address: &str, dtype: &str) -> Value {
     json!({"name": name, "address": address, "dtype": dtype})
 }
 
-fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
-    let t0 = Instant::now();
-    while !ok() {
-        assert!(t0.elapsed() < Duration::from_secs(30), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
-
-fn run(node: &Node, args: &[&str]) -> (bool, String) {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_opentag-engine"))
-        .args(args)
-        .arg("--config")
-        .arg(node.dir.join("cfg"))
-        .current_dir(&node.dir)
-        .env("OPENTAG_E2E_SNMP_COMMUNITY", COMMUNITY)
-        .output()
-        .unwrap();
-    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    (out.status.success(), text)
-}
-
 /// `check` is pure: the agent's address is a documentation network nothing answers on.
 #[test]
 fn check_plans_an_snmp_device_without_a_socket() {
@@ -70,9 +41,9 @@ fn check_plans_an_snmp_device_without_a_socket() {
         tag("First", "next:ifDescr", "string"),
         tag("Bad", "set:1.3.6.1.2.1.1.5.0", "string"),
     ]);
-    let node = project_node("snmp-check", json!([{"name": "NET", "devices": [device(DEV, "192.0.2.77", 161, tags)]}]));
+    let node = node("snmp-check", json!([device(DEV, "192.0.2.77", 161, tags)]));
     let started = Instant::now();
-    let (_, text) = run(&node, &["check", "--verbose"]);
+    let (_, text) = node.cli(&["check", "--verbose"]);
     assert!(started.elapsed() < Duration::from_secs(10), "{text}");
     assert!(text.contains("GET 1.3.6.1.2.1.1.3.0 .. 1.3.6.1.2.1.2.2.1.10.2 (3 OIDs)"), "{text}");
     assert!(text.contains("GETNEXT 1.3.6.1.2.1.2.2.1.2"), "{text}");
@@ -83,8 +54,8 @@ fn check_plans_an_snmp_device_without_a_socket() {
 fn a_secret_in_the_project_is_refused_at_load_time() {
     let mut dev = device(DEV, "192.0.2.77", 161, json!([tag("Up", "sysUpTime.0", "uint32")]));
     dev["params"] = json!({"community": "hunter2-community"});
-    let node = project_node("snmp-secret", json!([{"name": "NET", "devices": [dev]}]));
-    let (_, text) = run(&node, &["check"]);
+    let node = node("snmp-secret", json!([dev]));
+    let (_, text) = node.cli(&["check"]);
     assert!(text.contains("'community' is not allowed") && text.contains("community_env"), "{text}");
     assert!(!text.contains("hunter2-community"), "the secret must not be echoed: {text}");
 }
@@ -100,15 +71,13 @@ async fn the_engine_reads_and_browses_an_snmp_agent_and_only_reads() {
         sim.set(&format!("1.3.6.1.2.1.2.2.1.10.{i}"), SimValue::Counter32(1000 * i));
     }
     let tags = json!([tag("Name", "sysName.0", "string"), tag("In1", "1.3.6.1.2.1.2.2.1.10.1", "uint32")]);
-    let mut node =
-        project_node("snmp-e2e", json!([{"name": "NET", "devices": [device(DEV, "127.0.0.1", sim.port(), tags)]}]));
-    node.set_env("OPENTAG_E2E_SNMP_COMMUNITY", COMMUNITY);
+    let mut node = node("snmp-e2e", json!([device(DEV, "127.0.0.1", sim.port(), tags)]));
     node.start();
-    wait_for("the first read", || node.value(DEV, "Name") == json!("r1") && node.value(DEV, "In1") == json!(1000));
+    until("the first read", 30, || node.value(DEV, "Name") == json!("r1") && node.value(DEV, "In1") == json!(1000));
 
     // a change on the agent shows at the next scan
     sim.set("1.3.6.1.2.1.2.2.1.10.1", SimValue::Counter32(2500));
-    wait_for("the change", || node.value(DEV, "In1") == json!(2500));
+    until("the change", 30, || node.value(DEV, "In1") == json!(2500));
 
     // browse: the folders below mib-2, then a column with one tag per row
     let (st, root) = node.http("GET", &format!("/api/v1/devices/{DEV}/browse"), "ada", None);
@@ -148,19 +117,11 @@ async fn the_engine_reads_and_browses_an_snmp_agent_and_only_reads() {
     let path = format!("/api/v1/devices/{DEV}/tags:generate");
     let (st, dry) = node.http("POST", &path, "ada", Some(&json!({"tags": generated, "on_duplicate": "skip"})));
     assert_eq!((st, &dry["summary"]["invalid"]), (200, &json!(0)), "{dry}");
-    let rev = format!("\"{}\"", dry["revision"].as_str().unwrap());
-    let (st, done) = node
-        .try_http(
-            "POST",
-            &path,
-            Some("ada"),
-            &[("If-Match", rev)],
-            Some(&json!({"tags": generated, "on_duplicate": "skip", "dry_run": false})),
-        )
-        .unwrap();
+    let body = json!({"tags": generated, "on_duplicate": "skip", "dry_run": false});
+    let (st, done) = node.change_from(dry["revision"].as_str().unwrap(), "POST", &path, Some(&body));
     assert_eq!(st, 200, "{done}");
     assert_eq!(node.http("POST", "/api/v1/reload", "ada", None).0, 200);
-    wait_for("the generated tags", || {
+    until("the generated tags", 30, || {
         node.value(DEV, "ifDescr_3") == json!("eth2") && node.value(DEV, "sysDescr") == json!("E2E agent")
     });
     node.stop();
@@ -171,10 +132,10 @@ async fn the_engine_reads_and_browses_an_snmp_agent_and_only_reads() {
     assert!(!project.contains(COMMUNITY), "the community is in the project file");
 
     // the command line
-    let (ok, read) = run(&node, &["read", DEV]);
-    assert!(ok && read.contains("2500"), "{read}");
-    let (ok, identity) = run(&node, &["identity", DEV]);
-    assert!(ok && identity.contains("E2E agent"), "{identity}");
+    let (code, read) = node.cli(&["read", DEV]);
+    assert!(code == 0 && read.contains("2500"), "{read}");
+    let (code, identity) = node.cli(&["identity", DEV]);
+    assert!(code == 0 && identity.contains("E2E agent"), "{identity}");
 
     let c = sim.counters();
     assert_eq!((c.set, c.other, c.malformed), (0, 0, 0), "only reads: {c:?}");

@@ -4,25 +4,12 @@
 
 #![cfg(unix)]
 
-use std::net::UdpSocket;
-use std::time::{Duration, Instant};
-
-use opcua::client::{ClientBuilder, IdentityToken};
-use opcua::types::{AttributeId, MessageSecurityMode, NodeId, ReadValueId, StatusCode, TimestampsToReturn, Variant};
+use opcua::types::{AttributeId, NodeId, ReadValueId, StatusCode, TimestampsToReturn, Variant};
 use serde_json::{json, Value};
 
 mod common;
-use common::Node;
-
-const SECRET: &str = "pair-secret-for-tests";
-
-fn free_udp() -> u16 {
-    UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
-}
-
-fn free_tcp() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
-}
+use common::pair::{free_udp, start, Member};
+use common::{free_port, opcua::connect, until, Node};
 
 fn project() -> Value {
     json!({"version": 2, "revision": 1, "name": "pair-opcua-e2e",
@@ -31,45 +18,17 @@ fn project() -> Value {
         "tags": [{"name": "N", "address": "COUNTER", "dtype": "int32"}]}]}]})
 }
 
-fn node(name: &str, primary: bool, mine: u16, theirs: u16, opcua: u16) -> Node {
-    let mut n = Node::prepare(name, project(), false);
-    let yaml = n.dir.join("cfg/node.yaml");
-    let mut text = std::fs::read_to_string(&yaml).unwrap();
-    text.push_str(&format!(
-        "redundancy:\n  enabled: true\n  pair: plant-a\n  priority: {}\n  peer: 127.0.0.1:{theirs}\n  listen: 127.0.0.1:{mine}\n  secret_env: PAIR_SECRET\n  heartbeat_ms: 200\n  takeover_ms: 1000\n  witness: {{kind: none, i_accept_split_brain: true}}\nopcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:{opcua}/opentag\n  anonymous: true\n  update_ms: 50\n",
-        if primary { "primary" } else { "secondary" }
+fn node(name: &str, primary: bool, listen: u16, peer: u16, opcua: u16) -> Node {
+    let n = Member { project: project(), primary, listen, peer, ..Default::default() }.prepare(name);
+    n.add_yaml(&format!(
+        "opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:{opcua}/opentag\n  anonymous: true\n  update_ms: 50\n"
     ));
-    std::fs::write(&yaml, text).unwrap();
-    n.set_env("PAIR_SECRET", SECRET);
     n
-}
-
-fn health(n: &Node) -> Value {
-    n.try_http("GET", "/health", None, &[], None).map(|(_, v)| v).unwrap_or(Value::Null)
-}
-
-fn role(n: &Node) -> String {
-    health(n)["role"].as_str().unwrap_or("?").to_string()
 }
 
 /// `(ServiceLevel, status of the tag Sim.S1.N)` as one OPC UA session on `port` reads them; `None` when it cannot connect.
 async fn read(port: u16) -> Option<(u8, StatusCode)> {
-    let mut client = ClientBuilder::new()
-        .application_name("t")
-        .application_uri("urn:t")
-        .product_uri("urn:t")
-        .trust_server_certs(true)
-        .create_sample_keypair(false)
-        .session_retry_limit(0)
-        .client()
-        .ok()?;
-    let url = format!("opc.tcp://127.0.0.1:{port}/opentag");
-    let (session, event_loop) = client
-        .connect_to_matching_endpoint((url.as_str(), "None", MessageSecurityMode::None), IdentityToken::Anonymous)
-        .await
-        .ok()?;
-    let handle = event_loop.spawn();
-    tokio::time::timeout(Duration::from_secs(10), session.wait_for_connection()).await.ok()?;
+    let (session, handle) = connect(port).await?;
     let rv = |id: NodeId| ReadValueId { node_id: id, attribute_id: AttributeId::Value as u32, ..Default::default() };
     let r = session
         .read(&[rv(NodeId::new(0, 2267u32)), rv(NodeId::new(2, "Sim.S1.N"))], TimestampsToReturn::Neither, 0.0)
@@ -85,23 +44,13 @@ async fn read(port: u16) -> Option<(u8, StatusCode)> {
     Some((level, tag))
 }
 
-fn until(what: &str, secs: u64, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(secs), "timed out after {secs} s waiting for {what}");
-        std::thread::sleep(Duration::from_millis(200));
-    }
-}
-
 #[test]
 fn both_nodes_serve_and_the_service_level_says_which_one_is_active() {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let (pa, pb, oa, ob) = (free_udp(), free_udp(), free_tcp(), free_tcp());
+    let (pa, pb, oa, ob) = (free_udp(), free_udp(), free_port(), free_port());
     let mut a = node("ua-a", true, pa, pb, oa);
     let mut b = node("ua-b", false, pb, pa, ob);
-    a.start();
-    b.start();
-    until("a active, b standby", 30, || (role(&a), role(&b)) == ("active".into(), "standby".into()));
+    start(&mut a, &mut b);
 
     // the active node says 200 and has live values; the standby is reachable, says 100 and has none
     until("the service levels", 20, || {

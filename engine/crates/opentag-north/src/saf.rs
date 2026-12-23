@@ -1,10 +1,11 @@
-//! Store-and-forward outbox in SQLite (Python `opentag.north.saf`), same schema and file
-//! format, so an outbox written by one engine is drained by the other.
+//! Store-and-forward outbox in SQLite, one file per durable agent (ADR-0011). A file outlives the
+//! version that wrote it (a node is updated while messages wait), so its table must stay readable.
 //!
-//! Outbox-always: every outgoing message (data and status) is written here first; the MQTT
-//! link drains it strictly in `id` order and deletes a row only after the broker's PUBACK.
-//! WAL journal with `synchronous=NORMAL`. `max_bytes` caps `len(topic) + len(payload)` of
-//! the queued messages; the oldest rows are dropped first and counted.
+//! Outbox-always (D-016): the MQTT link writes every outgoing message (data and status) here first,
+//! drains the file strictly in `id` order and deletes a row only after the broker's PUBACK. The
+//! other agents keep their queues in the same kind of file. WAL journal with `synchronous=NORMAL`
+//! (`saf.sync: full` makes it `FULL`). `max_bytes` caps `len(topic) + len(payload)` of the queued
+//! messages; the oldest rows are dropped first and counted.
 //!
 //! Three more rules keep an outbox from taking the node down with it (plan 11, D-403 to D-405):
 //!
@@ -451,10 +452,6 @@ impl StoreAndForward {
     /// Rows the caps have dropped since the outbox was opened (size cap, disk reserve, full memory queue).
     pub fn dropped(&self) -> u64 {
         self.dropped
-    }
-
-    pub fn dropped_disk(&self) -> u64 {
-        self.dropped_disk
     }
 
     fn count_dropped(&mut self, n: u64, disk: bool, memory: bool) {
@@ -943,10 +940,6 @@ impl StoreAndForward {
         !self.closed && self.db.is_some()
     }
 
-    pub fn paused(&self) -> bool {
-        self.paused
-    }
-
     /// Hold back forwarding; messages keep queueing. Lasts until [`StoreAndForward::resume`] or a restart.
     pub fn pause(&mut self) {
         if !self.paused {
@@ -1046,10 +1039,6 @@ impl StoreAndForward {
     pub fn close(&mut self) {
         self.db = None;
         self.closed = true;
-    }
-
-    pub fn closed(&self) -> bool {
-        self.closed
     }
 }
 

@@ -203,8 +203,8 @@ and `_FullProjectName` (§5.1).
 
 ### 5.5 Redundancy placeholder
 
-`_System._Redundancy` is the folder that RFC 0003 (#20) fills. Until redundancy exists, and on a
-node without a partner, it holds exactly:
+`_System._Redundancy` is the folder that RFC 0003 (#20) fills. On a node without a partner it
+holds exactly:
 
 | Tag | dtype | Update | Value without redundancy |
 |---|---|---|---|
@@ -241,7 +241,7 @@ One folder per configured north agent or data server, enabled or not.
 | `_OutboxMemoryMessages` | uint64 | tick | durable agents | messages held in memory because the outbox file cannot be used | `/api/v1/outboxes` `memory_messages` |
 | `_ForwardMode` | string | event | durable agents | `ordered` or `live_first` (SAF-08; `ordered` until then) | `saf_forward_mode{agent}` |
 
-The Rust engine builds a folder for `mqtt`, `sparkplug` and `logger-<destination>` (`_Kind` `logger`: no `_Connected` or `_Published`, the logger has no single peer). A *client agent* connects to a peer (MQTT, Sparkplug, REST client); a *server* accepts clients
+The Rust engine builds a folder for `mqtt`, `sparkplug`, `logger-<destination>` (`_Kind` `logger`: no `_Connected` or `_Published`, the logger has no single peer), `streams-<connection>` and `opcua_server`, each while it is enabled. `_Running`, `_Clients` and `_LastError` of `opcua_server` are updated by the tick (D-714). A *client agent* connects to a peer (MQTT, Sparkplug, REST client); a *server* accepts clients
 (OPC UA, Modbus TCP server); a *durable agent* has an outbox (ADR-0011). Tags whose source feature
 does not exist yet (SAF-06, SAF-14) take the placeholder of §4 until it does; the follow-up issue
 names them. KEPServerEX shows this information in its `_ThingWorx` folder under its own names
@@ -269,8 +269,7 @@ All `config` class, read-only mirrors of the effective config.
 
 *Serial line*: every device of the channel is on a serial driver (`modbus_rtu`, `ab_df1`) with
 `transport: serial`. *Serial over TCP*: every device is on a serial driver with `transport: tcp`.
-**Shared** means the value all the channel's devices have (driver defaults applied, after the
-`serial_ports` override). When the devices disagree, the tag holds the placeholder (`0`, `""`,
+**Shared** means the value all the channel's devices have (driver defaults applied). When the devices disagree, the tag holds the placeholder (`0`, `""`,
 `0.0`), as plan 07 proposed.
 
 Not offered: `_SharedConnection`, `_AvailableNetworkAdapters`, `_NetworkAdapter` (host details or
@@ -460,7 +459,7 @@ and 12. If a site finds otherwise, the fix is a decision-log entry and a vector 
 ### 13.1 Vectors
 
 The vectors are the shared conformance area [`tests/conformance/system_tags/`](../../tests/conformance/system_tags/)
-(format and regeneration: [`tests/conformance/README.md`](../../tests/conformance/README.md)), plus
+(format, and how to add or change one: [`tests/conformance/README.md`](../../tests/conformance/README.md)), plus
 [`tests/conformance/system_tags_catalogue.json`](../../tests/conformance/system_tags_catalogue.json):
 every tag of this spec as data (level, name, dtype, update class, presence condition, KEPServerEX
 name or not). An engine's address-space test compares its system folders against it.
@@ -469,17 +468,15 @@ Two kinds of vector:
 
 - `snapshot`: an engine state (node, north agents, channels with device config, status and
   counters, at a fixed `now` and zone) → the expected `{path: {dtype, value}}` for the listed
-  paths, plus paths that must be `absent`. Both engines implement the pure function
-  *state → system tags* (`opentag.core.system_tags.evaluate`) and run every snapshot vector against it.
+  paths, plus paths that must be `absent`. The engine has a pure function *state → system tags*, which every
+  snapshot vector is run against.
 - `device_sequence`: a device config and a list of timed events (`connect_ok`,
   `connect_failed`, `cycle_good`, `cycle_failed`, `cycle_neutral`, `tick`) with the expected
-  device `_System` tags after given steps. Both engines feed the events into their
-  `DeviceHealth` plus the two status fields of §9.
+  device `_System` tags after given steps. The events are fed into `DeviceHealth` plus the two status fields
+  of §9.
 
-The vector files are generated from the Python engine; the cases and the values this spec demands are
-written by hand in `scripts/conformance_system_tags/`, and
-`tests/conformance/system_tags/test_system_tag_vectors.py` checks the engine against those values
-and that every catalogue name is documented here.
+The files were made with the first engine, which is no longer in the repository; the values this spec demands were written
+by hand. They are edited by hand now.
 
 ### 13.2 Acceptance tests each engine must pass
 

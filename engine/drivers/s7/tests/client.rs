@@ -1,8 +1,6 @@
 //! The driver against an in-process S7 server: connect (TSAP, PDU negotiation), reads split by
 //! the negotiated PDU, item return codes and header errors, a mute CPU, a CPU that goes away, a
-//! reply arriving in pieces, SZL identity, and what the server ever receives. The full
-//! simulator suite (`tests/helpers/s7_sim.py`) runs against the binary in
-//! `tests/integration/test_rust_engine_s7.py`.
+//! reply arriving in pieces, SZL identity, and what the server ever receives.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -111,7 +109,7 @@ impl Plc {
         let id = u16::from_be_bytes([pdu[22], pdu[23]]);
         let rec = match id {
             0x001C => {
-                // the partial list header (4 bytes), then the record: data offsets as in the Python parser
+                // the partial list header (4 bytes), then the record, at the offsets `szl::parse_cpu_info` reads
                 let mut d = vec![0u8; 212];
                 d[1] = 34;
                 d[3] = 1;

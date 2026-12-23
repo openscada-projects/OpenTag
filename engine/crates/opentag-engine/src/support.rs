@@ -1,4 +1,4 @@
-//! Product and support information (Python `opentag.core.support`, D-075): `GET /api/v1/about`,
+//! Product and support information (D-075, D-093): `GET /api/v1/about`,
 //! `GET /api/v1/support` and `opentag-engine info`.
 //!
 //! Safe to paste into a public issue: build facts (versions, platform) and the names of what is
@@ -15,7 +15,7 @@ pub const API_VERSIONS: [&str; 1] = ["v1"];
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const RUSTC_VERSION: &str = env!("OPENTAG_RUSTC_VERSION");
 
-/// Python `version_parts`: major, minor, patch; a part's non-digits are dropped, missing parts are 0.
+/// Major, minor, patch; a part's non-digits are dropped, missing parts are 0.
 pub fn version_parts(version: &str) -> (u64, u64, u64) {
     let mut nums = version.split('.').take(3).map(|p| {
         let digits: String = p.chars().filter(char::is_ascii_digit).collect();
@@ -36,7 +36,7 @@ pub fn about() -> Value {
     })
 }
 
-/// Python `platform.system()` names.
+/// The name of the system in `os` (macOS is `Darwin`).
 pub fn os_name() -> &'static str {
     match std::env::consts::OS {
         "linux" => "Linux",
@@ -48,7 +48,7 @@ pub fn os_name() -> &'static str {
 
 /// The full summary; `config_revision` is None when the config cannot be read.
 pub fn support_info(config_revision: Option<String>) -> Value {
-    // What this engine actually serves: it has no OPC UA server yet (#46), whatever the config says.
+    // a fixed list: the other north interfaces (OPC UA, Sparkplug, the data logger, ...) are not named here, on or off
     let north = ["mqtt", "api"];
     let mut drivers: Vec<&str> = opentag_drivers::compiled_in();
     drivers.sort_unstable();
@@ -65,7 +65,7 @@ pub fn support_info(config_revision: Option<String>) -> Value {
     out
 }
 
-/// The `info` text (same layout as Python's `render_text`).
+/// The `info` text. The release workflow looks for its line `plc writes: built in`.
 pub fn render_text(info: &Value) -> String {
     let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
     let list = |v: &Value| v.as_array().map(|a| a.iter().map(&s).collect::<Vec<_>>().join(", ")).unwrap_or_default();

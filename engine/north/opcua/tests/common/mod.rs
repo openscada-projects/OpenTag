@@ -1,6 +1,6 @@
 //! Shared rig of the integration tests: the plugin on a listener the test bound, a tag store the test writes to,
-//! and clients of the async-opcua client stack (the server stack is the same crate family, so the independent
-//! check is `tests/scada/asyncua_smoke.py`, which runs the asyncua client against the same server).
+//! and clients of the async-opcua client stack. The server stack is the same crate family, so the independent checks
+//! are `milo_client.rs` and `open62541_client.rs`, which run clients that share no code with it.
 #![allow(dead_code)]
 
 pub mod dynamic_rig;
@@ -220,15 +220,6 @@ pub fn rv(id: &NodeId, attr: AttributeId) -> ReadValueId {
 
 pub async fn read_attr(s: &Session, id: &NodeId, attr: AttributeId) -> DataValue {
     s.read(&[rv(id, attr)], TimestampsToReturn::Both, 0.0).await.unwrap().remove(0)
-}
-
-/// Poll `f` until it holds (the status numbers are refreshed once a second).
-pub async fn eventually(what: &str, mut f: impl FnMut() -> bool) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(20);
-    while !f() {
-        assert!(std::time::Instant::now() < deadline, "timed out waiting for: {what}");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
 }
 
 // --- the alarm service the Alarms and Conditions tests run the server on ---

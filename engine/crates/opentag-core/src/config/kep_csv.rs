@@ -1,4 +1,4 @@
-//! KEPServerEX-compatible tag CSV import and export (the port of the Python `config/kep_csv.py`, FR-2, FR-9).
+//! KEPServerEX-compatible tag CSV import and export (FR-2, FR-9).
 //!
 //! KEPServerEX users keep a device's tag list as a CSV file (Tag Management, "Export CSV" / "Import CSV").
 //! [`parse_kep_csv`] and [`render_kep_csv`] read and write that file so tags can be edited in a spreadsheet and
@@ -30,9 +30,11 @@
 
 use std::collections::HashMap;
 
+use super::drivers::KNOWN_DRIVERS;
 use super::dtype_support::{kep_code_dtype, kep_note_type_name, KepTypeNote};
 use super::kep_arrays::{address_with_dims, element_code, split_array_address, ARRAY_TYPES};
-use super::models::{DType, Scale, ScaleType, Tag, KNOWN_DRIVERS, RESERVED_GROUP};
+use super::models::{DType, Scale, ScaleType, Tag, RESERVED_GROUP};
+use crate::text::csv_field;
 
 pub const COLUMNS: [&str; 17] = [
     "Tag Name",
@@ -306,8 +308,8 @@ fn row_to_tag(
     Ok(tag)
 }
 
-/// CSV records with the 1-based number of the first physical line of each (Python `csv.reader` rules: quoted
-/// fields may hold line breaks, `""` is a quote, `\r\n`, `\n` and `\r` end a record).
+/// CSV records with the 1-based number of the first physical line of each. Quoted fields may hold line breaks, `""` is
+/// a quote, `\r\n`, `\n` and `\r` end a record.
 type Records = Vec<(usize, Vec<String>)>;
 
 fn records(text: &str) -> Result<Records, (usize, String)> {
@@ -375,7 +377,7 @@ fn records(text: &str) -> Result<Records, (usize, String)> {
             }
             other => {
                 if after_quote {
-                    // text after a closing quote: Python's reader keeps it as part of the field
+                    // text after a closing quote is kept as part of the field, not refused
                     after_quote = false;
                 }
                 field.push(other);
@@ -383,7 +385,7 @@ fn records(text: &str) -> Result<Records, (usize, String)> {
             }
         }
     }
-    // an unterminated quote runs to the end of the data (Python's non-strict reader does the same)
+    // an unterminated quote runs to the end of the data
     if in_quotes || started || !field.is_empty() || !fields.is_empty() {
         fields.push(field);
         out.push((start_line, fields));
@@ -501,14 +503,6 @@ fn num(x: f64) -> String {
     }
 }
 
-fn cell(s: &str) -> String {
-    if s.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s.to_string()
-    }
-}
-
 fn row(tag: &Tag, with_enabled: bool) -> Vec<String> {
     let s = tag.scale.as_ref();
     let flag = |b: bool| if b { "1" } else { "0" }.to_string();
@@ -550,9 +544,9 @@ pub fn render_kep_csv(tags: &[Tag]) -> String {
     if with_enabled {
         head.push(ENABLED_COLUMN);
     }
-    let mut out = format!("{}\r\n", head.iter().map(|c| cell(c)).collect::<Vec<_>>().join(","));
+    let mut out = format!("{}\r\n", head.iter().map(|c| csv_field(c)).collect::<Vec<_>>().join(","));
     for tag in tags {
-        out.push_str(&row(tag, with_enabled).iter().map(|c| cell(c)).collect::<Vec<_>>().join(","));
+        out.push_str(&row(tag, with_enabled).iter().map(|c| csv_field(c)).collect::<Vec<_>>().join(","));
         out.push_str("\r\n");
     }
     out

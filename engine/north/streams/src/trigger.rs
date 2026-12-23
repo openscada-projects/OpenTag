@@ -1,7 +1,7 @@
 //! Trigger state machines (RFC 0006 §4). Each one turns what happened (value changes, events, the passing of time)
 //! into [`Fired`] frames. They are pure: the caller passes the time (`now`) and, where a trigger needs every selected
 //! tag (`interval`, a heartbeat, a resync), a function that returns them. Nothing sleeps, reads a device or takes a
-//! lock, so the tests below run in microseconds and the same code is driven by the engine's timer in the next step.
+//! lock, so the tests below run in microseconds. The task of [`crate::engine`] calls them.
 //!
 //! Tags are catalog ids ([`crate::catalog::Catalog`]); the caller passes only the changes of tags the stream selected
 //! (the `tag -> streams` index does that).

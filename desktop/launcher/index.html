@@ -4,78 +4,93 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>opentag</title>
+<link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="launcher.css">
 <script src="launcher.js" defer></script>
 </head>
 <body>
 <header class="top">
   <span class="brand">opentag</span>
-  <span class="muted">engines</span>
-  <button id="open-last" hidden title="Open the engine you opened last"></button>
+  <button id="open-last" hidden></button>
   <button id="add" class="primary">Add engine</button>
 </header>
 <main>
-  <p id="error" class="error" role="alert" hidden></p>
-  <p id="notice" class="notice" role="status" hidden></p>
-  <section id="local" class="profile local" hidden aria-labelledby="local-title">
+  <div id="notices" role="status"></div>
+  <p id="problem" class="bad" role="alert" hidden></p>
+  <p id="answer" class="ok" role="status" hidden></p>
+
+  <section id="engine" class="card" aria-labelledby="engine-name" hidden>
     <div class="row">
-      <div>
-        <div class="name" id="local-title">Engine bundled with this app</div>
-        <div id="local-state" class="small muted">stopped</div>
-        <div id="local-paths" class="small muted"></div>
+      <div class="grow">
+        <h2 id="engine-name">This computer</h2>
+        <p class="status"><span class="mark" aria-hidden="true"></span><span id="engine-text" role="status"></span></p>
       </div>
       <div class="actions">
-        <button id="local-start" class="primary">Start</button>
-        <button id="local-stop">Stop</button>
+        <button id="engine-open" class="primary">Open</button>
+        <button id="engine-start">Start</button>
+        <button id="engine-stop">Stop</button>
       </div>
     </div>
+    <details>
+      <summary>Files</summary>
+      <dl class="muted small">
+        <dt>Project</dt><dd id="engine-config"></dd>
+        <dt>Log</dt><dd id="engine-log"></dd>
+      </dl>
+    </details>
+    <details id="engine-end" open hidden>
+      <summary>The end of its log</summary>
+      <pre id="engine-log-end" class="small" tabindex="0"></pre>
+    </details>
   </section>
-  <ul id="profiles" class="profiles" aria-live="polite"></ul>
 
-  <details id="prefs" class="prefs">
+  <ul id="nodes" class="nodes"></ul>
+  <p id="empty" class="muted" hidden>Engines on other computers appear here. Add one with its address and token.</p>
+
+  <details class="card">
     <summary>Preferences</summary>
-    <label class="check"><input type="checkbox" id="pref-autostart"> Start opentag when I log in <span class="muted small" id="pref-autostart-note"></span></label>
-    <label class="check"><input type="checkbox" id="pref-tray"> Keep running in the tray when the window is closed <span class="muted small" id="pref-tray-note"></span></label>
-    <label class="check" id="pref-engine-row"><input type="checkbox" id="pref-engine"> Start the bundled engine when the app starts</label>
-    <label class="check"><input type="checkbox" id="pref-last"> Open the engine opened last when the app starts</label>
-    <p class="muted small">Quit from the tray menu (or close the window with the tray switch off) stops the bundled engine.</p>
-    <p id="prefs-error" class="error" role="alert" hidden></p>
+    <label class="check"><input type="checkbox" id="start_at_login"> <span>Start opentag when I log in</span></label>
+    <label class="check"><input type="checkbox" id="keep_in_tray"> <span>Keep running in the tray when the last window is closed
+      <span id="no-tray" class="muted small" hidden>(this desktop has no place for a tray icon)</span></span></label>
+    <label class="check" id="engine-setting"><input type="checkbox" id="start_engine_on_launch"> <span>Start the engine of this
+      computer with the app</span></label>
+    <label class="check"><input type="checkbox" id="open_last_on_launch"> <span>Open the engine I opened last with the app</span></label>
+    <p class="muted small" id="quit-note">The engine of this computer runs as long as the app does.</p>
   </details>
 
-  <dialog id="editor">
-    <form id="profile-form" method="dialog">
-      <h2 id="editor-title">Add engine</h2>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="form" method="dialog">
+      <h2 id="editor-title"></h2>
       <label>Name <input name="name" required placeholder="Plant A" autocomplete="off"></label>
-      <label>Address <input name="base_url" required placeholder="http://127.0.0.1:8080" autocomplete="off"></label>
-      <label>API token <input name="token" type="password" autocomplete="off" placeholder="leave empty to keep the stored token"></label>
-      <label class="check"><input type="checkbox" name="clear_token"> Remove the stored token (engine without tokens)</label>
-      <p class="muted small">The token is kept in the system keychain, never in a file.</p>
-      <p id="form-error" class="error" role="alert" hidden></p>
-      <div class="buttons">
-        <button type="submit" class="primary" value="save">Save</button>
+      <label>Address <input name="base_url" required placeholder="http://192.0.2.10:8080" autocomplete="off" spellcheck="false"></label>
+      <label>API token <input name="token" type="password" autocomplete="off"></label>
+      <label class="check" id="clear"><input type="checkbox" name="clear_token"> <span>Remove the stored token</span></label>
+      <p class="muted small">The token is kept in the keychain of this computer, never in a file.</p>
+      <p id="form-problem" class="bad" role="alert" hidden></p>
+      <div class="actions">
+        <button type="submit" class="primary">Save</button>
         <button type="button" id="cancel">Cancel</button>
       </div>
     </form>
   </dialog>
 </main>
-<footer class="foot muted small" id="foot"></footer>
+<footer class="muted small" id="foot"></footer>
 
-<template id="profile-tpl">
-  <li class="profile">
+<template id="node">
+  <li class="card">
     <div class="row">
-      <div>
-        <div class="name"></div>
-        <div class="url muted small"></div>
-        <div class="warn small" hidden></div>
+      <div class="grow">
+        <h2 class="name"></h2>
+        <p class="address muted small"></p>
+        <p class="status"><span class="mark" aria-hidden="true"></span><span class="text"></span></p>
+        <p class="cleartext warn small" hidden>Its token travels unencrypted. Put HTTPS in front of this engine.</p>
       </div>
       <div class="actions">
         <button class="open primary">Open</button>
-        <button class="check">Check</button>
         <button class="edit">Edit</button>
-        <button class="delete danger">Delete</button>
+        <button class="delete">Delete</button>
       </div>
     </div>
-    <div class="status muted small">not checked yet</div>
   </li>
 </template>
 </body>

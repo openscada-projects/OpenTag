@@ -57,6 +57,7 @@ use opcua::types::{
 
 use crate::dynamic::{DynamicConfig, DynamicNodes, Held, Judged};
 use crate::manager::TagNodeManager;
+use opentag_core::sync::{rlock, wlock};
 
 /// A node with fewer forward references than this is walked as the stack does: a scan of that many references costs about
 /// as much as a lookup, and an index of every node would cost memory for nothing.
@@ -92,8 +93,6 @@ pub struct Children {
     by_name: HashMap<u64, Slot>,
     /// the references to nodes this manager does not hold, in a namespace it does not own
     foreign: Vec<Entry>,
-    /// every forward reference of the node, for the numbers
-    count: usize,
 }
 
 /// The key of a browse name in [`Children::by_name`]. The hashes are of the node's own children (configuration), never of
@@ -109,9 +108,7 @@ impl Children {
         let mut types: Vec<NodeId> = Vec::new();
         let mut by_name: HashMap<u64, Slot> = HashMap::new();
         let mut foreign = Vec::new();
-        let mut count = 0usize;
         for rf in space.find_references(node, None::<(NodeId, bool)>, tree, BrowseDirection::Forward) {
-            count += 1;
             let reference_type = match types.iter().position(|t| t == rf.reference_type) {
                 Some(i) => i,
                 None => {
@@ -140,7 +137,7 @@ impl Children {
                 None => {} // a reference to a node of this namespace that does not exist: the stack skips it too
             }
         }
-        Self { types, by_name, foreign, count }
+        Self { types, by_name, foreign }
     }
 
     fn candidates(&self, name: &QualifiedName) -> &[Entry] {
@@ -170,20 +167,20 @@ impl ChildIndex {
     /// Forget every index: the tree changed.
     pub fn invalidate(&self) {
         self.generation.fetch_add(1, Ordering::AcqRel);
-        self.folders.write().unwrap_or_else(|e| e.into_inner()).clear();
+        wlock(&self.folders).clear();
     }
 
     /// The index of `node`, built now if the node has [`MIN_INDEXED`] or more forward references and none is kept;
     /// `None` for a node that has fewer (it is walked).
     fn of(&self, space: &AddressSpace, tree: &dyn TypeTree, node: &NodeId) -> Option<Arc<Children>> {
-        if let Some(c) = self.folders.read().unwrap_or_else(|e| e.into_inner()).get(node) {
+        if let Some(c) = rlock(&self.folders).get(node) {
             return Some(c.clone());
         }
         // a node with fewer references than MIN_INDEXED is walked (the iterator is lazy: this looks at MIN_INDEXED at most)
         space.find_references(node, None::<(NodeId, bool)>, tree, BrowseDirection::Forward).nth(MIN_INDEXED - 1)?;
         let generation = self.generation.load(Ordering::Acquire);
         let built = Arc::new(Children::build(space, tree, node));
-        let mut kept = self.folders.write().unwrap_or_else(|e| e.into_inner());
+        let mut kept = wlock(&self.folders);
         if self.generation.load(Ordering::Acquire) == generation {
             kept.insert(node.clone(), built.clone());
         }
@@ -191,9 +188,11 @@ impl ChildIndex {
     }
 
     /// `(folders indexed, references in them)`.
-    pub fn size(&self) -> (usize, usize) {
-        let kept = self.folders.read().unwrap_or_else(|e| e.into_inner());
-        (kept.len(), kept.values().map(|c| c.count).sum())
+    #[cfg(test)]
+    fn size(&self) -> (usize, usize) {
+        let kept = rlock(&self.folders);
+        let references = |c: &Children| c.foreign.len() + c.by_name.values().map(|s| s.entries().len()).sum::<usize>();
+        (kept.len(), kept.values().map(|c| references(c)).sum())
     }
 }
 
@@ -332,11 +331,6 @@ impl IndexedTags {
     /// Call after the tree of the address space changed (nodes or references added or removed).
     pub fn invalidate(&self) {
         self.index.invalidate();
-    }
-
-    /// `(folders indexed, references in them)`
-    pub fn index_size(&self) -> (usize, usize) {
-        self.index.size()
     }
 }
 
@@ -941,7 +935,7 @@ mod tests {
             let wrong = Entry { reference_type: slot.entries()[0].reference_type, target: id("L.P.T006") };
             let mut by_name = HashMap::new();
             by_name.insert(name_key(&q("T005")), Slot::One(wrong));
-            let tampered = Children { types: children.types.clone(), by_name, foreign: Vec::new(), count: 1 };
+            let tampered = Children { types: children.types.clone(), by_name, foreign: Vec::new() };
             kept.insert(folder.clone(), Arc::new(tampered));
         }
         assert!(found(&sp, &tree, Some(&index), &folder, &e).is_empty(), "T006 answered for T005");

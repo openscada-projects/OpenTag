@@ -84,18 +84,14 @@ const TANK: &str = "Water Plant/Tank1";
 /// A node whose `node.yaml` has no `writes` section at all: the default configuration.
 fn default_node(name: &str, project: Value) -> Node {
     let n = Node::prepare(name, project, false);
-    let path = n.dir.join("cfg/node.yaml");
-    let text = std::fs::read_to_string(&path).unwrap();
-    std::fs::write(&path, text.split("writes:\n").next().unwrap()).unwrap();
-    assert!(!std::fs::read_to_string(&path).unwrap().contains("writes"));
+    set_writes_section(&n, "");
+    assert!(!std::fs::read_to_string(n.dir.join("cfg/node.yaml")).unwrap().contains("writes"));
     n
 }
 
 fn set_writes_section(n: &Node, section: &str) {
-    let path = n.dir.join("cfg/node.yaml");
-    let text = std::fs::read_to_string(&path).unwrap();
-    let base = text.split("writes:\n").next().unwrap().to_string();
-    std::fs::write(&path, format!("{base}{section}")).unwrap();
+    n.cut_yaml("writes");
+    n.add_yaml(section);
 }
 
 fn reason(r: &(u16, Value)) -> String {
@@ -136,13 +132,8 @@ fn a_default_configuration_is_off_and_each_layer_is_needed_before_a_write_is_all
     // 2. the node switch on but no interface listed, while a grant lists `rest`: the configuration is refused at start-up
     n.stop();
     set_writes_section(&n, "writes:\n  enabled: true\n  interfaces: []\n");
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_opentag-engine"))
-        .args(["check", "--config"])
-        .arg(n.dir.join("cfg"))
-        .output()
-        .unwrap();
-    assert!(!out.status.success(), "a grant for an interface the node does not list must not load");
-    let text = String::from_utf8_lossy(&out.stderr).to_string() + &String::from_utf8_lossy(&out.stdout);
+    let (code, text) = n.cli(&["check"]);
+    assert_ne!(code, 0, "a grant for an interface the node does not list must not load");
     assert!(text.contains("writes.interfaces"), "{text}");
 
     // 3. node switch and interface, but the device has no `writes` switch

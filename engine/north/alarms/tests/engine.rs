@@ -15,6 +15,7 @@ use opentag_core::store::{DeviceWriter, TagStore};
 use opentag_core::value::{now_utc, Quality, TagValue, Value};
 use opentag_north::plugin::{self, DeviceStatusReader, NorthContext, NorthHandle};
 use opentag_north::publisher::Sink;
+use opentag_testkit::wait::eventually;
 
 const D: &str = "Plant A/PLC1";
 const STATE: &str = "oc/plant_a/plc1/alarms/state";
@@ -61,14 +62,6 @@ impl Broker {
 
 fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
     list.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
-}
-
-async fn until(what: &str, mut ok: impl FnMut() -> bool) {
-    let t = Instant::now();
-    while !ok() {
-        assert!(t.elapsed() < Duration::from_secs(20), "timed out waiting for {what}");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
 }
 
 fn device() -> Device {
@@ -142,11 +135,11 @@ fn trip() -> AlarmSpec {
 async fn readings_become_events_and_retained_state() {
     let rig = Rig::new("basic", &[level()]);
     let task = rig.start();
-    until("the first state", || rig.broker.state().is_some()).await;
+    eventually("the first state", 20, || rig.broker.state().is_some()).await;
     assert_eq!(rig.broker.state(), Some(vec![]), "an empty list when nothing stands");
 
     rig.write("LEVEL", Value::Float(85.25));
-    until("the activation", || rig.broker.state() == Some(pairs(&[("level:hi", "active")]))).await;
+    eventually("the activation", 20, || rig.broker.state() == Some(pairs(&[("level:hi", "active")]))).await;
     assert_eq!(rig.broker.events(), pairs(&[("level:hi", "activated")]));
     let (event, retain) = rig.broker.on(EVENT).pop().unwrap();
     assert!(!retain, "events are not retained");
@@ -159,13 +152,13 @@ async fn readings_become_events_and_retained_state() {
 
     // an acknowledgement through the service reaches the broker without any new reading
     rig.service.ack("level:hi", None, "shift", None, Now::real(), |_| Ok(())).unwrap();
-    until("the acknowledgement", || rig.broker.state() == Some(pairs(&[("level:hi", "acknowledged")]))).await;
+    eventually("the acknowledgement", 20, || rig.broker.state() == Some(pairs(&[("level:hi", "acknowledged")]))).await;
     assert_eq!(rig.broker.on(STATE).pop().unwrap().0["Alarms"][0]["AckBy"], "shift");
 
     let states = rig.broker.on(STATE).len();
     rig.write("LEVEL", Value::Float(86.0));
     rig.write("LEVEL", Value::Float(50.0));
-    until("the clear", || rig.broker.state() == Some(vec![])).await;
+    eventually("the clear", 20, || rig.broker.state() == Some(vec![])).await;
     assert_eq!(
         rig.broker.events(),
         pairs(&[("level:hi", "activated"), ("level:hi", "acknowledged"), ("level:hi", "cleared")])
@@ -181,12 +174,12 @@ async fn a_delay_is_finished_by_the_timer_and_bad_quality_raises_when_asked() {
     let task = rig.start();
     let t = Instant::now();
     rig.write("TRIP", Value::Bool(true));
-    until("the delayed alarm", || !rig.broker.events().is_empty()).await;
+    eventually("the delayed alarm", 20, || !rig.broker.events().is_empty()).await;
     assert!(t.elapsed() >= Duration::from_millis(300), "{:?}", t.elapsed());
     assert_eq!(rig.broker.events(), pairs(&[("trip:state", "activated")]));
     rig.write("LEVEL", Value::Float(10.0));
     rig.lose("LEVEL");
-    until("the bad-quality alarm", || rig.broker.events().len() == 2).await;
+    eventually("the bad-quality alarm", 20, || rig.broker.events().len() == 2).await;
     assert_eq!(rig.broker.events()[1], ("level:bad".to_string(), "activated".to_string()));
     task.stop(Duration::from_secs(5)).await;
 }
@@ -195,23 +188,23 @@ async fn a_delay_is_finished_by_the_timer_and_bad_quality_raises_when_asked() {
 async fn nothing_is_lost_while_the_outbox_refuses_and_a_new_task_republishes() {
     let rig = Rig::new("refuse", &[level(), trip()]);
     let task = rig.start();
-    until("the first state", || rig.broker.state().is_some()).await;
+    eventually("the first state", 20, || rig.broker.state().is_some()).await;
     rig.broker.refuse.store(true, Ordering::SeqCst);
     rig.write("LEVEL", Value::Float(90.0));
-    until("the activation", || rig.service.standing().len() == 1).await;
+    eventually("the activation", 20, || rig.service.standing().len() == 1).await;
     assert!(rig.broker.events().is_empty());
     assert_eq!(rig.service.unpublished(10).unwrap().len(), 1, "it waits in the alarm file");
     rig.broker.refuse.store(false, Ordering::SeqCst);
     // the next change flushes (without one, the retry timer does)
     rig.write("TRIP", Value::Bool(true));
-    until("both events", || rig.broker.events().len() == 2).await;
+    eventually("both events", 20, || rig.broker.events().len() == 2).await;
     assert_eq!(rig.broker.events(), pairs(&[("level:hi", "activated"), ("trip:state", "activated")]), "in order");
-    until("sent", || rig.service.unpublished(10).unwrap().is_empty()).await;
+    eventually("sent", 20, || rig.service.unpublished(10).unwrap().is_empty()).await;
     task.stop(Duration::from_secs(5)).await;
 
     rig.broker.messages.lock().unwrap().clear();
     let task = rig.start();
-    until("the republished state", || rig.broker.state().is_some()).await;
+    eventually("the republished state", 20, || rig.broker.state().is_some()).await;
     assert_eq!(rig.broker.state(), Some(pairs(&[("level:hi", "active"), ("trip:state", "active")])));
     assert!(rig.broker.events().is_empty(), "an event that was sent is not sent again");
     task.stop(Duration::from_secs(5)).await;

@@ -27,7 +27,7 @@
            Scope="perMachine"
            Compressed="yes">
 
-    <SummaryInformation Description="opentag engine: read-only PLC connectivity server (Windows service)" />
+    <SummaryInformation Description="opentag engine: PLC connectivity server (Windows service)" />
     <MajorUpgrade DowngradeErrorMessage="A newer version of the opentag engine is already installed. Uninstall it first." />
     <MediaTemplate EmbedCab="yes" />
 
@@ -61,7 +61,7 @@
     <Component Id="EngineExe" Directory="INSTALLFOLDER" Bitness="always64">
       <File Id="EngineExe" Source="$(EngineExe)" Name="opentag-engine.exe" KeyPath="yes" />
       <ServiceInstall Id="EngineService" Name="opentag-engine" DisplayName="opentag engine"
-                      Description="opentag read-only PLC connectivity server (Rust engine): polls PLCs, publishes to MQTT. Config: %ProgramData%\opentag\config"
+                      Description="opentag PLC connectivity server: reads PLCs and serves their values to SCADA, MQTT, databases and the web. Config: %ProgramData%\opentag\config"
                       Type="ownProcess" Start="auto" ErrorControl="normal" Vital="yes"
                       Account="[SERVICE_ACCOUNT]" Password="[SERVICE_PASSWORD]"
                       Arguments="service run --config &quot;[CommonAppDataFolder]opentag\config&quot;">

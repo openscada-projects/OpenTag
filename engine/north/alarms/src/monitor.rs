@@ -187,10 +187,7 @@ impl Monitor {
 
 /// A finite number: ints, floats, and bools as 0 and 1.
 fn number(tv: &TagValue) -> Option<f64> {
-    match tv.value.as_ref()? {
-        Value::Bool(b) => Some(f64::from(u8::from(*b))),
-        v => v.as_f64().filter(|f| f.is_finite()),
-    }
+    tv.value.as_ref()?.number().filter(|f| f.is_finite())
 }
 
 /// What the reading says to one condition (the table of spec section 3). `rate` is the definition's rate of change.
@@ -238,17 +235,12 @@ fn high(v: f64, limit: f64, deadband: f64) -> Raw {
 
 fn state_raw(state: Option<&StateValue>, value: Option<&Value>) -> Raw {
     let Some(value) = value else { return Raw::Hold };
-    let truth = match value {
-        Value::Bool(b) => Some(*b),
-        v => v.as_f64().filter(|f| f.is_finite()).map(|f| f != 0.0),
-    };
+    let number = value.number().filter(|f| f.is_finite());
+    let truth = number.map(|f| f != 0.0);
     let met = match state {
         None => truth,
         Some(StateValue::Bool(want)) => truth.map(|t| t == *want),
-        Some(StateValue::Number(want)) => match value {
-            Value::Bool(b) => Some(f64::from(u8::from(*b)) == *want),
-            v => v.as_f64().filter(|f| f.is_finite()).map(|f| f == *want),
-        },
+        Some(StateValue::Number(want)) => number.map(|f| f == *want),
         Some(StateValue::Text(want)) => match value {
             Value::Str(s) => Some(s == want),
             _ => None,

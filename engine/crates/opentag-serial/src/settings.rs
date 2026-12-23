@@ -1,11 +1,10 @@
-//! Line settings (Python `_serial.SerialSettings`): same defaults, accepted spellings and
-//! error messages, so a config means the same to both engines.
+//! Line settings from `Device.params`: the defaults, the accepted spellings (a number may be a text, a parity a letter or a
+//! word) and the messages for the rest. A message shows the value in the notation of `opentag_core::pyfmt`, as every other
+//! message about a param does.
 
 use serde_json::{Map, Value as Json};
 
-use opentag_core::pyfmt::py_repr_json;
-
-use crate::py_str;
+use opentag_core::pyfmt::{py_repr_json, py_str};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Parity {
@@ -27,7 +26,7 @@ impl Parity {
         }
     }
 
-    /// Python `PARITY_NAMES` (case-insensitive, surrounding blanks ignored).
+    /// The letter or the word, in any case, with blanks around it ignored.
     pub fn from_name(name: &str) -> Option<Parity> {
         match name.trim().to_uppercase().as_str() {
             "N" | "NONE" => Some(Parity::None),
@@ -60,14 +59,15 @@ fn int_param(params: &Map<String, Json>, key: &str, default: i64) -> Result<i64,
     match params.get(key) {
         None | Some(Json::Null) => Ok(default),
         Some(v @ Json::Number(n)) => n.as_i64().ok_or_else(|| err(v)),
-        // Python int(str): blanks around the digits and one sign are allowed
+        // blanks around the digits and one sign are allowed
         Some(v @ Json::String(s)) => s.trim().parse::<i64>().map_err(|_| err(v)),
         Some(v) => Err(err(v)),
     }
 }
 
 impl SerialSettings {
-    /// Python `SerialSettings.from_params` followed by `__post_init__` (same check order).
+    /// The settings in a device's `params`. Of several wrong ones the first is reported: parity, stop bits, then the
+    /// integers.
     pub fn from_params(params: &Map<String, Json>) -> Result<Self, String> {
         let parity = match params.get("parity") {
             None | Some(Json::Null) => Parity::None,
@@ -107,7 +107,7 @@ impl SerialSettings {
         (1.0 + f64::from(self.bytesize) + parity + self.stopbits) / f64::from(self.baudrate)
     }
 
-    /// `19200 8N1`, `9600 7E1.5` (Python `describe()`).
+    /// `19200 8N1`, `9600 7E1.5`.
     pub fn describe(&self) -> String {
         format!("{} {}{}{}", self.baudrate, self.bytesize, self.parity.letter(), self.stopbits)
     }
@@ -155,7 +155,7 @@ mod tests {
             (json!({"stopbits": 3}), "serial param stopbits=3: must be 1, 1.5 or 2"),
             (json!({"stopbits": true}), "serial param stopbits=True: must be 1, 1.5 or 2"),
             (json!({"stopbits": "one"}), "serial param stopbits='one': must be 1, 1.5 or 2"),
-            // parity and stop bits are checked before the integers, as in Python
+            // parity and stop bits are checked before the integers
             (json!({"baudrate": 0, "parity": "X"}), "serial param parity='X': must be none, even, odd, mark or space"),
         ];
         for (params, want) in cases {

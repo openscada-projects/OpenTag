@@ -1,9 +1,8 @@
 //! The persisted state of totalizers (docs/spec/derived-tags.md section 2.4, D-571).
 //!
 //! A totalizer that persists keeps its total in a small JSON file, `derived-state.json` next to the outbox. The
-//! [`Persister`] writes it **atomically** (a temporary file in the same directory, `fsync`, rename over the old file,
-//! `fsync` of the directory) on an interval and once more at a clean shutdown, and only when what would be written
-//! changed. The file is read once, when the engine starts.
+//! [`Persister`] replaces it as a whole ([`opentag_core::files::replace`]) on an interval and once more at a clean
+//! shutdown, and only when what would be written changed. The file is read once, when the engine starts.
 //!
 //! * **What is kept:** per totalizer id, the `total`, whether its reset input was high at the last evaluation (so a
 //!   reset input held high across a restart is not a new rising edge) and a *fingerprint* of what the total counts (the
@@ -17,7 +16,6 @@
 //!   in `GET /api/v1/derived/_state`. An entry that is unreadable is skipped; the others are kept.
 
 use std::collections::BTreeMap;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -28,8 +26,11 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
 use opentag_core::config::derived::{DerivedKind, DerivedSpec};
+use opentag_core::files;
+use opentag_core::sync::lock;
 
 use super::{totalizer_fingerprint, TotState, TotalStore};
+use crate::state_file;
 
 /// The version of the file's layout.
 pub const FORMAT: i64 = 1;
@@ -81,7 +82,7 @@ pub fn load_into(path: &Path, totals: &TotalStore) -> Loaded {
     match parse(&raw) {
         Ok((entries, skipped)) => {
             let restored = entries.len();
-            let mut g = totals.lock().unwrap_or_else(|e| e.into_inner());
+            let mut g = lock(totals);
             for (id, st) in entries {
                 g.insert(id, st);
             }
@@ -100,39 +101,17 @@ pub fn load_into(path: &Path, totals: &TotalStore) -> Loaded {
             Loaded { restored, problem }
         }
         Err(why) => {
-            let aside = aside_name(path);
-            let moved = std::fs::rename(path, &aside).is_ok();
-            let problem = format!(
-                "the state file {} cannot be used ({why}); {} the totals start at 0",
-                path.display(),
-                if moved {
-                    format!("it was moved to {};", aside.display())
-                } else {
-                    "it could not be moved aside;".into()
-                }
-            );
+            let (moved, problem) = state_file::set_aside(path, &why, "the totals start at 0");
             error!(file = %path.display(), reason = %why, moved, "derived.state_corrupt");
             Loaded { restored: 0, problem: Some(problem) }
         }
     }
 }
 
-fn aside_name(path: &Path) -> PathBuf {
-    let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    path.with_file_name(format!("{name}.corrupt"))
-}
-
 /// The entries of a state file, and a note for each one that was skipped.
 fn parse(raw: &[u8]) -> Result<(BTreeMap<String, TotState>, Vec<String>), String> {
-    let raw = raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(raw);
-    let doc: Json = serde_json::from_slice(raw).map_err(|e| format!("not JSON: {e}"))?;
-    let obj = doc.as_object().ok_or("not a JSON object")?;
-    match obj.get("format").and_then(Json::as_i64) {
-        Some(FORMAT) => {}
-        Some(other) => return Err(format!("format {other}, this version reads {FORMAT}")),
-        None => return Err("no format number".into()),
-    }
-    let totals = obj.get("totals").and_then(Json::as_object).ok_or("no totals object")?;
+    let doc = state_file::parse(raw, FORMAT)?;
+    let totals = doc.get("totals").and_then(Json::as_object).ok_or("no totals object")?;
     let mut out = BTreeMap::new();
     let mut skipped = Vec::new();
     for (id, e) in totals {
@@ -161,34 +140,11 @@ fn parse(raw: &[u8]) -> Result<(BTreeMap<String, TotState>, Vec<String>), String
 
 /// The text of the state file for the totals that persist (`saved_at` is part of the file, not of the comparison).
 fn body(totals: &TotalStore) -> BTreeMap<String, Json> {
-    let g = totals.lock().unwrap_or_else(|e| e.into_inner());
+    let g = lock(totals);
     g.iter()
         .filter(|(_, s)| s.persist && s.total.is_finite())
         .map(|(id, s)| (id.clone(), json!({"total": s.total, "reset_high": s.last_reset, "fp": s.fp})))
         .collect()
-}
-
-/// Write `text` to `path` so that a reader sees the old file or the new one, never half of it, and a crash after this
-/// returns finds the new one on disk.
-pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
-    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
-    std::fs::create_dir_all(dir)?;
-    let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    let tmp = dir.join(format!(".{name}.tmp"));
-    {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
-    }
-    std::fs::rename(&tmp, path)?;
-    #[cfg(unix)]
-    {
-        // the rename itself is only durable once the directory is
-        if let Ok(d) = std::fs::File::open(dir) {
-            let _ = d.sync_all();
-        }
-    }
-    Ok(())
 }
 
 /// What [`reset_total`] did.
@@ -202,7 +158,7 @@ pub struct Reset {
 
 /// The total the state holds for the totalizer `spec` (0 when it has none yet, or has the total of another definition).
 pub fn current_total(totals: &TotalStore, spec: &DerivedSpec) -> f64 {
-    let g = totals.lock().unwrap_or_else(|e| e.into_inner());
+    let g = lock(totals);
     g.get(&spec.id).filter(|s| s.fp == totalizer_fingerprint(spec)).map_or(0.0, |s| s.total)
 }
 
@@ -221,7 +177,7 @@ pub fn reset_total(totals: &TotalStore, spec: &DerivedSpec, value: f64) -> Resul
         return Err("the new total must be a finite number".into());
     }
     let fp = totalizer_fingerprint(spec);
-    let mut g = totals.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = lock(totals);
     let s = g.entry(spec.id.clone()).or_default();
     if s.fp != fp {
         // no state yet, or the total of another definition (which the next evaluation would drop)
@@ -252,7 +208,7 @@ impl Persister {
 
     /// Treat the file's present content as written (right after [`load_into`]): the first interval writes only a change.
     pub fn assume_written(&self) {
-        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(body(&self.totals));
+        *lock(&self.last) = Some(body(&self.totals));
     }
 
     pub fn path(&self) -> &Path {
@@ -263,18 +219,18 @@ impl Persister {
     pub fn save(&self, now: DateTime<Utc>) -> std::io::Result<bool> {
         let current = body(&self.totals);
         {
-            let last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+            let last = lock(&self.last);
             if last.as_ref() == Some(&current) {
                 return Ok(false);
             }
         }
         let doc = json!({"format": FORMAT, "saved_at": opentag_core::value::iso_utc(now), "totals": current});
         let text = format!("{}\n", serde_json::to_string_pretty(&doc).unwrap_or_default());
-        let result = write_atomic(&self.path, &text);
-        let mut st = self.status.lock().unwrap_or_else(|e| e.into_inner());
+        let result = files::replace(&self.path, &text);
+        let mut st = lock(&self.status);
         match &result {
             Ok(()) => {
-                *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(current);
+                *lock(&self.last) = Some(current);
                 st.last_saved = Some(now);
                 st.last_error = None;
             }

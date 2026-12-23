@@ -20,7 +20,7 @@ designed as an open alternative to KEPServerEX.
 - **Many protocols:** Modbus, Allen-Bradley, Siemens S7, Mitsubishi, Omron FINS, DNP3, BACnet/IP, SNMP, IEC 60870-5-104, Beckhoff ADS and OPC UA (table below).
 - **MQTT with store-and-forward:** QoS 1 through a local SQLite outbox; messages are deleted only after the broker acknowledges
   them. Retained status topics and a last-will message. Sparkplug B and an IoT Gateway JSON format as options. Each
-  outbox has a disk reserve, degraded mode, a size estimate in `opentag check`, and pause, resume and purge for an admin.
+  outbox has a disk reserve, degraded mode, a size estimate in `opentag-engine check`, and pause, resume and purge for an admin.
 - **OPC UA server** for SCADA and HMI clients, with KEPServerEX-style NodeIds (off by default, read-only), session, subscription and item limits, a trusted-clients list and an OPC UA Server settings page.
 - **Modbus TCP server, IEC 60870-5-104 server and DNP3 outstation** for SCADA masters (off by default, read-only: every command or control is refused), with [connection recipes per SCADA product](docs/scada/index.md) (written from vendor documentation, not yet run against the products).
 - **Checked before it runs:** `opentag-engine check` validates the configuration and prints each device's read plan and
@@ -249,7 +249,6 @@ Planned, in no fixed order (the full page, with every driver and feature, is the
 [roadmap](https://openscada-projects.github.io/OpenTag/roadmap/); the engineering version is [ROADMAP.md](ROADMAP.md)):
 
 - **Drivers:** field checks of the built drivers first (with `opentag-engine field-check`, [how](docs/commissioning/field-check.md)); an OPC DA client on Windows.
-- **Configuration:** edit the device map and overrides in the web UI.
 - **Servers for SCADA:** an OPC DA bridge on Windows (designed in [RFC 0004](docs/rfc/0004-opc-da-bridge.md), not built); a run of the connection recipes against each real SCADA product.
 - **Data features:** more KEPServerEX import coverage (Advanced Tags, alarms, IoT Gateway agents); a reset action for totalizers.
 - **Operations:** code signing; arm64 deb and rpm packages; mutual TLS between redundant nodes (redundancy itself is built, in beta).
@@ -257,6 +256,7 @@ Planned, in no fixed order (the full page, with every driver and feature, is the
 
 ## Contributing, security, license
 
-- [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and contribute.
+- [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and contribute, the
+  [coding guidelines](docs/architecture/coding-guidelines.md) how the code is put together and where a new thing goes.
 - [SECURITY.md](SECURITY.md) explains how to report a vulnerability privately.
 - OpenTag is licensed under the [Apache License 2.0](LICENSE). Copyright the OpenTag contributors.
