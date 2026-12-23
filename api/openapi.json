@@ -7764,6 +7764,13 @@
                 "not_good": {
                   "type": "integer"
                 },
+                "end": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "the value of the last row of the bucket; null when that row has none, while `last` is the last one there was"
+                },
                 "quality": {
                   "type": [
                     "string",
@@ -20618,7 +20625,7 @@
               "default": "min,max,avg,count",
               "title": "Agg"
             },
-            "description": "comma list of `min`, `max`, `avg`, `first`, `last`, `count` and `quality` (the quality of the last row of the bucket: what holds after it); with `interval` only"
+            "description": "comma list of `min`, `max`, `avg`, `first`, `last`, `count`, `end` and `quality` (the value and the quality of the last row of the bucket: what holds after it); with `interval` only"
           },
           {
             "in": "query",

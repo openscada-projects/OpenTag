@@ -31,7 +31,9 @@ pub enum Agg {
     First,
     Last,
     Count,
-    /// The quality of the last row, whether it has a value or not: what holds after the bucket.
+    /// The value of the last row, null when that row has none.
+    End,
+    /// The quality of the last row, whether it has a value or not: with `End` what holds after the bucket.
     Quality,
 }
 
@@ -44,6 +46,7 @@ impl Agg {
             "first" => Agg::First,
             "last" => Agg::Last,
             "count" => Agg::Count,
+            "end" => Agg::End,
             "quality" => Agg::Quality,
             _ => return None,
         })
@@ -57,6 +60,7 @@ impl Agg {
             Agg::First => "first",
             Agg::Last => "last",
             Agg::Count => "count",
+            Agg::End => "end",
             Agg::Quality => "quality",
         }
     }
@@ -266,9 +270,13 @@ fn buckets(db: &Connection, q: &Query, interval_s: i64) -> Result<Value, Error> 
     let end = first.saturating_add(interval_s.saturating_mul(q.limit as i64));
     let more = end < q.to.timestamp() || (end == q.to.timestamp() && q.to.timestamp_subsec_micros() > 0);
     let to = if more { Utc.timestamp_opt(end, 0).single().unwrap_or(q.to) } else { q.to };
-    // the times are all of one length, so the last row is the greatest text that begins with its time
-    let ended =
-        if q.aggs.contains(&Agg::Quality) { ", substr(max(t || coalesce(q, '')), length(max(t)) + 1)" } else { "" };
+    // the times are all of one length, so the last row is the greatest text that begins with its time; after the time 1 when it
+    // has no number, and its quality
+    let ended = if q.aggs.contains(&Agg::Quality) || q.aggs.contains(&Agg::End) {
+        ", substr(max(t || (v IS NULL) || coalesce(q, '')), length(max(t)) + 1)"
+    } else {
+        ""
+    };
     let sql = format!(
         "WITH r AS (SELECT CAST(strftime('%s', {t}) AS INTEGER) / ?4 * ?4 AS b, {value} AS v, {quality} AS q, {t} AS t, rowid AS id \
                     FROM {table} WHERE {tag} = ?1 AND {t} >= ?2 AND {t} < ?3), \
@@ -283,6 +291,7 @@ fn buckets(db: &Connection, q: &Query, interval_s: i64) -> Result<Value, Error> 
     let mut out = Vec::new();
     while let Some(r) = rows.next().map_err(failed)? {
         let start: i64 = r.get(0).map_err(failed)?;
+        let ended = if ended.is_empty() { None } else { txt(r.get_ref(8).map_err(failed)?) };
         let mut b = serde_json::Map::new();
         b.insert("start".into(), json!(text(Utc.timestamp_opt(start, 0).single().unwrap_or_default())));
         for agg in &q.aggs {
@@ -293,7 +302,11 @@ fn buckets(db: &Connection, q: &Query, interval_s: i64) -> Result<Value, Error> 
                 Agg::Count => Some(Value::from(r.get::<_, i64>(4).map_err(failed)?)),
                 Agg::First => num(r.get_ref(5).map_err(failed)?).map(Value::from),
                 Agg::Last => num(r.get_ref(6).map_err(failed)?).map(Value::from),
-                Agg::Quality => txt(r.get_ref(8).map_err(failed)?).map(Value::from),
+                Agg::End => match &ended {
+                    Some(ended) if ended.starts_with('0') => num(r.get_ref(6).map_err(failed)?).map(Value::from),
+                    _ => None,
+                },
+                Agg::Quality => ended.as_deref().and_then(|ended| ended.get(1..)).map(Value::from),
             };
             b.insert(agg.name().into(), v.unwrap_or(Value::Null));
         }

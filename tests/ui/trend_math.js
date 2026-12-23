@@ -20,7 +20,10 @@ const at = (s) => T0 + s * 1000;
 const iso = (s) => new Date(at(s)).toISOString();
 const row = (s, value, quality = "good", text = null) => ({ time: iso(s), value, text, quality });
 const rows = (...list) => math.fromRows(list);
-const bucket = (s, avg, more = {}) => ({ start: iso(s), min: avg, max: avg, avg, last: avg, count: avg === null ? 0 : 10, not_good: 0, quality: "good", ...more });
+const bucket = (s, avg, more = {}) => {
+  const b = { start: iso(s), min: avg, max: avg, avg, last: avg, count: avg === null ? 0 : 10, not_good: 0, quality: "good", ...more };
+  return { end: b.quality === "good" ? b.last : null, ...b };
+};
 const EVERY = { writes: "interval", every_ms: 1000 };
 const CHANGE = { writes: "on_change", heartbeat_ms: null };
 const drawn = (points, group, from, until, bool) => math.draw(points, math.manner(group, bool), at(from), at(until));
@@ -177,6 +180,19 @@ test("a stretch of bad quality is a gap that says so, whatever the group does", 
   assert.deepStrictEqual(gaps(drawn(rows(row(0, 1), row(10, null, "bad_comm")), CHANGE, 0, 100)), [[10, 100, "bad", "bad_comm"]]);
   // bad, and then the node stopped: that is not known to be bad
   assert.deepStrictEqual(gaps(drawn(rows(row(0, 1), row(1, null, "bad_comm")), EVERY, 0, 100)), [[1, 2, "bad", "bad_comm"], [2, 100, "none", ""]]);
+});
+
+test("a value that is no number is a stretch that says so, in rows and in buckets", () => {
+  // the logger writes it as an empty value of good quality; a text has a text
+  const points = rows(row(0, 5), row(10, null), row(90, 6)), change = drawn(points, CHANGE, 0, 100);
+  assert.deepStrictEqual([change.runs.map(line), gaps(change)], [[[[0, 5], [10, 5]], [[90, 6], [100, 6]]], [[10, 90, "bad", math.NAN]]]);
+  assert.deepStrictEqual(math.valueAt(points, math.manner(CHANGE), at(50), at(100)), { q: math.NAN });
+  assert.deepStrictEqual(gaps(drawn(rows(row(0, null, "good", "on")), CHANGE, 0, 100)), []);
+  // the last number of the bucket is 5, but it did not end with it
+  const long = math.fromBuckets([bucket(0, 5, { end: null }), bucket(300, 6)], 60), d = drawn(long, CHANGE, 0, 360);
+  assert.deepStrictEqual([gaps(d), math.valueAt(long, math.manner(CHANGE), at(200), at(360))], [[[60, 300, "bad", math.NAN]], { q: math.NAN }]);
+  assert.strictEqual(math.extent([long[0]], at(200), at(300)), null);
+  assert.deepStrictEqual([null, 1].map((v) => math.fromLive(at(0), v, "good").nan), [true, false]);
 });
 
 test("a value written only when a condition turns true stands alone", () => {

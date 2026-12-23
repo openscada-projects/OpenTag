@@ -282,10 +282,10 @@
         var path = "/api/v1/history?tag=" + enc(s.tag) + "&logger=" + enc(s.group.id) + "&to=" + enc(new Date(to).toISOString());
         if (plan.mode === "buckets") from = Math.floor(from / 1000 / plan.interval_s) * 1000 * plan.interval_s;
         path += "&from=" + enc(new Date(from).toISOString());
-        path += plan.mode === "buckets" ? "&interval=" + plan.interval_s + "s&agg=min,max,avg,last,count,quality" : "&limit=" + plan.limit;
+        path += plan.mode === "buckets" ? "&interval=" + plan.interval_s + "s&agg=min,max,avg,last,end,count,quality" : "&limit=" + plan.limit;
         if (whole) path += "&before=true";
         return call("GET", path).then(function (d) {
-          var points = plan.mode === "buckets" ? math.fromBuckets(d.buckets, plan.interval_s) : math.fromRows(d.rows);
+          var points = plan.mode === "buckets" ? math.fromBuckets(d.buckets, plan.interval_s, s.kind === "bool") : math.fromRows(d.rows);
           return { points: (d.before ? math.fromRows([d.before]) : []).concat(points), more: !!d.next_cursor };
         });
       },

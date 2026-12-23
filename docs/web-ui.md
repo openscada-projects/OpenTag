@@ -263,8 +263,8 @@ The **Trends** tab shows how up to eight tags went over the last minutes, hours 
 
 - **Strips** gives each tag its own chart over one time axis. **In one chart** puts tags with the same unit over one scale.
 - **Long ranges** show averages. The band behind the line goes from the lowest to the highest value, so a short peak is not lost.
-- **Gaps are shown as gaps.** Hatched: the quality was not good, for example `bad_comm`. Grey: no values, because the engine or the
-  log group did not run. For a log group that writes on change the last value holds until the next one, also while the engine was
+- **Gaps are shown as gaps.** Hatched: the quality was not good, for example `bad_comm`, or the value was not a number. Grey: no
+  values, because the engine or the log group did not run. For a log group that writes on change the last value holds until the next one, also while the engine was
   stopped: give the group a heartbeat if you need to see that.
 - **Live:** while the range ends now, new values come in and the axis moves along. **Pause** holds it.
 - **Values as a table** lists the values, and **Save as CSV** saves those of the chosen range: the rows, or the averages with their

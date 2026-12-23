@@ -24,7 +24,7 @@ destination is SQLite, and (unless `logger` names it) it is enabled.
 - `logger`: the **id of the log group**. Without it the route takes the one enabled narrow SQLite group whose `select` matches the
   tag (the patterns of the streams, also `group:` and `device:`, `exclude` applied); none is a 404, several a 400 that lists them.
 - No `interval`: raw rows. `interval` (`30s`, `5m`, `1h`, `1d`; whole seconds, 1 s to 366 d): buckets, computed by SQLite. `agg` is
-  a comma list of `min,max,avg,first,last,count,quality` (default `min,max,avg,count`) and needs `interval`.
+  a comma list of `min,max,avg,first,last,count,end,quality` (default `min,max,avg,count`) and needs `interval`.
 - `limit`: rows a page (default 1000, at most 10 000) or buckets a page (default 1000, at most 5 000). `cursor`: the `next_cursor`
   of the last answer, with the other parameters unchanged.
 - `before=true`: also `before`, the last row before `from` (D-747). A group that writes on change may have written the value that held
@@ -43,7 +43,8 @@ Rows come in time order (ties in the order they were written) with the stored `v
 may begin before `from`), the aggregates asked for, and `not_good`, how many rows of the bucket have a quality other than `good`.
 `count` and the other aggregates use the rows that have a numeric value, so a bucket with only bad rows has `count: 0` and nulls.
 `first` and `last` are by time. Buckets with no rows are left out (no gap filling). `quality` is the quality of the last row of the bucket,
-with a value or without: `last` alone would let a value hold through the hours in which a device did not answer.
+with a value or without: `last` alone would let a value hold through the hours in which a device did not answer. `end` is the value of that
+row: `null` when it has none, also when its quality is good and the value was not a finite number (data-logger.md section 3).
 
 `before` (with `before=true`) is a row, or `null` when there is none. The table has no index on the tag, so the 200 000 rows before the
 range are looked at, of all tags, and no more: a row further back is not found.

@@ -112,7 +112,7 @@
         (y ? y.ticks : []).forEach(function (t) { left = Math.max(left, plots.textWidth(t.text) + 14); });
         return { left: left, tags: tags, scene: {
           height: card.kind === "one" ? ONE : isBool ? BOOL_STRIP : STRIP, from: w.from, to: w.to, y: y, series: lines, named: card.kind === "one" && card.members.length > 1 && card.members.length <= 4 && this.width().right > 24,
-          gapText: function (g) { return g.why === "bad" ? g.q || tr("trends.gap_bad") : tr("trends.gap_none"); },
+          gapText: function (g) { return g.why === "bad" ? self.faultText(g.q) : tr("trends.gap_none"); },
           message: any || waiting || lines.some(function (l) { return l.gaps.some(function (g) { return g.why === "bad"; }); }) ? "" : tr("trends.no_values"), label: this.summary(tags),
         } };
       },
@@ -202,10 +202,11 @@
           return { s: s, at: at, v: at && at.p && at.v !== undefined ? at.v : null };
         });
       },
+      faultText: function (q) { return q === math.NAN ? tr("trends.gap_nan") : q === math.BAD ? tr("trends.gap_bad") : q; },
       valueText: function (r) {
         var s = r.s, unit = s.info.unit ? " " + s.info.unit : "";
         if (!r.at) return tr("trends.gap_none");
-        if (!r.at.p) return r.at.q || tr("trends.gap_bad");
+        if (!r.at.p) return this.faultText(r.at.q);
         if (r.v === null) return "—";
         return s.kind === "bool" ? tr(r.v >= 0.5 ? "trends.on" : "trends.off") : this.fmt(r.v) + unit;
       },

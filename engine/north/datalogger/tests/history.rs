@@ -266,6 +266,25 @@ async fn a_bucket_says_with_which_quality_it_ended() {
     );
 }
 
+/// The logger writes a value that is not a finite number as an empty one of good quality.
+#[tokio::test]
+async fn a_bucket_whose_last_row_has_no_number_does_not_end_with_the_one_before() {
+    let d = Dir::new("no-number");
+    let db = d.0.join("h.sqlite");
+    let mut rows = data();
+    rows.push((at(10, 0, 55), "P/D/LEVEL", None, None, "good"));
+    fill(&db, &rows).await;
+    let mut q = query(&db, at(10, 0, 0), at(10, 2, 0));
+    q.interval_s = Some(60);
+    q.aggs = vec![Agg::Last, Agg::End, Agg::Quality];
+    let out = history::read(&q).unwrap();
+    let b = out["buckets"].as_array().unwrap();
+    assert_eq!((&b[0]["last"], &b[0]["end"], &b[0]["quality"]), (&json!(6.0), &Value::Null, &json!("good")));
+    assert_eq!((&b[1]["last"], &b[1]["end"], &b[1]["quality"]), (&json!(12.0), &json!(12.0), &json!("good")));
+    q.aggs = vec![Agg::End];
+    assert_eq!(history::read(&q).unwrap()["buckets"][1], json!({"start": b[1]["start"], "end": 12.0, "not_good": 0}));
+}
+
 #[tokio::test]
 async fn the_last_row_before_the_range_is_there_when_it_is_asked_for() {
     let d = Dir::new("before");

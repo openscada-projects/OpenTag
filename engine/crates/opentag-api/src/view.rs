@@ -36,7 +36,7 @@ pub struct HistoryRequest {
     pub to: chrono::DateTime<chrono::Utc>,
     /// Some: buckets of this many whole seconds.
     pub interval_s: Option<i64>,
-    /// `min`, `max`, `avg`, `first`, `last`, `count`, `quality`.
+    /// `min`, `max`, `avg`, `first`, `last`, `count`, `end`, `quality`.
     pub aggs: Vec<String>,
     pub limit: usize,
     pub cursor: Option<String>,

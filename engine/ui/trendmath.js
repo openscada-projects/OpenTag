@@ -3,10 +3,11 @@
 //
 // A point is what one row or one bucket says:
 //   t, e     its time in ms, and for a bucket its end (a row has e === t)
-//   v        the value that is drawn (the average of a bucket), null when there was no good number
-//   lo, hi   the least and the greatest value; end: the last one, which holds until the next point
+//   v        the value that is drawn (the average of a bucket, or its last value), null when there was no good number
+//   lo, hi   the least and the greatest value
+//   end      the value of its last row, which holds until the next point; null when that row had no good number
 //   n, bad   how many good values it stands for, how many rows of another quality
-//   q        the quality of its last row; text: the text of a tag that has no number
+//   q        the quality of its last row; nan: that is good and the value was no finite number; text: the text of a tag that has none
 //   live     it came by the live feed and is not from the database (yet); lost: the feed broke off here
 (function () {
   "use strict";
@@ -145,20 +146,27 @@
   }
 
   function good(q) { return q === "good"; }
+  // Why there is no value after `p`: its quality (BAD when that is not known), NAN, or "" when it ended with a value or a text.
+  var NAN = "nan", BAD = "bad";
+  function fault(p) { return good(p.q) ? (p.nan ? NAN : "") : p.q || BAD; }
+
+  // The logger writes a value that is no finite number as an empty one of good quality.
+  function noNumber(q, v, text) { return good(q) && v === null && (text === null || text === undefined); }
 
   // The rows of an answer as points. A row that is not good has no value, whatever is in it.
   function fromRows(rows) {
     return rows.map(function (r) {
       var t = Date.parse(r.time), v = good(r.quality) && typeof r.value === "number" ? r.value : null;
-      return { t: t, e: t, v: v, lo: v, hi: v, end: v, n: v === null ? 0 : 1, bad: good(r.quality) ? 0 : 1, q: r.quality || "", text: r.text === null ? undefined : r.text };
+      return { t: t, e: t, v: v, lo: v, hi: v, end: v, n: v === null ? 0 : 1, bad: good(r.quality) ? 0 : 1, q: r.quality || "", nan: noNumber(r.quality, v, r.text), text: r.text === null ? undefined : r.text };
     });
   }
 
-  function fromBuckets(buckets, interval_s) {
+  // `last`: the value that is drawn is the last one and not the average, which says nothing of a bool.
+  function fromBuckets(buckets, interval_s, last) {
     return buckets.map(function (b) {
-      var t = Date.parse(b.start), some = typeof b.avg === "number";
-      return { t: t, e: t + interval_s * S, v: some ? b.avg : null, lo: some ? b.min : null, hi: some ? b.max : null, end: some ? b.last : null,
-               n: b.count || 0, bad: b.not_good || 0, q: b.quality || (b.not_good ? "" : "good") };
+      var t = Date.parse(b.start), some = typeof b.avg === "number", end = typeof b.end === "number" ? b.end : null, q = b.quality || (b.not_good ? "" : "good");
+      return { t: t, e: t + interval_s * S, v: some ? (last ? b.last : b.avg) : null, lo: some ? b.min : null, hi: some ? b.max : null, end: end,
+               n: b.count || 0, bad: b.not_good || 0, q: q, nan: noNumber(q, end) };
     });
   }
 
@@ -167,6 +175,7 @@
     var n = typeof value === "boolean" ? Number(value) : value, v = good(quality) && typeof n === "number" ? n : null;
     var p = { t: t, e: t, v: v, lo: v, hi: v, end: v, n: v === null ? 0 : 1, bad: good(quality) ? 0 : 1, q: quality, live: true };
     if (v === null && good(quality) && value !== null && value !== undefined) p.text = typeof value === "string" ? value : JSON.stringify(value);
+    p.nan = noNumber(quality, v, p.text);
     return p;
   }
 
@@ -197,7 +206,7 @@
 
   function merged(a, b) {
     var n = a.n + b.n;
-    return { t: a.t, e: b.e, v: (a.v * a.n + b.v * b.n) / n, lo: Math.min(a.lo, b.lo), hi: Math.max(a.hi, b.hi), end: b.end, n: n, bad: a.bad + b.bad, q: b.q, live: true };
+    return { t: a.t, e: b.e, v: b.v, lo: Math.min(a.lo, b.lo), hi: Math.max(a.hi, b.hi), end: b.end, n: n, bad: a.bad + b.bad, q: b.q, live: true };
   }
 
   // At most `max` points: the older half is made half as fine. The least and the greatest value stay, and so do the gaps.
@@ -206,7 +215,7 @@
     var half = Math.floor(points.length / 2), out = [];
     for (var i = 0; i < half; i++) {
       var a = points[i], b = points[i + 1];
-      if (i + 1 < half && a.v !== null && b.v !== null && good(a.q)) { out.push(merged(a, b)); i += 1; }
+      if (i + 1 < half && a.v !== null && b.v !== null && !fault(a)) { out.push(merged(a, b)); i += 1; }
       else out.push(a);
     }
     out = out.concat(points.slice(half));
@@ -243,11 +252,11 @@
     return how.quiet || t - a.t > LATE * Math.max(Math.min(step(i - 1), step(i - 2)), Math.min(step(i + 1), step(i + 2)));
   }
 
-  function shownValue(p, how) { return how.step ? p.end : p.v; }
   function middle(p) { return (p.t + p.e) / 2; }
 
   // The points as lines, bands and gaps. `until`: up to when something is known (now, or the end of the range).
   // { runs: [{ line: [[t, v], ...], band: [[t, lo, hi], ...] }], dots: [[t, v]], gaps: [{ from, to, why: "bad" | "none" | "part", q }] }
+  // "bad" is what fault() says, which is `q`.
   function draw(points, how, from, until) {
     var runs = [], dots = [], gaps = [], run = null, prev = null;
     function gap(a, b, why, q) {
@@ -263,10 +272,10 @@
     function centre(p) { return Math.min(middle(p), until); }
     function put(p) {
       if (!run) begin();
-      run.line.push([how.step ? p.t : centre(p), shownValue(p, how)]);
+      run.line.push([how.step ? p.t : centre(p), p.v]);
       if (p.e > p.t) run.band.push([p.t, p.lo, p.hi], [p.e, p.lo, p.hi]);
       if (p.bad) gap(p.t, p.e, "part", "");
-      if (how.alone) dots.push([centre(p), shownValue(p, how)]);
+      if (how.alone) dots.push([centre(p), p.v]);
     }
     // the last value goes on from the end of `a` to `t`
     function hold(a, t) {
@@ -280,10 +289,10 @@
     function between(a, t, i) {
       var b = points[i];
       if (a.lost) { gap(a.t, t, "none", ""); close(); return; }
-      if (!good(a.q)) {
+      if (fault(a)) {
         if (a.v !== null && t <= a.e) return;         // the next bucket goes on with good values
         var began = a.v === null ? a.t : a.e, lost = how.every && silent(points, how, a, t, i);
-        gap(began, lost ? a.e + how.every : t, "bad", a.q);
+        gap(began, lost ? a.e + how.every : t, "bad", fault(a));
         if (lost) gap(a.e + how.every, t, "none", "");
         close();
         return;
@@ -319,7 +328,7 @@
     var lo = Infinity, hi = -Infinity;
     points.forEach(function (p, i) {
       if (p.t > to || p.v === null) return;
-      if (p.e < from) { if (i + 1 < points.length && points[i + 1].t <= from) return; lo = Math.min(lo, p.end); hi = Math.max(hi, p.end); return; }
+      if (p.e < from) { if (p.end === null || (i + 1 < points.length && points[i + 1].t <= from)) return; lo = Math.min(lo, p.end); hi = Math.max(hi, p.end); return; }
       lo = Math.min(lo, p.lo); hi = Math.max(hi, p.hi);
     });
     return lo <= hi ? [lo, hi] : null;
@@ -346,25 +355,25 @@
     return best;
   }
 
-  // What the points say about `t`: { p, v, held } with the point, or { q } when the quality was not good, or null: nothing is known.
+  // What the points say about `t`: { p, v, held } with the point, or { q } with what fault() says, or null: nothing is known.
   function valueAt(points, how, t, until) {
     if (t > until) return null;
     var i = indexAt(points, t), p = points[i], next = points[i + 1];
     function nothing() { return !p || how.alone || silent(points, how, p, next && next.t <= until ? next.t : until, i + 1); }
     if (how.holds || how.step) {
       if (!p || p.lost) return null;
-      if (t > p.e && !good(p.q)) return { q: p.q };
-      if (p.v === null) return good(p.q) ? { p: p, v: null } : { q: p.q };
+      if (fault(p) && (t > p.e || p.v === null)) return { q: fault(p) };
+      if (p.v === null) return { p: p, v: null };
       if (how.holds && how.heart && t > p.e + LATE * how.heart) return null;
       if (!how.holds && t > p.e + how.every && nothing()) return null;
-      return { p: p, v: t > p.e ? p.end : shownValue(p, how), held: t > p.e };
+      return { p: p, v: t > p.e ? p.end : p.v, held: t > p.e };
     }
     var unknown = nothing();
     if (!p || (next && Math.abs(middle(next) - t) < Math.abs(middle(p) - t))) p = next || p;
     if (!p) return null;
     var far = how.alone ? 0 : patience(how, p, null) / 2;
     if ((t < p.t || t > p.e) && Math.abs(middle(p) - t) > far && unknown) return null;
-    if (p.v === null) return good(p.q) ? { p: p, v: null } : { q: p.q };
+    if (p.v === null) return fault(p) ? { q: fault(p) } : { p: p, v: null };
     return { p: p, v: p.v, held: false };
   }
 
@@ -379,15 +388,14 @@
 
   var CSV_COLUMNS = ["time", "tag", "value", "min", "max", "quality", "interval_s", "source"];
 
-  // Every value of `from` to `to` in the order of time. `list`: [{ tag, points, bool }]. Of a bucket `value` is the average (of a
-  // bool the last one).
+  // Every value of `from` to `to` in the order of time. `list`: [{ tag, points }].
   function rowsOf(list, from, to) {
     var rows = [];
     list.forEach(function (s, order) {
       s.points.forEach(function (p) {
         if (p.lost || p.e < from || p.t > to || (p.e === p.t && p.t < from)) return;
         var bucket = p.e > p.t;
-        rows.push({ t: p.t, order: order, tag: s.tag, value: p.text !== undefined ? p.text : (s.bool ? p.end : p.v), lo: bucket ? p.lo : null, hi: bucket ? p.hi : null,
+        rows.push({ t: p.t, order: order, tag: s.tag, value: p.text !== undefined ? p.text : p.v, lo: bucket ? p.lo : null, hi: bucket ? p.hi : null,
                     q: p.q, bad: p.bad, interval_s: bucket ? (p.e - p.t) / S : null, live: !!p.live });
       });
     });
@@ -416,7 +424,7 @@
   function shortName(path) { return splitTag(path)[1] || path; }
 
   var api = {
-    RANGES: RANGES, MAX_TAGS: MAX_TAGS, MAX_RANGE: MAX_RANGE, MIN_RANGE: MIN_RANGE, MAX_ROWS: MAX_ROWS, DAY: D, CSV_COLUMNS: CSV_COLUMNS,
+    RANGES: RANGES, NAN: NAN, BAD: BAD, MAX_TAGS: MAX_TAGS, MAX_RANGE: MAX_RANGE, MIN_RANGE: MIN_RANGE, MAX_ROWS: MAX_ROWS, DAY: D, CSV_COLUMNS: CSV_COLUMNS,
     rangeMs: rangeMs, parseQuery: parseQuery, formatQuery: formatQuery, valueTicks: valueTicks, axisNumber: axisNumber, timeTicks: timeTicks,
     finest: finest, plan: plan, fromRows: fromRows, fromBuckets: fromBuckets, fromLive: fromLive, lostAt: lostAt, join: join, renew: renew, trim: trim, thin: thin,
     manner: manner, draw: draw, extent: extent, snap: snap, valueAt: valueAt, middle: middle, rowsOf: rowsOf, csv: csv,

@@ -7618,8 +7618,9 @@ history of a tag was not found when its group selects it with `device:` or `grou
 its rows and what it leaves out. All tags, those without a group too, come with `all=true`. The list is made once for a state of the
 project's files, so a search over 100,000 tags goes over a list in memory: with 100 devices of 1,000 tags and a build that is not
 optimised it took 1.6 s to make once, and a search then 20 to 150 ms. `GET /api/v1/history` has two additions that nobody gets
-unasked: `before=true` answers with the last row before the range, and `quality` in `agg` with the quality of the last row of each
-bucket, for `last` alone lets a value hold through the hours in which a device did not answer. A tag that is selected by device or by
+unasked: `before=true` answers with the last row before the range, and `end` and `quality` in `agg` with the value and the quality of
+the last row of each bucket, for `last` alone, the last number there was, lets a value hold through the hours in which a device did not
+answer or gave no number. A tag that is selected by device or by
 group is found now.
 
 **What it does not do.** The table has no index on the tag, so `before` looks at the 200,000 rows before the range and no further. An
@@ -7635,7 +7636,8 @@ draws one plot, `trendcharts.js` has the crosshair, the zoom and the table, `tre
   distance of two axes makes up.
 - **A long range shows the average and a band from the lowest to the highest value.** The average alone hides a peak that is shorter
   than a bucket, and a peak is what an operator looks for.
-- **A gap is what the group says it is** (D-747). A stretch with another quality than good is never drawn as a value.
+- **A gap is what the group says it is** (D-747). A stretch with another quality than good is never drawn as a value, nor
+  one whose value was not a number.
 - **The address holds the choice,** nothing is stored on the node or in the browser: a trend is shared by sending its address.
 - **Memory is bounded.** A tag has at most 4,000 stored and 2,000 live points on the page; what leaves the range is let go. When a tag
   that is not recorded has more, its older points are thinned and keep the lowest and highest value.

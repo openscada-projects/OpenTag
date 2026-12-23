@@ -32,7 +32,7 @@ const MAX_BUCKETS_IN_RANGE: i64 = 100_000;
 const MAX_INTERVAL_S: i64 = 366 * 86_400;
 const MAX_TAG_CHARS: usize = 500;
 const DEFAULT_AGGS: [&str; 4] = ["min", "max", "avg", "count"];
-const AGGS: [&str; 7] = ["min", "max", "avg", "first", "last", "count", "quality"];
+const AGGS: [&str; 8] = ["min", "max", "avg", "first", "last", "count", "end", "quality"];
 
 pub(crate) fn routes() -> Router<App> {
     Router::new().route("/api/v1/history", get(history)).route("/api/v1/history/tags", get(tags))
