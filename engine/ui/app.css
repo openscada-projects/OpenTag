@@ -647,7 +647,7 @@ button.wz-drv.on { border-color: var(--accent); background: var(--info-bg); box-
 .north-card table.n-facts { margin: 4px 0 8px; }
 .north-card .al-bar { margin: 6px 0; }
 
-/* who is signed in (signin.js, account.js) */
+/* who is signed in (signin.js, account.js, users.js) */
 .notice { margin: 0 0 10px; padding: 6px 10px; border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--bg); }
 .notice-warn { border-left-color: var(--warn); }
 .login .error-box p { margin: 0 0 6px; overflow-wrap: anywhere; }
@@ -666,4 +666,10 @@ button.wz-drv.on { border-color: var(--accent); background: var(--info-bg); box-
 .ws-modal.cover { z-index: 70; }
 .ws-modal.cover + .cover { z-index: 80; }
 .ws-dlg form { display: flex; flex-direction: column; min-height: 0; }
-@media (max-width: 640px) { .who { padding: 4px 0; } .who-menu { left: 0; right: auto; } }
+.role-choice label.check { align-items: baseline; }
+.user-actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.roles { max-width: 900px; margin: 0 0 8px; }
+.roles > div { display: flex; gap: 10px; padding: 2px 0; }
+.roles dt { flex: 0 0 70px; font-weight: 600; }
+.roles dd { margin: 0; }
+@media (max-width: 640px) { .who { padding: 4px 0; } .who-menu { left: 0; right: auto; } .user-actions { justify-content: flex-end; } }

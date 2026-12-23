@@ -954,6 +954,7 @@
     Alpine.data("signInAgain", function () { return Object.assign({}, helpers, mixin("signInAgain", signin)); });
     Alpine.data("accountMenu", function () { return Object.assign({}, helpers, mixin("accountMenu", signin)); });
     Alpine.data("ownPassword", function () { return Object.assign({}, helpers, mixin("ownPassword", signin)); });
+    Alpine.data("usersView", function () { return Object.assign({}, helpers, mixin("users", { routed: routed, unrouted: unrouted, shellFlash: shellFlash })); });
 
     // ------------------------------------------------------------ dashboard
     Alpine.data("dashboardView", function () {

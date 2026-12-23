@@ -140,6 +140,50 @@ checks:
         - reload_page:
         - see: "#view-login"
 
+  Users:
+    - check: An admin adds somebody, who has to choose a password of their own
+      as: ada
+      steps:
+        - open: "#/users"
+        - see: [{in: "#users-table", text: vera}]
+        - click: "#users-add"
+        - type: nora
+        - click: "#users-dlg input[value=operator]"
+        - fill: {"input[name=new-password]": "${password}", "input[name=new-password-again]": "${password}"}
+        - click: Add user
+        - see: [nora is added., {in: "[data-user=nora]", text: operator}, {in: "[data-user=nora]", text: has to choose a password}]
+        - meanwhile:
+            who: nobody
+            steps:
+              - open: "#/dashboard"
+              - fill: {"input[name=username]": Nora, "input[name=password]": "${password}"}
+              - click: "#view-login button[type=submit]"
+              - see: "#own-password"
+              - not_see: "#view-dashboard"
+              - fill: {"input[name=new-password]": something of my own, "input[name=new-password-again]": something of my own}
+              - click: Change password
+              - see: ["#view-dashboard", nora · operator, Your password is changed.]
+        - reload_page:
+        - not_see: {in: "[data-user=nora]", text: has to choose a password}
+    - check: The account of nobody is deleted by mistake
+      as: ada
+      steps:
+        - open: "#/users"
+        - click: "[data-user=nora] button.danger"
+        - see: {in: "#users-dlg", text: It cannot be undone.}
+        - press: Escape
+        - see: "[data-user=nora]"
+        - click: "[data-user=nora] button.danger"
+        - click: Delete
+        - see: nora is deleted.
+        - not_see: "[data-user=nora]"
+    - check: Who is no admin does not see the accounts
+      as: olga
+      steps:
+        - open: "#/users"
+        - see: Only an admin can see and change the user accounts.
+        - not_see: ["#users-table", ".nav a[href='#/users']"]
+
   Looking around:
     - check: The tree shows the plant, and the values move
       as: vera

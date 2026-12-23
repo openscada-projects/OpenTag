@@ -124,6 +124,8 @@ static FILES: LazyLock<Vec<File>> = LazyLock::new(|| {
         file!("account.js", "text/javascript; charset=utf-8"),
         // the login page, the first login, and the dialog over a page whose session has ended (RFC 0005)
         file!("signin.js", "text/javascript; charset=utf-8"),
+        // the page Users: the accounts of the node, for an admin (RFC 0005)
+        file!("users.js", "text/javascript; charset=utf-8"),
         // the browse, auto-generate, generate-many and address-help dialogs (D-241), a mixin of the project tree page
         file!("browse.js", "text/javascript; charset=utf-8"),
         // the field check dialog of a device (the first-contact check of `field-check`, read only), a mixin of the project tree page
