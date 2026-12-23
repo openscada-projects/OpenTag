@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
-use common::{app_in, fake_engine, until, Run};
+use common::{app_in, fake_engine, serve, until, Run, FINE};
 use opentag_desktop_core::check::Health;
 use opentag_desktop_core::instance::{claim, Claim};
 use opentag_desktop_core::{App, BUNDLED};
@@ -62,8 +62,15 @@ fn an_engine_is_saved_asked_opened_and_deleted() {
 
     act(app, json!({"do": "check", "id": null})).unwrap();
     until("the check", || Some(app.state().nodes[0].check.health).filter(|health| *health == Health::Down));
+    let away = app.open(&node.id).unwrap_err();
+    assert!(away.starts_with("Plant A: No answer"), "{away}");
+    assert!(app.state().settings.last.is_none(), "it was not opened");
+
+    let address = serve(&[("/health", 200, FINE)]).address;
+    let there = json!({"id": node.id, "name": "Plant A", "base_url": address, "token": "t"});
+    act(app, json!({"do": "save", "node": there})).unwrap();
     let page = app.open(&node.id).unwrap();
-    assert_eq!((page.title.as_str(), page.token.as_deref()), ("Plant A", Some("t")));
+    assert_eq!((page.title.as_str(), page.token.as_deref(), page.origin), ("Plant A", Some("t"), address));
     assert_eq!(app.state().settings.last.unwrap().name, "Plant A");
 
     // what was found out about the old address is not said about the new one

@@ -126,6 +126,7 @@
     form.elements.token.placeholder = node && node.has_token ? "leave empty to keep the stored one" : "";
     byId("clear").hidden = !(node && node.has_token);
     tell("form-problem", "");
+    tell("problem", "");                         // what is corrected here is no problem any more
     byId("editor").showModal();
   }
 

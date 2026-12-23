@@ -265,6 +265,7 @@ impl App {
     }
 
     /// The page of an engine. It starts the bundled one if it does not run and waits until it is ready, so this can take long.
+    /// Another engine is asked first: without an answer there is no page, only an empty window with nothing to click.
     pub fn open(&self, id: &str) -> Result<Page, String> {
         let page = if id == BUNDLED {
             let engine = self.0.engine()?;
@@ -276,6 +277,10 @@ impl App {
             }
         } else {
             let node = self.0.nodes.get(id)?;
+            let check = self.0.check(&node);
+            if check.health == Health::Down {
+                return Err(format!("{}: {}", node.name, check.text));
+            }
             // without its token the web UI opens all the same and asks for one
             let token = self.0.nodes.token(&node).unwrap_or_default();
             Page { id: node.id, title: node.name, origin: node.base_url, token }
@@ -371,7 +376,8 @@ impl Inner {
         (self.changed)();
     }
 
-    fn check(&self, node: &Node) {
+    /// Ask an engine how it is, and keep the answer for the launcher.
+    fn check(&self, node: &Node) -> Check {
         let check = match self.nodes.token(node) {
             Ok(token) => self.checker.check(&node.base_url, token.as_deref()),
             Err(why) => {
@@ -383,8 +389,9 @@ impl Inner {
         let check = Check { text: check.text.chars().take(500).collect(), ..check };
         // it may have been changed or deleted meanwhile
         if self.nodes.get(&node.id).is_ok_and(|now| now == *node) {
-            lock(&self.checks).insert(node.id.clone(), check);
+            lock(&self.checks).insert(node.id.clone(), check.clone());
             (self.changed)();
         }
+        check
     }
 }

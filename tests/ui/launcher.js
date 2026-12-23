@@ -114,7 +114,13 @@ function fakeTauri(state) {
     check(same(await asked(), [["open", "bundled"], ["open", "a"]]) && !await page.isVisible("#problem"), "another attempt clears the problem");
 
     // the editor
+    await page.evaluate(() => { window.fake.refuse = "No answer."; });
+    await first.locator(".open").click();
+    await page.waitForSelector("#problem:not([hidden])");
+    await page.evaluate(() => { window.fake.refuse = null; });
+    await asked();
     await page.click("#add");
+    check(!await page.isVisible("#problem"), "what is about to be corrected is no longer complained about");
     await page.fill("[name=name]", "Plant C");
     await page.fill("[name=base_url]", "https://203.0.113.7");
     await page.fill("[name=token]", "secret");
