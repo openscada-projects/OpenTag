@@ -256,7 +256,9 @@ impl App {
         for _ in 0..threads {
             let (inner, nodes) = (self.0.clone(), nodes.clone());
             thread::spawn(move || {
-                while let Some(node) = { lock(&nodes).next() } {
+                // a function of its own, so that the lock is free while an engine is asked
+                let next = || lock(&nodes).next();
+                while let Some(node) = next() {
                     inner.check(&node);
                 }
             });

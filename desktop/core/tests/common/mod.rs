@@ -18,14 +18,13 @@ pub struct Run {
     pub dir: tempfile::TempDir,
 }
 
-/// `cargo test` builds the examples. `cargo test --test <name>` does not.
+/// `cargo test` builds the examples. `cargo test --test <name>` does not. They are in a folder above this program; how far above
+/// depends on the version of Cargo.
 pub fn fake_engine() -> PathBuf {
-    let program = env::current_exe()
-        .unwrap()
-        .with_file_name("../examples/fake_engine")
-        .with_extension(env::consts::EXE_EXTENSION);
-    assert!(program.is_file(), "first: cargo build -p opentag-desktop-core --examples");
-    program
+    let name = format!("examples/fake_engine{}", env::consts::EXE_SUFFIX);
+    let tests = env::current_exe().unwrap();
+    let program = tests.ancestors().map(|folder| folder.join(&name)).find(|program| program.is_file());
+    program.expect("first: cargo build -p opentag-desktop-core --examples")
 }
 
 pub fn app_in(dir: &Path, engine: Option<PathBuf>) -> App {

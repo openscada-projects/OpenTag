@@ -13,9 +13,10 @@ fn enabled_features() -> BTreeSet<&'static str> {
     env!("OPENTAG_DRIVER_FEATURES").split(',').filter(|f| !f.is_empty()).collect()
 }
 
+/// A text of the repository, with the line ends it has there: Git may write others on Windows.
 fn repo(path: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(path);
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())).replace("\r\n", "\n")
 }
 
 /// The `driver-*` features a manifest declares and the ones in its `default` list.
