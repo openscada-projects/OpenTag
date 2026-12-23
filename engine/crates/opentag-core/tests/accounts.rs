@@ -412,6 +412,22 @@ fn a_file_that_cannot_be_understood_lets_nobody_in_and_is_left_as_it_is() {
     assert_eq!(names(&started), ["admin", "anna"], "what the start could not do is done then");
 }
 
+/// `OPENTAG_API_TOKEN` is set for the way back to an older version, say, and this node never had a token.
+#[test]
+fn a_file_that_can_be_read_again_after_the_start_makes_no_token_of_a_variable_that_nobody_named() {
+    let node = Node::new("broken-start");
+    let engine = node.open();
+    node.start(&engine, &no_tokens(), &[]);
+    node.add(&engine, &DESKTOP, "anna", Role::Admin).unwrap();
+    let good = node.text();
+    fs::write(node.file(), "").unwrap();
+    let engine = node.open();
+    node.start(&engine, &no_tokens(), &[("OPENTAG_API_TOKEN", "the old token")]);
+    fs::write(node.file(), &good).unwrap();
+    assert_eq!(texts(&engine.refresh(&|a, c| node.record(a, c)).notes), "", "there never was an account admin");
+    assert_eq!((names(&engine), node.text()), (vec!["anna".to_string()], good));
+}
+
 #[test]
 fn what_the_command_line_changes_is_in_force_at_the_next_look_and_told_once() {
     let node = Node::new("look");

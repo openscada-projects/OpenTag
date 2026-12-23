@@ -95,6 +95,11 @@ impl Users {
         self.tokens.as_ref().and_then(|dealt_with| dealt_with.get(token)).is_some_and(Option::is_some)
     }
 
+    /// Did somebody's account stand in the way, so that none is made of this API token?
+    pub fn is_without_account(&self, token: &str) -> bool {
+        self.tokens.as_ref().and_then(|dealt_with| dealt_with.get(token)).is_some_and(Option::is_none)
+    }
+
     pub fn has_admin(&self) -> bool {
         self.accounts.iter().any(Account::is_enabled_admin)
     }

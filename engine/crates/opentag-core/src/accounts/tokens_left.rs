@@ -33,25 +33,25 @@ pub fn all(accounts: &Accounts, api: &ApiCfg, env: Env<'_>) -> Vec<String> {
     said
 }
 
-/// Why no account was made of this API token, for the log and for `check`. `None` when one was.
+/// Why no account was made of this API token, for the log and for `check`. `None` when one was, and when the variable of the default
+/// token is set and nobody ever named it.
 pub(super) fn why_none(users: &Users, token: &str, variable: &str, is_named: bool) -> Option<String> {
     let it = if token == DEFAULT_TOKEN { TOKEN_ENV } else { "it" };
-    if users.is_account(token) {
-        None
-    } else if users.awaits(token, is_named) {
-        Some(format!(
+    if users.awaits(token, is_named) {
+        return Some(format!(
             "the API token {token:?} has no account. It gets one at the first start of the engine with {variable} set; if nobody \
              needs it, take {it} out of {NODE_FILE}"
-        ))
-    } else {
-        let wanted = account_of(token);
-        let there = users.find(&wanted).map_or(wanted.as_str(), |account| &account.name);
-        let what_to_do = if is_named { format!("take {it} out of {NODE_FILE}") } else { format!("unset {variable}") };
-        Some(format!(
-            "the API token {token:?} is not valid any more: there was an account {there} already, so none is made of the token: \
-             {what_to_do}"
-        ))
+        ));
     }
+    if !users.is_without_account(token) {
+        return None;
+    }
+    let wanted = account_of(token);
+    let there = users.find(&wanted).map_or(wanted.as_str(), |account| &account.name);
+    let what_to_do = if is_named { format!("take {it} out of {NODE_FILE}") } else { format!("unset {variable}") };
+    Some(format!(
+        "the API token {token:?} is not valid any more: there was an account {there} already, so none is made of the token: {what_to_do}"
+    ))
 }
 
 /// Is `api.token_env` written in `node.yaml`? The variable has a name also when it is not.
