@@ -2942,7 +2942,7 @@
             "items": {
               "type": "string"
             },
-            "description": "the connections that run with other settings, or another secret, than a reload would give them (since 2.2.0)"
+            "description": "the connections that run with other settings, or another secret, than a reload would give them (since 3.0.0)"
           },
           "restart_needed": {
             "anyOf": [
@@ -5447,7 +5447,7 @@
                 },
                 "address": {
                   "type": "string",
-                  "description": "where its messages go: the server and its port (with the database), the URL, the servers or the folder (since 2.2.0)"
+                  "description": "where its messages go: the server and its port (with the database), the URL, the servers or the folder (since 3.0.0)"
                 },
                 "type": {
                   "type": "string",
@@ -5477,7 +5477,7 @@
             "items": {
               "type": "string"
             },
-            "description": "the folders below which a `file` connection of the API may write (`streams.file_dirs` in `node.yaml`; since 2.2.0)"
+            "description": "the folders below which a `file` connection of the API may write (`streams.file_dirs` in `node.yaml`; since 3.0.0)"
           }
         }
       },
@@ -11195,7 +11195,7 @@
       "get": {
         "operationId": "list_connections_api_v1_connections_get",
         "summary": "List Connections",
-        "description": "The named connections of the node (`node.yaml`) that streams send to: name, type, address and the streams that use each. No user and no secret. Connections are per node and are not part of the project. `file_dirs` (since 2.2.0) are the folders a `file` connection can be given.",
+        "description": "The named connections of the node (`node.yaml`) that streams send to: name, type, address and the streams that use each. No user and no secret. Connections are per node and are not part of the project. `file_dirs` (since 3.0.0) are the folders a `file` connection can be given.",
         "responses": {
           "200": {
             "description": "Successful Response",

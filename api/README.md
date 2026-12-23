@@ -57,11 +57,11 @@ The running server does not serve this document.
   take `q`, `sort`, `order`, `limit` and `offset`, and answer with `total`, `limit` (null when not given) and `offset`
   next to the list.
 - **Output streams** (since 1.7.0, RFC 0006, D-215): `GET /api/v1/streams` (list with `revision`, `supported`),
-  `POST /api/v1/streams`, `GET`/`PUT`/`DELETE /api/v1/streams/{id}` and `GET /api/v1/connections` (names, types and
-  users of the node's connections; no host, no secret). Reads: any role; writes: admin, `If-Match` required, a 422 `loc`
+  `POST /api/v1/streams`, `GET`/`PUT`/`DELETE /api/v1/streams/{id}` and `GET /api/v1/connections` (the node's connections: name,
+  type, `address` and the streams that use each; no user name, no secret). Reads: any role; writes: admin, `If-Match` required, a 422 `loc`
   is `["streams", id, ...field path]`. These are the routes that change the streams of a project; `whoami.streams_writable` says whether the caller may use them. A stream is the
   `StreamSpec` of `schema/project.schema.json`.
-- **Connections of the streams** (since 2.2.0, D-746, D-747), all for an admin: `POST /api/v1/connections`, `GET`/`PUT`/`DELETE
+- **Connections of the streams** (since 3.0.0, D-746, D-747). Reads: any role; the rest: admin. `POST /api/v1/connections`, `GET`/`PUT`/`DELETE
   /api/v1/connections/{name}` and `POST /api/v1/connections/_test`. They write `node.yaml`, so a standby takes them. `If-Match` as everywhere;
   a 422 `loc` is `["body", field]`. The body is flat: `name`, `type`, the settings, and the secrets `user`, `password` or `token` as they are.
   A secret that is left out (or `""`) is kept, `null` takes it away; an answer has only `set` and `kept_by` (`ui`, `environment` or null) for each.
