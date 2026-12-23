@@ -324,6 +324,7 @@
  "connections.new_here": "New connection…",
  "connections.new_title": "New connection",
  "connections.new_title_kind": "New connection: {kind}",
+ "connections.no_dirs": "This node allows no folder: the list streams.file_dirs in its node.yaml is empty. Somebody who can change that file has to add one first.",
  "connections.no_users": "no stream",
  "connections.none_found": "No connection has this text in it.",
  "connections.other_kind": "Choose another kind",

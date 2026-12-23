@@ -160,6 +160,19 @@ async function main() {
     check(await page.locator("#pending button").isVisible(), "the banner has the button that applies it");
     check((await page.innerText("#flash")).includes("after the next reload"), "and the page says so");
 
+    // ---- a node that allows other folders, and one that allows none
+    for (const [dirs, value, says] of [[["/srv/exports", "/mnt/csv"], "/srv/exports", "all folders below: /srv/exports, /mnt/csv"], [[], "", "This node allows no folder"]]) {
+      await page.route("**/api/v1/connections", async (route) => {
+        const answer = await route.fetch();
+        await route.fulfill({ response: answer, json: Object.assign(await answer.json(), { file_dirs: dirs }) });
+      });
+      await page.click("#connections-new");
+      await d.pick("file");
+      check((await d.field("directory").inputValue()) === value && (await d.box.innerText()).includes(says), `with the folders ${JSON.stringify(dirs)} the form offers ${value || "none and says so"}`);
+      await page.keyboard.press("Escape");
+      await page.unrouteAll({ behavior: "wait" });
+    }
+
     // ---- a new stream finds no web service: the sentence has the way to one, and nothing typed is lost
     await page.goto(base + "/ui/#/streamnew");
     await page.waitForSelector("#stream-form:visible");

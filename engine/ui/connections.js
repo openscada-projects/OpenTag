@@ -36,7 +36,7 @@
     sqlserver: database(1433, [TRUST]),
     kafka: [lines("brokers"), tls(false), choice("sasl", ["none", "plain", "scram_sha_256", "scram_sha_512"]), USER, PASSWORD, CA_FILE, wait("timeout_ms", 10000)],
     nats: [lines("servers"), tls(false), choice("auth", ["none", "token_env", "user_env"]), TOKEN, USER, PASSWORD, CA_FILE, wait("timeout_ms", 5000)],
-    file: [Object.assign({ value: "data/exports" }, text("directory"))],
+    file: [text("directory")],
   };
   // the login a choice of `auth` or `sasl` asks for; a kind without such a choice shows all it has
   var LOGIN = { none: [], bearer_env: ["token"], token_env: ["token"], basic_env: ["username", "password"], user_env: ["user", "password"] };
@@ -191,7 +191,7 @@
           self.cd.revision = all.revision || ""; self.cd.dirs = all.file_dirs || [];
           self.cd.names = (all.connections || []).map(function (c) { return c.name; });
           if (one) { self.cd.revision = one.revision || ""; self.cdFill(one.type, one.settings || {}, one.secrets || {}); }
-          else if (d.types.length === 1) self.cdFill(d.types[0], {}, {});
+          else if (d.types.length === 1) self.cdFillNew(d.types[0]);
         }).catch(function (e) { if (mine === self._opened) self.cd.general = [e.message]; }).then(function () {
           if (mine === self._opened) { self.cd.ready = true; ui.focusDialog("cn-dlg"); }
         });
@@ -209,13 +209,15 @@
       cdEditing: function () { return !!this.cd.kind; },
       cdMayPick: function () { return this.cd.isNew && this.cd.types.length > 1; },
       cdPick: function (kind) {
-        this.cdFill(kind, this.cd.dirs.length ? { directory: this.cd.dirs[0] } : {}, {});
+        this.cdFillNew(kind);
         this.$nextTick(function () { var box = document.querySelector("#cn-dlg input[name=cn-name]"); if (box) box.focus(); });
       },
       cdPickAgain: function () {
         this.cd.kind = ""; this.cd.general = []; this.cd.nameError = ""; this.cdTouched();
         this.$nextTick(function () { document.querySelector("#cn-kinds button").focus(); });
       },
+      // a folder that is allowed is there already
+      cdFillNew: function (kind) { this.cdFill(kind, { directory: this.cd.dirs[0] }, {}); },
       cdFill: function (kind, settings, secrets) {
         this.cd.kind = kind; this.cd.parts = partsOf(kind, settings, secrets);
         this.cd.more = this.cd.parts[1].rows.some(function (r) { return r.value !== r.first; });
@@ -238,6 +240,7 @@
       cdHint: function (r) {
         if (r.isSet) return r.error ? "" : tr(r.keptBy === "environment" ? "connections.kept_environment" : "connections.kept");
         var of = (DATABASES.indexOf(this.cd.kind) !== -1 ? "sql" : this.cd.kind) + "_" + r.key;
+        if (r.key === "directory" && !this.cd.dirs.length) return tr("connections.no_dirs");
         if (ui.hasText("connections.hint_" + of)) return tr("connections.hint_" + of, { dirs: this.cd.dirs.join(", ") });
         return ui.hasText("connections.hint_" + r.key) ? tr("connections.hint_" + r.key) : "";
       },
