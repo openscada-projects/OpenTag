@@ -71,6 +71,14 @@ async function main() {
       await shot(page, "streams-running");
 
       if (!pseudo) {
+        // ---- the list cannot be read for a while
+        const lists = (url) => url.pathname === "/api/v1/streams";
+        await page.route(lists, (route) => route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ detail: "the engine is away" }) }));
+        await waitFor(async () => (await page.innerText("#streams-error")) === "the engine is away", "the error", 15000);
+        await page.unroute(lists);
+        await waitFor(async () => !(await page.isVisible("#streams-error")), "the error to go", 15000);
+        check(true, "an error of reading the list goes when it can be read again");
+
         // ---- pause: the state says so, the button turns into resume, nothing more is queued
         await row.locator("button.stream-pause").click();
         await waitFor(async () => (await row.innerText()).includes("Paused"), "the paused state", 15000);

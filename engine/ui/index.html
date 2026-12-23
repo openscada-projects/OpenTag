@@ -1576,7 +1576,7 @@
   </nav>
   <div id="streams-tab" x-show="!cnTab()">
   <p class="muted" x-rich="rich('streams.intro')"></p>
-  <p class="error" role="alert" id="streams-error" x-show="error" x-text="error"></p>
+  <p class="error" role="alert" id="streams-error" x-show="errorText()" x-text="errorText()"></p>
   <p class="banner info" id="streams-node-off" x-show="nodeLine()" x-text="nodeLine()"></p>
   <p class="muted" id="streams-empty" x-show="none()" x-text="t('streams.empty')"></p>
   <p class="banner info" id="streams-connect-first" x-show="cnMayEdit() && cnNone()"><span x-text="t('connections.first')"></span> <a href="#/streams/connections" x-text="t('connections.set_up')"></a></p>

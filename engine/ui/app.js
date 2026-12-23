@@ -3852,7 +3852,7 @@
     // `streams_writable` of /api/v1/whoami says.
     Alpine.data("streamsView", function () {
       return Object.assign({}, helpers, mixin("connections", { shellFlash: shellFlash, href: href, openConnection: openConnection }), {
-        list: [], revision: "", loaded: false, error: "", askDelete: "", busy: false,
+        list: [], revision: "", loaded: false, error: "", listError: "", askDelete: "", busy: false,
         run: null, runById: {}, builtin: [], _stopPoll: null, _onVisible: null,
         init: function () {
           var self = this;
@@ -3860,8 +3860,8 @@
           // what the streams are doing, every few seconds while the page is open and visible; at once when it becomes visible again
           this.loadStatus(); this.cnLoad();
           // the lists too: a change made elsewhere (another admin, the files) shows without a reload of the page
-          this._stopPoll = poll(function () { return Promise.all([self.loadStatus(), self.load(true), self.cnLoad()]); }, 4000);
-          this._onVisible = function () { if (!document.hidden) { self.loadStatus(); self.load(true); self.cnLoad(); } };
+          this._stopPoll = poll(function () { return Promise.all([self.loadStatus(), self.load(), self.cnLoad()]); }, 4000);
+          this._onVisible = function () { if (!document.hidden) { self.loadStatus(); self.load(); self.cnLoad(); } };
           document.addEventListener("visibilitychange", this._onVisible);
         },
         destroy: function () {
@@ -3933,13 +3933,15 @@
           if (!r || r.running !== false) return "";
           return r.reason ? tr("streams.run_node_off_reason", { reason: r.reason }) : tr("streams.run_node_off");
         },
-        load: function (keepError) {
+        // `error` is of what somebody did, and stays until the next thing they do; `listError` goes with the next answer
+        load: function () {
           var self = this;
-          call("GET", "/api/v1/streams").then(function (r) { self.list = r.streams || []; self.revision = r.revision || ""; self.loaded = true; if (!keepError) self.error = ""; })
-            .catch(function (e) { self.loaded = true; self.error = e.status === 404 ? tr("streams.not_available") : e.message; });
+          call("GET", "/api/v1/streams").then(function (r) { self.list = r.streams || []; self.revision = r.revision || ""; self.loaded = true; self.listError = ""; })
+            .catch(function (e) { self.loaded = true; self.listError = e.status === 404 ? tr("streams.not_available") : e.message; });
         },
         rows: function () { return this.list.slice().sort(function (x, y) { return x.id < y.id ? -1 : 1; }); },
-        none: function () { return this.loaded && !this.error && !this.list.length; },
+        none: function () { return this.loaded && !this.listError && !this.list.length; },
+        errorText: function () { return this.error || this.listError; },
         title: function (s) { return s.name || s.id; },
         stateText: function (s) { return tr(s.enabled === false ? "streams.state_disabled" : "streams.state_enabled"); },
         triggerText: function (s) { return triggerSummary(s.trigger); },
@@ -3952,7 +3954,7 @@
           body.enabled = s.enabled === false;
           this.busy = true; this.error = "";
           call("PUT", "/api/v1/streams/" + enc(s.id), { body: body, rev: this.revision }).then(function () { self.busy = false; changed(); self.load(); })
-            .catch(function (e) { self.busy = false; self.error = e.status === 412 || e.status === 428 ? tr("streams.stale") : streamErrors(e).general.join(" "); if (e.status === 412 || e.status === 428) self.load(true); });
+            .catch(function (e) { self.busy = false; self.error = e.status === 412 || e.status === 428 ? tr("streams.stale") : streamErrors(e).general.join(" "); if (e.status === 412 || e.status === 428) self.load(); });
         },
         ask: function (s) { this.askDelete = s.id; },
         cancelAsk: function () { this.askDelete = ""; },
@@ -3965,7 +3967,7 @@
           }).catch(function (e) {
             self.busy = false; self.askDelete = "";
             self.error = e.status === 412 || e.status === 428 ? tr("streams.stale") : streamErrors(e).general.join(" ");
-            if (e.status === 412 || e.status === 428) self.load(true);
+            if (e.status === 412 || e.status === 428) self.load();
           });
         }
       });
