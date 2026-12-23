@@ -169,6 +169,7 @@
       stepOn: function () {
         var w = this.window(), ms = w.to - w.from, to = w.to + ms, name = math.RANGES.filter(function (r) { return Math.abs(r[1] - ms) < 1000; })[0];
         if (to < this.now() - ms / 20) this.show(w.to, to);
+        else if (name && name[0] === state.range) this.resume();
         else if (name) this.go({ range: name[0] });
         else this.show(this.now() - ms, this.now());
       },

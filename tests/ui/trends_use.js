@@ -113,6 +113,17 @@ async function eight(page, t) {
   check((await focus()) === "trend-add" && (await field.isEditable()), "and when one of the eight is taken away");
 }
 
+// from range to range
+async function ranges(page, t, node) {
+  const click = async (id) => { await page.click(id); await t.painted(); await t.settled(); };
+  await t.open(t.query("LEVEL") + "&range=15m");
+  await click("#trend-pause");
+  await t.mode("paused");
+  await click("#trend-on");
+  await t.mode("live");
+  check(true, "Later goes on from a pause to what is now");
+}
+
 async function main() {
   w.makeTmp();
   const node = await startNode("use", world()), browser = await w.launch();
@@ -126,6 +137,7 @@ async function main() {
     await scrolled(page, t, node);
     await search(page, t);
     await eight(page, t);
+    await ranges(page, t, node);
   } finally {
     await browser.close();
   }
