@@ -24,7 +24,8 @@ Desktop interaction is needed only for DDE-type interfaces (manual p. 164).
   `deploy/windows/`, Docker image (D-030, D-031). A native Windows service for the Rust engine is
   #57.
 - **Web UI** at `/ui/` (#63, ADR-0010, D-044): static HTML/CSS/JS with vendored Alpine.js CSP build,
-  calling only `/api/v1`, token in `sessionStorage`, phone-width layout. Pages: login, dashboard,
+  calling only `/api/v1`, phone-width layout. People sign in with a user account (RFC 0005), and
+  the session is in `sessionStorage`. Pages: login, dashboard,
   device page (live values and quality, 2 s auto-refresh, identity, block plan, **Read once**),
   configuration (channels, *Add channel*, publish defaults, Export, Reload), channel page (devices,
   *Add a device*: name, driver, host, port, params JSON), device editor (all device fields, tag
@@ -33,7 +34,7 @@ Desktop interaction is needed only for DDE-type interfaces (manual p. 164).
   filters. It never writes a PLC value. Browser smoke test: `tests/ui/browser_smoke.js` via
   `tests/integration/test_ui_browser.py`.
 - **Desktop app** (#87 for #27, merged; Tauri 2): launcher with connection profiles for local and
-  remote engines, health check, tokens in the OS keychain, and the engine's `/ui/` in a native
+  remote engines, health check, passwords in the OS keychain, and the engine's `/ui/` in a native
   window. No sidecar, signing or auto-update yet. Installers are #58.
 - **CLI:** `opentag import-kep`, `check`, `read`, `identity`, `run`.
 - **Planned:** Quick Client over WebSocket (#31), OpenAPI contract (#32), import wizard (#33),

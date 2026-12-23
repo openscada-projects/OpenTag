@@ -56,10 +56,11 @@ and a fix the operator can act on.
   `tests/integration`).
 - **Audit log** (`src/opentag/api/audit.py`, D-043). This is a separate JSONL file
   (`api.audit_log`, default `data/audit.jsonl`), written with fsync and rotated to `.1` at
-  16 MiB. It records every accepted config change, import and reload: time, token name, role,
+  16 MiB. It records every accepted config change, import and reload: time, name of the account, role,
   `via` (ui/api), action, target, revision, files and field-level changes. Actions include
   `channel.*`, `device.*`, `tag.*`, `map.*`, `override.*`, `config.import`,
-  `config.import_kep` and `reload`. Rejected changes, reads and logins are not recorded.
+  `config.import_kep` and `reload`. Rejected changes and reads are not recorded; a sign-in is,
+  once an hour for the same account and address (RFC 0005).
   `GET /api/v1/audit` filters by action prefix, who and target, and the web UI has an
   **Audit** page. There is no event-log page.
 - **`/health`.** Fields: `status`, `version`, `instance`, `mqtt_connected`, `saf_queue`,

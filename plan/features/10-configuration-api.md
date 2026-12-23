@@ -162,8 +162,8 @@ poll mechanism (p. 219–220).
   Separate liveness and readiness routes are in the board backlog and belong to plan 12.
 - **Status:** Done
 - **Requirements:**
-  - `GET /health` answers 200 without a token on both engines with at least `status` and `version`.
-  - `GET /api/v1/status` needs a token and returns `health`, `channels` and `config` (pending reload).
+  - `GET /health` answers 200 without a user account on both engines with at least `status` and `version`.
+  - `GET /api/v1/status` needs a user account and returns `health`, `channels` and `config` (pending reload).
 - **Acceptance:** `test_open_endpoints`, `test_runtime_status` (`tests/unit/test_config_api.py`);
   `test_bearer_token_and_open_monitoring_routes` on the Rust binary (`tests/integration/test_rust_engine_api.py`);
   make that check dual-engine when API-09 adds its test.
@@ -171,10 +171,10 @@ poll mechanism (p. 219–220).
 ### API-09 About: product information (manual p. 178–179)
 - **What:** an unauthenticated endpoint with product id, name and version split into parts.
 - **Decision:** Adapt: `GET /api/v1/about`, open like `/health`, so tools can tell which engine and API they
-  talk to before they hold a token. `/health` already exposes `version`, so nothing new is disclosed.
+  talk to before they sign in. `/health` already exposes `version`, so nothing new is disclosed.
 - **Status:** Not started
 - **Requirements:**
-  - `GET /api/v1/about` answers 200 without a token on both engines with `product` (`opentag`), `version`,
+  - `GET /api/v1/about` answers 200 without a user account on both engines with `product` (`opentag`), `version`,
     `version_major`, `version_minor`, `version_patch`, `engine` (`python` or `rust`), `api_versions`
     (`["v1"]`) and the config schema version.
   - The route is in the open-path list of both guards and in the OpenAPI document.
@@ -222,7 +222,7 @@ poll mechanism (p. 219–220).
 ### API-13 Transaction log of configuration changes (manual p. 179, 181)
 - **What:** a log of every request the REST service received, with an optional verbose mode that records
   request and response bodies, readable over REST, denied to non-administrators by default.
-- **Decision:** Adapt: the audit log records every accepted change, import and reload with time, token name,
+- **Decision:** Adapt: the audit log records every accepted change, import and reload with time, name of the account,
   role, `via` (`ui` or `api`), action, target, new revision, files and field-level old/new values (at most
   200 per entry; restoring an export also records a unified diff per YAML file), which replaces the
   verbose mode. It is readable with
@@ -246,8 +246,8 @@ poll mechanism (p. 219–220).
   and severities are set in plan 15.
 - **Status:** Not started
 - **Requirements:**
-  - A 401, 403, 412, 413, 422 or 428 answer emits one structured event with method, path, status, token
-    name (or `unknown`), client address and `via`, never the token value or the body.
+  - A 401, 403, 412, 413, 422 or 428 answer emits one structured event with method, path, status, name of
+    the account (or `unknown`), client address and `via`, never the password, the session or the body.
   - Repeated identical events from one client are rate-limited (at most one per second per client and status,
     with a suppressed count).
 - **Acceptance:** unit tests capturing log output in both engines (the 401/403/413 cases first, as Rust has
@@ -332,7 +332,7 @@ poll mechanism (p. 219–220).
 - **Requirements:**
   - `GET /api/v1/node` (viewer) returns the node settings with `revision`; `PATCH /api/v1/node` (admin,
     `If-Match`) merge-patches them with comments kept (D-041), audited like any change.
-  - The response lists `restart_needed` fields; the `api` section (tokens, bind, port) cannot be changed
+  - The response lists `restart_needed` fields; the `api` section (accounts, bind, port) cannot be changed
     through this route (422), so a client cannot lock itself out.
 - **Acceptance:** unit tests in `tests/unit/test_config_api.py` (patch, restart_needed, `api` refused,
   audit entry); dual-engine once API-35 lands.
@@ -438,7 +438,7 @@ poll mechanism (p. 219–220).
   values is out of scope (ADR-0008, #19).
 - **Status:** Planned (#21)
 - **Requirements:**
-  - Each `/api/v1` route declares the permission it needs (in code and in the OpenAPI document); a token
+  - Each `/api/v1` route declares the permission it needs (in code and in the OpenAPI document); an account
     without it gets 403 naming the permission.
   - Built-in admin permissions cannot be reduced (409).
 - **Acceptance:** a generated test that calls every route with each role and compares the result with the
@@ -570,7 +570,7 @@ poll mechanism (p. 219–220).
 - Are tag groups real objects in project file (#37), or stay a dot path in the tag name (API-24)? Both (D-480): the
   dot path stays the name, and a device lists group objects for an empty group and a description.
 - When jobs arrive (API-28), should `read-once` become a job, or stay synchronous with a timeout?
-- `GET /api/v1/about` open without a token (API-09): acceptable, given `/health` already shows the version?
+- `GET /api/v1/about` open without a user account (API-09): acceptable, given `/health` already shows the version?
 
 ## Checklist rows
 | ID | Feature | Decision | Status | Issue/PR | Milestone |
