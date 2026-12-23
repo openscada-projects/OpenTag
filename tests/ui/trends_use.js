@@ -36,6 +36,14 @@ async function fingers(page, t, node) {
   await touch("touchEnd");
   for (const part of [0.2, 0.8]) { await touch("touchStart", at(part, 0)); await touch("touchEnd"); }
   check(page.url() === url && !problems.length, "a second finger chooses no range, and the taps after it only move the crosshair: " + problems.join());
+  check(await crossed(page), "the values stay when the finger is lifted");
+  const beside = await page.locator("#trend-span").boundingBox();
+  await touch("touchStart", { x: Math.round(beside.x + 5), y: Math.round(beside.y + 5), id: 0 });
+  await touch("touchEnd");
+  check(!(await crossed(page)), "and go with a tap beside the chart");
+  await touch("touchStart", at(0.3, 0));
+  await touch("touchCancel");
+  check(!(await crossed(page)), "and when the finger moves the page");
   await touch("touchStart", at(0.3, 0));
   for (const part of [0.4, 0.5, 0.6]) await touch("touchMove", at(part, 0));
   await touch("touchEnd");

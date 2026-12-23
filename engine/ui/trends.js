@@ -84,6 +84,8 @@
           self.tick();
         };
         document.addEventListener("visibilitychange", this._onVisible);
+        this._onTap = function (ev) { self.onTap(ev); };
+        document.addEventListener("pointerdown", this._onTap);
         this._ro = new ResizeObserver(function () {
           self.touch();
           clearTimeout(resizing);
@@ -96,6 +98,7 @@
         ui.unrouted(this);
         clearInterval(this._clock);
         document.removeEventListener("visibilitychange", this._onVisible);
+        document.removeEventListener("pointerdown", this._onTap);
         this._ro.disconnect();
         [retry, typing, resizing].forEach(clearTimeout);
         if (stopPoll) stopPoll();

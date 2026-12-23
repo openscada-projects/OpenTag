@@ -172,6 +172,8 @@
           if (e.pointerId !== ev.pointerId) return;
           drag();
           if (chosen && e.type === "pointerup") { var to = self.timeAt(e); self.zoom(Math.min(from, to), Math.max(from, to)); }
+          // the finger moves the page
+          else if (e.type === "pointercancel") self.hideCross();
         }
         drag = function () {
           drag = null;
@@ -182,6 +184,8 @@
         window.addEventListener("pointermove", move);
         ["pointerup", "pointercancel"].forEach(function (n) { window.addEventListener(n, end); });
       },
+      // a tap beside the charts puts away what a tap on them has brought
+      onTap: function (ev) { if (ev.pointerType === "touch" && cursor !== null && !ev.target.closest(".tr-plot, .tr-axis")) this.hideCross(); },
       // a finger that was lifted has not left
       onLeave: function (ev) { if (!drag && ev.pointerType !== "touch") this.hideCross(); },
       // the crosshair with the keyboard: from value to value, with Shift ten times as far; + and - zoom
