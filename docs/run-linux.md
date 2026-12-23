@@ -33,7 +33,7 @@ curl localhost:8080/health/ready                         # 200 once every device
 ```
 
 Stop with Ctrl-C (clean stop: `offline` on the status topic, PLC connections closed). `SIGHUP` reloads the config.
-The web UI is at `http://127.0.0.1:8080/ui/`.
+The web UI is at `http://127.0.0.1:8080/ui/`. The first time it asks for a user name and a password for you, the first admin.
 
 ## The config directory
 
@@ -94,11 +94,17 @@ The password comes from the environment (`export OPENTAG_MQTT_PASSWORD=...`), ne
 With `run` active: stop the broker (`sudo systemctl stop mosquitto`), wait 30 seconds, start it again. The data
 from the gap arrives afterwards. The outbox is `data/saf.sqlite`, relative to the working directory.
 
-## API token
+## User accounts
 
-The API listens on `127.0.0.1:8080` by default (`api.bind`, `api.port`). For another address set a token and send it as
-`Authorization: Bearer <token>`: `export OPENTAG_API_TOKEN=$(openssl rand -hex 24)`. The engine refuses to bind a
-non-loopback address without one.
+The API listens on `127.0.0.1:8080` by default (`api.bind`, `api.port`). Until there is an account it can be read there and changes
+nothing, and on another address it answers `/health` and `/metrics` only. Without a browser on the machine:
+
+```bash
+./opentag-engine user add anna --role admin --config mycfg       # asks for a password
+curl -u anna localhost:8080/api/v1/channels
+```
+
+More: [User accounts](configuration/users.md).
 
 ## As a service
 
@@ -107,7 +113,8 @@ The `.deb` and the `.rpm` of a release install the engine as the systemd service
 
 ```bash
 sudo apt install ./opentag-engine-*-linux-amd64.deb      # or: sudo dnf install ./opentag-engine-*.x86_64.rpm
-sudoedit /etc/opentag/opentag.env                        # OPENTAG_API_TOKEN, OPENTAG_MQTT_PASSWORD
+sudoedit /etc/opentag/opentag.env                        # OPENTAG_MQTT_PASSWORD
+sudo opentag-engine user add anna --role admin --config /etc/opentag     # the first account; asks for a password
 sudo systemctl enable --now opentagd
 journalctl -u opentagd -f -o cat                         # JSON lines
 sudo systemctl reload opentagd                           # re-read the config, restart only what changed
@@ -120,4 +127,4 @@ From the archive or your own build, put the binary in `/usr/local/bin` and use t
 ## When something fails
 
 Send the terminal output of `check`, `read` and the first 30 lines of `run`, plus
-`curl localhost:8080/api/v1/support` (safe to paste: it hides addresses).
+`curl -u anna localhost:8080/api/v1/support` or `./opentag-engine info --config mycfg` (safe to paste: they hide addresses).

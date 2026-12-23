@@ -423,7 +423,7 @@ leading `$` or `/`, or an empty level.
 
 | What | How |
 |---|---|
-| Every stream and what it did since the last reload | `GET /api/v1/streams/_status` (any token) |
+| Every stream and what it did since the last reload | `GET /api/v1/streams/_status` (any account) |
 | One stream's numbers | `GET /api/v1/streams/{id}/metrics` |
 | The outbox of a stream's connection and its dead letters | `GET /api/v1/streams/{id}/outbox[?limit=]`; pause, resume and purge the outbox itself at `/api/v1/north/streams-<connection>/outbox/...` (it is shared by the streams of the connection) |
 | Dead letters | `GET /api/v1/streams/{id}/dead[?limit=]`, `DELETE` to clear them (admin, audited) |

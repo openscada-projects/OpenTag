@@ -112,7 +112,7 @@ worst case). The running node's own figure is `outage_covered_s` in `GET /api/v1
 *An outbox that cannot be written: OpenTag keeps running in memory and says why.*
 
 
-- `GET /api/v1/outboxes` and `GET /api/v1/north/{agent}/outbox` (any token): `state` (`ok`, `paused`, `disk_low`,
+- `GET /api/v1/outboxes` and `GET /api/v1/north/{agent}/outbox` (any account): `state` (`ok`, `paused`, `disk_low`,
   `degraded`), `messages`, `bytes`, `oldest_age_s`, `capacity_bytes`, `disk_usable_bytes`, `dropped`, `dropped_disk`,
   `memory_messages`, `last_error`, `outage_covered_s`.
 - `/metrics`, per agent: `north_backlog_messages`, `north_backlog_bytes`, `north_backlog_age_seconds`,
@@ -123,13 +123,13 @@ worst case). The running node's own figure is `outage_covered_s` in `GET /api/v1
 
 ### Pause, resume, purge
 
-An admin token can hold an outbox back and let it go on, or delete what it holds:
+An admin can hold an outbox back and let it go on, or delete what it holds:
 
 ```bash
-curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8080/api/v1/north/mqtt/outbox/pause
-curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8080/api/v1/north/mqtt/outbox/resume
+curl -u anna -X POST localhost:8080/api/v1/north/mqtt/outbox/pause       # anna: your admin account; curl asks for the password
+curl -u anna -X POST localhost:8080/api/v1/north/mqtt/outbox/resume
 # purge: say how many messages you saw (GET /api/v1/north/mqtt/outbox), or it is refused (412; 428 without If-Match)
-curl -X POST -H "Authorization: Bearer $TOKEN" -H 'If-Match: 1234' localhost:8080/api/v1/north/mqtt/outbox/purge
+curl -u anna -X POST -H 'If-Match: 1234' localhost:8080/api/v1/north/mqtt/outbox/purge
 ```
 
 A paused outbox keeps queueing and sends nothing; the pause is **not** kept over a restart. Every action is in the audit

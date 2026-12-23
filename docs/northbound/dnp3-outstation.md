@@ -212,7 +212,7 @@ not listening when it is not. The settings stay in `node.yaml`; nothing here cha
 - **Web UI:** the [North servers](../web-ui.md#north-servers) page has a card for the outstation: listening or not (a failure to start
   in red, with the reason), the address and port, the points and the map entries that did not resolve, each master with its link
   address and the events waiting for it, the counters, the refusals by function code.
-- **API:** `GET /api/v1/dnp3-server/status` (any token), and `GET /api/v1/north-servers` for this server and the three others in one list.
+- **API:** `GET /api/v1/dnp3-server/status` (any account), and `GET /api/v1/north-servers` for this server and the three others in one list.
 - **`/health`:** `north_servers.dnp3`. **`/metrics`:** `dnp3_server_connections`, `dnp3_server_points`, `dnp3_server_running`,
   `dnp3_server_requests_total{result="answered"|"refused"}`, `dnp3_server_refused_commands_total`,
   `dnp3_server_connections_total`, `dnp3_server_connections_refused_total` and `dnp3_server_bytes_total{direction}`.

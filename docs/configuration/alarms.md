@@ -26,7 +26,7 @@ In `project.json`:
 }
 ```
 
-or through the API (admin token, with the revision of your last read as `If-Match`):
+or through the API (as an admin, with the revision of your last read as `If-Match`):
 `POST /api/v1/alarms/definitions`. A change takes effect at the next reload. A derived tag's path works like any other
 tag.
 
@@ -63,16 +63,17 @@ opens the alarm editor of that tag. Reload after saving.
 | `acknowledged` | met and acknowledged |
 | `unacked_cleared` | gone again before anybody acknowledged it |
 
-Acknowledging needs an `operator` or `admin` token. Who did it, and when, is in the audit log.
+Acknowledging needs the role `operator` or `admin`. Who did it, and when, is in the audit log.
 
 ```bash
-curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/api/v1/alarms
-curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/api/v1/alarms/tank1-level:hi/ack
-curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/api/v1/alarms/ack-all
-curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8080/api/v1/alarms/history?limit=50"
+curl -u olga http://127.0.0.1:8080/api/v1/alarms
+curl -u olga -X POST http://127.0.0.1:8080/api/v1/alarms/tank1-level:hi/ack
+curl -u olga -X POST http://127.0.0.1:8080/api/v1/alarms/ack-all
+curl -u olga "http://127.0.0.1:8080/api/v1/alarms/history?limit=50"
 ```
 
-Replace the host and port with your node's `api.bind` and `api.port`.
+Replace the host and port with your node's `api.bind` and `api.port`. `curl` asks for the password of the account; for a script see
+[User accounts](users.md#scripts).
 
 ## MQTT
 

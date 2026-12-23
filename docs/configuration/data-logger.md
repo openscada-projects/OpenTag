@@ -207,7 +207,7 @@ they are safe to copy or move away.
 
 ## Reading the values back: `GET /api/v1/history`
 
-Values logged to a **SQLite** destination can be read through the API, with any token, without a database client. The group must be
+Values logged to a **SQLite** destination can be read through the API, with any account, without a database client. The group must be
 narrow (the default layout). PostgreSQL, ODBC and CSV destinations are not read by the node: query the database or open the files.
 
 ```

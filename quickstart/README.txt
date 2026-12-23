@@ -27,6 +27,7 @@ STEP 1b, your PLC over OPC UA (use this if Modbus is not available on the PLC)
   Same as Step 1 but with config-opcua: set PLC_IP_HERE and port (4840 usually), and put real NodeIds as tag addresses
   (ns=2;s=Name or i=1234). The sample tag i=2259 is the server's own State and works on any OPC UA server.
   Web UI (limited, admin API parity is still in progress): http://localhost:8080/ui/
+  The first time it asks for a user name and a password for you, the first admin.
 
 OUTAGE TEST (store-and-forward)
   With `run` active: stop the broker (sudo systemctl stop mosquitto), wait 30 s, start it again.
@@ -35,4 +36,4 @@ OUTAGE TEST (store-and-forward)
 READ-ONLY: the engine has no write path to a PLC.
 
 WHEN SOMETHING FAILS send back: the terminal output of `check`, `read` and the first 30 lines of `run`,
-and `curl localhost:8080/api/v1/support` (safe to paste: it hides addresses).
+and `./opentag-engine info --config DIR` (safe to paste: it hides addresses).

@@ -45,10 +45,8 @@ This prints the read plan and a cycle-time estimate for each device.
 **Run it:**
 
 ```bash
-OPENTAG_API_TOKEN=change-me ./opentag-engine run --config config-sim
+./opentag-engine run --config config-sim
 ```
-
-`OPENTAG_API_TOKEN` is the admin token for the web UI and API; without it they are limited to localhost and cannot change the configuration. Pick your own secret.
 
 `./opentag-engine drivers` lists the drivers in your build; every driver of this release should be there:
 
@@ -68,12 +66,12 @@ You should see messages on topics such as `opentag/water_plant/tank1/data` (the 
 
 ![Health endpoint answering 200](assets/guide/t-health.png)
 
-**Open the web UI** at <http://localhost:8080/ui/> and log in with the token. The [web UI guide](web-ui.md) walks through the screens.
+**Open the web UI** at <http://localhost:8080/ui/> on the same computer. The first time it asks for a user name and a password for you, the first admin, and for the MQTT broker, and signs you in. (No browser there? `./opentag-engine user add anna --role admin --config config-sim` does it too.) Give others an account of their own later: [User accounts](configuration/users.md). The [web UI guide](web-ui.md) walks through the screens.
 
 The web UI is laid out like an industrial configuration tool: a project tree on the left, a table for the selected node on the right, an event log at the bottom. [Web UI guide](web-ui.md) has the details and screenshots.
 
 ![Login page](assets/guide/01-login.png)
-*Paste the token you set in `OPENTAG_API_TOKEN`. It stays in that browser tab only.*
+*Sign in with your user name and password. You are signed in in that browser tab only.*
 
 ![The Project window](assets/guide/03-project-tree.png)
 *The Project window after login: channels and devices on the left, the selected node on the right, the event log below.*
@@ -122,16 +120,16 @@ config-modbus/
   node.yaml      what differs per node: MQTT broker, outbox, admin API
 ```
 
-`project.json` holds everything that describes your plant, including the SubDeviceId of each device (`publish.sub_device_id`). `node.yaml` holds what belongs to this machine and never contains a secret: it names the environment variables that do (`api.token_env`, `mqtt.password_env`).
+`project.json` holds everything that describes your plant, including the SubDeviceId of each device (`publish.sub_device_id`). `node.yaml` holds what belongs to this machine and never contains a secret: it names the environment variables that do (`mqtt.password_env`). The engine adds a third file beside them, `users.json`, with the user accounts of this machine.
 
 To start from nothing, let the engine write the two files:
 
 ```bash
 ./opentag-engine init --config my-plc --instance plant-1
-OPENTAG_API_TOKEN=change-me ./opentag-engine run --config my-plc
+./opentag-engine run --config my-plc
 ```
 
-The project has no devices yet; open the web UI (`http://127.0.0.1:8080/ui/`) and add them in the **Project** tab, as described below. `init` refuses a folder that already holds a configuration.
+The project has no devices yet; open the web UI (`http://127.0.0.1:8080/ui/`), make your account and add them in the **Project** tab, as described below. `init` refuses a folder that already holds a configuration.
 
 ### A minimal Modbus TCP example
 
@@ -220,7 +218,7 @@ api:
 
 ### Add your device in the web UI
 
-You can also create the channel and device in the browser instead of editing `project.json`. In the **Project** tab choose **New Channel** (the **+** in the toolbar). An admin token is needed. The wizard has eight pages.
+You can also create the channel and device in the browser instead of editing `project.json`. In the **Project** tab choose **New Channel** (the **+** in the toolbar). You have to be signed in as an admin. The wizard has eight pages.
 
 ![New Channel wizard, channel page](assets/guide/06-wizard-channel.png)
 *1. Name the channel (a group of devices that share a connection).*
@@ -355,7 +353,7 @@ The engine writes logs as JSON lines on stdout.
 **When you ask for help,** send:
 
 - the terminal output of `check -v`, of `read`, and the first 30 lines of `run`;
-- the output of `curl localhost:8080/api/v1/support`. It hides addresses, so it is safe to paste.
+- the output of `./opentag-engine info --config <folder>`. It hides addresses, so it is safe to paste.
 
 Read the output before you post it anywhere public.
 
@@ -375,4 +373,5 @@ Read the output before you post it anywhere public.
 - **Serial lines:** give `modbus_rtu` and `ab_df1` devices `transport: tcp` (a serial-over-TCP gateway) or `transport: serial` (a local port) in their `params`. See [Serial lines](drivers/serial/index.md).
 - **Web UI:** you can add, edit and delete channels, devices and tags. A device's publish settings are part of the device. The project file is described in [Configuration](configuration/index.md).
 - **KEPServerEX import** is available (`opentag-engine import-kep` and the **Import** tab) for the drivers listed on the [import page](import/index.md); it never creates a write grant and never copies credentials.
-- **Open endpoints:** `/health`, `/health/ready`, `/health/live`, `/metrics`, `/api/v1/about` and `/api/v1/support` need no token. With no token configured, the rest of the API is read-only and answers only requests from localhost.
+- **Open endpoints:** nobody has to sign in for `/health`, `/health/ready`, `/health/live`, `/metrics` and `/api/v1/about`. Until there is a [user account](configuration/users.md), the rest of the API is read-only and answers only requests from localhost.
+- **No HTTPS.** The web UI and the API speak plain HTTP: keep them on the computer itself, a plant network or a VPN, or put a reverse proxy in front.
