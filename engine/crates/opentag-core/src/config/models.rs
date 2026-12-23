@@ -11,6 +11,7 @@
 //!   config error. A known driver this build was compiled without loads fine and is reported as "not compiled in".
 
 use std::fmt;
+use std::path::Path;
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -1046,7 +1047,7 @@ fn d_audit_log() -> String {
     "data/audit.jsonl".into()
 }
 
-/// What a token of the API may do.
+/// What an account of the web UI and the API may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
@@ -1069,7 +1070,8 @@ impl Role {
     }
 }
 
-/// A named API token. The secret lives in the env var `token_env`, never in yaml.
+/// A named API token of before there were accounts (RFC 0005 section 7): the engine makes an account of it once. The secret lives
+/// in the env var `token_env`, never in yaml.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApiToken {
@@ -1083,6 +1085,17 @@ pub struct ApiToken {
 /// The legacy `api.token_env` token's name (it has role admin).
 pub const LEGACY_TOKEN_NAME: &str = "default";
 
+/// Who may change the accounts (RFC 0005 section 6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManageUsers {
+    /// An admin over the API, and whoever can run `opentag-engine user` on this computer.
+    #[default]
+    Api,
+    /// Only the latter. Over the API everybody changes no more than their own password.
+    CommandLine,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApiCfg {
@@ -1090,11 +1103,18 @@ pub struct ApiCfg {
     pub bind: String,
     #[serde(default = "d_8080")]
     pub port: i64,
-    /// Legacy single token: name "default", role admin.
+    /// The variable of the token called "default", an admin. Read once, to make the account `admin` of it.
     #[serde(default = "d_token_env")]
     pub token_env: String,
+    /// Read once, to make an account of each.
     #[serde(default)]
     pub tokens: Vec<ApiToken>,
+    /// The file of the accounts: a whole path, or one relative to the configuration folder, so that the command line finds it from
+    /// anywhere. `None` is `users.json` beside `node.yaml`.
+    #[serde(default)]
+    pub users_file: Option<String>,
+    #[serde(default)]
+    pub manage_users: ManageUsers,
     /// The audit log (JSON lines) of configuration changes and of PLC writes ([`super::audit`]). A change that cannot
     /// be recorded in it is not made.
     #[serde(default = "d_audit_log")]
@@ -1114,14 +1134,19 @@ fn d_import_max() -> i64 {
 }
 
 impl ApiCfg {
-    /// The import limit in its range, and tokens with a name and a variable. Names are unique because the audit log
-    /// tells who made a change by them.
+    /// The import limit in its range, a file for the accounts, and tokens with a name and a variable. Their names are unique
+    /// because each becomes an account.
     pub fn validate(&self) -> Result<(), String> {
         if !(1024 * 1024..=1024 * 1024 * 1024).contains(&self.max_import_bytes) {
             return Err(format!(
                 "max_import_bytes: must be between 1048576 (1 MiB) and 1073741824 (1 GiB) (got {})",
                 self.max_import_bytes
             ));
+        }
+        if let Some(file) = &self.users_file {
+            if file.trim().is_empty() || file.contains('\0') || Path::new(file).file_name().is_none() {
+                return Err("users_file: must be the path of a file".into());
+            }
         }
         for (i, t) in self.tokens.iter().enumerate() {
             for (field, value) in [("name", &t.name), ("token_env", &t.token_env)] {
@@ -1800,6 +1825,20 @@ mod tests {
             serde_json::json!({"tokens": [{"name": "x", "token_env": "X", "role": "root"}]})
         )
         .is_err());
+    }
+
+    #[test]
+    fn the_accounts_are_beside_node_yaml_and_managed_over_the_api_unless_it_says_otherwise() {
+        let api = |v: Json| serde_json::from_value::<ApiCfg>(v).unwrap();
+        let plain = api(serde_json::json!({}));
+        assert_eq!((plain.users_file, plain.manage_users), (None, ManageUsers::Api));
+        let set = api(serde_json::json!({"users_file": "state/users.json", "manage_users": "command_line"}));
+        assert!(set.validate().is_ok());
+        assert_eq!((set.users_file.as_deref(), set.manage_users), (Some("state/users.json"), ManageUsers::CommandLine));
+        for bad in ["", "  ", "..", "/", "state/..", "a\0b"] {
+            let e = api(serde_json::json!({"users_file": bad})).validate().unwrap_err();
+            assert_eq!(e, "users_file: must be the path of a file", "{bad:?}");
+        }
     }
 
     #[test]

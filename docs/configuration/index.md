@@ -51,8 +51,10 @@ Every key is optional; a missing file means all defaults. `opentag-engine init` 
 | `saf.memory_max_messages` | 10000 | messages held in memory while the outbox file cannot be used |
 | `check.outage_hours` | 24 | outage the outboxes are sized for in `opentag-engine check` |
 | `api.bind` / `port` | `127.0.0.1` / `8080` | admin API; bind to localhost or a VPN address only |
-| `api.token_env` | `OPENTAG_API_TOKEN` | **name** of the env var holding the bearer token |
-| `api.tokens` | `[]` | named tokens `{name, role: viewer\|operator\|admin, token_env}` ([tokens and roles](../web-ui.md#tokens-and-roles)) |
+| `api.users_file` | `null` | the file of the accounts, for a configuration folder that cannot be written: a whole path, or one relative to the **configuration folder** (not to the working directory, as `api.audit_log` is). `null` = `users.json` beside `node.yaml` |
+| `api.manage_users` | `api` | who may change the accounts: `api` = an admin over the API and in the web UI too, `command_line` = only somebody with `opentag-engine user` on this computer. Everybody may change their own password either way |
+| `api.token_env` | `OPENTAG_API_TOKEN` | read once, to make the account `admin` of the API token in this env var |
+| `api.tokens` | `[]` | read once, to make an account of each of these API tokens `{name, role: viewer\|operator\|admin, token_env}` |
 | `api.audit_log` | `data/audit.jsonl` | audit log of config changes (JSON lines, hash-chained: each line has `seq` and `prev`; it rotates to `<file>.<UTC time>` at 16 MiB and rotated files are kept; `opentag-engine audit-verify` checks the chain) |
 | `api.cors_origins` | `[]` | other web origins allowed to call the API (desktop app) |
 | `api.max_import_bytes` | `67108864` (64 MiB) | largest request body of the project import routes (`POST /api/v1/project/import…`); every other route keeps 1 MiB. 1 MiB to 1 GiB. A KEPServerEX export of a plant is several MiB |

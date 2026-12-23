@@ -1,0 +1,9 @@
+{
+  "document": "node",
+  "data": {
+    "api": {
+      "users_file": "/var/lib/opentag/users.json",
+      "manage_users": "command_line"
+    }
+  }
+}
