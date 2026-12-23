@@ -20,6 +20,8 @@
   var MIN_RANGE = 1 * S;
   // more rows than this for one tag are asked for in buckets
   var MAX_ROWS = 2000;
+  // the most buckets in one answer of the API
+  var MAX_BUCKETS = 5000;
   var PX_PER_BUCKET = 2;
   var BUCKETS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800];
   // a group that writes by time may be late by this many periods before the stretch is a gap
@@ -145,6 +147,17 @@
     var rows = ms / group.every_ms;
     if (rows <= MAX_ROWS) return { mode: "rows", interval_s: 0, limit: 2 * MAX_ROWS, else_s: bucket };
     return { mode: "buckets", interval_s: bucket };
+  }
+
+  // The history of a busy group over weeks takes longer to read than one request may take: it is read in pieces, and a piece is as
+  // much time as was read in about this long before. `took` ms were needed for `ms` of it.
+  var PIECE_MS = 1500;
+  function pace(ms, took) { return ms * PIECE_MS / Math.max(5, took); }
+  // The end of the piece from `from` on, of about `size` ms: the end of a bucket, and `end` when little would be left.
+  function pieceEnd(from, size, end, interval_s) {
+    var unit = Math.max(1, interval_s) * S, to = Math.max(1, Math.round((from + size) / unit)) * unit;
+    if (to <= from) to += unit;
+    return end - to < size / 4 ? end : to;
   }
 
   // The heartbeat of a group is a row after this long without one, of all its tags: that a tag has none for hours says nothing when
@@ -463,9 +476,9 @@
   function shortName(path) { return splitTag(path)[1] || path; }
 
   var api = {
-    RANGES: RANGES, NAN: NAN, BAD: BAD, MAX_TAGS: MAX_TAGS, MAX_RANGE: MAX_RANGE, MIN_RANGE: MIN_RANGE, MAX_ROWS: MAX_ROWS, DAY: D, CSV_COLUMNS: CSV_COLUMNS,
+    RANGES: RANGES, NAN: NAN, BAD: BAD, MAX_TAGS: MAX_TAGS, MAX_RANGE: MAX_RANGE, MIN_RANGE: MIN_RANGE, MAX_ROWS: MAX_ROWS, MAX_BUCKETS: MAX_BUCKETS, DAY: D, CSV_COLUMNS: CSV_COLUMNS,
     rangeMs: rangeMs, parseQuery: parseQuery, formatQuery: formatQuery, valueTicks: valueTicks, axisNumber: axisNumber, timeTicks: timeTicks,
-    finest: finest, plan: plan, fromRows: fromRows, fromBuckets: fromBuckets, fromLive: fromLive, lostAt: lostAt, join: join, renew: renew, widen: widen, beat: beat, silences: silences, renewSilences: renewSilences, trim: trim, thin: thin,
+    finest: finest, plan: plan, fromRows: fromRows, fromBuckets: fromBuckets, fromLive: fromLive, lostAt: lostAt, join: join, renew: renew, widen: widen, beat: beat, pace: pace, pieceEnd: pieceEnd, silences: silences, renewSilences: renewSilences, trim: trim, thin: thin,
     manner: manner, draw: draw, extent: extent, snap: snap, valueAt: valueAt, middle: middle, rowsOf: rowsOf, csv: csv,
     dateOf: dateOf, timeOf: timeOf, stamp: stamp, fine: fine, forInput: forInput, zone: zone, splitTag: splitTag, shortName: shortName,
   };

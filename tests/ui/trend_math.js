@@ -201,6 +201,15 @@ test("a last value of which nobody knows whether it held is told apart from one 
   assert.deepStrictEqual([held(d), d.runs.map(line)], [[[120, 300, 2]], [[[0, 1], [60, 1]], [[60, 1], [60, 2], [120, 2]], [[300, 2], [300, 3], [360, 3]]]]);
 });
 
+test("a long range is read in pieces that take about a second and a half", () => {
+  const H = 3600e3, end = 30 * 24 * H;
+  assert.strictEqual(math.pace(10 * H, 3000), 5 * H);
+  assert.strictEqual(math.pace(10 * H, 100), 150 * H);
+  // up to the end of a bucket, and to the end of the range when little is left
+  assert.deepStrictEqual([math.pieceEnd(0, 10.4 * H, end, 7200), math.pieceEnd(20 * H, 7 * H, end, 0), math.pieceEnd(0, 0.9 * end, end, 7200), math.pieceEnd(0, 99 * end, end, 0)], [10 * H, 27 * H, end, end]);
+  assert.strictEqual(math.pieceEnd(4 * H, 1, end, 7200), 6 * H, "a bucket at least");
+});
+
 test("the silent stretches are asked for as long as they can be seen, and renewed at their end", () => {
   const seconds = (group, interval_s, ms) => math.beat(group, { interval_s }, ms);
   assert.deepStrictEqual([seconds(CHANGE, 0, 36e5), seconds({ heartbeat_ms: 1000 }, 0, 36e5), seconds({ heartbeat_ms: 60000 }, 0, 36e5), seconds({ heartbeat_ms: 60000 }, 7200, 30 * 864e5)], [0, 15, 150, 10800]);

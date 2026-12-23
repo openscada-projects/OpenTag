@@ -12,6 +12,7 @@
   var SLOW_REFRESH_MS = 60000;
   var RETRY_MS = 10000;
   var PROJECT_MS = 60000;           // the log groups are asked for this often: they may have changed
+  var READS = 2;                    // of the history at the same time, however many tags there are
   var LIVE_POINTS = 2000;           // of one tag: a page that stays open for weeks keeps no more
   var LIVE_TAIL_MS = 30000;         // a live value that the history does not have after this time was not written
   var OPTIONS = 20;                 // tags the search shows at once
@@ -52,6 +53,16 @@
     var state = null, series = [], groups = {}, revision = "", groupsAt = 0, skew = 0, heldAt = 0, stack = [], behind = false;
     var sock = null, retry = null, failures = 0, everOpen = false, closed = false, stopPoll = null;
     var typing = null, asked = 0, resizing = null;
+    // the reads of the history that wait for their turn, and by the id of a log group how much time is read in one piece
+    var waiting = [], reading = 0, paces = {};
+    function inTurn(read) {
+      return new Promise(function (done, failed) { waiting.push(function () { return read().then(done, failed); }); nextRead(); });
+    }
+    function nextRead() {
+      if (reading >= READS || !waiting.length) return;
+      reading += 1;
+      waiting.shift()().then(function () { reading -= 1; nextRead(); });
+    }
 
     return Object.assign(window.opentagMixins.trendCharts(ui, function () { return series; }), {
       ready: false, error: "", noGroups: false, list: [], cards: [], range: "1h", from: "", to: "", custom: false, customError: "", one: false, live: true, paused: false,
@@ -109,7 +120,7 @@
         series = [];
         next.tags.forEach(function (t) {
           var s = known.filter(function (k) { return k.tag === t.tag; })[0];
-          series.push(s || { tag: t.tag, slot: 0, wanted: t.log, info: null, group: null, kind: "", stored: [], silent: [], soughtTo: "", live: [], now: null, plan: null, gen: 0, due: 0, loading: true, error: "", fresh: true });
+          series.push(s || { tag: t.tag, slot: 0, wanted: t.log, info: null, group: null, kind: "", stored: [], silent: [], soughtTo: "", readFrom: 0, asOf: 0, of: "", load: null, live: [], now: null, plan: null, gen: 0, due: 0, loading: true, error: "", fresh: true });
           if (s && s.wanted !== t.log) { s.wanted = t.log; self.chooseGroup(s); s.fresh = true; }
         });
         // a tag keeps its colour as long as it is on the page
@@ -220,7 +231,10 @@
       },
       chooseGroup: function (s) {
         var own = ((s.info && s.info.groups) || []).map(function (id) { return groups[id]; }).filter(Boolean);
+        var old = s.group ? s.group.id : "";
         s.group = own.filter(function (g) { return g.id === s.wanted; })[0] || math.finest(own, this.now() - this.window().from);
+        // rows of another group say something else
+        if (old && old !== (s.group ? s.group.id : "")) Object.assign(s, { stored: [], silent: [], soughtTo: "", readFrom: 0, asOf: 0, of: "", load: null, live: [], plan: null });
       },
       pickGroup: function (m, id) { this.go({ tags: state.tags.map(function (t) { return t.tag === m.tag ? { tag: t.tag, log: id } : t; }) }); },
       add: function (tag) {
@@ -279,40 +293,68 @@
       // ------------------------------------------------------------ the history
       plotWidth: function () { var w = this.width(); return Math.max(50, w.width - w.left - w.right); },
       how: function (s) { return math.manner(s.group, s.kind === "bool", s.silent); },
+      // one answer of the history; null when nobody wants it any more when its turn has come
       ask: function (s, plan, from, to, whole) {
-        var self = this, w = this.window(), beat = math.beat(s.group, plan, w.to - w.from), path = "/api/v1/history?tag=" + enc(s.tag) + "&logger=" + enc(s.group.id) + "&to=" + enc(new Date(to).toISOString());
-        if (plan.mode === "buckets") from = Math.floor(from / 1000 / plan.interval_s) * 1000 * plan.interval_s;
+        var self = this, mine = s.gen, w = this.window(), beat = math.beat(s.group, plan, w.to - w.from), path = "/api/v1/history?tag=" + enc(s.tag) + "&logger=" + enc(s.group.id) + "&to=" + enc(new Date(to).toISOString());
+        // from the beginning of a bucket on, but no more than the API reads
+        if (plan.mode === "buckets") from = Math.max(Math.floor(from / 1000 / plan.interval_s) * 1000 * plan.interval_s, Math.round(to) - math.MAX_RANGE);
         path += "&from=" + enc(new Date(from).toISOString());
-        path += plan.mode === "buckets" ? "&interval=" + plan.interval_s + "s&agg=min,max,avg,last,end,count,quality" : "&limit=" + plan.limit;
+        path += plan.mode === "buckets" ? "&interval=" + plan.interval_s + "s&agg=min,max,avg,last,end,count,quality&limit=" + math.MAX_BUCKETS : "&limit=" + plan.limit;
         if (whole) path += "&before=true";
         if (beat) path += "&silent=" + beat + "s";
-        return call("GET", path).then(function (d) {
+        return inTurn(function () {
+          if (closed || s.gen !== mine) return Promise.resolve(null);
+          var began = Date.now();
+          return call("GET", path).then(function (d) { return Object.assign(d, { took: Date.now() - began }); });
+        }).then(function (d) {
+          if (!d || s.gen !== mine) return null;
+          paces[s.group.id] = math.pace(to - from, d.took);
           var points = plan.mode === "buckets" ? math.fromBuckets(d.buckets, plan.interval_s, self.how(s).step) : math.fromRows(d.rows);
-          return { points: (d.before ? math.fromRows([d.before]) : []).concat(points), more: !!d.next_cursor, silent: math.silences(d.silent), soughtTo: d.before_looked_to || "" };
+          return { points: (d.before ? math.fromRows([d.before]) : []).concat(points), more: !!d.next_cursor, took: d.took, silent: math.silences(d.silent), soughtTo: d.before_looked_to || "" };
         });
       },
-      // everything of the range; what was there stays on the screen until the answer is here
+      // Everything of the range, piece by piece. What was there stays on the screen until the first piece is here, and of the same range
+      // until all are. A read that failed goes on where it was.
       fetch: function (s) {
-        var self = this, mine = (s.gen += 1), w = this.window(), end = this.live ? this.now() + 5000 : w.to;
-        var plan = math.plan(w.to - w.from, this.plotWidth(), s.group);
-        s.long = false;
-        if (plan.mode === "live" || !s.group) { s.plan = plan; s.stored = []; s.loading = false; s.due = Infinity; this.sync(); return Promise.resolve(); }
-        s.loading = true; s.due = Infinity;
-        this.sync();
+        var w = this.window(), ms = w.to - w.from, plan = math.plan(ms, this.plotWidth(), s.group), mine = (s.gen += 1), l = s.load;
+        s.long = false; s.due = Infinity;
+        if (!s.group) { s.plan = plan; s.stored = []; s.load = null; s.loading = false; this.sync(); return Promise.resolve(); }
         // a text has no average
-        if (plan.mode === "buckets" && s.kind !== "number" && s.kind !== "bool") plan = { mode: "rows", interval_s: 0, limit: math.MAX_ROWS, else_s: plan.interval_s };
-        return this.ask(s, plan, w.from, end, true).then(function (d) {
-          if (!d.more || s.gen !== mine) return d;
-          if (s.kind !== "number" && s.kind !== "bool") { s.long = true; return { points: [], silent: [] }; }
-          plan = { mode: "buckets", interval_s: plan.else_s };
-          return self.ask(s, plan, w.from, end, true);
-        }).then(function (d) {
-          if (s.gen !== mine) return;
-          s.plan = plan; s.silent = d.silent; s.soughtTo = d.soughtTo; s.stored = self.widened(s, d.points); s.loading = false; s.error = ""; s.live = s.group ? [] : s.live;
-          self.later(s);
+        if (plan.mode === "buckets" && !this.drawn(s)) plan = { mode: "rows", interval_s: 0, limit: math.MAX_ROWS, else_s: plan.interval_s };
+        var range = [s.group.id, state.range || state.from + " " + state.to].join(" "), key = [range, plan.mode, plan.interval_s, plan.else_s].join(" ");
+        if (!l || l.key !== key || l.to < w.from) {
+          s.load = { key: key, range: range, plan: plan, from: w.from, to: w.from, size: paces[s.group.id] || ms / 8, most: Infinity, points: [], silent: [], soughtTo: "", another: s.of !== range };
+        }
+        s.loading = true;
+        this.sync();
+        return this.read(s, mine);
+      },
+      read: function (s, mine) {
+        var self = this, l = s.load, now = this.now(), end = this.live ? now + 5000 : this.window().to, to = math.pieceEnd(l.to, l.size, end, l.plan.interval_s);
+        return this.ask(s, l.plan, l.to, to, l.to === l.from).then(function (d) {
+          if (!d) return;
+          l.size = Math.min(l.most, paces[s.group.id]);
+          if (d.more || (l.plan.mode === "rows" && l.points.length + d.points.length > l.plan.limit)) {
+            if (self.drawn(s)) {
+              s.load = Object.assign({}, l, { plan: { mode: "buckets", interval_s: l.plan.else_s }, to: l.from, points: [], silent: [] });
+              return self.read(s, mine);
+            }
+            s.long = true; to = end; l.points = []; d.points = [];
+          }
+          if (l.to === l.from) l.soughtTo = d.soughtTo;
+          l.points = l.points.concat(d.points); l.silent = math.renewSilences(l.silent, d.silent, l.to); l.to = to;
+          var done = to >= end;
+          if (done || l.another) {
+            s.of = l.range; s.plan = l.plan; s.silent = l.silent; s.soughtTo = l.soughtTo; s.stored = self.widened(s, l.points);
+            s.readFrom = l.from; s.asOf = Math.min(to, now); s.live = [];
+          }
+          if (done) { s.load = null; s.loading = false; s.error = ""; self.later(s, d.took); }
           self.sync();
+          if (!done) return self.read(s, mine);
         }).catch(function (e) {
           if (s.gen !== mine) return;
+          // it took too long: less at a time, and never as much again
+          if (e.status === 503 && to - l.to > (end - l.from) / 2000) { l.most = (to - l.to) / 2; l.size = l.most / 2; return self.read(s, mine); }
           s.loading = false; s.error = e.message; s.stored = []; s.due = Date.now() + RETRY_MS;
           self.sync();
         });
@@ -320,23 +362,28 @@
       widened: function (s, points) { var how = this.how(s); return how.holds ? math.widen(points, how) : points; },
       // Whether the last value from before the range would hold at its beginning, and was not found among the many rows of other tags.
       notFound: function (s, w) { return !!s.soughtTo && this.how(s).holds && (!s.stored.length || s.stored[0].t > w.from); },
-      later: function (s) {
+      // when what is new is asked for: a read that took long is not made again at once
+      later: function (s, took) {
         var every = s.plan.mode === "buckets" ? Math.max(REFRESH_MS, Math.min(SLOW_REFRESH_MS, s.plan.interval_s * 500)) : REFRESH_MS;
-        s.due = Date.now() + every;
+        s.due = Date.now() + Math.max(every, 10 * took);
       },
       // what is new since the last stored value
       renew: function (s) {
-        if (s.error || !s.plan || s.long) return s.info ? this.fetch(s) : this.describe(s);
-        var self = this, mine = s.gen, w = this.window(), from = Math.max(w.from, s.stored.length ? last(s.stored).t : w.from);
+        if (s.error || !s.plan || s.long || s.load) return s.info ? this.fetch(s) : this.describe(s);
+        // The last value of a tag may be old. What takes longer to read than a piece begins ten minutes before the last read: a row that
+        // comes later than that is seen when the range is read again.
+        var self = this, mine = s.gen, w = this.window(), back = s.asOf - Math.max(600000, paces[s.group.id] || 0);
+        var from = Math.max(w.from, back, s.stored.length ? last(s.stored).t : w.from), now = this.now();
         s.due = Infinity;
-        return this.ask(s, s.plan, from, this.now() + 5000, false).then(function (d) {
-          if (s.gen !== mine) return;
+        return this.ask(s, s.plan, from, now + 5000, false).then(function (d) {
+          if (!d) return;
           if (self.paused) { s.due = 0; return; }        // the chart stands still
           s.silent = math.renewSilences(s.silent, d.silent, from);
+          s.asOf = now;
           s.stored = self.widened(s, math.trim(math.renew(s.stored, d.points), self.window().from));
           if (d.more || s.stored.length > 2 * math.MAX_ROWS) return self.fetch(s);
           self.tail(s);
-          self.later(s);
+          self.later(s, d.took);
           self.sync();
         }).catch(function (e) { if (s.gen === mine) { s.error = e.message; s.due = Date.now() + RETRY_MS; self.sync(); } });
       },

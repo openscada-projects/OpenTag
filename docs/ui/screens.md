@@ -1029,7 +1029,7 @@ node of the project tree. Every role may use it; it reads `GET /api/v1/history/t
   strip of its own. Texts and arrays are not drawn, and the page says so.
 - **Rows or buckets:** a short range shows the rows as they were written. When there would be more than the width can show, the line is
   the average of a bucket and the band behind it goes from the lowest to the highest value, so a peak that is shorter than a bucket
-  stays visible. Of a bool, and of a group that writes on change, the line is the last value of each bucket, in steps, and what held
+  stays visible. A range that takes long to read is drawn piece by piece. Of a bool, and of a group that writes on change, the line is the last value of each bucket, in steps, and what held
   when a bucket began is in its band.
 - **What is not known** is not drawn as a line. A stretch whose quality was not good is hatched and has its quality as text, one whose
   value was not a finite number says so; a bucket that was good only in part has a mark at the foot. A stretch without rows is a gap when

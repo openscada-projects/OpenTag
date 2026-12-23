@@ -106,6 +106,42 @@ async function switchedOff(page, t) {
   check([before, await crossValues(page)].join() === "6,no values", "and its last value does not go on up to now: " + before + ", " + (await crossValues(page)));
 }
 
+// a table so busy that the engine gives up when it is asked for more than three days of it at once
+async function inPieces(page, t) {
+  let running = 0, most = 0, refused = 0, answered = 0;
+  const known = problems.length;
+  const slow = async (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    most = Math.max(most, running += 1);
+    await new Promise((done) => setTimeout(done, 40));
+    running -= 1;
+    const refuse = Date.parse(q.get("to")) - Date.parse(q.get("from")) > 3 * DAY;
+    if (refuse) refused += 1; else answered += 1;
+    await (refuse ? route.fulfill({ status: 503, contentType: "application/json", body: '{"detail": "the read took too long"}' }) : route.continue());
+  };
+  await page.route("**/api/v1/history?*", slow);
+  await t.open(t.query("PULSE", "NAN", "BUSY") + "&range=30d");
+  check(refused > 0 && refused < 40 && !(await t.notes()), "a range that takes too long to read at once is read in pieces: " + refused + " refused, " + answered + " answered, " + (await t.notes()));
+  check(most <= 2, "at most two reads at a time: " + most);
+  await t.point("PULSE", 0.02);
+  const first = await crossValues(page);
+  await t.point("PULSE", 0.98);
+  check([first[0], (await crossValues(page))[0]].join() === "0,0", "and all of it is there: " + first + ", " + (await crossValues(page)));
+  await page.unroute("**/api/v1/history?*", slow);
+  problems.push(...problems.splice(known).filter((p) => !/status of 503/.test(p)));
+}
+
+async function manyBuckets(page, t, node) {
+  await page.setViewportSize({ width: 2600, height: 900 });
+  await t.open(t.query("NAN") + "&" + ranged(node.now - 25 * DAY, node.now - 25 * DAY + 99 * HOUR));
+  await t.point("NAN", 0.99);
+  check(!(await t.notes()) && /^[56]$/.test(await crossValues(page)), "a wide window has more than 1000 buckets: " + (await crossValues(page)) + " " + (await t.notes()));
+  await page.setViewportSize({ width: 390, height: 800 });
+  await t.open(t.query("PULSE") + "&" + ranged(node.now - 366 * DAY, node.now));
+  check(!(await t.notes()) && !!(await t.path("PULSE", "line")), "a year on a phone, whose first bucket begins before it: " + (await t.notes()));
+  await page.setViewportSize({ width: 1280, height: 900 });
+}
+
 async function main() {
   w.makeTmp();
   const node = await startNode("truth", world()), browser = await w.launch();
@@ -121,6 +157,8 @@ async function main() {
     await nobodyKnows(page, t, node);
     await notFound(page, t, node);
     await switchedOff(page, t);
+    await inPieces(page, t);
+    await manyBuckets(page, t, node);
   } finally {
     await browser.close();
   }

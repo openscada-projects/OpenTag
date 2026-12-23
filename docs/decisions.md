@@ -7658,6 +7658,9 @@ draws one plot, `trendcharts.js` has the crosshair, the zoom and the table, `tre
 - **A gap is what the group says it is** (D-747). A stretch with another quality than good is never drawn as a value, nor
   one whose value was not a number.
 - **The address holds the choice,** nothing is stored on the node or in the browser: a trend is shared by sending its address.
+- **A long range is read in pieces,** each as long as takes about a second and a half: a request may take 5 s (D-694), and 30 days of a
+  group that writes every second take longer. What is read is drawn at once. The page makes two of these requests at a time, whatever
+  the number of its tags, and a table that is slow to read is asked for new rows less often.
 - **Memory is bounded.** A tag has at most 4,000 stored and 2,000 live points on the page; what leaves the range is let go. When a tag
   that is not recorded has more, its older points are thinned and keep the lowest and highest value.
 - **The colours** are eight, in a fixed order, checked with a program for the light and the dark panel: neighbours differ for people with
