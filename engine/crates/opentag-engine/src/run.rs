@@ -220,7 +220,9 @@ fn write_service(
 ) -> Arc<opentag_core::writes::service::WriteService> {
     use opentag_core::writes::service::WriteService;
     let kill_file = config.join("writes.disabled");
-    let writes = WriteService::new(poller.clone(), audit_log.clone(), poller.writes_cfg(), kill_file, None);
+    // a token is what it was as long as the engine runs
+    let people = Arc::new(|_: &_| true);
+    let writes = WriteService::new(poller.clone(), people, audit_log.clone(), poller.writes_cfg(), kill_file, None);
     poller.set_write_service(writes.clone());
     let status = writes.status();
     if status["enabled"] != true {
