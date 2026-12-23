@@ -1055,6 +1055,7 @@
  "trends.not_drawn_text_live": "The values of this tag are texts, which cannot be drawn.",
  "trends.not_drawn_array": "This tag is an array, which cannot be drawn.",
  "trends.too_many": "Too many values for the table: choose a shorter range.",
+ "trends.tag_off": "This tag is switched off, or its group, device or channel is: it is not read, and nothing new is written.",
  "trends.group_off": "The log group {group} is switched off: it writes nothing new.",
  "trends.retention": "The log group {group} keeps {n} days: values from before {time} are deleted.",
  "trends.run_window": "The log group {group} writes only in its run window.",

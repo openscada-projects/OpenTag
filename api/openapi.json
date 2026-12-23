@@ -7889,6 +7889,10 @@
                 "dtype": {
                   "type": "string"
                 },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "false when the tag, a group above it, its device or its channel is switched off: it is not read, and no log group gets new values of it"
+                },
                 "description": {
                   "type": "string"
                 },

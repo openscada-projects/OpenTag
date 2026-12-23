@@ -108,7 +108,7 @@ who may *see* the data is the same decision as who may see the live values. Noth
 `GET /api/v1/history/tags[?q=][&tag=][&all=true][&limit=][&offset=]` (any token) lists the tags that `/history` can read back (D-747):
 
 ```json
-{"tags": [{"tag": "Plant A/PLC1/LEVEL", "dtype": "float32", "description": "Level of the tank", "unit": "%", "groups": ["tanks"]}],
+{"tags": [{"tag": "Plant A/PLC1/LEVEL", "dtype": "float32", "enabled": true, "description": "Level of the tank", "unit": "%", "groups": ["tanks"]}],
  "total": 1, "limit": 1000, "offset": 0,
  "groups": [{"id": "tanks", "name": "Tanks", "enabled": true, "retain_days": 30, "writes": "interval", "every_ms": 5000,
              "heartbeat_ms": null, "deadband": null, "run_window": false, "quality": "any"}],
@@ -117,7 +117,8 @@ who may *see* the data is the same decision as who may see the live values. Noth
 
 - `tags`: the tags of the project that a narrow group on a SQLite destination selects, in the order of the project, the derived tags
   last. `description`, `unit` and `array` (the shape of an array tag, whose history is text) are there when the tag has them. A tag that
-  only a disabled group selects is listed: what the group wrote can still be read, with `logger=<id>`.
+  only a disabled group selects is listed: what the group wrote can still be read, with `logger=<id>`. `enabled` is `false` when the
+  tag, a group above it, its device or its channel is switched off: its last value then says nothing about now.
 - `q` is a case-insensitive part of the path or the description, `limit` (default 1000, at most 10 000) and `offset` page the list as in
   the other lists. `tag` asks for one tag by its path. `all=true` lists the tags without such a group as well, with empty `groups`.
 - `groups` are **all** groups that can be read back, whatever is searched for; an empty list means that nothing writes to SQLite. What a

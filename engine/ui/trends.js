@@ -435,7 +435,7 @@
       points: function (s) { return !s.group ? s.live : s.plan && s.plan.mode === "rows" && this.live ? math.join(s.stored, s.live) : s.stored; },
       known: function (s, points, w) {
         var until = this.until(w);
-        return s.group && !s.group.enabled && points.length ? Math.min(until, last(points).e) : until;
+        return s.group && (!s.group.enabled || s.info.enabled === false) && points.length ? Math.min(until, last(points).e) : until;
       },
 
       tick: function () {
@@ -488,7 +488,7 @@
       },
       // what must be known to read this chart rightly
       notes: function (s, w) {
-        var g = s.group, out = [], name = g ? this.groupName(g) : "";
+        var g = s.group, info = s.info || {}, out = [], name = g ? this.groupName(g) : "";
         if (s.error) out.push(s.error);
         if (!s.info) return out;
         if (s.kind === "unknown") return out.concat([tr("trends.unknown_tag")]);
@@ -497,6 +497,7 @@
         if (s.long) out.push(tr("trends.too_many"));
         if (!g) return out;
         if (this.notFound(s, w)) out.push(tr("trends.not_found", { time: stamp(Date.parse(s.soughtTo)) }));
+        if (info.enabled === false) out.push(tr("trends.tag_off"));
         if (!g.enabled) out.push(tr("trends.group_off", { group: name }));
         if (g.retain_days && w.from < this.now() - g.retain_days * math.DAY - 60000) out.push(tr("trends.retention", { group: name, n: g.retain_days, time: stamp(this.now() - g.retain_days * math.DAY) }));
         if (g.run_window) out.push(tr("trends.run_window", { group: name }));

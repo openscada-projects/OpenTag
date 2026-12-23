@@ -10,6 +10,7 @@ use serde_json::{json, Map, Value as Json};
 
 use super::arrays::tag_dims;
 use super::derived::virtual_channels;
+use super::groups::is_under;
 use super::logger::{CondMode, LogTrigger};
 use super::logger_edit::HistorySource;
 use super::streams::Selection;
@@ -95,12 +96,12 @@ impl HistoryTags {
         Self { revision, project, derived, groups, lists, tags }
     }
 
-    fn at(&self, place: Place) -> Option<(&Device, &Tag)> {
+    fn at(&self, place: Place) -> Option<(&Channel, &Device, &Tag)> {
         let channels = self.project.as_deref().map_or(&[][..], |p| p.channels.as_slice());
         let at = place.channel as usize;
         let channel = channels.get(at).or_else(|| self.derived.get(at - channels.len()))?;
         let device = channel.devices.get(place.device as usize)?;
-        Some((device, device.tags.get(place.tag as usize)?))
+        Some((channel, device, device.tags.get(place.tag as usize)?))
     }
 
     /// `{tags, total, limit, offset, groups, revision}`, in the order of the project.
@@ -109,13 +110,14 @@ impl HistoryTags {
         let needle = query.q.as_deref().filter(|q| !q.is_empty()).map(str::to_lowercase);
         let (mut total, mut tags) = (0, Vec::new());
         for place in self.tags.iter().filter(|place| query.all || place.list != 0) {
-            let Some((device, tag)) = self.at(*place) else { continue };
+            let Some((channel, device, tag)) = self.at(*place) else { continue };
             let path = format!("{}/{}", device.id, tag.name);
             if !query.wants(needle.as_deref(), &path, tag) {
                 continue;
             }
             if total >= query.offset && tags.len() < limit {
-                tags.push(tag_shown(path, device, tag, &self.lists[place.list as usize]));
+                let groups = &self.lists[place.list as usize];
+                tags.push(tag_shown(path, device, tag, channel.enabled && is_read(device, tag), groups));
             }
             total += 1;
         }
@@ -124,8 +126,16 @@ impl HistoryTags {
     }
 }
 
-fn tag_shown(path: String, device: &Device, tag: &Tag, groups: &[String]) -> Json {
+/// Whether the tag, its device and the groups above it are switched on.
+fn is_read(device: &Device, tag: &Tag) -> bool {
+    device.enabled
+        && tag.enabled
+        && !device.groups.iter().any(|group| !group.enabled && is_under(&tag.name, &group.path))
+}
+
+fn tag_shown(path: String, device: &Device, tag: &Tag, enabled: bool, groups: &[String]) -> Json {
     let mut shown = Map::from_iter([("tag".to_string(), json!(path)), ("dtype".to_string(), json!(tag.dtype))]);
+    shown.insert("enabled".into(), json!(enabled));
     let texts = [
         ("description", tag.description.as_deref()),
         ("unit", tag.scale.as_deref().and_then(|scale| scale.units.as_deref())),
@@ -199,11 +209,14 @@ mod tests {
         ];
         let list = HistoryTags::new("r1".into(), Some(project(2, 3)), &sources);
         let page = list.page(&HistoryTagQuery::default());
-        assert_eq!(page["tags"][0], json!({"tag": "Plant A/PLC0/Unit0.T0", "dtype": "float32", "groups": ["a", "b"]}));
+        assert_eq!(
+            page["tags"][0],
+            json!({"tag": "Plant A/PLC0/Unit0.T0", "dtype": "float32", "enabled": true, "groups": ["a", "b"]})
+        );
         assert_eq!(page["tags"][1]["groups"], json!(["a"]));
         assert_eq!(
             page["tags"][3],
-            json!({"tag": "Totals/Plant/Sum", "dtype": "float64", "description": "Both lines", "groups": ["b"]})
+            json!({"tag": "Totals/Plant/Sum", "dtype": "float64", "enabled": true, "description": "Both lines", "groups": ["b"]})
         );
         assert_eq!((page["total"].as_u64(), page["groups"].as_array().unwrap().len()), (Some(4), 2));
         // the others as well, and one of them alone
@@ -211,6 +224,26 @@ mod tests {
         assert_eq!((all["total"].as_u64(), &all["tags"][3]["groups"]), (Some(7), &json!([])));
         let one = HistoryTagQuery { all: true, tag: Some("Plant A/PLC1/Unit1.T1".into()), ..Default::default() };
         assert_eq!(paths(&list.page(&one)), ["Plant A/PLC1/Unit1.T1"]);
+    }
+
+    #[test]
+    fn a_tag_is_read_when_everything_above_it_is_switched_on() {
+        let read = |change: &dyn Fn(&mut ProjectV2)| {
+            let mut project = project(1, 2);
+            change(Arc::make_mut(&mut project));
+            let list = HistoryTags::new("r1".into(), Some(project), &[]);
+            let page = list.page(&HistoryTagQuery { all: true, ..Default::default() });
+            let tags = page["tags"].as_array().unwrap().iter().map(|tag| tag["enabled"].as_bool().unwrap());
+            tags.collect::<Vec<bool>>()
+        };
+        // Unit0.T0, Unit1.T1 and the derived tag
+        assert_eq!(read(&|_| ()), [true, true, true]);
+        assert_eq!(read(&|p| p.channels[0].devices[0].tags[1].enabled = false), [true, false, true]);
+        assert_eq!(read(&|p| p.channels[0].devices[0].enabled = false), [false, false, true]);
+        assert_eq!(read(&|p| p.channels[0].enabled = false), [false, false, true]);
+        let off = serde_json::from_value(json!({"path": "Unit0", "enabled": false}));
+        let off: crate::config::TagGroup = off.unwrap();
+        assert_eq!(read(&|p| p.channels[0].devices[0].groups = vec![off.clone()]), [false, true, true]);
     }
 
     #[test]

@@ -26,13 +26,15 @@ const cases = {
   // one group with 200 100 rows of CROWD in the last ten hours and none of LONELY
   LONELY: { table: "crowd", trigger: CHANGE, rows: () => [[20 * HOUR, 3]] },
   CROWD: { table: "crowd", rows: () => [...Array(200100).keys()].map((i) => [10 * HOUR - i * 170, i % 5]) },
+  // a tag that is switched off
+  UNREAD: { trigger: CHANGE, enabled: false, rows: () => [[3 * HOUR, 6], [2 * HOUR, 7]] },
 };
 
 function world() {
   const tags = [], groups = [], tables = {};
   for (const [name, c] of Object.entries(cases)) {
     const table = c.table || name.toLowerCase();
-    tags.push({ name, address: c.address || "CONST(0)", dtype: c.dtype || "float64" });
+    tags.push({ name, address: c.address || "CONST(0)", dtype: c.dtype || "float64", enabled: c.enabled });
     if (!tables[table]) {
       tables[table] = [];
       groups.push({ id: table, select: { include: [], quality: c.quality }, trigger: c.trigger, run: c.run, destination: "db", table });
@@ -95,6 +97,15 @@ async function notFound(page, t, node) {
   check((await crossValues(page)).join() === "3" && !(await t.notes()), "where it was found it holds");
 }
 
+async function switchedOff(page, t) {
+  await t.open(t.query("UNREAD") + "&range=8h");
+  check((await t.notes()).includes("switched off"), "a tag that is switched off says so: " + (await t.notes()));
+  await t.point("UNREAD", 0.7);
+  const before = await crossValues(page);
+  await t.point("UNREAD", 0.9);
+  check([before, await crossValues(page)].join() === "6,no values", "and its last value does not go on up to now: " + before + ", " + (await crossValues(page)));
+}
+
 async function main() {
   w.makeTmp();
   const node = await startNode("truth", world()), browser = await w.launch();
@@ -109,6 +120,7 @@ async function main() {
     await heartbeat(page, t, node);
     await nobodyKnows(page, t, node);
     await notFound(page, t, node);
+    await switchedOff(page, t);
   } finally {
     await browser.close();
   }

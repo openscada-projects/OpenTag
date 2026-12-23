@@ -1034,7 +1034,8 @@ node of the project tree. Every role may use it; it reads `GET /api/v1/history/t
 - **What is not known** is not drawn as a line. A stretch whose quality was not good is hatched and has its quality as text, one whose
   value was not a finite number says so; a bucket that was good only in part has a mark at the foot. A stretch without rows is a gap when
   the group writes by time; when it writes on change the last value holds, and is dashed when the group does not write while its run
-  window is closed (without a heartbeat) or leaves out rows that are not good: whether it held is not in the database. In a chart with several tags the marks are bars at the foot in the colour of the tag. The line below the
+  window is closed (without a heartbeat) or leaves out rows that are not good: whether it held is not in the database. The line of a tag that is
+  switched off (or its group, device or channel, or the log group) ends with its last row, and a note says so. In a chart with several tags the marks are bars at the foot in the colour of the tag. The line below the
   name of a tag says how its group writes; a note says when the range begins before what the group keeps.
 - **Live:** while the range ends now the axis moves along, new rows are asked for every 5 s (buckets less often), and live values fill
   the time until they are in the database. **Pause** holds the charts. A tag that no group writes has a line from the moment it was
@@ -1068,8 +1069,9 @@ without knowing `node.yaml`.
   *More settings*, which is open when one of them is not the usual one. Hints stand where people go wrong. The port of a broker
   follows the box for TLS as long as it is the usual one.
 - **Secrets:** a field that says *is set*, and is kept when it stays empty. A user name that the engine keeps as a secret works the same.
-- **Errors** stand at their field, and the first of them gets the keyboard, also behind *More settings*. After a change by somebody else
-  the page reads the configuration again, keeps what was typed and asks to save once more.
+- **Errors** stand at their field, and the first of them gets the keyboard, also behind *More settings*. When somebody else changed
+  something else meanwhile, the page saves over what there is now. When they changed this connection, their values come into the form, except where
+  something else was typed; the page names the fields and asks to save once more.
 - **Test connection** answers beside the button with the time it took; the answer goes as soon as the form changes.
 - **Delete** asks first. A connection in use is not deleted: the page names its streams.
 - **In the form of a stream** the same dialog opens over the page, with the kinds that fit the sink (three for a database, otherwise straight to the

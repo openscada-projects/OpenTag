@@ -334,6 +334,7 @@ async fn the_tags_that_can_be_read_back_are_listed_with_what_their_groups_do() {
             (&json!("Plant A/PLC1/TEMP"), &json!(["off"])),
         ]
     );
+    assert_eq!(list["tags"][0]["enabled"], true);
     let groups = list["groups"].as_array().unwrap();
     assert_eq!(
         groups[0],
