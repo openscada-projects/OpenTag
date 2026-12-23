@@ -227,7 +227,7 @@ impl Poller {
         self.reload_as(None).await
     }
 
-    /// `by`: who asked the API for it, the name of the token and `api` or `ui`.
+    /// `by`: who asked the API for it, the name of the account and `api` or `ui`.
     async fn reload_as(&self, by: Option<(&str, &str)>) -> Result<Value, String> {
         let _guard = self.reload_lock.lock().await;
         let (revision, loaded) = read_config(&self.config_dir).await.map_err(|e| {
