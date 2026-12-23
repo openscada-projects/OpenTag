@@ -25,8 +25,33 @@ const MAX_HANGING: usize = 32;
 
 /// Refuses a `directory` that is not one of the folders `allowed` or below one, with a text that names them.
 pub(super) fn check(directory: &str, allowed: &[String]) -> Result<(), String> {
+    if on_a_new_server(directory, allowed) {
+        return Err(format!("{directory} is on another computer, where streams.file_dirs in node.yaml has no folder"));
+    }
     static HANGING: AtomicUsize = AtomicUsize::new(0);
     Look { limit: Duration::from_secs(2), find: found, hanging: &HANGING }.check(directory, allowed)
+}
+
+/// Whether a look at `path` leads to another computer than the paths `known` do. Windows logs in there with the account of the
+/// engine as soon as it looks at `\\server\share`, so somebody else must not choose the server.
+pub(super) fn on_a_new_server(path: &str, known: &[String]) -> bool {
+    cfg!(windows) && has_a_new_server(path, known)
+}
+
+fn has_a_new_server(path: &str, known: &[String]) -> bool {
+    let Some(server) = server(path) else { return false };
+    // `\\?\`, `\??\` and `\\.\` lead anywhere
+    ["?", "??", "."].contains(&&*server) || known.iter().all(|known| self::server(known).as_ref() != Some(&server))
+}
+
+/// The `server` of `\\server\share`, with slashes of either kind.
+fn server(path: &str) -> Option<String> {
+    let slash = |c: char| c == '\\' || c == '/';
+    let rest = path.strip_prefix(slash)?;
+    if !rest.starts_with(|c| slash(c) || c == '?') {
+        return None;
+    }
+    Some(rest.trim_start_matches(slash).split(slash).next().unwrap_or_default().to_lowercase())
 }
 
 impl Look {
@@ -128,6 +153,29 @@ mod tests {
         }
         assert!(check(&at("exports"), &[]).unwrap_err().contains("there are none"));
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_path_of_windows_that_names_another_server_is_known_before_anybody_looks_at_it() {
+        let known = [r"D:\exports".to_string(), r"\\Files\exports".to_string()];
+        for new in [
+            r"\\192.0.2.9\x",
+            r"//other/exports/a",
+            r"\/other\exports",
+            r"\\?\UNC\files\exports",
+            r"\??\UNC\other\x",
+            r"\\.\pipe\x",
+        ] {
+            assert!(has_a_new_server(new, &known), "{new}");
+        }
+        for not_new in
+            [r"\\files\exports\erp", "//FILES/other", r"D:\exports\erp", r"\exports", "data/exports//erp", ""]
+        {
+            assert!(!has_a_new_server(not_new, &known), "{not_new}");
+        }
+        assert!(has_a_new_server(r"\\files\exports", &known[..1]));
+        let refused = check(r"\\files.invalid\exports", &["data/exports".into()]).unwrap_err();
+        assert_eq!(refused.contains("another computer"), cfg!(windows), "{refused}");
     }
 
     #[test]

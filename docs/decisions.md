@@ -7575,6 +7575,8 @@ names any more leaves the file when the change is complete. An admin of the API 
 - a `file` connection made here writes only below `streams.file_dirs` (default `data/exports`), decided after `..` and symbolic links are
   followed. One written by hand into `node.yaml` is not limited, and is kept while its folder stays. Each folder is looked at on a thread of
   its own and refused when it does not answer within 2 seconds: a share whose server is away would hold up every other edit for minutes.
+- On Windows a `directory` or a `ca_file` of another computer (`\\server\share`) is refused before anything looks at it, unless
+  `streams.file_dirs` or the saved connection names that computer already. Windows would log in to it with the account of the service.
 
 **Not covered.** A device or a log destination can still name any variable in its own `password_env`. A symbolic link that somebody with
 access to the machine makes after the check is not looked at again.

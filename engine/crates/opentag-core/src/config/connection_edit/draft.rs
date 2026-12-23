@@ -125,6 +125,15 @@ impl Draft {
         if let Some(saved) = saved {
             stays(saved, &connection, &kept)?;
         }
+        if let Some(ca_file) = settings.get("ca_file").and_then(Json::as_str) {
+            let saved = json!(saved);
+            let known: Vec<String> = saved["ca_file"].as_str().map(String::from).into_iter().collect();
+            if file_dirs::on_a_new_server(ca_file, &known) {
+                let what =
+                    "ca_file: must be a file of this computer; one of another computer can be named in node.yaml";
+                return Err(WriteFailure::invalid(what, &["body", "ca_file"]));
+            }
+        }
         if let ConnectionCfg::File(file) = &connection {
             // `saved` is a file connection too
             let as_it_is = saved.is_some_and(|saved| *saved == connection);
@@ -403,6 +412,20 @@ mod tests {
         assert!(draft(file("/srv/exports"), Some(&by_hand)).is_ok(), "it is kept as it is");
         refused(file("/srv/exports/sub"), Some(&by_hand));
         assert!(draft(file("data/exports"), Some(&by_hand)).is_ok());
+    }
+
+    /// Windows logs in to the server of such a path with the account of the engine, whoever chose the server.
+    #[cfg(windows)]
+    #[test]
+    fn a_ca_file_of_another_computer_is_refused_unless_it_is_there_already() {
+        let body = |file: &str| json!({"type": "mysql", "host": "h", "database": "d", "ca_file": file, "user": "u", "password": "p"});
+        let mut by_hand = map(body(r"\\files\ca.pem"));
+        by_hand.retain(|key, _| key != "user" && key != "password");
+        by_hand.insert("user_env".into(), json!("U"));
+        let by_hand = cfg(Json::Object(by_hand));
+        assert_eq!(refused(body(r"\\files\ca.pem"), None).0, json!(["body", "ca_file"]));
+        assert_eq!(refused(body(r"\\other\ca.pem"), Some(&by_hand)).0, json!(["body", "ca_file"]));
+        assert!(draft(body(r"\\files\new.pem"), Some(&by_hand)).is_ok() && draft(body(r"C:\ca.pem"), None).is_ok());
     }
 
     #[test]
