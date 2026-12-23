@@ -82,6 +82,16 @@ async function search(page, t) {
   await field.fill("T1");
   await list.waitFor();
   check((await names()).length === 0 && (await list.innerText()).includes("No other tag"), "a tag that is on the page already is not found again, and the list says so: " + (await list.innerText()));
+  const member = (name) => t.member(name).waitFor({ timeout: 5000 });
+  await field.fill("LEVEL");
+  await waitFor(async () => (await names()).length === 2, "the list");
+  await page.keyboard.press("Enter");
+  await member("LEVEL");
+  check((await page.locator(".tr-member").count()) === 2, "Enter takes the tag whose name was typed in full, though another begins the same");
+  await field.fill(P + "T2");
+  await page.keyboard.press("Enter");
+  await member("T2");
+  check((await field.inputValue()) === "" && !(await list.isVisible()), "and does so when the list is not there yet");
 }
 
 async function main() {

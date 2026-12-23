@@ -54,7 +54,8 @@
     var state = null, series = [], groups = {}, revision = "", groupsAt = 0, skew = 0, heldAt = 0, stack = [], behind = false;
     // `heardAt`: when the live feed last said something
     var heardAt = 0, sock = null, retry = null, failures = 0, everOpen = false, closed = false, stopPoll = null;
-    var typing = null, asked = 0, resizing = null;
+    // `listed`: the text the list is of; `entered`: Enter was pressed before it was there
+    var typing = null, asked = 0, listed = "", entered = false, resizing = null;
     // the reads of the history that wait for their turn, and by the id of a log group how much time is read in one piece
     var waiting = [], reading = 0, paces = {};
     function inTurn(read) {
@@ -252,19 +253,20 @@
       addHint: function () { return this.full() ? tr("trends.full", { n: math.MAX_TAGS }) : tr("trends.add_placeholder"); },
 
       // ------------------------------------------------------------ the search
-      typed: function () { var self = this; clearTimeout(typing); typing = setTimeout(function () { self.search(); }, 200); },
+      typed: function () { var self = this; entered = false; clearTimeout(typing); typing = setTimeout(function () { self.search(); }, 200); },
       openOptions: function () { if (!this.open && !this.full()) this.search(); },
       noop: function () { /* a click on the list must not take the focus from the field */ },
-      closeOptions: function () { this.open = false; this.active = -1; clearTimeout(typing); asked += 1; },
+      closeOptions: function () { this.open = false; this.active = -1; clearTimeout(typing); asked += 1; entered = false; },
       search: function () {
-        var self = this, mine = (asked += 1), path = "/api/v1/history/tags?limit=" + OPTIONS + "&q=" + enc(this.q.trim());
+        var self = this, mine = (asked += 1), text = this.q.trim(), path = "/api/v1/history/tags?limit=" + OPTIONS + "&q=" + enc(text);
         function options(tags) {
           return tags.filter(function (t) { return !state.tags.some(function (c) { return c.tag === t.tag; }); })
             .map(function (t, i) { return { id: "trend-option-" + i, tag: t.tag, about: [t.unit, t.description].filter(Boolean).join(" · "), off: !t.groups.length }; });
         }
         function show(tags, total) {
-          self.options = options(tags); self.open = true; self.active = -1; self.error = "";
+          self.options = options(tags); self.open = true; self.active = -1; self.error = ""; listed = text;
           self.optionsNote = !self.options.length ? tr("trends.none_found") : total > tags.length ? tr("trends.more_found", { shown: tags.length, n: total }) : "";
+          if (entered) { entered = false; self.enter(); }
         }
         return call("GET", path).then(function (d) {
           if (asked !== mine) return;
@@ -274,7 +276,16 @@
             if (asked !== mine) return;
             show(d.tags.concat(all.tags.filter(function (t) { return !t.groups.length; })).slice(0, OPTIONS), all.total);
           });
-        }).catch(function (e) { if (asked === mine) self.error = e.message; });
+        }).catch(function (e) { if (asked === mine) { self.error = e.message; entered = false; } });
+      },
+      // Enter takes the chosen tag, the only one, or the one whose name or path was typed in full
+      enter: function () {
+        var text = this.q.trim(), all = this.options, o = all[this.active === -1 && all.length === 1 ? 0 : this.active];
+        if (!o) [function (t) { return t; }, math.shortName].forEach(function (name) {
+          var same = all.filter(function (x) { return name(x.tag) === text; });
+          if (!o && same.length === 1) o = same[0];
+        });
+        if (o) this.add(o.tag);
       },
       onSearchKey: function (ev) {
         var n = this.options.length;
@@ -293,8 +304,8 @@
           if (node) node.scrollIntoView({ block: "nearest" });
         } else if (ev.key === "Enter") {
           ev.preventDefault();
-          var o = this.options[this.active === -1 && n === 1 ? 0 : this.active];
-          if (this.open && o) this.add(o.tag);
+          if (this.open && listed === this.q.trim()) this.enter();
+          else if (this.q.trim() && !this.full()) { clearTimeout(typing); entered = true; this.search(); }
         }
       },
       activeId: function () { return this.open && this.active !== -1 ? "trend-option-" + this.active : null; },
