@@ -7786,4 +7786,4 @@ draws one plot, `trendcharts.js` has the crosshair, the zoom and the table, `tre
   changes twice a day would be two dots; as a line, an old value would go through hours of bad quality.
 
 **What stays open.** Groups that write one table hide each other's silence. An on-change group without a heartbeat shows its last value through the hours in which the engine was stopped: the
-database does not say that it was. Somebody who opens a bookmark and is not signed in lands on the Project page after signing in.
+database does not say that it was.
