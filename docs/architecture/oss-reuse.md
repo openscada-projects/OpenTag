@@ -42,6 +42,9 @@ policy-level summary, reconciled with it after #64.
 | Cancellation token (north plugins) | tokio-util 0.7 (`default-features = false`) | MIT | yes (cargo-deny) | Adopt (#41; already in the tree through rumqttc and tokio-modbus) |
 | Benchmarks (dev-dependency only) | criterion 0.7 (`default-features = false`) | MIT or Apache-2.0; its tree is MIT/Apache-2.0, `ciborium` Apache-2.0, `walkdir`/`same-file`/`winapi-util` Unlicense or MIT | yes (cargo-deny) | Adopt (#41; 0.8 needs Rust 1.86, the workspace declares 1.85) |
 | HTTP API, WebSocket | axum (+ tower, hyper; `ws` feature: tungstenite, sha1, data-encoding) | MIT / MIT-or-Apache-2.0 | no | Adopt |
+| Accept loop of the API | hyper 1.12.0, hyper-util 0.1.21, socket2 0.6.5 | MIT, MIT, MIT or Apache-2.0 | yes (cargo-deny, `engine/deny.toml`) | Adopt (D-728; axum brings all three) |
+| Compressed web UI | flate2 1.1.11 (`zlib`) | MIT or Apache-2.0 | yes (cargo-deny, `engine/deny.toml`) | Adopt (D-734) |
+| File locks | fs4 1.1.1 | MIT or Apache-2.0 | yes (cargo-deny, both `deny.toml`) | Adopt (D-731) |
 | Serialisation | serde, serde_json, serde_yaml successor | MIT or Apache-2.0 | no | Adopt |
 | Schema → types | typify | Apache-2.0 | no | Not used: #64 hand-writes serde types with `deny_unknown_fields`; #39 adds the schema drift check |
 | Logging | tracing, tracing-subscriber | MIT | no | Adopt |
@@ -98,8 +101,10 @@ policy-level summary, reconciled with it after #64.
 | OPC DA proxy/stub, OpcEnum | OPC Foundation Core Components | OPC Foundation redistributable licence | no | **Owner decision** (OPC DA RFC) |
 | Desktop shell | Tauri 2.12.6 (+ tauri-build 2.7.5) | MIT or Apache-2.0; pulls in MPL-2.0 `cssparser`, `cssparser-macros`, `selectors`, `dtoa-short`, `option-ext` (unmodified; allowed per crate in `desktop/deny.toml`, ADR-0007) | yes (cargo-deny, `desktop/deny.toml`, #90) | Adopt (#87) |
 | Desktop keychain | keyring 3.6.3 | MIT or Apache-2.0 | yes (cargo-deny, `desktop/deny.toml`, #90) | Adopt (#87; Secret Service, Credential Manager, Keychain) |
-| Desktop HTTP checks | ureq 2.12.1 (+ webpki-roots, CDLA-Permissive-2.0, allowed for that crate only) | MIT or Apache-2.0 | yes (cargo-deny, `desktop/deny.toml`, #90) | Adopt (#87) |
+| Desktop HTTP checks | ureq 3.5.2, rustls-native-certs 0.8 (the certificates of the system; by `opentag-shared`) | MIT or Apache-2.0; Apache-2.0 or ISC or MIT | yes (cargo-deny, `desktop/deny.toml`) | Adopt (D-732) |
+| Desktop folders of the person | dirs 7.0.0 | MIT or Apache-2.0 | yes (cargo-deny, `desktop/deny.toml`) | Adopt (D-732; Tauri brings it) |
 | Licence gate | cargo-deny | MIT or Apache-2.0 | no | Test-only |
+| YAML of the web UI checklist | yaml 2.9.1 (npm) | ISC | yes (its `package.json`) | Test-only (D-736) |
 
 ## Test and CI tools (never shipped)
 
