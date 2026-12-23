@@ -95,6 +95,7 @@ streams:
   enabled: true            # false stops every stream
   max_streams: 64
   outbox_dir: data/outbox  # one outbox file per connection, and dead.sqlite
+  file_dirs: [data/exports]  # where the API may make a file connection write (see below)
 ```
 
 - A stream id is a slug (`[a-z0-9-]`, up to 40); ids starting with `_` are reserved for the built-in presets.
