@@ -94,6 +94,25 @@ async function search(page, t) {
   check((await field.inputValue()) === "" && !(await list.isVisible()), "and does so when the list is not there yet");
 }
 
+// as many tags as the page takes
+async function eight(page, t) {
+  const field = page.locator("#trend-add"), focus = () => page.evaluate(() => document.activeElement.id), count = (n) => waitFor(async () => (await page.locator(".tr-member").count()) === n, n + " tags");
+  await t.open(t.query(...NAMES.slice(0, 7)));
+  await field.fill("T6");
+  await page.keyboard.press("Enter");
+  await count(8);
+  await t.painted();
+  check((await focus()) === "trend-add" && !(await field.isEditable()), "the keyboard stays at the search when the eighth tag is there");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  check(!(await page.locator(".tr-options").isVisible()), "which finds no more");
+  await t.member("T6").locator(".tr-remove").focus();
+  await page.keyboard.press("Enter");
+  await count(7);
+  await t.painted();
+  check((await focus()) === "trend-add" && (await field.isEditable()), "and when one of the eight is taken away");
+}
+
 async function main() {
   w.makeTmp();
   const node = await startNode("use", world()), browser = await w.launch();
@@ -106,6 +125,7 @@ async function main() {
     await fingers(page, t, node);
     await scrolled(page, t, node);
     await search(page, t);
+    await eight(page, t);
   } finally {
     await browser.close();
   }

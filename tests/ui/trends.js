@@ -328,7 +328,7 @@ async function entries(page, t, base) {
 
   // ---- eight tags are the most, and a tag the project does not have
   await t.open(t.query(...tags.map((x) => x.name)) + "&range=5m");
-  check((await page.locator(".tr-member").count()) === 8 && (await page.locator("#trend-add").isDisabled()) && (await page.getAttribute("#trend-add", "placeholder")).includes("8 tags"), "eight tags are the most, and the field says so");
+  check((await page.locator(".tr-member").count()) === 8 && !(await page.locator("#trend-add").isEditable()) && (await page.getAttribute("#trend-add", "placeholder")).includes("8 tags"), "eight tags are the most, and the field says so");
   check(new Set(await page.locator(".tr-member .tr-key").evaluateAll((k) => k.map((x) => getComputedStyle(x).borderTopColor))).size === 8, "in eight colours");
   await t.open(t.query("GONE") + "&range=1h");
   check((await t.member("GONE").innerText()).includes("no tag with this name"), "a tag that the project does not have is said to be missing");

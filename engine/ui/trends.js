@@ -298,7 +298,7 @@
         }
         if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
           ev.preventDefault();
-          if (!this.open) { this.search(); return; }
+          if (!this.open) { this.openOptions(); return; }
           if (n) this.active = ev.key === "ArrowDown" ? (this.active + 1) % n : (this.active - 1 + n) % n;
           var node = document.getElementById(this.activeId());
           if (node) node.scrollIntoView({ block: "nearest" });

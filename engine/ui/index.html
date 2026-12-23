@@ -2533,7 +2533,7 @@
   <div class="tr-bar">
     <div class="tr-add">
       <input type="search" id="trend-add" role="combobox" aria-autocomplete="list" aria-controls="trend-options" autocomplete="off" spellcheck="false" :aria-expanded="pressed(open)" :aria-activedescendant="activeId()"
-             :aria-label="t('trends.add')" :placeholder="addHint()" :disabled="full()" x-model="q" @input="typed()" @click="openOptions()" @keydown="onSearchKey($event)" @blur="closeOptions()">
+             :aria-label="t('trends.add')" :placeholder="addHint()" :readonly="full()" :aria-disabled="pressed(full())" x-model="q" @input="typed()" @click="openOptions()" @keydown="onSearchKey($event)" @blur="closeOptions()">
       <div class="tr-options" x-show="open" x-cloak @mousedown.prevent="noop()">
         <ul id="trend-options" role="listbox" :aria-label="t('trends.add')">
           <template x-for="(o, i) in options" :key="o.id">

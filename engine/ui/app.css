@@ -653,6 +653,7 @@ button.wz-drv.on { border-color: var(--accent); background: var(--info-bg); box-
 .tr-seg button[aria-pressed="true"] { background: var(--info-bg); border-color: var(--accent); position: relative; font-weight: 600; }
 .tr-add { position: relative; flex: 0 1 420px; min-width: 260px; }
 .tr-add input { width: 100%; }
+.tr-add input[readonly] { background: var(--bg); }
 .tr-options { position: absolute; z-index: 20; top: 100%; left: 0; right: 0; background: var(--panel); border: 1px solid var(--line-strong); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
 .tr-options ul { list-style: none; margin: 0; padding: 4px 0; max-height: 300px; overflow-y: auto; }
 .tr-options li { padding: 5px 10px; cursor: pointer; }
