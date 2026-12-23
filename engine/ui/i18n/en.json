@@ -994,6 +994,7 @@
  "trends.mode_paused": "paused",
  "trends.mode_fixed": "fixed range",
  "trends.span": "{from} to {to} ({zone})",
+ "trends.span_zones": "{from} ({from_zone}) to {to} ({to_zone})",
  "trends.range": "Range",
  "trends.range_5m": "5 min",
  "trends.range_15m": "15 min",

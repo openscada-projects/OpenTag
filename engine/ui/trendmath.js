@@ -484,6 +484,9 @@
   function fine(t) { var ms = new Date(t).getMilliseconds(); return stamp(t) + (ms ? "." + pad(ms, 3) : ""); }
   function forInput(t) { return dateOf(t) + "T" + timeOf(t); }
   function zone(t) { var m = -new Date(t).getTimezoneOffset(); return "UTC" + (m < 0 ? "-" : "+") + pad(Math.floor(Math.abs(m) / 60)) + ":" + pad(Math.abs(m) % 60); }
+  // Around the change of the clocks an hour comes twice, or never: `text` of the time `t` gets its zone when that is not the one that is
+  // said of the whole range `w`.
+  function zoned(w, t, text) { return zone(t) === zone(w.to) && zone(w.from) === zone(w.to) ? text : text + " " + zone(t); }
   // "Channel/Device/Tag" -> ["Channel/Device", "Tag"]
   function splitTag(path) { var p = path.split("/"); return [p.slice(0, 2).join("/"), p.slice(2).join("/")]; }
   // "Channel/Device/Group.Tag" -> "Group.Tag"
@@ -494,7 +497,7 @@
     rangeMs: rangeMs, parseQuery: parseQuery, formatQuery: formatQuery, valueTicks: valueTicks, axisNumber: axisNumber, numberText: numberText, timeTicks: timeTicks,
     finest: finest, plan: plan, fromRows: fromRows, fromBuckets: fromBuckets, fromLive: fromLive, lostAt: lostAt, join: join, renew: renew, widen: widen, beat: beat, pace: pace, pieceEnd: pieceEnd, silences: silences, renewSilences: renewSilences, trim: trim, thin: thin,
     manner: manner, draw: draw, extent: extent, snap: snap, valueAt: valueAt, middle: middle, rowsOf: rowsOf, csv: csv,
-    dateOf: dateOf, timeOf: timeOf, stamp: stamp, fine: fine, forInput: forInput, zone: zone, splitTag: splitTag, shortName: shortName,
+    dateOf: dateOf, timeOf: timeOf, stamp: stamp, fine: fine, forInput: forInput, zone: zone, zoned: zoned, splitTag: splitTag, shortName: shortName,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else window.opentagTrendMath = api;

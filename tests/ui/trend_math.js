@@ -139,6 +139,10 @@ test("times are written in the time of this computer, and say which that is", ()
   assert.deepStrictEqual([math.stamp(t), math.fine(t), math.fine(t - 50), math.forInput(t), math.zone(t)],
     ["2026-07-02 00:03:04", "2026-07-02 00:03:04.050", "2026-07-02 00:03:04", "2026-07-02T00:03:04", "UTC+02:00"]);
   assert.strictEqual(math.zone(Date.parse("2026-01-01T00:00:00Z")), "UTC+01:00");
+  // the night in which 02:30 comes twice, and a year with a summer
+  const text = (from, to, time) => { const x = Date.parse(time); return math.zoned({ from: Date.parse(from), to: Date.parse(to) }, x, math.stamp(x)).slice(11); };
+  assert.deepStrictEqual(["2026-10-25T00:30:00Z", "2026-10-25T01:30:00Z"].map((x) => text("2026-10-24T22:00:00Z", "2026-10-25T06:00:00Z", x)), ["02:30:00 UTC+02:00", "02:30:00 UTC+01:00"]);
+  assert.deepStrictEqual(["2026-02-01T12:00:00Z", "2026-07-01T12:00:00Z"].map((x) => text("2026-01-01T00:00:00Z", "2026-12-01T00:00:00Z", x)), ["13:00:00", "14:00:00 UTC+02:00"]);
   assert.deepStrictEqual([math.splitTag("Plant A/PLC1/Pump.Speed"), math.shortName("Plant A/PLC1/Pump.Speed")], [["Plant A/PLC1", "Pump.Speed"], "Pump.Speed"]);
 });
 

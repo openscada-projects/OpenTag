@@ -52,6 +52,7 @@
 
     // what belongs to the page but not to what it shows
     var state = null, series = [], groups = {}, revision = "", groupsAt = 0, skew = 0, heldAt = 0, behind = false;
+    var filled = {};                 // what fillInputs() wrote, and the range it is of
     var stack = [];                  // the last zooms: { old: the range before it, from, to: the range it led to }
     // `heardAt`: when the live feed last said something
     var heardAt = 0, sock = null, retry = null, failures = 0, everOpen = false, closed = false, stopPoll = null;
@@ -148,7 +149,11 @@
         if (state.tags.length) location.hash = "#/trends?" + query;
         else location.replace("#/trends?" + query);
       },
-      fillInputs: function () { var w = this.window(); this.from = math.forInput(w.from); this.to = math.forInput(w.to); },
+      fillInputs: function () {
+        var w = this.window();
+        this.from = math.forInput(w.from); this.to = math.forInput(w.to);
+        filled = { from: this.from, to: this.to, w: w };
+      },
 
       // ------------------------------------------------------------ the range
       now: function () { return Date.now() + skew; },
@@ -163,7 +168,8 @@
       pickRange: function (id) { this.custom = false; if (id === state.range) this.resume(); else this.go({ range: id }); },
       toggleCustom: function () { this.custom = !this.custom; if (this.custom) this.fillInputs(); },
       pickCustom: function () {
-        var from = Date.parse(this.from), to = Date.parse(this.to);
+        // what was not changed is the time it was filled in from: the text of an hour that comes twice does not say which one it is
+        var from = this.from === filled.from ? filled.w.from : Date.parse(this.from), to = this.to === filled.to ? filled.w.to : Date.parse(this.to);
         this.customError = !(from < to) ? tr("trends.bad_range") : to - from > math.MAX_RANGE ? tr("trends.long_range") : "";
         if (!this.customError) this.show(from, to);
       },
@@ -552,7 +558,10 @@
         this.setSpan(w);
         if (Date.now() - groupsAt > (this.error ? RETRY_MS : PROJECT_MS)) this.askGroups();
       },
-      setSpan: function (w) { this.span = tr("trends.span", { from: stamp(w.from), to: stamp(w.to), zone: math.zone(w.to) }); },
+      setSpan: function (w) {
+        var a = math.zone(w.from), b = math.zone(w.to);
+        this.span = a === b ? tr("trends.span", { from: stamp(w.from), to: stamp(w.to), zone: b }) : tr("trends.span_zones", { from: stamp(w.from), from_zone: a, to: stamp(w.to), to_zone: b });
+      },
 
       // ------------------------------------------------------------ what the page writes
       sync: function () {

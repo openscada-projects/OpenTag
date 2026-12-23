@@ -234,7 +234,7 @@
       },
       sayCross: function () {
         var self = this;
-        return math.stamp(cursor) + ". " + this.valuesAt(cursor).map(function (r) { return math.shortName(r.s.tag) + ": " + self.valueText(r) + (self.spreadText(r) ? ", " + self.spreadText(r) : ""); }).join(". ");
+        return math.zoned(this.window(), cursor, math.stamp(cursor)) + ". " + this.valuesAt(cursor).map(function (r) { return math.shortName(r.s.tag) + ": " + self.valueText(r) + (self.spreadText(r) ? ", " + self.spreadText(r) : ""); }).join(". ");
       },
       placeCross: function (t) {
         var self = this, tip = document.getElementById("trend-tip"), box = document.getElementById("trend-charts"), w = this.window(), size = this.width();
@@ -246,7 +246,7 @@
         if (!values.length) { tip.hidden = true; return; }
         function node(tag, cls, text, parent) { var e = document.createElement(tag); e.className = cls; e.textContent = text; parent.appendChild(e); return e; }
         var head = document.createElement("div");
-        head.className = "tr-tip-time"; head.textContent = w.to - w.from <= 60000 ? math.fine(t) : math.stamp(t);
+        head.className = "tr-tip-time"; head.textContent = math.zoned(w, t, w.to - w.from <= 60000 ? math.fine(t) : math.stamp(t));
         var rows = values.map(function (r) {
           var row = document.createElement("div");
           row.className = "tr-tip-row";
@@ -291,7 +291,7 @@
         this.wide = all.some(function (r) { return r.interval_s; });
         // the newest first
         this.rows = all.slice(Math.max(0, n - from - PAGE), n - from).reverse().map(function (r, i) {
-          return { key: from + i, time: math.fine(r.t), tag: r.tag, value: self.cell(of[r.tag], r.value), unit: r.value === null ? "" : units[r.tag], words: bools[r.tag] || typeof r.value === "string", lo: self.cell(of[r.tag], r.lo), hi: self.cell(of[r.tag], r.hi),
+          return { key: from + i, time: math.zoned(w, r.t, math.fine(r.t)), tag: r.tag, value: self.cell(of[r.tag], r.value), unit: r.value === null ? "" : units[r.tag], words: bools[r.tag] || typeof r.value === "string", lo: self.cell(of[r.tag], r.lo), hi: self.cell(of[r.tag], r.hi),
                    quality: r.q || tr("trends.gap_bad"), part: r.bad && r.q === "good" ? tr("trends.bad_n", { n: r.bad }) : "" };
         });
         this.rowsNote = this.waits() ? tr("trends.loading") : n ? tr("trends.rows_of", { from: from + 1, to: Math.min(n, from + PAGE), n: n }) : tr("trends.no_values");

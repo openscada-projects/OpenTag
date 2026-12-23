@@ -1044,7 +1044,8 @@ node of the project tree. Every role may use it; it reads `GET /api/v1/history/t
   added. A hidden window draws nothing.
 - **Reading values:** the pointer or the arrow keys (Shift: farther; Home, End, `+`, `-`, Escape) move the crosshair; one tooltip has the
   values of all tags, and a screen reader is told them. Each chart has a text with its range, lowest and highest value and its gaps.
-  **Values as a table** has the same values, and **Save as CSV** writes them with ISO times.
+  **Values as a table** has the same values, and **Save as CSV** writes them with ISO times. Times are those of the computer; across
+  a change of the clocks each end of the range has its zone, and so has every time.
 - **Loading and errors:** a chart says that it is loading, and only when everything is read that a stretch has no values; until then it
   draws what it has, and nothing can be saved. When a read fails the error stands above the chart, what was read stays, and the page
   tries again every ten seconds.

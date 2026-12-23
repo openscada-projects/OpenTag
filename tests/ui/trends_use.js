@@ -230,6 +230,21 @@ async function projectTree(page, t, base) {
   }
 }
 
+// a computer in Berlin, on the night the clocks went back: 02:30 came twice
+async function clocks(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: "Europe/Berlin" }), page = await ctx.newPage(), t = trendPage(page, base);
+  watch(page, "clocks");
+  await w.login(page, base);
+  await t.open(t.query("FREE") + "&from=2026-10-24T22:00:00.000Z&to=2026-10-25T01:30:00.000Z");
+  check((await t.range()) === "2026-10-25 00:00:00 (UTC+02:00) to 2026-10-25 02:30:00 (UTC+01:00)", "each end of the range has its zone: " + (await t.range()));
+  const url = page.url();
+  await page.fill("input[name=trend-from]", "2026-10-25T01:00");
+  await page.click("#trend-times button[type=submit]");
+  await waitFor(() => page.url() !== url, "the range");
+  check(page.url().includes("from=2026-10-24T23:00:00.000Z&to=2026-10-25T01:30:00.000Z"), "and the end that was not changed stays the second 02:30: " + page.url().split("&").slice(1).join("&"));
+  await ctx.close();
+}
+
 async function main() {
   w.makeTmp();
   const node = await startNode("use", world()), browser = await w.launch();
@@ -247,6 +262,7 @@ async function main() {
     await back(page, t, node.base);
     await roles(browser, page, t, node.base);
     await legend(page, t);
+    await clocks(browser, node.base);
     await projectTree(page, t, node.base);
   } finally {
     await browser.close();
