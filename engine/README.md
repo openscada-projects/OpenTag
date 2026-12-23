@@ -226,7 +226,8 @@ cargo build --locked -p opentag-engine --no-default-features --features driver-s
 parsers, planners and decoders are also held to the shared [conformance vectors](../tests/conformance/README.md), which
 are the contract for exact results and error texts (`cargo test -p opentag-conformance`, and the `vectors.rs` or
 `conformance.rs` of a crate). The web UI has browser tests against a real engine in `tests/ui`
-([`run_all.sh`](../tests/ui/run_all.sh)).
+([`run_all.sh`](../tests/ui/run_all.sh)); what a person would try there is a list that runs by itself,
+[`checklist.yaml`](../tests/ui/checklist.yaml).
 
 **Tests that need a server** are `#[ignore]`d. Run them by name with `-- --ignored`:
 

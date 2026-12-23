@@ -32,6 +32,8 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   PLAYWRIGHT_VERSION: "1.63.0"
+  # ISC; reads tests/ui/checklist.yaml, nothing else
+  YAML_VERSION: "2.9.1"
 
 jobs:
   ui:
@@ -55,7 +57,7 @@ jobs:
       - name: Install Playwright and Chromium
         run: |
           mkdir -p "$RUNNER_TEMP/pw"
-          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund "playwright@$PLAYWRIGHT_VERSION"
+          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund "playwright@$PLAYWRIGHT_VERSION" "yaml@$YAML_VERSION"
           node "$RUNNER_TEMP/pw/node_modules/playwright/cli.js" install --with-deps chromium
       - name: Run the browser tests
         env:

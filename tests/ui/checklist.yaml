@@ -1,0 +1,691 @@
+# The user interface checklist (D-736): what a person would try in the web UI, page by page, written so that a machine does it.
+#
+#   NODE_PATH=<dir with playwright and yaml> node tests/ui/checklist.js <opentag-engine> <modbus_slave> [out-dir]
+#   CHECK="write" ...                    # only the checks with this in their area or name
+#
+# `nodes` is the plant it runs on: engines of its own on free ports of this computer, and a simulated PLC. Nothing else is touched.
+# `checks` are done from top to bottom; a later one may use what an earlier one made. A check says what is checked, who does it
+# (`as`, one of the node's people; without it nobody is signed in) and the steps. A step waits up to 10 s for what it expects. A
+# check also fails when the browser reports an error of the page.
+#
+# A thing on the page is named by the words on it ("Next >"), by a CSS selector ("#ws-tags", "input[name=token]"), or by both:
+# {in: "#ws-tags tr", text: Setpoint}. While a dialog is open its words come first.
+#
+#   open: "#/dashboard"                  go to a page
+#   click | double_click: <thing>        also: ctrl_click, tick, untick
+#   menu: [Edit, New Channel]            an entry of the menu bar
+#   right_click: {on: <thing>, then: X}  an entry of the context menu
+#   fill | select | value: {<thing>: v}  type, choose, or expect the value of a field
+#   press: Escape                        a key; type: words    typed where the page has put the keyboard, no field is named
+#   see | not_see: words, or a list      words anywhere on the page, a selector, or {in: selector, text: words}
+#   count: {<selector>: n}               so many are shown
+#   enabled | disabled: <thing>          can it be used
+#   changes: <selector>                  its text changes by itself
+#   size: [390, 844]                     the window; `fits`: the page is not wider; `apart: [a, b]`: a is not painted over b;
+#                                        `one_line`: the words of each of these are not broken
+#   upload: {to, name, text}             choose a file; download: {click, name, has} get one and look into it
+#   engine_says: {get, find, is | has}   ask the engine itself, past the page
+#   answer: true | false                 yes or no to the browser's own question box that the next step opens
+#   meanwhile: {who, steps}              somebody else does something
+#   stop_engine | start_engine: node     and reload_page
+#   keep: {as: x, from: <field>}         remember a value as ${x}
+#
+# A new page or dialog gets its lines here; what needs more than these steps is a test of its own in this folder.
+
+nodes:
+  plant:
+    people: {ada: admin, ari: admin, olga: operator, otto: operator, vera: viewer}
+    settings:
+      log_level: INFO
+      writes: {enabled: true, interfaces: [rest]}
+      streams: {outbox_dir: "${folder}/outbox"}
+      connections: {exports: {type: file, directory: "${folder}/exports"}}
+      opcua_server: {enabled: true, endpoint: "opc.tcp://127.0.0.1:${opcua}/opentag", anonymous: true, update_ms: 200, pki_dir: "${folder}/pki"}
+    channels:
+      Water Plant:
+        Tank1:
+          driver: simulator
+          host: sim
+          port: 0
+          scan_ms: 500
+          min_scan_ms: 200
+          tags:
+            Level_pct: {address: "RAMP(30000,0,100)", dtype: float32, description: Tank level}
+            Pump.Motor.Speed: {address: "SINE(60000,0,3000)", dtype: float32}
+            Pump.Motor.Running: {address: "SQUARE(4000,0,1)", dtype: bool}
+            Count: {address: COUNTER, dtype: int32}
+            Setpoint: {address: CONST(42.5), dtype: float32, description: Fixed value}
+            Batches: {address: COUNTER, dtype: int32, array: [3]}
+        Pump1:
+          driver: simulator
+          host: sim
+          port: 0
+          scan_ms: 500
+          min_scan_ms: 200
+          tags:
+            Flow: {address: "SINE(20000,0,50)", dtype: float32}
+      PLCs:
+        Mixer:
+          driver: modbus_tcp
+          host: 127.0.0.1
+          port: ${plc}
+          scan_ms: 500
+          min_scan_ms: 200
+          params: {unit_id: 1}
+          writes: {enabled: true, identity: none}
+          tags:
+            Speed_FB: {address: "400001", dtype: uint16}
+            Speed_SP: {address: "400010", dtype: uint16, write: &grant {roles: [operator, admin], interfaces: [rest], min: 0, max: 60, max_step: 5, max_per_minute: 6, confirm: single, read_back: true}}
+            Dose_SP: {address: "400011", dtype: uint16, write: {<<: *grant, confirm: two_person}}
+        Offline:
+          driver: modbus_tcp
+          host: 127.0.0.1
+          port: ${closed}
+          scan_ms: 1000
+          timeout_ms: 500
+          tags:
+            X: {address: "400001", dtype: uint16}
+  # a node that nobody has set up yet
+  fresh: {}
+
+checks:
+  First start:
+    - check: A new node asks for a token of its own
+      node: fresh
+      steps:
+        - open: "#/tree"
+        - see: "#view-setup"
+        - fill: {"#view-setup input[name=token]": short, "#view-setup input[name=token2]": short, "input[name=mqtt-host]": 127.0.0.1}
+        - click: "#view-setup button[type=submit]"
+        - see: "#view-setup .error"
+        - click: "#setup-generate"
+        - keep: {as: made, from: "#view-setup input[name=token]"}
+        - value: {"#view-setup input[name=token2]": "${made}"}
+        - click: "#view-setup button[type=submit]"
+        - see: ["#view-tree", Log out]
+    - check: The next visitor has to sign in, and the token that was made works
+      node: fresh
+      steps:
+        - open: "#/tree"
+        - see: "#view-login"
+        - fill: {"input[name=token]": "${made}"}
+        - click: "#view-login button[type=submit]"
+        - see: ["#view-tree", admin]
+
+  Signing in:
+    - check: Without a token there is only the sign-in page, and nothing is asked of the engine
+      steps:
+        - open: "#/dashboard"
+        - see: "#view-login"
+        - not_see: ["#view-dashboard", Quick Client]
+    - check: A wrong token is refused with a reason
+      steps:
+        - open: ""
+        - fill: {"input[name=token]": not-a-token}
+        - click: "#view-login button[type=submit]"
+        - see: Unknown token.
+    - check: Signing in and out
+      steps:
+        - open: ""
+        - fill: {"input[name=token]": t-ada}
+        - click: "#view-login button[type=submit]"
+        - see: ["#view-tree", ada · admin]
+        - reload_page:
+        - see: ada · admin
+        - click: Log out
+        - see: "#view-login"
+        - reload_page:
+        - see: "#view-login"
+
+  Looking around:
+    - check: The tree shows the plant, and the values move
+      as: vera
+      steps:
+        - open: "#/tree"
+        - see: [Water Plant, Tank1, Pump1, PLCs, Mixer, Offline]
+        - open: "#/tree/dev/Water Plant/Tank1"
+        - count: {"#ws-tags tbody tr": 6}
+        - changes: "#ws-tags"
+    - check: The address of each tag is there as soon as the tag is
+      as: vera
+      steps:
+        - open: "#/dashboard"
+        - open: "#/tree/dev/Water Plant/Tank1"
+        - see: [{in: "#ws-tags", text: Setpoint CONST(42.5) float32 500 ms — Fixed value}]
+    - check: Someone who is quick does not end at the sign-in page
+      as: vera
+      steps:
+        - open: "#/dashboard"
+        - open: "#/quick"
+        - open: "#/tree/dev/Water Plant/Tank1"
+        - see: [{in: "#ws-tags", text: Setpoint}, vera · viewer]
+        - not_see: "#view-login"
+    - check: The filters of the tree and of the table
+      as: vera
+      steps:
+        - open: "#/tree/dev/Water Plant/Tank1"
+        - fill: {.ws-pane-filter: setp}
+        - count: {"#ws-tags tbody tr": 1}
+        - fill: {.ws-pane-filter: ""}
+        - count: {"#ws-tags tbody tr": 6}
+        - fill: {".ws-tree input[type=search]": mixer}
+        - see: {in: "#tree-list", text: Mixer}
+        - not_see: {in: "#tree-list", text: Pump1}
+    - check: The dashboard counts the devices and says which one does not answer
+      as: vera
+      steps:
+        - open: "#/dashboard"
+        - see: [Tank1, Mixer, {in: "#view-dashboard tr:has-text('Offline')", text: demoted}]
+        - click: Mixer
+        - see: ["#view-device", PLCs/Mixer, Speed_FB]
+    - check: The page of a device reads it once and says how it is polled
+      as: ada
+      steps:
+        - open: "#/device/PLCs/Mixer"
+        - see: [Block plan, Speed_FB, "100"]
+        - click: Read once
+        - see: Speed_SP
+    - check: The Quick Client shows live values
+      as: vera
+      steps:
+        - open: "#/quick/Water Plant/Tank1"
+        - see: [{in: "#quick-mode", text: live}, {in: "#quick-values", text: Level_pct}]
+        - changes: "#quick-values"
+        - click: {in: ".quick-tree a, .quick-tree button, .quick-tree li", text: Mixer}
+        - see: {in: "#quick-values", text: Speed_FB}
+    - check: The Event Log can be filtered and hidden
+      as: vera
+      steps:
+        - open: "#/tree"
+        - see: {in: "#ws-events", text: Offline}
+        - menu: [View, Hide event log]
+        - not_see: "#ws-log"
+        - menu: [View, event log]
+        - see: "#ws-log"
+    - check: Properties and About
+      as: vera
+      steps:
+        - open: "#/tree/tag/Water Plant/Tank1/Setpoint"
+        - see: {in: "#ws-tags", text: CONST(42.5)}
+        - press: F2
+        - see: {in: "#ws-dlg", text: CONST(42.5)}
+        - press: Escape
+        - not_see: "#ws-dlg"
+        - menu: [Help, About]
+        - see: [{in: "#ws-dlg", text: "opentag"}]
+        - press: Escape
+        - not_see: "#ws-dlg"
+    - check: Every page opens
+      as: ada
+      steps:
+        - open: "#/streams"
+        - see: ["#view-streams", _default]
+        - open: "#/alarms"
+        - see: ["#view-alarms", Everything is normal]
+        - open: "#/logger"
+        - see: ["#view-logger", No log groups yet]
+        - open: "#/opcua"
+        - see: ["#view-opcua", Running, "opc.tcp://127.0.0.1:${opcua}/opentag"]
+        - open: "#/north"
+        - see: ["#view-north", Modbus TCP server]
+        - open: "#/config"
+        - see: ["#view-config", Water Plant]
+        - open: "#/check"
+        - see: ["#view-check", Mixer]
+        - open: "#/import"
+        - see: "#import-form"
+        - open: "#/audit"
+        - see: "#view-audit"
+        - open: "#/tree/sys"
+        - see: _Statistics
+        - open: "#/tree/advanced"
+        - see: No derived tags yet
+        - open: "#/tree/aliases"
+        - see: No aliases are configured
+    - check: The script editor opens with the template
+      as: ada
+      steps:
+        - open: "#/script"
+        - see: ["#script-host iframe", No problems]
+        - enabled: Format
+
+  What a role may do:
+    - check: A viewer can change nothing and is told why
+      as: vera
+      steps:
+        - open: "#/tree/dev/Water Plant/Tank1"
+        - see: {in: "#ws-tags", text: Setpoint}
+        - disabled: [".tb-btn[title='New Tag'], .tb-btn[aria-label='New Tag']"]
+        - see: "[title='Your role is viewer: changes need an admin token.']"
+    - check: An operator is told so by the name of their own role
+      as: olga
+      steps:
+        - open: "#/tree/dev/Water Plant/Tank1"
+        - see: "[title='Your role is operator: changes need an admin token.']"
+        - not_see: "[title*='role is viewer']"
+
+  Building the project:
+    - check: The New Channel wizard checks every page, tests the connection and makes the device
+      as: ada
+      steps:
+        - open: "#/tree"
+        - menu: [Edit, New Channel]
+        - click: Next >
+        - see: A channel name is needed.
+        - fill: {"input[name=wiz-channel-name]": Boiler House}
+        - click: Next >
+        - fill: {"input[name=wiz-device-name]": Boiler1}
+        - click: Next >
+        - see: [modbus_tcp, s7, opcua_client]
+        - click: Next >
+        - fill: {"input[name=wiz-host]": 127.0.0.1, "input[name=wiz-port]": "${closed}"}
+        - click: Next >
+        - click: Next >
+        - click: "button[name=wiz-test]"
+        - see: The connection failed
+        - click: < Back
+        - click: < Back
+        - fill: {"input[name=wiz-port]": "${plc}"}
+        - click: Next >
+        - click: Next >
+        - click: "button[name=wiz-test]"
+        - see: The connection opened.
+        - click: Next >
+        - fill: {"textarea[name=wiz-tags]": "Speed, 400001, uint16\nWrong, 9x9, uint16"}
+        - click: Next >
+        - click: Finish
+        - see: not a Modbus address
+        - fill: {"textarea[name=wiz-tags]": "Speed, 400001, uint16\nTemp, 400040, uint16"}
+        - click: Next >
+        - see: {in: "#wiz-summary", text: "127.0.0.1:${plc}"}
+        - click: Finish
+        - not_see: "#ws-wzdlg"
+        - see: ["#pending", Changes not applied yet]
+    - check: Nothing runs until Reload, and Reload starts just what changed
+      as: ada
+      steps:
+        - engine_says: {get: /api/v1/status, has: Water Plant}
+        - open: "#/config"
+        - click: "#pending button"
+        - see: {in: "#flash", text: started Boiler House}
+        - not_see: "#pending"
+        - open: "#/tree/dev/Boiler House/Boiler1"
+        - see: {in: "#ws-tags", text: Speed 400001 uint16 1000 ms — 100}
+    - check: A new tag, with the address checked
+      as: ada
+      steps:
+        - open: "#/tree/dev/Boiler House/Boiler1"
+        - see: {in: "#ws-tags", text: Speed}
+        - menu: [Edit, New Tag]
+        - fill: {"input[name=tag-name]": Pressure, "input[name=tag-address]": nonsense}
+        - select: {"select[name=tag-dtype]": uint16}
+        - click: "#ws-tdlg .ws-dlg-foot button.primary"
+        - see: not a Modbus address
+        - fill: {"input[name=tag-address]": "400002"}
+        - click: "#ws-tdlg .ws-dlg-foot button.primary"
+        - not_see: "#ws-tdlg"
+        - see: {in: "#ws-tags", text: Pressure 400002 uint16}
+    - check: A description edited in the table is saved
+      as: ada
+      steps:
+        - open: "#/tree/dev/Boiler House/Boiler1"
+        - double_click: "#ws-tags tbody tr:has-text('Pressure') td:nth-child(7)"
+        - fill: {"#ws-cell-edit": Steam pressure}
+        - press: Enter
+        - see: {in: "#ws-tags", text: Steam pressure}
+        - engine_says: {get: /api/v1/devices/Boiler House/Boiler1/tags, has: Steam pressure}
+    - check: Tags leave as CSV
+      as: ada
+      steps:
+        - open: "#/tree/dev/Boiler House/Boiler1"
+        - see: {in: "#ws-tags", text: Pressure}
+        - click: Edit
+        - download: {click: Export tags to CSV, name: "\\.csv$", has: [Pressure, "400002", Steam pressure]}
+    - check: The project leaves as a file
+      as: ada
+      steps:
+        - open: "#/config"
+        - download: {click: Export, name: "\\.json$|\\.zip$"}
+    - check: The Config pages make a channel, a device and a tag, and keep what they do not show
+      as: ada
+      steps:
+        - open: "#/config"
+        - fill: {"#channel-create input[name=name]": Annex}
+        - click: Add channel
+        - value: {"#channel-form input[name=name]": Annex}
+        - fill: {"#device-create input[name=name]": Fan, "#device-create input[name=host]": 127.0.0.1, "#device-create input[name=port]": "${plc}"}
+        - click: Add device
+        - value: {"#device-form input[name=name]": Fan, "#device-form input[name=port]": "${plc}"}
+        - fill: {"#tag-create input[name=name]": Speed, "#tag-create input[name=address]": "400001", "#tag-create input[name=scan_ms]": 2000}
+        - select: {"#tag-create select[name=dtype]": uint16}
+        - click: Add tag
+        - see: {in: "#tags-body", text: Speed 400001 uint16 2000}
+        - open: "#/edit/Water Plant/Tank1"
+        - click: "#tags-body tr:has-text('Batches') button"
+        - fill: {"#tags-body input[name=description]": Batch counters}
+        - click: "#tags-body button:text-is('Save')"
+        - see: {in: "#tags-body", text: Batch counters}
+        - engine_says: {get: /api/v1/devices/Water Plant/Tank1/tags, has: '"array":[3]'}
+        - fill: {"#device-form input[name=scan_ms]": 600}
+        - click: Save device
+        - engine_says: {get: /api/v1/devices/Water Plant/Tank1, find: device/scan_ms, is: 600}
+        - open: "#/config"
+        - click: "#pending button"
+        - see: {in: "#flash", text: started Annex}
+    - check: What the Config pages delete is gone, after a question
+      as: ada
+      steps:
+        - open: "#/edit/Annex/Fan"
+        - see: {in: "#tags-body", text: Speed}
+        - answer: false
+        - click: Delete device
+        - see: {in: "#tags-body", text: Speed}
+        - answer: true
+        - click: "#tags-body button.danger"
+        - not_see: {in: "#tags-body", text: Speed}
+        - answer: true
+        - click: Delete device
+        - see: "#view-channel"
+        - disabled: "#channel-form input[name=name]"
+        - untick: "#channel-form input[name=enabled]"
+        - click: Save channel
+        - see: {in: "#channel-form", text: Saved}
+        - answer: true
+        - click: Delete channel
+        - see: "#view-config"
+        - engine_says: {get: /api/v1/channels, has: Water Plant}
+        - not_see: {in: "#view-config", text: Annex}
+    - check: A device is duplicated with its tags
+      as: ada
+      steps:
+        - open: "#/tree/dev/Water Plant/Pump1"
+        - see: {in: "#ws-tags", text: Flow}
+        - menu: [Edit, Duplicate Device]
+        - fill: {"input[name=device-name]": Pump2}
+        - click: "#ws-ddlg .ws-dlg-foot button.primary"
+        - not_see: "#ws-ddlg"
+        - engine_says: {get: /api/v1/devices/Water Plant/Pump2/tags, has: Flow}
+    - check: Tags come in from CSV, in bulk and by pattern
+      as: ada
+      steps:
+        - open: "#/tree/dev/Water Plant/Pump2"
+        - see: {in: "#tree-list", text: Pump2}
+        - menu: [Edit, Add tags in bulk]
+        - fill: {"textarea[name=tag-bulk]": "Bulk1, CONST(1), int16\nBulk2, CONST(2), int16"}
+        - click: "#ws-tdlg .ws-dlg-foot button.primary"
+        - not_see: "#ws-tdlg"
+        - see: [{in: "#ws-tags", text: Bulk1}, {in: "#ws-tags", text: Bulk2}]
+        - menu: [Edit, Generate many tags]
+        - fill: {"input[name=gen-name]": "G{n}", "input[name=gen-count]": 3}
+        - see: "#ws-gndlg"
+        - press: Escape
+        - not_see: "#ws-gndlg"
+    - check: Several tags are disabled at once
+      as: ada
+      steps:
+        - open: "#/tree/dev/Water Plant/Pump2"
+        - click: "#ws-tags tbody tr:has-text('Bulk1') td:nth-child(3)"
+        - ctrl_click: "#ws-tags tbody tr:has-text('Bulk2') td:nth-child(3)"
+        - see: 2 selected
+        - menu: [Edit, Disable selected tags]
+        - engine_says: {get: /api/v1/devices/Water Plant/Pump2/tags, has: '"enabled":false'}
+    - check: A tag is renamed
+      as: ada
+      steps:
+        - open: "#/tree/dev/Water Plant/Pump2"
+        - right_click: {on: {in: "#ws-tags tbody tr", text: Bulk1}, then: Rename tag}
+        - fill: {"input[name=tag-new-name]": Renamed}
+        - click: "button[name=group-ok]"
+        - see: {in: "#ws-gdlg", text: Tag Bulk1 is now Renamed.}
+        - press: Escape
+        - not_see: "#ws-gdlg"
+        - see: {in: "#ws-tags", text: Renamed}
+        - not_see: {in: "#ws-tags", text: Bulk1}
+    - check: Two people change the project, and the second is told instead of overwriting
+      as: ada
+      steps:
+        - open: "#/edit/Water Plant/Pump1"
+        - value: {"#device-form input[name=name]": Pump1}
+        - meanwhile:
+            who: ari
+            steps:
+              - open: "#/channel/Water Plant"
+              - value: {"#channel-form input[name=name]": Water Plant}
+              - fill: {"#device-create input[name=name]": Tank2}
+              - select: {"#device-create select[name=driver]": simulator}
+              - fill: {"#device-create input[name=host]": sim, "#device-create input[name=port]": 0}
+              - click: Add device
+              - see: Tank2
+        - fill: {"#device-form input[name=scan_ms]": 2000}
+        - click: Save device
+        - see: changed
+    - check: A device is deleted only after a question, and Reload stops it
+      as: ada
+      steps:
+        - open: "#/tree/dev/Boiler House/Boiler1"
+        - see: {in: "#ws-tags", text: Pressure}
+        - right_click: {on: {in: "#tree-list .tree-row", text: Boiler1}, then: Delete}
+        - see: "#ws-wdlg"
+        - click: Cancel
+        - not_see: "#ws-wdlg"
+        - engine_says: {get: /api/v1/devices, has: Boiler House/Boiler1}
+        - right_click: {on: {in: "#tree-list .tree-row", text: Boiler1}, then: Delete}
+        - click: "#ws-wdlg button.primary"
+        - not_see: {in: "#tree-list", text: Boiler1}
+        - click: "#pending button"
+        - see: "#flash"
+        - not_see: "#pending"
+
+  Derived tags, alarms and streams:
+    - check: An alarm goes off and is acknowledged
+      as: ada
+      steps:
+        - open: "#/alarms"
+        - click: "#al-new"
+        - select: {"#al-dlg select[name=al-device]": Water Plant/Tank1}
+        - select: {"#al-dlg select[name=al-tag]": Setpoint}
+        - click: "#al-save"
+        - see: Switch on at least one limit.
+        - tick: "#al-dlg input[name=al-on-hi]"
+        - fill: {"#al-dlg input[name=al-value-hi]": 40, "#al-dlg input[name=al-msg-hi]": Setpoint is high}
+        - click: "#al-save"
+        - not_see: "#al-dlg"
+        - click: "#pending button"
+        - not_see: "#pending"
+        - click: "#al-tab-current"
+        - see: {in: "#al-table", text: Setpoint is high}
+        - fill: {"#al-current input[name=al-comment]": seen it}
+        - click: "#al-table button.al-ack"
+        - see: {in: "#al-count-acknowledged", text: "1"}
+        - click: "#al-tab-history"
+        - see: [{in: "#al-history-table", text: seen it}, {in: "#al-history-table", text: ada}]
+    - check: What an alarm watches cannot be deleted by mistake
+      as: ada
+      steps:
+        - open: "#/tree/tag/Water Plant/Tank1/Setpoint"
+        - see: {in: "#ws-tags", text: Setpoint}
+        - press: Delete
+        - click: "#ws-wdlg button.primary"
+        - see: {in: "#ws-wdlg", text: alarm}
+        - press: Escape
+        - engine_says: {get: /api/v1/devices/Water Plant/Tank1/tags, has: Setpoint}
+    - check: The OPC UA limits are saved
+      as: ada
+      steps:
+        - open: "#/opcua"
+        - see: Max sessions
+        - fill: {"#ua-limits input": 0}
+        - click: "#ua-save"
+        - see: A whole number from 1 to 100000.
+        - fill: {"#ua-limits input": 42}
+        - click: "#ua-save"
+        - engine_says: {get: /api/v1/opcua-server, has: "42"}
+    - check: A stream is tried out before it is saved, and then writes its file
+      as: ada
+      steps:
+        - open: "#/streams"
+        - click: New stream
+        - fill: {"#stream-form input[name=id]": to-file, "textarea[name=include]": "Water Plant/Pump1/**"}
+        - select: {"select[name=stype]": file}
+        - select: {"select[name=connection]": exports}
+        - fill: {"input[name=topic]": flow.log}
+        - see: {in: "#stream-preview", text: Flow}
+        - click: "#stream-save"
+        - see: {in: "#streams-table", text: to-file}
+        - click: "#pending button"
+        - not_see: "#pending"
+        - see: {in: "#streams-table", text: Running}
+        - changes: "#streams-table"
+    - check: A new derived tag asks for what it needs
+      as: ada
+      steps:
+        - open: "#/tree/advanced"
+        - click: "#drv-new"
+        - see: "#drv-dlg"
+        - click: "#drv-save"
+        - see: "#drv-errors"
+        - press: Escape
+        - not_see: "#drv-dlg"
+
+  Writing to a PLC:
+    - check: A value outside the limits never leaves
+      as: olga
+      steps:
+        - open: "#/tree/dev/PLCs/Mixer"
+        - right_click: {on: {in: "#ws-tags tbody tr", text: Speed_SP}, then: Change value}
+        - fill: {"#ws-wr-value": 99}
+        - click: "#ws-wr-send"
+        - see: "Allowed range: 0 to 60."
+        - fill: {"#ws-wr-value": 30}
+        - click: "#ws-wr-send"
+        - see: more than max_step 5
+        - press: Escape
+        - engine_says: {get: /api/v1/devices/PLCs/Mixer/values, find: Speed_SP/value, is: 0}
+    - check: A value is previewed, typed again and read back from the PLC
+      as: olga
+      steps:
+        - open: "#/tree/dev/PLCs/Mixer"
+        - right_click: {on: {in: "#ws-tags tbody tr", text: Speed_SP}, then: Change value}
+        - fill: {"#ws-wr-value": 4}
+        - click: "#ws-wr-send"
+        - see: ["#ws-wr-preview", none (this device has no pinned identity), You confirm once]
+        - engine_says: {get: /api/v1/devices/PLCs/Mixer/values, find: Speed_SP/value, is: 0}
+        - fill: {"#ws-wr-again": 4}
+        - click: "#ws-wr-confirm"
+        - see: Written and read back
+        - engine_says: {get: /api/v1/devices/PLCs/Mixer/values, find: Speed_SP/value, is: 4}
+    - check: A critical value needs a second person
+      as: olga
+      steps:
+        - open: "#/tree/dev/PLCs/Mixer"
+        - right_click: {on: {in: "#ws-tags tbody tr", text: Dose_SP}, then: Change value}
+        - fill: {"#ws-wr-value": 3}
+        - click: "#ws-wr-send"
+        - see: Waiting for
+        - press: Escape
+        - not_see: "#ws-wrdlg"
+        - menu: [Tools, Writes]
+        - press: Delete
+        - not_see: "#ws-wdlg"
+        - click: "#ws-wp-waiting tbody tr"
+        - see: a second person must approve it
+        - disabled: "#ws-wp-approve"
+        - meanwhile:
+            who: vera
+            steps:
+              - open: "#/tree"
+              - menu: [Tools, Writes]
+              - see: "Writes: on"
+              - not_see: ["#ws-wp-waiting", "#ws-wp-stop"]
+        - engine_says: {get: /api/v1/devices/PLCs/Mixer/values, find: Dose_SP/value, is: 0}
+        - meanwhile:
+            who: otto
+            steps:
+              - open: "#/tree"
+              - click: 1 write(s) waiting for approval
+              - see: Click a request to review and approve it.
+              - click: "#ws-wp-waiting tbody tr"
+              - click: "#ws-wp-approve"
+              - see: Written and read back
+        - engine_says: {get: /api/v1/devices/PLCs/Mixer/values, find: Dose_SP/value, is: 3}
+    - check: The stop switch stops every write, for everybody
+      as: otto
+      steps:
+        - open: "#/tree"
+        - menu: [Tools, Writes]
+        - click: "#ws-wp-stop"
+        - fill: {"#ws-wp-reason": checklist}
+        - click: "#ws-wp-stop-confirm"
+        - see: "Writes: stopped"
+        - meanwhile:
+            who: olga
+            steps:
+              - open: "#/tree/dev/PLCs/Mixer"
+              - see: Writes are stopped
+              - right_click: {on: {in: "#ws-tags tbody tr", text: Speed_SP}}
+              - disabled: {in: "#ws-ctx button", text: Change value}
+    - check: The audit log has who did what
+      as: ada
+      steps:
+        - open: "#/audit"
+        - see: [write.killswitch, write.done, write.refused, olga, otto]
+        - fill: {"#view-audit input[name=who]": otto}
+        - click: Filter
+        - not_see: {in: "#view-audit table", text: write.done}
+
+  Windows, themes and bad days:
+    - check: At the width of a small screen every tab has its line and the name is whole
+      as: ada
+      steps:
+        - size: [1280, 800]
+        - open: "#/tree"
+        - see: ada · admin
+        - fits: true
+        - one_line: ".nav a, .who > *"
+        - size: [1000, 700]
+        - fits: true
+        - one_line: ".nav a, .who > *"
+    - check: A dialog takes the keyboard
+      as: ada
+      steps:
+        - open: "#/tree/dev/Water Plant/Pump1"
+        - see: {in: "#ws-tags", text: Flow}
+        - menu: [Edit, New Channel]
+        - type: Typed
+        - value: {"input[name=wiz-channel-name]": Typed}
+        - press: Escape
+        - not_see: "#ws-wzdlg"
+        - menu: [Edit, Edit Device]
+        - see: "#ws-ddlg"
+        - press: Escape
+        - not_see: "#ws-ddlg"
+    - check: On a phone nothing lies over something else
+      as: ada
+      steps:
+        - size: [390, 844]
+        - open: "#/tree/dev/Water Plant/Tank1"
+        - see: {in: "#ws-tags", text: Setpoint}
+        - fits:
+        - apart: [.ws-main, "#ws-log"]
+        - open: "#/dashboard"
+        - see: Tank1
+        - fits:
+    - check: The dark theme stays after a reload
+      as: vera
+      steps:
+        - open: "#/tree"
+        - menu: [View, Dark theme]
+        - see: "[data-theme=dark]"
+        - reload_page:
+        - see: "[data-theme=dark]"
+    - check: The page says that the engine is gone, and goes on by itself when it is back
+      as: ada
+      errors_expected: true
+      steps:
+        - open: "#/tree/dev/Water Plant/Tank1"
+        - see: {in: .ws-status, text: Connected}
+        - stop_engine: plant
+        - not_see: {in: .ws-status, text: Connected}
+        - start_engine: plant
+        - see: {in: .ws-status, text: Connected}
+        - changes: "#ws-tags"

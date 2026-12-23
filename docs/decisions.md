@@ -7490,3 +7490,26 @@ back.
 - A link to a file of the engine opens beside the web UI, in a browser too.
 - An address without `http://`, such as `192.0.2.10:8080`, can be typed for an engine.
 - The panel of the writes asks nothing while its page is hidden, as all others.
+
+### D-736 A checklist tests the web UI as a person would, and what the first walk through it found
+
+**Checklist.** `tests/ui/checklist.yaml` says in plain steps what somebody does and what must be seen; `tests/ui/checklist.js` does it
+in a real browser against engines of its own and a simulated PLC, with several people signed in where it takes several. It writes
+`report.md` and a picture of each check. It runs with the other browser tests in CI. `yaml` (npm, ISC) reads the file; nothing that is
+delivered has it. The tests that need more than such steps stay programs beside it.
+
+**What it found**, all put right here:
+
+- *Test connection* called a dead address valid when the device had no tags, which every new device has. It opens the connection
+  now, and in the wizard it reads the tags already typed. This replaces what D-158 and D-242 say about a device without tags. The
+  answer of the API has the same fields. The summary of the wizard shows a result only for the settings that were tested.
+- `pending_reload` was false after a change of an alarm, a derived tag, a log group or the title of the project, so the web UI said
+  *Reload to apply* without a button for it.
+- *Config*: a device or a tag with a number in its form could not be added (the number was sent as text), and saving an array tag
+  made it a plain one. The name of a channel or device, which cannot be changed, looked as if it could.
+- Before anybody was signed in the page sent requests that were refused. Somebody quick ended at the sign-in form although signed in.
+- An operator read "Your role is viewer". Columns of the tag table were empty for some seconds after each change.
+- *Escape* did not close every dialog, *Delete* and *F2* acted on the page behind some, and a new dialog left the keyboard with the
+  button that had opened it.
+- On a narrow window parts of the Project page lay over each other, and at 1280 pixels the name of the person broke in two.
+- The desktop app opened an engine that does not answer as an empty window. It asks first now, and the launcher says why not.

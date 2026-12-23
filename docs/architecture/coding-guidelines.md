@@ -242,8 +242,11 @@ the expressions in `index.html` stay simple (a property, a comparison, the call 
 - A list draws a fixed number of rows at most, says how many more there are and has a filter that finds them. Try a page with a
   project of 200,000 tags.
 - A browser test in `tests/ui/` drives it against a real engine. `tests/ui/run_all.sh <programs> <results>` runs them all, and
-  `ONLY="streams"` one of them; it needs Node.js with `playwright`, the engine and the simulators
+  `ONLY="streams"` one of them; it needs Node.js with `playwright` and `yaml`, the engine and the simulators
   (`cargo build -p opentag-engine`, `cargo build -p opentag-testkit --examples`; `<programs>` is then `engine/target/debug`).
+- What a person would try gets a few lines in `tests/ui/checklist.yaml`. It says who does what and what must be seen, needs no
+  JavaScript, and leaves `report.md` with a picture of each check. `ONLY="checklist"` runs it.
+- A dialog that opens calls `focusDialog` with its id, so that what is typed goes into it.
 
 **The desktop app** ([`desktop/README.md`](../../desktop/README.md)) shows this same UI. What the app itself does goes into
 `desktop/core`, with a test, a field in `State` and an entry in `Action`; `desktop/src-tauri` and `desktop/launcher` only draw.
