@@ -7545,7 +7545,8 @@ history of a tag was not found when its group selects it with `device:` or `grou
 
 **Decision.** `GET /api/v1/history/tags` (any token) lists the tags with their groups, and of each group how it writes, how long it keeps
 its rows and what it leaves out. All tags, those without a group too, come with `all=true`. The list is made once for a state of the
-project's files, so a search over 100,000 tags goes over a list in memory. `GET /api/v1/history` has two additions that nobody gets
+project's files, so a search over 100,000 tags goes over a list in memory: with 100 devices of 1,000 tags and a build that is not
+optimised it took 1.6 s to make once, and a search then 20 to 150 ms. `GET /api/v1/history` has two additions that nobody gets
 unasked: `before=true` answers with the last row before the range, and `quality` in `agg` with the quality of the last row of each
 bucket, for `last` alone lets a value hold through the hours in which a device did not answer. A tag that is selected by device or by
 group is found now.
