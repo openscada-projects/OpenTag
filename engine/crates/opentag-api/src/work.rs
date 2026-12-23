@@ -10,13 +10,16 @@ use tokio::task::spawn_blocking;
 
 use crate::answer::Problem;
 
-/// At most this many heavy answers are built at once: half the cores, at least one, so the API cannot take them all.
+/// Half the cores, at least one, so the API cannot take them all.
+fn half_the_cores() -> Semaphore {
+    let cores = std::thread::available_parallelism().map_or(2, NonZeroUsize::get);
+    Semaphore::new((cores / 2).max(1))
+}
+
+/// At most this many heavy answers are built at once.
 fn heavy_permits() -> &'static Semaphore {
     static PERMITS: OnceLock<Semaphore> = OnceLock::new();
-    PERMITS.get_or_init(|| {
-        let cores = std::thread::available_parallelism().map_or(2, NonZeroUsize::get);
-        Semaphore::new((cores / 2).max(1))
-    })
+    PERMITS.get_or_init(half_the_cores)
 }
 
 /// Build an answer that takes the processor: a read of the configuration, a document with every device in it. A panic in
@@ -46,6 +49,18 @@ pub(crate) async fn blocking<T: Send + 'static>(
 ) -> Result<T, Problem> {
     let done = spawn_blocking(f).await;
     done.map_err(|e| Problem::new(StatusCode::INTERNAL_SERVER_ERROR, format!("{what} failed: {e}")))
+}
+
+/// [`blocking`] for a read of the history, which can compute for seconds. They have a limit of their own, so the other heavy
+/// answers do not wait for them.
+pub(crate) async fn read_history<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, Problem> {
+    static PERMITS: OnceLock<Semaphore> = OnceLock::new();
+    let permit = PERMITS.get_or_init(half_the_cores).acquire().await.expect("the semaphore is never closed");
+    let work = move || {
+        let _permit = permit;
+        f()
+    };
+    blocking("the read of the history", work).await
 }
 
 #[cfg(test)]

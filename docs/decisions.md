@@ -7025,7 +7025,8 @@ Status: built from issue #443.
 - **Decision:** every call opens a **read-only** connection (`SQLITE_OPEN_READ_ONLY`, `PRAGMA query_only`) to the destination's file and
   closes it; the logger's writer is unchanged (WAL, `synchronous=FULL`). In WAL a reader sees a snapshot and takes no write lock. A
   watchdog interrupts a statement after 5 s, so a snapshot is not held long enough to keep the WAL from being checkpointed. The read
-  runs through `off_runtime` (D-656).
+  runs off the async workers, at most half the cores at once (D-656), with a count of its own: the other heavy answers do not wait for
+  one that takes seconds.
 - **Tested:** `engine/north/datalogger/tests/history.rs` writes through `SqliteSink` for two seconds with three readers looping and
   checks that every write succeeded, the slowest took under 2 s, and the rows read never decreased.
 - **Index:** the SQLite sink now runs `CREATE INDEX IF NOT EXISTS ix_<table>_<time column>` after a `CREATE TABLE IF NOT EXISTS`, so a

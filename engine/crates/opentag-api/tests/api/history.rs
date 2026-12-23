@@ -3,7 +3,9 @@
 //! real SQLite reader of `opentag-datalogger`.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use opentag_api::{EngineView, HistoryFailure, HistoryRequest};
 use opentag_datalogger::history::{self, Agg, Error, Query};
@@ -374,4 +376,40 @@ async fn an_engine_without_history_says_so() {
     let d = logged();
     let a = Api::of(Arc::new(Engine::default()), &d);
     a.get(&range("")).by(VIEWER).await.expect(503);
+}
+
+/// Counts how many reads run at once.
+#[derive(Default)]
+struct Slow {
+    running: AtomicUsize,
+    most: AtomicUsize,
+}
+
+impl EngineView for Slow {
+    fn logger_history(&self, _: &HistoryRequest) -> Result<Value, HistoryFailure> {
+        let running = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most.fetch_max(running, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(30));
+        self.running.fetch_sub(1, Ordering::SeqCst);
+        Ok(json!({"rows": [], "next_cursor": null}))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_more_than_half_the_cores_read_the_history_at_once() {
+    let slow = Arc::new(Slow::default());
+    let d = logged();
+    let a = Arc::new(Api::of(slow.clone(), &d));
+    let reads: Vec<_> = (0..24)
+        .map(|n| {
+            let a = a.clone();
+            tokio::spawn(async move { a.read(&range(&format!("&limit={}", n + 1))).await })
+        })
+        .collect();
+    for read in reads {
+        read.await.unwrap();
+    }
+    let half = (std::thread::available_parallelism().unwrap().get() / 2).max(1);
+    let most = slow.most.load(Ordering::SeqCst);
+    assert!((1..=half).contains(&most), "{most} at once, on {} cores", 2 * half);
 }

@@ -18,7 +18,7 @@ use crate::answer::{self, Answer, Problem};
 use crate::params::Params;
 use crate::state::App;
 use crate::view::{HistoryFailure, HistoryRequest};
-use crate::work::{blocking, off_runtime};
+use crate::work::{off_runtime, read_history};
 
 /// The rows of a page: by default, and at most.
 const ROWS: (usize, usize) = (1_000, 10_000);
@@ -110,7 +110,7 @@ async fn history(State(app): State<App>, params: Params) -> Answer {
         Ok::<_, Problem>((source, asked))
     })
     .await?;
-    blocking("the read of the history", move || {
+    read_history(move || {
         let no_file = || Problem::new(StatusCode::INTERNAL_SERVER_ERROR, "the SQLite destination has no file");
         let request = HistoryRequest {
             path: source.path.clone().ok_or_else(no_file)?,

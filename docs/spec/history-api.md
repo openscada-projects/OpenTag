@@ -71,7 +71,7 @@ Every limit is checked before anything is read; a request over one is a **400** 
 | buckets a page | 5 000 |
 | stretches of the length `silent` in the range | 5 000 |
 | one statement | 5 s, then it is interrupted (503) |
-| concurrent reads | the API's heavy-handler pool (D-656), at most half the cores |
+| concurrent reads | at most half the cores, counted apart from the other heavy answers (D-656) |
 
 **Cursors.** Raw: `(time, rowid)` of the last row; the next page is a keyset query, so a row written meanwhile does not shift the
 pages and none is repeated. Buckets: a page covers `limit` buckets of *time*, so one statement reads a bounded part of the table; the
@@ -85,7 +85,7 @@ cursor is the start of the next stretch. A page of sparse data may therefore hol
   never waits for a reader. `busy_timeout` is 1 s on the reader's side only.
 - The 5 s interrupt (from a watchdog thread, `sqlite3_interrupt`) means a reader never holds a snapshot long enough to keep the WAL
   from being checkpointed.
-- The read runs through `off_runtime` (D-656): not on the poller threads, and never more than half the cores at once.
+- The read runs off the async workers (D-656): not on the poller threads, and never more than half the cores at once. The others wait.
 - The sink creates an **index on the time column** of a table it creates (`CREATE INDEX IF NOT EXISTS`, in the same transaction as the
   table; tables made before get it with the next firing). It serves the time range of a read and the retention `DELETE` (5a). A read
   filters by tag after the range, so a narrow table with many tags reads every row of the range: keep `limit`, range and interval small
