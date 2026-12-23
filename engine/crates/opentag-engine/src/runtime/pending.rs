@@ -1,8 +1,9 @@
 //! What a reload would change: the configuration on disk against the one that runs (`GET /api/v1/project/pending`).
 
+use std::collections::BTreeSet;
 use std::sync::Mutex;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use opentag_core::config::{config_revision, load_config, ui_env, Channel, LoadedConfig};
 use opentag_core::secrets;
@@ -80,9 +81,10 @@ fn compare(running: &LoadedConfig, disk: &LoadedConfig, answer: &mut Value) {
     let removed = names(old, &|c| find(new, &c.name).is_none());
     let changed = names(new, &|c| find(old, &c.name).is_some_and(|o| o != c));
     let (node, new_node) = (json!(running.poller), json!(disk.poller));
-    let sections = node.as_object().into_iter().flatten();
-    let node_changed: Vec<&String> =
-        sections.filter(|(name, value)| new_node.get(name) != Some(value)).map(|(name, _)| name).collect();
+    // of both: a section that says nothing is left out, such as `connections` before the first one is made
+    let sections: BTreeSet<&String> =
+        [&node, &new_node].into_iter().filter_map(Value::as_object).flat_map(Map::keys).collect();
+    let node_changed: Vec<&String> = sections.into_iter().filter(|name| node.get(name) != new_node.get(name)).collect();
     let restart: Vec<&&String> = node_changed.iter().filter(|name| NEED_A_RESTART.contains(&name.as_str())).collect();
     // What a reload applies besides the channels (D-685, D-736). Every field has a name here, so a new part of the project does
     // not compile until somebody decides whether it waits for a reload.
