@@ -114,7 +114,7 @@ pub fn read_yaml(path: &Path) -> Result<Map<String, Json>, ConfigError> {
 }
 
 /// `text` as a mapping; `path` is how a message names the file.
-fn yaml_from(path: &Path, text: &str) -> Result<Map<String, Json>, ConfigError> {
+pub(super) fn yaml_from(path: &Path, text: &str) -> Result<Map<String, Json>, ConfigError> {
     let has_content =
         text.lines().any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#') && l.trim() != "---");
     if !has_content {

@@ -32,6 +32,7 @@ pub mod logger;
 pub mod logger_edit;
 pub mod modbus_server;
 pub mod models;
+mod node_text;
 pub mod opcua_edit;
 pub mod outbox_layout;
 pub mod outbox_sizing;

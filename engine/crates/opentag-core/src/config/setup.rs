@@ -10,6 +10,7 @@ use serde_json::{json, Value as Json};
 
 use super::loader::{load_node, NODE_FILE};
 use super::models::MqttCfg;
+use super::node_text;
 use super::ui_env::{self, UiEnv, UI_ENV_FILE};
 use crate::secrets;
 
@@ -103,7 +104,7 @@ pub fn apply(dir: &Path, req: &SetupRequest) -> Result<SetupOutcome, SetupError>
     let mut restart = false;
     if let Some(m) = &req.mqtt {
         let old_text = fs::read_to_string(&node_path).unwrap_or_default();
-        let mut block = old_mqtt_map(&old_text)?;
+        let mut block = node_text::block(&old_text, "mqtt").map_err(SetupError::Invalid)?;
         let set = |block: &mut serde_json::Map<String, Json>, key: &str, v: Json| {
             block.insert(key.to_string(), v);
         };
@@ -138,13 +139,11 @@ pub fn apply(dir: &Path, req: &SetupRequest) -> Result<SetupOutcome, SetupError>
             set(&mut block, "password_env", json!(name));
             env_updates.push((name, pw.to_string()));
         }
-        let cfg: MqttCfg = serde_json::from_value(Json::Object(block.clone()))
-            .map_err(|e| SetupError::Invalid(format!("mqtt: {e}")))?;
+        new_node = Some(node_text::with_block(&old_text, "mqtt", &block).map_err(SetupError::Invalid)?);
+        let cfg: MqttCfg =
+            serde_json::from_value(Json::Object(block)).map_err(|e| SetupError::Invalid(format!("mqtt: {e}")))?;
         cfg.validate().map_err(|e| SetupError::Invalid(format!("mqtt: {e}")))?;
         restart = cfg != node.mqtt || !env_updates.is_empty();
-        let yaml = serde_yaml_ng::to_string(&json!({ "mqtt": Json::Object(block) }))
-            .map_err(|e| SetupError::Io(format!("cannot write the mqtt block: {e}")))?;
-        new_node = Some(replace_mqtt_block(&old_text, &yaml));
     }
     if let Some(t) = &req.token {
         env_updates.push((token_env.clone(), t.clone()));
@@ -169,55 +168,6 @@ pub fn apply(dir: &Path, req: &SetupRequest) -> Result<SetupOutcome, SetupError>
         files.push(node_path);
     }
     Ok(SetupOutcome { token_env, mqtt_restart_needed: restart, files })
-}
-
-/// The `mqtt:` mapping now in the text (empty when there is none).
-fn old_mqtt_map(text: &str) -> Result<serde_json::Map<String, Json>, SetupError> {
-    let Some((start, end)) = mqtt_block_lines(text) else { return Ok(Default::default()) };
-    let block: String = text.lines().skip(start).take(end - start).collect::<Vec<_>>().join("\n");
-    let v: Json = serde_yaml_ng::from_str(&block).map_err(|e| SetupError::Invalid(format!("node.yaml mqtt: {e}")))?;
-    match v.get("mqtt") {
-        Some(Json::Object(m)) => Ok(m.clone()),
-        _ => Ok(Default::default()),
-    }
-}
-
-/// The line range of the top-level `mqtt:` key: from its line to just before the next top-level line.
-fn mqtt_block_lines(text: &str) -> Option<(usize, usize)> {
-    let lines: Vec<&str> = text.lines().collect();
-    let start = lines.iter().position(|l| l.starts_with("mqtt:"))?;
-    let end = lines[start + 1..]
-        .iter()
-        .position(|l| !l.is_empty() && !l.starts_with([' ', '\t']))
-        .map_or(lines.len(), |i| start + 1 + i);
-    // blank lines that trail the block belong to the gap before the next key
-    let mut end = end;
-    while end > start + 1 && lines[end - 1].trim().is_empty() {
-        end -= 1;
-    }
-    Some((start, end))
-}
-
-/// `text` with its `mqtt:` block replaced by `block` (added at the end when there is none). Every other line,
-/// comments included, stays.
-fn replace_mqtt_block(text: &str, block: &str) -> String {
-    let block = block.trim_end();
-    let Some((start, end)) = mqtt_block_lines(text) else {
-        let mut out = text.trim_end().to_string();
-        if !out.is_empty() {
-            out.push_str("\n\n");
-        }
-        out.push_str(block);
-        out.push('\n');
-        return out;
-    };
-    let lines: Vec<&str> = text.lines().collect();
-    let mut out: Vec<&str> = lines[..start].to_vec();
-    out.extend(block.lines());
-    out.extend(&lines[end..]);
-    let mut s = out.join("\n");
-    s.push('\n');
-    s
 }
 
 #[cfg(test)]

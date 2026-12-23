@@ -17,6 +17,7 @@ use super::change::record;
 use super::config_revision;
 use super::loader::{load_node, node_from_text, NODE_FILE};
 use super::models::OpcUaServerCfg;
+use super::node_text::has_comments;
 use super::writer::{check_if_match, write_files};
 use super::writes::{ConfigWriter, Outcome, WriteFailure};
 use crate::sync::lock;
@@ -35,23 +36,6 @@ pub const LIMIT_KEYS: [&str; 11] = [
     "max_session_timeout_s",
     "max_references_per_browse",
 ];
-
-/// Does YAML text have a comment (a `#` at the start of a word, outside quotes)?
-fn has_comments(yaml: &str) -> bool {
-    yaml.lines().any(|line| {
-        let (mut quote, mut prev) = (None::<char>, ' ');
-        for c in line.chars() {
-            match (quote, c) {
-                (None, '\'' | '"') => quote = Some(c),
-                (Some(q), c) if c == q => quote = None,
-                (None, '#') if prev == ' ' || prev == '\t' => return true,
-                _ => {}
-            }
-            prev = c;
-        }
-        false
-    })
-}
 
 /// The node's `opcua_server` settings as the engine loaded them (no secret is in them: users are environment
 /// variable names), the keys the API may change, and the revision to send as `If-Match`.
