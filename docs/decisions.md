@@ -7525,3 +7525,14 @@ the tags are `bad_comm`, and the last error says what to set: a policy, or `allo
 **What changes for a project.** A device that was read this way stops after the update until one of the two is set. That holds as
 well for a server that would encrypt the password alone over policy None: its offer to do so arrives unprotected, so it proves
 nothing. With a policy and mode Sign the stack already refuses a server that wants the password in the clear.
+
+### D-738 The Project page goes on from its own save at once
+
+**Finding.** Two saves on the Project page, the second before the list of the devices had arrived again, ended in "changed by somebody
+else": the page sent the revision from before its own first save. On a slow engine that is a window of seconds. A GET that was on its
+way during the save made it longer, because the refresh after the save joined it (D-657) and got the old list.
+
+**Decision.** The answer to a change names the revision it led to, and the page takes it when the change was made over the revision it
+shows. The two differ by that change alone, or the engine would have refused it. The settings it had loaded are asked for again. An
+answer to a GET that was begun before a change is not used, and nobody joins such a GET. A change by somebody else is refused as
+before.

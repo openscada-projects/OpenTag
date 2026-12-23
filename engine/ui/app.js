@@ -34,6 +34,10 @@
   // that request instead of opening another, so a slow server never collects a pile of requests from one tab. Every joiner gets
   // its own copy of the answer.
   var inflightGets = {};
+  // How many changes the server has answered: a GET that was begun before the last of them may show what was there before it, so
+  // nobody joins it any more, and who keeps what it says asks again. `ownChange`: the revision a change of this page was made over
+  // and the one it led to. They differ by that change alone, or the server would have refused it (D-738).
+  var changes = 0, ownChange = { from: "", to: "" };
   function call(method, path, opts) {
     opts = opts || {};
     if (method === "GET" && opts.token === undefined && !opts.headers) {
@@ -45,7 +49,13 @@
       p.then(clear, clear);
       return p;
     }
-    return send(method, path, opts);
+    if (method === "GET") return send(method, path, opts);
+    var answered = function () { changes += 1; inflightGets = {}; };
+    return send(method, path, opts).then(function (d) {
+      answered();
+      if (opts.rev && d && d.revision) ownChange = { from: opts.rev, to: d.revision };
+      return d;
+    }, function (e) { answered(); throw e; });
   }
   function send(method, path, opts) {
     var headers = { "X-OpenTag-Client": "ui" };
@@ -1392,20 +1402,26 @@
           }).catch(function () { self.sys = []; self.sysLoaded = false; });
         },
         loadConfig: function () {
-          var self = this;
+          var self = this, asked = changes;
           return Promise.all([call("GET", "/api/v1/devices"), call("GET", "/api/v1/channels")]).then(function (r) {
+            if (asked !== changes) return self.loadConfig();
             var devs = {}, chs = {};
             (r[0].devices || []).forEach(function (d) { devs[d.id] = d; });
             (r[1].channels || []).forEach(function (c) { chs[c.name] = c; });
-            var rev = r[0].revision || "", first = !self.cfgRevision, again = Object.keys(self.cfg);
-            if (rev !== self.cfgRevision) {
-              self.cfgRevision = rev;
-              // the first revision makes nothing stale; after a later one the shown devices are asked for again now, not at the next round
-              if (!first) { self.cfg = {}; self.cfgTags = {}; again.slice(0, TREE_REFRESH_DEVICES).forEach(function (id) { self.loadDeviceConfig(id); }); }
-            }
+            self.atRevision(r[0].revision || "");
             self.cfgDevices = devs; self.cfgChannels = chs; self.cfgKnown = true;
             self.pruneGone();
           }).catch(function () { /* an engine without the configuration read routes: the tree shows what is polled */ });
+        },
+        // The project is at another revision. The first one makes nothing stale; after a later one the shown devices are asked for
+        // again now, not at the next round.
+        atRevision: function (rev) {
+          if (rev === this.cfgRevision) return;
+          var self = this, first = !this.cfgRevision, shown = Object.keys(this.cfg);
+          this.cfgRevision = rev;
+          if (first) return;
+          this.cfg = {}; this.cfgTags = {};
+          shown.slice(0, TREE_REFRESH_DEVICES).forEach(function (id) { self.loadDeviceConfig(id); });
         },
         // a device removed from the configuration is gone from the tree even while the running engine still polls it (until Reload):
         // its cached values, its expanded state and its configuration are dropped
@@ -1416,10 +1432,12 @@
           if (open.length) { var o = Object.assign({}, this.opened); open.forEach(function (k) { delete o[k]; }); this.opened = o; }
         },
         loadDeviceConfig: function (id) {
-          var self = this;
+          var self = this, asked = changes;
           if (this.cfg[id] !== undefined || cfgInflight[id]) return;
           cfgInflight[id] = true;
           call("GET", "/api/v1/devices/" + encId(id)).then(function (r) {
+            if (asked !== changes) return;
+            if (!self.cfgRevision) self.atRevision(r.revision || "");      // the lists are slower: its dialog can be saved all the same
             var d = r.device || false, idx = {};
             if (d) (d.tags || []).forEach(function (t) { idx[t.name] = t; });
             var m = Object.assign({}, self.cfg), t = Object.assign({}, self.cfgTags);
@@ -1430,7 +1448,10 @@
             var m = Object.assign({}, self.cfg);
             m[id] = false;
             self.cfg = m;
-          }).then(function () { delete cfgInflight[id]; });
+          }).then(function () {
+            delete cfgInflight[id];
+            if (asked !== changes) self.loadDeviceConfig(id);
+          });
         },
         loadDevice: function (id) {
           var self = this, base = "/api/v1/devices/" + encId(id);
@@ -2998,7 +3019,10 @@
           } else { o.root = true; }
           this.opened = o;
         },
-        refreshAll: function () { this.loadStatus(); this.loadSystem(); this.loadConfig(); this.loadEvents(); this.refreshDevices(); },
+        refreshAll: function () {
+          if (ownChange.from && ownChange.from === this.cfgRevision) this.atRevision(ownChange.to);
+          this.loadStatus(); this.loadSystem(); this.loadConfig(); this.loadEvents(); this.refreshDevices();
+        },
         // context menu (right-click on a tree row or a table row)
         openCtx: function (ev, kind, hrefTo) {
           ev.preventDefault();
