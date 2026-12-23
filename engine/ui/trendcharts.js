@@ -115,14 +115,14 @@
         return { left: left, tags: tags, scene: {
           height: card.kind === "one" ? ONE : isBool ? BOOL_STRIP : STRIP, from: w.from, to: w.to, y: y, series: lines, named: card.kind === "one" && card.members.length > 1 && card.members.length <= 4 && this.width().right > 24,
           gapText: function (g) { return g.why === "bad" ? self.faultText(g.q) : tr("trends.gap_none"); },
-          message: any || lines.some(function (l) { return l.gaps.some(function (g) { return g.why === "bad"; }); }) ? "" : tr(this.emptyText(tags, w)), label: this.summary(tags),
+          message: any || lines.some(function (l) { return l.gaps.some(function (g) { return g.why === "bad"; }); }) ? "" : this.emptyText(tags, w), label: this.summary(tags),
         } };
       },
       // why there is nothing to see
       emptyText: function (tags, w) {
         var self = this, some = function (f) { return tags.some(f); };
-        return some(function (s) { return s.loading; }) ? "trends.loading" : some(function (s) { return s.error; }) ? "trends.not_read" :
-          some(function (s) { return self.notFound(s, w); }) ? "trends.no_rows" : "trends.no_values";
+        return some(function (s) { return s.loading; }) ? tr("trends.loading") : some(function (s) { return s.error; }) ? tr("trends.not_read") :
+          some(function (s) { return self.notFound(s, w); }) ? tr("trends.no_rows") : tr("trends.no_values");
       },
       // what a screen reader says instead of the picture
       summary: function (tags) {
