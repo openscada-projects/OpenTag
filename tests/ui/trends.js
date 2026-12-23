@@ -385,6 +385,17 @@ async function entries(page, t, base) {
   await page.waitForSelector(`.tr-member[data-tag="${P}RUN"]`);
   check(true, "and in the menu of a tag of the project tree");
 
+  // ---- someone who is quick: a live connection that is still being opened is closed without an error of the browser
+  const known = problems.length;
+  for (const name of ["quick", "trends"]) await page.evaluate(async (view) => {
+    const shown = async (id) => { while (!document.getElementById("view-" + id)) await new Promise((done) => setTimeout(done, 0)); };
+    for (let i = 0; i < 20; i++) {
+      location.hash = "#/" + view; await shown(view);
+      location.hash = "#/dashboard"; await shown("dashboard");
+    }
+  }, name);
+  check(problems.length === known, "leaving the page at once is no error, nor is it with the Quick Client");
+
   // ---- eight tags are the most, and a tag the project does not have
   await t.open(t.query(...tags.map((x) => x.name)) + "&range=5m");
   check((await page.locator(".tr-member").count()) === 8 && (await page.locator("#trend-add").isDisabled()) && (await page.getAttribute("#trend-add", "placeholder")).includes("8 tags"), "eight tags are the most, and the field says so");

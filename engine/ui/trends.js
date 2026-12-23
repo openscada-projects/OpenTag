@@ -87,7 +87,7 @@
         [retry, typing, resizing].forEach(clearTimeout);
         if (stopPoll) stopPoll();
         this.closeCharts();
-        if (sock) sock.close();
+        if (sock) ui.closeLive(sock);
         sock = null; series = [];
       },
 

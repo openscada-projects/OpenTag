@@ -95,6 +95,12 @@
     if (token) protocols.push("opentag.bearer." + b64url(token));
     return new WebSocket(origin.replace(/^http/, "ws") + LIVE_PATH, protocols);
   }
+  // One that is still being opened is closed when it is open: a browser reports it as an error when it is closed before.
+  function closeLive(sock) {
+    if (sock.readyState !== 0) { sock.close(); return; }
+    sock.onmessage = null;
+    sock.onopen = function () { sock.close(); };
+  }
 
   var STAGED_KEY = "opentag.import";      // a staged import's id, to reopen the review (#33)
   function readStaged() { try { return sessionStorage.getItem(STAGED_KEY) || ""; } catch (e) { return ""; } }
@@ -1082,7 +1088,7 @@
           clearInterval(this._clock);
           if (retry) clearTimeout(retry);
           if (stopPoll) stopPoll();
-          if (sock) sock.close();
+          if (sock) closeLive(sock);
           sock = null;
         },
         // --- devices
@@ -3526,7 +3532,7 @@
 
     // ------------------------------------------------------------ trends (trends.js)
     Alpine.data("trendsView", function () {
-      return Object.assign({}, helpers, mixin("trends", { routed: routed, unrouted: unrouted, openLive: openLive, route: function () { return Alpine.store("app").route; },
+      return Object.assign({}, helpers, mixin("trends", { routed: routed, unrouted: unrouted, openLive: openLive, closeLive: closeLive, route: function () { return Alpine.store("app").route; },
                                                           language: function () { return strings().lang; } }));
     });
 
