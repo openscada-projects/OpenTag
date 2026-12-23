@@ -44,6 +44,7 @@
     }
     return asking;
   }
+  function signingIn() { return !!asking; }
 
   // GETs already in flight, by path (D-657): a poll that comes round while the server is still answering the same GET joins
   // that request instead of opening another, so a slow server never collects a pile of requests from one tab. Every joiner gets
@@ -1093,7 +1094,7 @@
           this._clock = setInterval(function () { self.now = Date.now(); }, 1000);
           this.select();
           this.connect();
-          // somebody signed in again: the feed does not wait for its next try
+          // Somebody signed in again: the feed does not wait for its next try. Until then there is none, for the engine would refuse it.
           onSignedIn = function () { if (retry) { clearTimeout(retry); retry = null; self.connect(); } };
           window.addEventListener("opentag:signedin", onSignedIn);
         },
@@ -1164,7 +1165,7 @@
             // never opened three times in a row: the live feed cannot be reached; poll the REST API instead
             if (!everOpen && failures >= 3) { self.fallback(); return; }
             self.mode = "connecting";
-            retry = setTimeout(function () { retry = null; self.connect(); }, Math.min(15000, 1000 * Math.pow(2, failures - 1)));
+            retry = setTimeout(function () { if (signingIn()) return; retry = null; self.connect(); }, Math.min(15000, 1000 * Math.pow(2, failures - 1)));
           };
         },
         subscribe: function () {
@@ -3553,7 +3554,7 @@
 
     // ------------------------------------------------------------ trends (trends.js)
     Alpine.data("trendsView", function () {
-      return Object.assign({}, helpers, mixin("trends", { routed: routed, unrouted: unrouted, openLive: openLive, closeLive: closeLive, route: function () { return Alpine.store("app").route; },
+      return Object.assign({}, helpers, mixin("trends", { routed: routed, unrouted: unrouted, openLive: openLive, closeLive: closeLive, signingIn: signingIn, route: function () { return Alpine.store("app").route; },
                                                           language: function () { return strings().lang; } }));
     });
 

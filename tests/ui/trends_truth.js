@@ -239,6 +239,38 @@ async function wrongClock(ctx, base) {
   await page.close();
 }
 
+// The session ends, and the dialog that asks for the password stands for a while. The clock of the page is moved for that; the
+// engine's stays, so the page is then 111 seconds ahead of it. `feed`: with the live feed, or with the values asked for instead.
+async function signedOut(ctx, base, feed) {
+  const page = await ctx.newPage(), t = trendPage(page, base), sockets = [], reads = [], mode = feed ? "live" : "polling every 2 s";
+  watch(page, "signed out");
+  if (!feed) await page.addInitScript(() => { window.WebSocket = function () { throw new Error("no feed"); }; });
+  page.on("websocket", (s) => sockets.push(s));
+  page.on("request", (r) => { if (/\/history\?/.test(r.url())) reads.push(r); });
+  await page.clock.install();
+  await w.login(page, base);
+  await t.open(t.query("RAMP") + "&range=5m");
+  await t.mode(mode);
+  await fetch(base + "/api/v1/logout", { method: "POST", headers: { "X-OpenTag-Session": await page.evaluate(() => sessionStorage.getItem("opentag.session")) } });
+  await page.waitForSelector("#again", { state: "visible" });
+  const opened = sockets.length;
+  // the history and the log groups are asked for, and wait for the password
+  await page.clock.runFor(61000);
+  await page.clock.fastForward(50000);
+  if (feed) check(sockets.length === opened, "the live feed is not tried while nobody is signed in: " + (sockets.length - opened));
+  reads.length = 0;
+  await page.fill("#again input[name=password]", w.PASSWORD);
+  await page.keyboard.press("Enter");
+  await waitFor(async () => (await page.innerText("#trend-mode")) === mode, "the values to come again", 5000);
+  await waitFor(() => reads.length >= 1, "the read that waited", 5000);
+  await t.painted();
+  const late = async () => Math.round((Date.now() - Date.parse(/ to (\S+ [\d:]+)/.exec(await t.range())[1].replace(" ", "T"))) / 1000);
+  check(Math.abs(await late()) <= 5, "the range ends now, and not some seconds away: " + (await late()));
+  await waitFor(() => reads.length >= 3, "what is new in the history", 20000);
+  check(true, `the history is read as often as before, ${feed ? "with" : "without"} the live feed`);
+  await page.close();
+}
+
 async function exactNumbers(page, t, node) {
   await t.open(t.query("ENERGY", "SERIAL") + "&" + ranged(node.now - 6 * HOUR, node.now - HOUR));
   await t.point("ENERGY", 0.3);
@@ -288,6 +320,8 @@ async function main() {
     await exactNumbers(page, t, node);
     await cutOff(ctx, node.base);
     await wrongClock(ctx, node.base);
+    await signedOut(ctx, node.base, true);
+    await signedOut(ctx, node.base, false);
   } finally {
     await browser.close();
   }

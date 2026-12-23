@@ -55,7 +55,10 @@
     var filled = {};                 // what fillInputs() wrote, and the range it is of
     var stack = [];                  // the last zooms: { old: the range before it, from, to: the range it led to }
     // `heardAt`: when the live feed last said something
-    var heardAt = 0, sock = null, retry = null, failures = 0, everOpen = false, closed = false, stopPoll = null;
+    var heardAt = 0, sock = null, retry = null, failures = 0, everOpen = false, closed = false, stopPoll = null, onSignedIn = null;
+    // While the dialog of signin.js asks for the password, what was asked of the engine waits: that is not how long an answer takes.
+    var signedInAt = 0;
+    function askedSince(at) { return Math.max(at, signedInAt); }
     // `listed`: the text the list is of; `entered`: Enter was pressed before it was there
     var typing = null, asked = 0, listed = "", entered = false, resizing = null;
     // the reads of the history that wait for their turn, and by the id of a log group how much time is read in one piece
@@ -80,6 +83,11 @@
         this.load();
         this.askGroups();
         this.connect();
+        onSignedIn = function () {
+          signedInAt = Date.now();
+          if (retry) { clearTimeout(retry); retry = null; self.connect(); }
+        };
+        window.addEventListener("opentag:signedin", onSignedIn);
         this._clock = setInterval(function () { self.tick(); }, 1000);
         this._onVisible = function () {
           if (document.hidden) return;
@@ -100,6 +108,7 @@
         closed = true;
         ui.unrouted(this);
         clearInterval(this._clock);
+        window.removeEventListener("opentag:signedin", onSignedIn);
         document.removeEventListener("visibilitychange", this._onVisible);
         document.removeEventListener("pointerdown", this._onTap);
         this._ro.disconnect();
@@ -231,6 +240,7 @@
         groups = {};
         d.groups.forEach(function (g) { groups[g.id] = g; });
         this.noGroups = !d.groups.length;
+        askedAt = askedSince(askedAt);
         var off = Date.parse(d.now) - (askedAt + Date.now()) / 2;
         // the clocks of two computers are never the same: only what is more than the way there and back counts
         skew = Math.abs(off) > (Date.now() - askedAt) / 2 + 50 ? off : 0;
@@ -340,7 +350,7 @@
         return inTurn(function () {
           if (closed || s.gen !== mine) return Promise.resolve(null);
           var began = Date.now();
-          return call("GET", path).then(function (d) { return Object.assign(d, { took: Date.now() - began }); });
+          return call("GET", path).then(function (d) { return Object.assign(d, { took: Date.now() - askedSince(began) }); });
         }).then(function (d) {
           if (!d || s.gen !== mine) return null;
           paces[s.group.id] = math.pace(to - from, d.took);
@@ -468,7 +478,8 @@
           self.lose(null);
           // it never opened: the values are asked for instead, as in the Quick Client
           if (!everOpen && failures >= 3) { self.fallback(); return; }
-          retry = setTimeout(function () { retry = null; self.connect(); }, Math.min(15000, 1000 * Math.pow(2, failures - 1)));
+          // not while somebody has to sign in first: the engine would refuse it, and `onSignedIn` does it then
+          retry = setTimeout(function () { if (ui.signingIn()) return; retry = null; self.connect(); }, Math.min(15000, 1000 * Math.pow(2, failures - 1)));
         };
       },
       subscribe: function () {

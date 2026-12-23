@@ -247,7 +247,9 @@ async function sessionEnds(browser, pseudo, n) {
 
 // ---- the live feed closes with 4401: an admin gave the account another password
 async function feedEnds(browser, pseudo, n) {
-  const page = await visitor(browser, pseudo, "feed");
+  const page = await visitor(browser, pseudo, "feed"), sockets = [];
+  page.on("websocket", (s) => sockets.push(s));
+  await page.clock.install();
   await page.goto(n.base + "/ui/#/quick");
   await w.signIn(page, person("otto"));
   await page.locator("#view-quick button, #view-quick a", { hasText: "S1" }).first().click();
@@ -264,6 +266,9 @@ async function feedEnds(browser, pseudo, n) {
   check((await http(n.port, "PATCH", "/api/v1/users/otto", ADMIN, { password: "given by ada", change_password: true })).status === 200, "ada gives otto another password");
   await visible(page, "#again");
   check(true, "a feed that ends with its session asks for the password");
+  const opened = sockets.length;
+  await page.clock.runFor(60000);
+  check(sockets.length === opened, "and is not tried again before somebody has signed in: " + (sockets.length - opened));
   letGo();
   await fill(page, "#again", { password: "given by ada" });
   await page.keyboard.press("Enter");
