@@ -63,11 +63,11 @@ fn main() {
 /// second start is over at once.
 fn normal(minimized: bool) -> Result<Option<Start>, String> {
     let paths = Paths::of_this_person()?;
-    let first = match claim(&paths.config, !minimized).map_err(|e| e.to_string())? {
-        Claim::First(first) => first,
+    let front = match claim(&paths.config, !minimized).map_err(|e| e.to_string())? {
+        Claim::First(first) => first.listen(),
         Claim::Later => return Ok(None),
     };
-    Ok(Some(Start { paths, secrets: Box::new(Keychain), first, minimized, begun: Box::new(|_| ()) }))
+    Ok(Some(Start { paths, secrets: Box::new(Keychain), front, minimized, begun: Box::new(|_| ()) }))
 }
 
 /// The shell of this app, from wherever there is a handle.

@@ -156,7 +156,7 @@ fn a_later_app_shows_the_first_one_and_follows_it_when_it_has_ended() {
         let Claim::First(first) = claim(folder.as_ref(), true).unwrap() else { panic!("it is the first") };
         let (ask, asked) = channel();
         let shown = AtomicBool::new(false);
-        first.listen(move || {
+        first.listen().show_with(move || {
             let ending = shown.swap(true, Ordering::SeqCst);
             ask.send(()).unwrap();
             !ending
@@ -189,6 +189,22 @@ fn a_later_app_shows_the_first_one_and_follows_it_when_it_has_ended() {
     // what an app leaves that was killed, or that ended just now, is in nobody's way
     assert!(dir.path().join("app.door").exists());
     assert!(matches!(claim(dir.path(), true).unwrap(), Claim::First(_)));
+}
+
+#[test]
+fn a_later_app_does_not_wait_for_the_first_one_to_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let Claim::First(first) = claim(dir.path(), true).unwrap() else { panic!("it is the first") };
+    let front = first.listen();
+    let since = Instant::now();
+    assert!(matches!(claim(dir.path(), true).unwrap(), Claim::Later));
+    assert!(since.elapsed() < Duration::from_millis(300), "{:?}", since.elapsed());
+    // what it asked for is not forgotten
+    let (ask, asked) = channel();
+    assert!(front.show_with(move || ask.send(()).is_ok()));
+    assert!(asked.try_recv().is_err());
+    assert!(matches!(claim(dir.path(), true).unwrap(), Claim::Later));
+    asked.try_recv().unwrap();
 }
 
 #[test]

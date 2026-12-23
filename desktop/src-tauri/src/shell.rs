@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 
-use opentag_desktop_core::instance::First;
+use opentag_desktop_core::instance::Front;
 use opentag_desktop_core::secrets::Secrets;
 use opentag_desktop_core::{Action, App, Paths, State};
 use serde::Serialize;
@@ -41,14 +41,14 @@ pub struct Drawn {
 pub struct Start {
     pub paths: Paths,
     pub secrets: Box<dyn Secrets>,
-    pub first: First,
+    pub front: Front,
     pub minimized: bool,
     /// Called when everything is there.
     pub begun: Box<dyn FnOnce(AppHandle) + Send>,
 }
 
 pub fn set_up(tauri: &mut tauri::App, start: Start) {
-    let Start { paths, secrets, first, minimized, begun } = start;
+    let Start { paths, secrets, front, minimized, begun } = start;
     let handle = tauri.handle().clone();
     let draws = handle.clone();
     let app = App::new(paths, secrets, move || {
@@ -71,13 +71,8 @@ pub fn set_up(tauri: &mut tauri::App, start: Start) {
         Ok(tray) => drop(shell.tray.set(tray)),
         Err(e) => eprintln!("opentag: no tray icon: {e}"),
     }
-    // without a tray there would be nothing to bring a window back with
-    let minimized = minimized && shell.tray.get().is_some();
-    if !minimized {
-        shell.windows.show_launcher();
-    }
     let shown = handle.clone();
-    first.listen(move || {
+    let asked = front.show_with(move || {
         let shell = shown.shell();
         let here = !shell.quitting.load(Ordering::SeqCst);
         if here {
@@ -85,6 +80,11 @@ pub fn set_up(tauri: &mut tauri::App, start: Start) {
         }
         here
     });
+    // without a tray there would be nothing to bring a window back with
+    let minimized = minimized && !asked && shell.tray.get().is_some();
+    if !minimized {
+        shell.windows.show_launcher();
+    }
     if let Some(last) = app.begin(minimized) {
         shell.in_background(move |shell| shell.open(&last));
     }

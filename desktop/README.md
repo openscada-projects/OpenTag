@@ -40,7 +40,8 @@ new `State` to the page and the tray. Nobody keeps a copy that could be old.
   say it, not only a colour.
 - **What the web UI needs of a browser** (`src-tauri/src/windows.rs`): exported files go into the folder for downloads and the page
   says where; another window for the Quick Client; links to other places open in the browser, `https` only.
-- **One app for each person:** a second start shows the first one.
+- **One app for each person:** a second start shows the first one. It is over at once even while the first is still loading, which
+  takes GTK 25 s when the desktop has a portal service that does not come up.
 
 **Preferences** are all off on a new installation, and in `settings.json` beside the list:
 

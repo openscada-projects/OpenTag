@@ -6,10 +6,12 @@
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 use opentag_shared::lock::FileLock;
+use opentag_shared::sync::lock;
 use opentag_shared::{child, files};
 
 /// How long a later app waits for the first one, which may just have begun or be about to end.
@@ -73,9 +75,10 @@ fn line(stream: &TcpStream) -> io::Result<String> {
 }
 
 impl First {
-    /// Call `show` whenever a later app asks for it. It answers false when this app is about to end: the later one waits for
-    /// that, and is the first then.
-    pub fn listen(self, show: impl Fn() -> bool + Send + 'static) {
+    /// Answer the later ones from now on, before there is anything to show.
+    pub fn listen(self) -> Front {
+        let front = Front::default();
+        let asks = front.clone();
         thread::spawn(move || {
             let _lock = self.lock; // named, or it would not come along into the thread
             for stream in self.listener.incoming() {
@@ -84,11 +87,39 @@ impl First {
                     Ok((line(&stream)? == self.secret, stream))
                 });
                 match asked {
-                    Ok((true, mut stream)) if show() => drop(writeln!(stream, "shown")),
+                    Ok((true, mut stream)) if asks.ask() => drop(writeln!(stream, "shown")),
                     Ok(_) => {} // the end is near, or it is somebody else on this computer
                     Err(_) => thread::sleep(Duration::from_millis(10)),
                 }
             }
         });
+        front
+    }
+}
+
+/// What the later apps are shown. The desktop can take half a minute to load (GTK waits 25 s for a portal that does not come up),
+/// and somebody who starts the app again meanwhile is told yes at once: the window comes when there is one.
+#[derive(Clone, Default)]
+pub struct Front(Arc<Mutex<Shows>>);
+
+#[derive(Default)]
+struct Shows {
+    show: Option<Box<dyn Fn() -> bool + Send>>,
+    asked: bool,
+}
+
+impl Front {
+    /// Call `show` whenever a later app asks for it. It answers false when this app is about to end: the later one waits for
+    /// that, and is the first then. The answer here is whether one has asked already.
+    pub fn show_with(&self, show: impl Fn() -> bool + Send + 'static) -> bool {
+        let mut shows = lock(&self.0);
+        shows.show = Some(Box::new(show));
+        shows.asked
+    }
+
+    fn ask(&self) -> bool {
+        let mut shows = lock(&self.0);
+        shows.asked = true;
+        shows.show.as_ref().is_none_or(|show| show())
     }
 }

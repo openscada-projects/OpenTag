@@ -54,7 +54,13 @@ pub fn start(report: PathBuf) -> Result<Start, String> {
             process::exit(i32::from(!ok || written.is_err()));
         });
     };
-    Ok(Start { paths, secrets: Box::new(Memory::default()), first, minimized: false, begun: Box::new(begun) })
+    Ok(Start {
+        paths,
+        secrets: Box::new(Memory::default()),
+        front: first.listen(),
+        minimized: false,
+        begun: Box::new(begun),
+    })
 }
 
 /// What each step took, in milliseconds.
