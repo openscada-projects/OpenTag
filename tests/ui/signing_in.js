@@ -1,7 +1,8 @@
 // Browser test of signing in (RFC 0005), against real engines with a simulator device and accounts of their own:
 //   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/signing_in.js <opentag-engine binary> [screenshot-dir]
 // The login page with each of its messages, the first login, a session that ends under a form that is half filled (the same person
-// goes on, and somebody else gets a new page), and a live feed that is closed with its session. In English and in the pseudo
+// goes on, and somebody else gets a new page), and a live feed that is closed with its session, also while the dialog for one's own
+// password is open. In English and in the pseudo
 // language. Fails on any assertion, console error or Content-Security-Policy violation. Everybody and every password is invented.
 "use strict";
 // live_world.js reads <engine> <simulator> [shots]; this test needs no simulator
@@ -276,6 +277,57 @@ async function feedEnds(browser, pseudo, n) {
   await page.context().close();
 }
 
+// ---- the session ends under the dialog for one's own password, because an admin set another one meanwhile
+async function endsUnderOwnPassword(browser, pseudo, n) {
+  const page = await visitor(browser, pseudo, "own password");
+  await page.goto(n.base + "/ui/#/streams");
+  await w.signIn(page, person("nora"));
+  await page.evaluate(() => { window.sameAsBefore = true; });
+  await page.alone();
+  await page.click("#who-button");
+  await page.click("#who-password");
+  await shows(page, "#own-password h2", "password.title");
+  await fill(page, "#own-password", { current: PASSWORD, "new-password": "typed before that", "new-password-again": "typed before that" });
+  const sent = [];
+  page.on("request", (r) => { if (r.method() === "PUT") sent.push(r.postDataJSON().new); });
+  // until `letGo` the page does not hear of the end of its session, so that she presses the button first
+  let letGo, held;
+  const hold = () => { held = new Promise((resolve) => { letGo = resolve; }); };
+  hold();
+  await page.route("**/api/v1/**", async (route) => { if (route.request().method() === "GET" && !route.request().url().endsWith("/whoami")) await held; await route.continue().catch(() => {}); });
+  check((await http(n.port, "PATCH", "/api/v1/users/nora", ADMIN, { password: "given by ada", change_password: true })).status === 200, "ada gives nora another password while nora changes her own");
+  await page.click("#own-password button[type=submit]");
+  await visible(page, "#again");
+  letGo();
+  await fill(page, "#again", { password: "given by ada" });
+  await page.keyboard.press("Enter");
+  await shows(page, "#own-password h2", "password.title_forced");
+  check(!(await page.isVisible("#own-password input[name=current]")) && await page.inputValue("#own-password input[name=new-password]") === "", "the dialog begins again: nora has to choose a password of her own, and nothing of before is in it");
+  await keyboardAt(page, "#own-password input[name=new-password]");
+  // the one she had is a password of her own too, and with it the change of before would be right
+  await fill(page, "#own-password", { "new-password": PASSWORD, "new-password-again": PASSWORD });
+  await page.keyboard.press("Enter");
+  await page.waitForResponse((r) => r.url().endsWith("/streams/_status") && r.status() === 200);
+  await hidden(page, "#own-password");
+  check(await page.evaluate(() => window.sameAsBefore) && await page.isVisible(".nav") && (await page.innerText("#who-button")).includes("nora"), "the page goes on where it was");
+  check(sent.join() === "typed before that," + PASSWORD && (await http(n.port, "GET", "/api/v1/whoami", person("nora"))).status === 200, "and the password is the one she chose last: " + sent.join());
+
+  // ---- nobody else chose one: what she asked for is done when she has signed in
+  hold();
+  await page.click("#who-button");
+  await page.click("#who-password");
+  await fill(page, "#own-password", { current: PASSWORD, "new-password": NEW_PASSWORD, "new-password-again": NEW_PASSWORD });
+  await fetch(n.base + "/api/v1/logout", { method: "POST", headers: { "X-OpenTag-Session": await session(page) } });
+  await page.click("#own-password button[type=submit]");
+  await visible(page, "#again");
+  letGo();
+  await fill(page, "#again", { password: PASSWORD });
+  await page.keyboard.press("Enter");
+  await hidden(page, "#own-password");
+  check((await http(n.port, "GET", "/api/v1/whoami", person("nora", NEW_PASSWORD))).status === 200, "a session that ended under the change of a password asks for the old one, and the change is made");
+  await page.context().close();
+}
+
 async function main() {
   w.makeTmp();
   const browser = await w.launch();
@@ -285,9 +337,10 @@ async function main() {
       console.log(pseudo ? "---- in the pseudo language" : "---- in English");
       await loginPage(browser, pseudo);
       await firstLogin(browser, pseudo);
-      const n = await node("main" + pseudo, { people: { ada: "admin", vera: "viewer", otto: "operator" }, more: "connections: {hist: {type: mqtt, host: 127.0.0.1, port: 1}}\n" });
+      const n = await node("main" + pseudo, { people: { ada: "admin", vera: "viewer", otto: "operator", nora: "operator" }, more: "connections: {hist: {type: mqtt, host: 127.0.0.1, port: 1}}\n" });
       await sessionEnds(browser, pseudo, n);
       await feedEnds(browser, pseudo, n);
+      await endsUnderOwnPassword(browser, pseudo, n);
     }
     check(problems.length === 0, "no console errors, page errors or CSP violations: " + problems.join("; "));
   } catch (e) {

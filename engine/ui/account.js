@@ -93,7 +93,12 @@
       open: false, forced: false, name: "", current: "", askCurrent: true, error: "", busy: false,
       init: function () {
         var self = this;
-        window.addEventListener("opentag:password", function (ev) { if (!self.open) self.show(ev.detail || {}); });
+        window.addEventListener("opentag:password", function (ev) {
+          var detail = ev.detail || {};
+          if (!self.open) { self.show(detail); return; }
+          // The session ended under this dialog, and somebody else had chosen a password meanwhile: it begins again as part of the sign-in.
+          if (detail.done) { self.open = false; ui.uncover("own-password"); self.$nextTick(function () { self.show(detail); }); }
+        });
       },
       show: function (detail) {
         var s = Alpine.store("app");
@@ -103,33 +108,41 @@
       },
       close: function () {
         if (this.forced && Alpine.store("app").changePassword) return;
+        part = {};
         Object.assign(this, empty, { open: false });
         ui.uncover("own-password");
       },
       title: function () { return tr(this.forced ? "password.title_forced" : "password.title"); },
       inPair: function () { return !!Alpine.store("app").pair; },
       submit: function () {
-        var self = this, opts = { body: { current: this.current, new: this.password } }, session = part.session || ui.readSession();
+        var self = this, mine = part, session = part.session || ui.readSession(), opts = { session: session, body: { current: this.current, new: this.password } };
         if (this.busy) return;
         this.error = "";
         this.errors = this.passwordErrors(this.name);
         if (!this.errors.password && this.password === this.current) this.errors = { password: tr("password.is_current") };
         if (Object.keys(this.errors).length) { this.focusError("own-password"); return; }
         this.busy = true;
-        if (part.session) opts.session = session;
-        ui.call("PUT", "/api/v1/account/password", opts).then(function () {
-          return ui.call("GET", "/api/v1/whoami", { session: part.session || ui.readSession() });
+        return ui.call("PUT", "/api/v1/account/password", opts).then(function () {
+          return ui.call("GET", "/api/v1/whoami", { session: session });
         }).then(function (me) {
-          var forced = self.forced, done = part.done;
+          var forced = self.forced, done = mine.done;
           ui.enter(me);
           self.close();
           ui.shellFlash(tr("password.changed") + (self.inPair() ? " " + tr("password.changed_pair") : ""), "ok");
           if (done) done(me); else if (forced) ui.entered();
-        }).catch(function (e) { self.refused(e); }).then(function () { self.busy = false; });
+        }).catch(function (e) {
+          if (e.reason !== "session_ended" || mine.failed) throw e;
+          // This asks for the password over the dialog. Then the change is made, unless the dialog has begun again: with that password.
+          return ui.call("GET", "/api/v1/whoami").then(function () {
+            if (mine !== part) return;
+            self.busy = false;
+            return self.submit();
+          });
+        }).catch(function (e) { if (mine === part) self.refused(e); }).then(function () { if (mine === part) self.busy = false; });
       },
       refused: function (e) {
-        var fields = this.refusedFields(e);
-        if (e.reason === "session_ended" && part.failed) { this.forced = false; this.close(); part.failed(); return; }
+        var fields = this.refusedFields(e), failed = part.failed;
+        if (e.reason === "session_ended" && failed) { this.forced = false; this.close(); failed(); return; }
         if (e.reason === "wrong_current") { this.askCurrent = true; this.errors = { current: tr("password.wrong_current") }; }
         else if (fields) this.errors = fields;
         else if (e.reason === "try_later") this.error = tr("login.too_many") + " " + tr("login.wait", { n: e.retryAfter });
