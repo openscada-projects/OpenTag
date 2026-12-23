@@ -264,7 +264,8 @@ fn a_stream_needs_a_connection_of_the_node_and_the_connections_say_who_uses_them
     w.create_item::<StreamSpec>(&audit, &actor(), &stream("a"), Some(&rev)).unwrap();
     assert_eq!(
         read_connections(&d).unwrap()["connections"],
-        json!([{"name": "historian", "type": "mqtt", "used_by": ["a"]}, {"name": "other", "type": "mqtt", "used_by": []}])
+        json!([{"name": "historian", "type": "mqtt", "address": "192.0.2.30:1883", "used_by": ["a"]},
+               {"name": "other", "type": "mqtt", "address": "192.0.2.31:1883", "used_by": []}])
     );
     fs::remove_dir_all(&d).unwrap();
 }
