@@ -5,7 +5,7 @@
 //! UI's own, and `node.yaml` gets the name. What a body may ask for is in [`draft`]. The two files and the audit entry are
 //! one change: when one of them cannot be written, all of them stay as they were.
 //!
-//! A typed secret always gets a name that nothing has (D-744). The engine reads the two files at any reload and at a start
+//! A typed secret always gets a name that nothing has (D-746). The engine reads the two files at any reload and at a start
 //! after a power loss, so between the two writes too: the settings on disk are then the old ones, and under the old name the
 //! new secret would go to the old server.
 

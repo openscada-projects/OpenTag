@@ -2,7 +2,7 @@
 //! (`node.yaml`), so a standby changes its own. No name of a connection has a `_`, so `_test` is free.
 //!
 //! A secret goes in and never comes out: an answer says whether there is one and who keeps it. The rest is for every role, as
-//! everything that can be read is (D-744).
+//! everything that can be read is (D-746).
 
 use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};

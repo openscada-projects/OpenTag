@@ -1012,7 +1012,7 @@ Screenshots from `tests/ui/datalogger.js`: [log groups](screenshots/logger-group
 Below the destinations, one row per durable agent (`mqtt`, `sparkplug`, `logger-<destination>`): the state (running, paused, disk low, degraded with the reason and the number of messages held in memory), messages, backlog in bytes, age of the oldest message, capacity left, free disk and the reserve, and drops. An admin has **Pause** / **Resume** and **Purge** (which asks, and sends the count it saw; a queue that has grown since is not deleted unseen). Others see the table and no buttons. Screenshots from `tests/ui/outbox.js`: [degraded](screenshots/outbox/outbox-degraded.png), [paused](screenshots/outbox/outbox-paused.png), [purge asks first](screenshots/outbox/outbox-purge.png), [running again](screenshots/outbox/outbox-running.png).
 
 
-## Trends (D-748)
+## Trends (D-750)
 
 **`#/trends`**: how up to eight tags went over the last minutes, hours or weeks, and what they do now. A tab of the top bar and a
 node of the project tree. Every role may use it; it reads `GET /api/v1/history/tags` and `GET /api/v1/history`
@@ -1062,7 +1062,7 @@ Screenshots from `tests/ui/trends.js`: [30 days in strips](screenshots/trends-30
 [dark](screenshots/trends-dark.png), [on a phone](screenshots/trends-phone.png),
 [without a log group](screenshots/trends-no-groups.png).
 
-## Connections of the streams (D-746)
+## Connections of the streams (D-748)
 
 **`#/streams/connections`**, the second tab of the Streams page. It is where a person sets up the places the streams send to
 without knowing `node.yaml`.

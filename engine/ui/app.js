@@ -4228,7 +4228,7 @@
           };
           send().catch(function (e) {
             if (e.status !== 412) throw e;
-            // The revision is that of all the files. Only a change of this stream is one that a save would undo (D-746).
+            // The revision is that of all the files. Only a change of this stream is one that a save would undo (D-748).
             return call("GET", "/api/v1/streams").then(function (r) {
               var now = (r.streams || []).filter(function (s) { return s.id === self.id; })[0];
               if (!self.isNew && JSON.stringify(now) !== self.asItWas) throw e;

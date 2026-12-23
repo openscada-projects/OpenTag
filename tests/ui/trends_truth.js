@@ -1,4 +1,4 @@
-// Browser test: a trend on the Trends page says what is in the database and no more (docs/spec/history-api.md section 8, D-748). Each
+// Browser test: a trend on the Trends page says what is in the database and no more (docs/spec/history-api.md section 8, D-750). Each
 // case is one that is easily drawn wrong. What was logged is written before the engine starts, so what must be seen is known.
 //   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/trends_truth.js <opentag-engine binary> [screenshot-dir]
 "use strict";

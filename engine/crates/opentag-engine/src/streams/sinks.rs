@@ -30,7 +30,7 @@ use sql::SqlSender;
 
 /// The user name, the password and the token of a connection, by the name of their variable. A sender keeps what it was made
 /// with for as long as it runs: a secret that changes later may be the one of another server, which the configuration on disk
-/// names already and the running one does not (D-743). An empty one counts as missing.
+/// names already and the running one does not (D-745). An empty one counts as missing.
 #[derive(Clone, Default)]
 pub struct Secrets(Arc<BTreeMap<String, String>>);
 

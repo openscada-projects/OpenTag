@@ -5,7 +5,7 @@
   --warn: #9a5b00; --warn-bg: #fff4dc; --info-bg: #cce4f7; --code-bg: #f3f3f3; --purple: #6b3fa0; --purple-bg: #f1eafb;
   --btn-top: #fcfcfc; --btn-bot: #e6e6e6; --btn-hover: #e5f1fb; --title-top: #fdfdfd; --title-bot: #e4e4e4;
   --radius: 2px; --gutter: 10px;
-  /* charts, checked for colour blindness on --panel in this order (D-748): the lines of a trend, their grid, what is not known */
+  /* charts, checked for colour blindness on --panel in this order (D-750): the lines of a trend, their grid, what is not known */
   --trend-1: #257de0; --trend-2: #f47230; --trend-3: #00b894; --trend-4: #f2a600; --trend-5: #ee7fac; --trend-6: #008a17; --trend-7: #6a4ce2; --trend-8: #ec4647;
   --chart-grid: #e7e7e7; --chart-base: #c2c2c2; --chart-gap: #f3f3f3; --chart-hatch: #c2c2c2;
   color-scheme: light;

@@ -203,7 +203,7 @@ fn qos_of(q: i64) -> QoS {
 
 /// The password of the broker's user as the node has it now; `None` when it is unset or empty. Who connects again and
 /// again looks it up once, when it is built: a password that changes later may be the one of another broker, which the
-/// configuration on disk names already and the running one does not (D-028, D-743).
+/// configuration on disk names already and the running one does not (D-028, D-745).
 pub fn password_of(cfg: &MqttCfg) -> Option<String> {
     password_with(cfg, &secrets::value)
 }

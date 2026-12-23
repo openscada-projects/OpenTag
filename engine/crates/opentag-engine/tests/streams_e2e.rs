@@ -528,7 +528,7 @@ fn a_connection_made_over_the_api_sends_with_the_secret_that_was_typed_last() {
 
     erp["token"] = json!("second-token");
     let (status, changed) = n.change("PUT", "/api/v1/connections/erp", Some(&erp));
-    // a new secret has a name of its own, so node.yaml is written too (D-744)
+    // a new secret has a name of its own, so node.yaml is written too (D-746)
     assert_eq!((status, &changed["files"]), (200, &json!(["opentag.ui.env", "node.yaml"])), "{changed}");
     let pending = || n.http("GET", "/api/v1/project/pending", "ada", None).1["pending_reload"].clone();
     assert_eq!(pending(), json!(true));

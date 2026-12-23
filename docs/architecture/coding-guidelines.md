@@ -110,7 +110,7 @@ is wrong with it and, if it is not obvious, what to do. **The texts of errors an
 | something the desktop app needs too | `crates/opentag-shared` ([ADR-0023](../adr/0023-shared-crate-and-child-engine.md)); it depends on almost nothing, and a test holds what |
 | writing a whole file | `opentag_core::files::replace`, `replace_private` for a secret: a crash leaves the old file or the new one |
 | something one program at a time may use | `opentag_shared::lock::FileLock` |
-| the value of a secret that the configuration names | `opentag_core::secrets::value`, never `std::env::var`: the web UI keeps some in a file (D-743) |
+| the value of a secret that the configuration names | `opentag_core::secrets::value`, never `std::env::var`: the web UI keeps some in a file (D-745) |
 | changing a block of `node.yaml` | `opentag-core/src/config/node_text.rs`: the rest of the file stays as it is |
 | the certificates of a `ca_file` | `opentag_datalogger::sink::ca_file`: no error of it quotes the file |
 | hexadecimal, a field of a CSV file | `opentag_core::text` |

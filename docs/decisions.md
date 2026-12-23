@@ -7538,7 +7538,7 @@ shows. The two differ by that change alone, or the engine would have refused it.
 answer to a GET that was begun before a change is not used, and nobody joins such a GET. A change by somebody else is refused as
 before.
 
-### D-743 One module knows the value of a secret, and a new one counts from the next reload
+### D-745 One module knows the value of a secret, and a new one counts from the next reload
 
 **Finding.** The engine put what the web UI keeps in `opentag.ui.env` into its own environment at the start, and every part read the
 environment. A secret typed later would have needed a restart, because changing the environment of a process whose threads read it is not
@@ -7556,7 +7556,7 @@ the MQTT link, the data logger, the OPC UA server's users and the drivers ask th
   and every connection of a stream. What the file holds may belong to a server that `node.yaml` names already and the running
   configuration does not, and would go to the old one.
 
-### D-744 The connections of the streams are edited over the API, and their secrets stay where they are
+### D-746 The connections of the streams are edited over the API, and their secrets stay where they are
 
 **Decision.** `POST /api/v1/connections` and `GET`, `PUT` and `DELETE /api/v1/connections/{name}` change the block `connections` of
 `node.yaml` and leave every other line alone (`node_text.rs`, shared with the MQTT settings). A comment inside the block is lost; the
@@ -7586,7 +7586,7 @@ for every role too. A key in the path of a `base_url` can be read by all of them
 **Not covered.** A device or a log destination can still name any variable in its own `password_env`. A symbolic link that somebody with
 access to the machine makes after the check is not looked at again.
 
-### D-745 A connection can be tried without sending anything
+### D-747 A connection can be tried without sending anything
 
 **Decision.** `POST /api/v1/connections/_test` tries settings that need not be saved. Each sink has a `probe` beside its `send`: MQTT logs in
 with a client id of its own, so the running session stays; HTTP asks `base_url` with `HEAD`; the databases log in and run `SELECT 1`; Kafka
@@ -7600,16 +7600,16 @@ asks for the metadata; NATS logs in and flushes; a file connection writes a file
   word: a password `a` would show itself by what is missing. What is wrong with a `ca_file` is
   said in fixed words, because the libraries quote its lines, and the path may be that of any file of the machine.
 
-### D-746 The connections are a tab of the Streams page, and their form opens over a stream
+### D-748 The connections are a tab of the Streams page, and their form opens over a stream
 
-**Decision.** `#/streams/connections` in `engine/ui/connections.js` lists, makes, changes, tries and deletes the connections of D-744. A tab and
+**Decision.** `#/streams/connections` in `engine/ui/connections.js` lists, makes, changes, tries and deletes the connections of D-746. A tab and
 not a section below the streams, because a node with many streams would hide it, and because it has an address of its own to link to.
 The form is a component beside the pages that an event opens. So the form of a stream opens it over itself, keeps what was typed, and
 takes the new revision only when the connection is all that changed.
 
 - **The kinds and their fields are a table in the page** (`KINDS`), with the defaults and the ranges of the engine. The engine checks
   everything again; its answer goes to the field it names.
-- **The addresses** are in the list for every role (D-744).
+- **The addresses** are in the list for every role (D-746).
 - **A user name** that the API keeps as a secret (the databases, Kafka, NATS) is a text field that says *is set*. A person who types it wants
   to see it.
 - **A change by somebody else** while the form is open does not go lost under the next save. When it was something else, the page saves over what
@@ -7624,7 +7624,7 @@ empty, so the first connection of a node waited for a reload without a word. The
 connections that run with other settings, or another secret, than the files have (`connections_changed`), because the list showed
 *Connected* beside an address that no message went to yet.
 
-### D-747 The history lists its tags and says what held before a range
+### D-749 The history lists its tags and says what held before a range
 
 **Finding.** A page that draws trends could not ask which tags have a history, nor what a missing row means: a gap when the group writes
 by time, nothing at all when it writes on change. A range of an on-change group began with nothing, although a value held. And the
@@ -7644,7 +7644,7 @@ though the logger runs. A tag that is selected by device or by group is found no
 the answer says up to when it looked (`before_looked_to`). An index would make every write dearer for a question that is asked when
 somebody opens a page.
 
-### D-748 The Trends page draws what is known and marks what is not
+### D-750 The Trends page draws what is known and marks what is not
 
 **Decision.** `#/trends` draws up to eight tags as strips over one time axis, by hand in SVG: no library, no build step, and the
 strict Content-Security-Policy stays as it is. `trendmath.js` has the arithmetic without a page and is tested in Node, `trendplot.js`
@@ -7657,7 +7657,7 @@ draws one plot, `trendcharts.js` has the crosshair, the zoom and the table, `tre
 - **On change the line is the last value of each bucket.** The average of the API is that of the rows (D-693): 0 for half an hour and 100
   for a second make 50. What held when a bucket began is in none of its rows and may have held for most of it: the page adds it to the
   lowest and highest value.
-- **A gap is what the group says it is** (D-747). A stretch with another quality than good is never drawn as a value, nor
+- **A gap is what the group says it is** (D-749). A stretch with another quality than good is never drawn as a value, nor
   one whose value was not a number.
 - **The address holds the choice,** nothing is stored on the node or in the browser: a trend is shared by sending its address.
 - **A long range is read in pieces,** each as long as takes about a second and a half: a request may take 5 s (D-694), and 30 days of a
