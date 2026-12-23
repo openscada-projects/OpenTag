@@ -1,7 +1,7 @@
 # History API: reading logged values back (issue #443)
 
 `GET /api/v1/history` returns what the data logger (`data-logger.md`) wrote for one tag, so a dashboard, a report or a script
-does not need its own database client. This note is the design; decisions D-690 to D-695 in `docs/decisions.md`.
+does not need its own database client. This note is the design; decisions D-690 to D-695 and D-746 in `docs/decisions.md`.
 
 ## 1. Which destinations can be read back
 
@@ -18,15 +18,17 @@ destination is SQLite, and (unless `logger` names it) it is enabled.
 
 ## 2. Request
 
-`GET /api/v1/history?tag=<ref>&from=<RFC3339>&to=<RFC3339>[&logger=<id>][&interval=<n>[smhd]][&agg=...][&limit=][&cursor=]`
+`GET /api/v1/history?tag=<ref>&from=<RFC3339>&to=<RFC3339>[&logger=<id>][&interval=<n>[smhd]][&agg=...][&limit=][&cursor=][&before=true]`
 
 - `tag`: `Channel/Device/Tag`, required. `from` (inclusive) and `to` (exclusive): RFC 3339 with any offset, required, `from < to`.
 - `logger`: the **id of the log group**. Without it the route takes the one enabled narrow SQLite group whose `select` matches the
   tag (the patterns of the streams, also `group:` and `device:`, `exclude` applied); none is a 404, several a 400 that lists them.
 - No `interval`: raw rows. `interval` (`30s`, `5m`, `1h`, `1d`; whole seconds, 1 s to 366 d): buckets, computed by SQLite. `agg` is
-  a comma list of `min,max,avg,first,last,count` (default `min,max,avg,count`) and needs `interval`.
+  a comma list of `min,max,avg,first,last,count,quality` (default `min,max,avg,count`) and needs `interval`.
 - `limit`: rows a page (default 1000, at most 10 000) or buckets a page (default 1000, at most 5 000). `cursor`: the `next_cursor`
   of the last answer, with the other parameters unchanged.
+- `before=true`: also `before`, the last row before `from` (D-746). A group that writes on change may have written the value that held
+  when the range began long before it.
 
 ## 3. Answer
 
@@ -40,7 +42,11 @@ Rows come in time order (ties in the order they were written) with the stored `v
 `value: null`, a text tag has `text`. Buckets (`"buckets"` instead of `"rows"`): `start` (aligned to the Unix epoch, so the first bucket
 may begin before `from`), the aggregates asked for, and `not_good`, how many rows of the bucket have a quality other than `good`.
 `count` and the other aggregates use the rows that have a numeric value, so a bucket with only bad rows has `count: 0` and nulls.
-`first` and `last` are by time. Buckets with no rows are left out (no gap filling).
+`first` and `last` are by time. Buckets with no rows are left out (no gap filling). `quality` is the quality of the last row of the bucket,
+with a value or without: `last` alone would let a value hold through the hours in which a device did not answer.
+
+`before` (with `before=true`) is a row, or `null` when there is none. The table has no index on the tag, so the 200 000 rows before the
+range are looked at, of all tags, and no more: a row further back is not found.
 
 ## 4. Bounds
 

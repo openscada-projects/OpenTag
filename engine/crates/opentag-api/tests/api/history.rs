@@ -27,6 +27,7 @@ impl EngineView for Reader {
             aggs: r.aggs.iter().filter_map(|a| Agg::parse(a)).collect(),
             limit: r.limit,
             cursor: r.cursor.clone(),
+            before: r.before,
         };
         history::read(&q).map_err(|e| match e {
             Error::BadCursor => HistoryFailure::BadCursor,
@@ -297,8 +298,10 @@ async fn a_group_that_selects_by_device_or_by_group_of_tags_is_found() {
     std::fs::write(d.join("project.json"), project.to_string()).unwrap();
     let a = Api::of(Arc::new(Reader), &d);
     assert_eq!(a.read(&range("").replace("LEVEL", "Pump.Speed")).await["logger"], "pumps");
-    let level = a.read(&range("")).await;
-    assert_eq!(level["logger"], "plc");
+    let level = a.read(&range("&before=true&interval=1m&agg=last,quality")).await;
+    assert_eq!((&level["logger"], &level["before"]), (&json!("plc"), &Value::Null));
+    let ended: Vec<&Value> = level["buckets"].as_array().unwrap().iter().map(|b| &b["quality"]).collect();
+    assert_eq!(ended, ["good", "good", "bad_comm"]);
 }
 
 #[tokio::test]

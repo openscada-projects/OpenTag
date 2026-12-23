@@ -20,6 +20,8 @@ use crate::sink::{quoted, quoted_table};
 
 /// The longest one statement may run.
 pub const READ_TIMEOUT: Duration = Duration::from_secs(5);
+/// How many rows (of all tags) before the range are looked at for the last one of the tag.
+const LOOK_BACK_ROWS: usize = 200_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Agg {
@@ -29,6 +31,8 @@ pub enum Agg {
     First,
     Last,
     Count,
+    /// The quality of the last row, whether it has a value or not: what holds after the bucket.
+    Quality,
 }
 
 impl Agg {
@@ -40,6 +44,7 @@ impl Agg {
             "first" => Agg::First,
             "last" => Agg::Last,
             "count" => Agg::Count,
+            "quality" => Agg::Quality,
             _ => return None,
         })
     }
@@ -52,6 +57,7 @@ impl Agg {
             Agg::First => "first",
             Agg::Last => "last",
             Agg::Count => "count",
+            Agg::Quality => "quality",
         }
     }
 }
@@ -72,6 +78,8 @@ pub struct Query {
     pub aggs: Vec<Agg>,
     pub limit: usize,
     pub cursor: Option<String>,
+    /// Also the last row before `from`: what held when the range began.
+    pub before: bool,
 }
 
 #[derive(Debug)]
@@ -127,9 +135,16 @@ fn txt(v: ValueRef<'_>) -> Option<String> {
     }
 }
 
-/// Read one page. The answer: `{"rows": [...]}` or `{"buckets": [...]}`, and `"next_cursor"` (null on the last page).
+/// Read one page. The answer: `{"rows": [...]}` or `{"buckets": [...]}`, and `"next_cursor"` (null on the last page); with
+/// `before` also `"before"`, a row or null.
 pub fn read(q: &Query) -> Result<Value, Error> {
-    let empty = |key: &str| Ok(json!({ key: [], "next_cursor": Value::Null }));
+    let empty = |key: &str| {
+        let mut page = json!({ key: [], "next_cursor": Value::Null });
+        if q.before {
+            page["before"] = Value::Null;
+        }
+        Ok(page)
+    };
     let key = if q.interval_s.is_some() { "buckets" } else { "rows" };
     if !q.path.exists() {
         return empty(key);
@@ -147,10 +162,16 @@ pub fn read(q: &Query) -> Result<Value, Error> {
             handle.interrupt();
         }
     });
-    let result = match q.interval_s {
+    let page = match q.interval_s {
         None => raw(&db, q),
         Some(i) => buckets(&db, q, i),
     };
+    let result = page.and_then(|mut page| {
+        if q.before {
+            page["before"] = before(&db, q)?;
+        }
+        Ok(page)
+    });
     drop(done);
     let _ = dog.join();
     match result {
@@ -188,16 +209,36 @@ fn raw(db: &Connection, q: &Query) -> Result<Value, Error> {
         }
         let id: i64 = r.get(0).map_err(failed)?;
         let time = txt(r.get_ref(1).map_err(failed)?).unwrap_or_default();
-        out.push(json!({
-            "time": time,
-            "value": num(r.get_ref(2).map_err(failed)?),
-            "text": txt(r.get_ref(3).map_err(failed)?),
-            "quality": txt(r.get_ref(4).map_err(failed)?),
-        }));
+        out.push(shown(r)?);
         last = Some((time, id));
     }
     let next = if more { last.map(|(t, id)| encode_row_cursor(&t, id)) } else { None };
     Ok(json!({"rows": out, "next_cursor": next}))
+}
+
+/// A row whose columns 1 to 4 are time, value, text and quality.
+fn shown(r: &rusqlite::Row<'_>) -> Result<Value, Error> {
+    let column = |at: usize| r.get_ref(at).map_err(failed);
+    Ok(json!({"time": txt(column(1)?), "value": num(column(2)?), "text": txt(column(3)?), "quality": txt(column(4)?)}))
+}
+
+/// The last row of the tag before the range. The table has an index on the time and none on the tag, so it is looked for
+/// from the range backwards, and not without end.
+fn before(db: &Connection, q: &Query) -> Result<Value, Error> {
+    let [t, tag, value, txt_col, quality] = q.columns.each_ref().map(|c| quoted(c));
+    let table = quoted_table(&q.table);
+    let sql = format!(
+        "SELECT {tag}, {t}, {value}, {txt_col}, {quality} FROM {table} WHERE {t} < ?1 \
+         ORDER BY {t} DESC, rowid DESC LIMIT {LOOK_BACK_ROWS}"
+    );
+    let mut stmt = db.prepare(&sql).map_err(failed)?;
+    let mut rows = stmt.query([text(q.from)]).map_err(failed)?;
+    while let Some(r) = rows.next().map_err(failed)? {
+        if matches!(r.get_ref(0).map_err(failed)?, ValueRef::Text(name) if name == q.tag.as_bytes()) {
+            return shown(r);
+        }
+    }
+    Ok(Value::Null)
 }
 
 fn encode_row_cursor(time: &str, id: i64) -> String {
@@ -225,14 +266,17 @@ fn buckets(db: &Connection, q: &Query, interval_s: i64) -> Result<Value, Error> 
     let end = first.saturating_add(interval_s.saturating_mul(q.limit as i64));
     let more = end < q.to.timestamp() || (end == q.to.timestamp() && q.to.timestamp_subsec_micros() > 0);
     let to = if more { Utc.timestamp_opt(end, 0).single().unwrap_or(q.to) } else { q.to };
+    // the times are all of one length, so the last row is the greatest text that begins with its time
+    let ended =
+        if q.aggs.contains(&Agg::Quality) { ", substr(max(t || coalesce(q, '')), length(max(t)) + 1)" } else { "" };
     let sql = format!(
         "WITH r AS (SELECT CAST(strftime('%s', {t}) AS INTEGER) / ?4 * ?4 AS b, {value} AS v, {quality} AS q, {t} AS t, rowid AS id \
                     FROM {table} WHERE {tag} = ?1 AND {t} >= ?2 AND {t} < ?3), \
-              w AS (SELECT b, v, q, \
+              w AS (SELECT b, v, q, t, \
                            ROW_NUMBER() OVER (PARTITION BY b ORDER BY (v IS NULL), t, id) AS a, \
                            ROW_NUMBER() OVER (PARTITION BY b ORDER BY (v IS NULL), t DESC, id DESC) AS d FROM r) \
          SELECT b, min(v), max(v), avg(v), count(v), max(CASE WHEN a = 1 THEN v END), max(CASE WHEN d = 1 THEN v END), \
-                sum(q IS NOT 'good') FROM w GROUP BY b ORDER BY b"
+                sum(q IS NOT 'good'){ended} FROM w GROUP BY b ORDER BY b"
     );
     let mut stmt = db.prepare(&sql).map_err(failed)?;
     let mut rows = stmt.query(rusqlite::params![q.tag, text(from), text(to), interval_s]).map_err(failed)?;
@@ -249,6 +293,7 @@ fn buckets(db: &Connection, q: &Query, interval_s: i64) -> Result<Value, Error> 
                 Agg::Count => Some(Value::from(r.get::<_, i64>(4).map_err(failed)?)),
                 Agg::First => num(r.get_ref(5).map_err(failed)?).map(Value::from),
                 Agg::Last => num(r.get_ref(6).map_err(failed)?).map(Value::from),
+                Agg::Quality => txt(r.get_ref(8).map_err(failed)?).map(Value::from),
             };
             b.insert(agg.name().into(), v.unwrap_or(Value::Null));
         }

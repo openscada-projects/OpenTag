@@ -35,10 +35,12 @@ pub struct HistoryRequest {
     pub to: chrono::DateTime<chrono::Utc>,
     /// Some: buckets of this many whole seconds.
     pub interval_s: Option<i64>,
-    /// `min`, `max`, `avg`, `first`, `last`, `count`.
+    /// `min`, `max`, `avg`, `first`, `last`, `count`, `quality`.
     pub aggs: Vec<String>,
     pub limit: usize,
     pub cursor: Option<String>,
+    /// Also the last row before `from`.
+    pub before: bool,
 }
 
 #[derive(Debug)]

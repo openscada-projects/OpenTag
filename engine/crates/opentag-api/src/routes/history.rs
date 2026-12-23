@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use axum::Router;
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use opentag_core::config::logger::Layout;
 use opentag_core::config::logger_edit::{history_sources, HistorySource};
@@ -31,10 +31,15 @@ const MAX_BUCKETS_IN_RANGE: i64 = 100_000;
 const MAX_INTERVAL_S: i64 = 366 * 86_400;
 const MAX_TAG_CHARS: usize = 500;
 const DEFAULT_AGGS: [&str; 4] = ["min", "max", "avg", "count"];
-const AGGS: [&str; 6] = ["min", "max", "avg", "first", "last", "count"];
+const AGGS: [&str; 7] = ["min", "max", "avg", "first", "last", "count", "quality"];
 
 pub(crate) fn routes() -> Router<App> {
     Router::new().route("/api/v1/history", get(history))
+}
+
+/// A time as the logger writes it.
+fn time_shown(t: DateTime<Utc>) -> Value {
+    json!(t.to_rfc3339_opts(SecondsFormat::Micros, true))
 }
 
 fn bad(text: impl Into<String>) -> Problem {
@@ -66,11 +71,13 @@ struct Asked {
     aggs: Vec<String>,
     limit: usize,
     cursor: Option<String>,
+    /// Also the last row before the range.
+    before: bool,
     /// The id of the log group.
     logger: Option<String>,
 }
 
-/// `?tag=&from=&to=&interval=&agg=&limit=&cursor=&logger=`.
+/// `?tag=&from=&to=&interval=&agg=&limit=&cursor=&before=&logger=`.
 async fn history(State(app): State<App>, params: Params) -> Answer {
     let asked = asked(&params)?;
     let engine = app.view.clone();
@@ -92,15 +99,15 @@ async fn history(State(app): State<App>, params: Params) -> Answer {
             aggs: asked.aggs,
             limit: asked.limit,
             cursor: asked.cursor,
+            before: asked.before,
         };
         let mut page = engine.logger_history(&request)?;
-        let time = |t: DateTime<Utc>| json!(t.to_rfc3339_opts(SecondsFormat::Micros, true));
         for (name, value) in [
             ("tag", json!(request.tag)),
             ("logger", json!(source.group.id)),
             ("table", json!(source.group.table)),
-            ("from", time(request.from)),
-            ("to", time(request.to)),
+            ("from", time_shown(request.from)),
+            ("to", time_shown(request.to)),
             ("interval_s", json!(request.interval_s)),
             ("agg", json!(request.interval_s.map(|_| &request.aggs))),
             ("limit", json!(request.limit)),
@@ -152,6 +159,7 @@ fn asked(params: &Params) -> Result<Asked, Problem> {
         aggs,
         limit: limit(params, if interval_s.is_some() { BUCKETS } else { ROWS })?,
         cursor: params.text("cursor").map(str::to_string),
+        before: params.flag("before"),
         logger: params.text("logger").map(str::to_string),
     })
 }

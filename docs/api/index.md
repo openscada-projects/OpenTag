@@ -70,6 +70,7 @@ removes a key).
 | `GET /api/v1/devices/{id}/status`, `/values`, `/plan`, `/identity`, `/tags` · `POST …/read-once` | the running device; `/values?include_system=true` adds the system tags |
 | `GET /api/v1/system/tags` | all [system tags](../system-tags.md) |
 | `GET /api/v1/project[?download=true]`, `/project/status`, `/project/pending`, `/project/revisions` | the whole config; summary and warnings; pending-reload status; revisions |
+| `GET /api/v1/history?tag=&from=&to=` | what the data logger wrote to a SQLite destination for one tag: its rows, or with `interval` buckets with `min`, `max`, `avg`, `first`, `last`, `count` and `quality`; `before=true` adds the last row before the range (any token; [data logger](../configuration/data-logger.md#reading-the-values-back-get-apiv1history)) |
 | `GET /api/v1/audit` | the audit log (who, when, what) |
 | `POST /api/v1/reload` | apply the config; only changed channels restart |
 | `GET /api/v1/support` | a support summary that hides addresses (open) |

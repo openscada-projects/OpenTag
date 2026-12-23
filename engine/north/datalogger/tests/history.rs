@@ -92,6 +92,7 @@ fn query(db: &Path, from: DateTime<Utc>, to: DateTime<Utc>) -> Query {
         aggs: vec![],
         limit: 1000,
         cursor: None,
+        before: false,
     }
 }
 
@@ -243,6 +244,50 @@ async fn buckets_are_computed_in_sql_and_the_numbers_are_exact() {
     let counted: i64 = b.iter().map(|x| x["count"].as_i64().unwrap()).sum();
     // LEVEL rows at 10:00:30 .. 10:01:50 : 9 of them
     assert_eq!(counted, 9);
+}
+
+#[tokio::test]
+async fn a_bucket_says_with_which_quality_it_ended() {
+    let d = Dir::new("ended");
+    let db = d.0.join("h.sqlite");
+    let mut rows = data();
+    rows.push((at(10, 1, 55), "P/D/LEVEL", None, None, "bad_comm"));
+    rows.push((at(10, 3, 0), "P/D/LEVEL", None, None, "stale"));
+    rows.push((at(10, 3, 30), "P/D/LEVEL", Some(5.0), None, "good"));
+    fill(&db, &rows).await;
+    let mut q = query(&db, at(10, 0, 0), at(10, 5, 0));
+    q.interval_s = Some(60);
+    q.aggs = vec![Agg::Last, Agg::Quality];
+    let out = history::read(&q).unwrap();
+    let ended: Vec<_> = out["buckets"].as_array().unwrap().iter().map(|b| (&b["last"], &b["quality"])).collect();
+    assert_eq!(
+        ended,
+        [(&json!(6.0), &json!("good")), (&json!(12.0), &json!("bad_comm")), (&json!(5.0), &json!("good"))]
+    );
+}
+
+#[tokio::test]
+async fn the_last_row_before_the_range_is_there_when_it_is_asked_for() {
+    let d = Dir::new("before");
+    let db = d.0.join("h.sqlite");
+    let mut q = query(&db, at(10, 1, 5), at(10, 1, 15));
+    q.before = true;
+    assert_eq!(history::read(&q).unwrap()["before"], Value::Null, "nothing is logged yet");
+    let mut rows = data();
+    rows.push((at(10, 1, 4), "P/D/OTHER", Some(1.0), None, "good"));
+    fill(&db, &rows).await;
+
+    let held = json!({"time": "2026-03-01T10:01:00.000000Z", "value": 7.0, "text": null, "quality": "good"});
+    let page = history::read(&q).unwrap();
+    assert_eq!((&page["before"], &page["rows"][0]["value"]), (&held, &json!(8.0)));
+    q.interval_s = Some(5);
+    q.aggs = vec![Agg::Last];
+    assert_eq!(history::read(&q).unwrap()["before"], held, "with buckets too");
+    // the range begins with the first row
+    q.from = at(10, 0, 0);
+    assert_eq!(history::read(&q).unwrap()["before"], Value::Null);
+    q.before = false;
+    assert!(history::read(&q).unwrap().get("before").is_none());
 }
 
 #[tokio::test]

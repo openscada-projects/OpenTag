@@ -113,6 +113,7 @@ pub(super) fn history_json(req: &HistoryRequest) -> Result<Value, HistoryFailure
         aggs: req.aggs.iter().filter_map(|a| Agg::parse(a)).collect(),
         limit: req.limit,
         cursor: req.cursor.clone(),
+        before: req.before,
     };
     history::read(&query).map_err(|e| match e {
         history::Error::BadCursor => HistoryFailure::BadCursor,

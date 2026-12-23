@@ -7518,12 +7518,49 @@
                 },
                 "not_good": {
                   "type": "integer"
+                },
+                "quality": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "the quality of the last row of the bucket"
                 }
               },
               "required": [
                 "start",
                 "not_good"
               ]
+            }
+          },
+          "before": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "only with `before=true`: the last row before `from`, null when there is none",
+            "properties": {
+              "time": {
+                "type": "string"
+              },
+              "value": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "text": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "quality": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
             }
           },
           "next_cursor": {
@@ -8384,7 +8421,7 @@
   "info": {
     "description": "Admin and configuration API of opentag (contract: api/README.md).",
     "title": "opentag",
-    "version": "2.1.0"
+    "version": "2.2.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -19598,7 +19635,7 @@
               "default": "min,max,avg,count",
               "title": "Agg"
             },
-            "description": "comma list of `min`, `max`, `avg`, `first`, `last`, `count`; with `interval` only"
+            "description": "comma list of `min`, `max`, `avg`, `first`, `last`, `count` and `quality` (the quality of the last row of the bucket: what holds after it); with `interval` only"
           },
           {
             "in": "query",
@@ -19621,6 +19658,17 @@
               "title": "Cursor"
             },
             "description": "the `next_cursor` of the previous page, with the same other parameters"
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Before"
+            },
+            "description": "`true`: also `before`, the last row before `from`, whatever its age (looked for in the 200 000 rows of the table before the range)"
           }
         ],
         "responses": {

@@ -227,7 +227,9 @@ The first returns the rows (`time`, `value`, `text`, `quality`), oldest first; t
 - `logger=<group id>` says which group to read; leave it out when only one enabled SQLite group logs the tag (the node says which
   groups when there are several).
 - `interval` is `30s`, `5m`, `1h` or `1d` (whole seconds, 1 s to 366 d); buckets start on multiples of it since 1970-01-01 UTC, and a
-  bucket with no rows is left out. `agg` is any of `min,max,avg,first,last,count`.
+  bucket with no rows is left out. `agg` is any of `min,max,avg,first,last,count,quality`; `quality` is that of the last row of the
+  bucket.
+- `before=true` adds `before`, the last row before the range: with an on-change group it is the value that held when the range began.
 - Every answer is bounded: a range of at most 366 days, at most 100 000 buckets in the range, and a page of at most 10 000 rows
   (default 1000) or 5000 buckets. When there is more, `next_cursor` is not `null`: repeat the request with `&cursor=<it>`. A request
   over a limit is a `400` that says which one.
