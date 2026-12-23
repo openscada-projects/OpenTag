@@ -5,14 +5,14 @@
 // their area or name. <out-dir> gets report.md (what passed, what failed and why) and a picture of each page at the end of its check.
 "use strict";
 const w = require("./live_world.js");
-const { fs, path, waitFor, http, spawnLogged, watch, problems } = w;
+const { fs, path, waitFor, http, person, PASSWORD, spawnLogged, watch, problems } = w;
 let yaml;
 try { yaml = require("yaml"); } catch (e) { console.error("checklist.js needs the npm package yaml: npm install yaml"); process.exit(2); }
 
 const WAIT = 10000;        // how long a step waits for what it expects, ms
 const out = w.shots;
 const list = yaml.parse(fs.readFileSync(path.join(__dirname, "checklist.yaml"), "utf8"), { merge: true });
-const world = { ports: {}, dirs: {}, engines: {}, seen: {} };
+const world = { ports: {}, dirs: {}, engines: {}, seen: { password: PASSWORD } };
 
 // ---------------------------------------------------------------------------------------------- the plant of the checklist
 
@@ -46,17 +46,13 @@ async function startNode(name) {
       name: ch, devices: Object.entries(devices).map(([d, c]) => deviceOf(ch, d, c)),
     }));
     fs.writeFileSync(path.join(dir, "project.json"), JSON.stringify({ version: 2, revision: 1, channels }, null, 1));
-    const tokens = Object.entries(conf.people || {}).map(([who, role]) => ({ name: who, role, token_env: "UI_" + who.toUpperCase() }));
+    if (conf.people) w.writeAccounts(dir, conf.people);
     const api = { bind: "127.0.0.1", port: world.ports[name], audit_log: path.join(dir, "audit.jsonl") };
-    if (tokens.length) api.tokens = tokens;
     const node = Object.assign({ instance: name, log_level: "WARNING", mqtt: { host: "127.0.0.1", port: 1, client_id: name }, saf: { path: path.join(dir, "saf.sqlite") }, api }, fillIn(conf.settings || {}));
     fs.writeFileSync(path.join(dir, "node.yaml"), yaml.stringify(node));
     world.dirs[name] = dir;
   }
-  const env = Object.assign({}, process.env);
-  delete env.OPENTAG_API_TOKEN;
-  for (const who of Object.keys(conf.people || {})) env["UI_" + who.toUpperCase()] = "t-" + who;
-  world.engines[name] = spawnLogged(path.resolve(process.argv[2]), ["run", "--config", dir], { cwd: dir, env }, name);
+  world.engines[name] = spawnLogged(path.resolve(process.argv[2]), ["run", "--config", dir], { cwd: dir }, name);
   const child = world.engines[name];
   const up = await waitFor(async () => child.exitCode !== null || (await http(world.ports[name], "GET", "/health")).status === 200, "the engine " + name);
   if (!up || child.exitCode !== null) throw new Error(`the engine ${name} ended: ${child.out}`);
@@ -212,7 +208,7 @@ const STEPS = {
   // ask the engine itself, past the page: {get: path, find: "a/b/0", is: value} (or `has:` for a part of a text)
   engine_says: async (page, { get, find, is, has }, run) => {
     await until(`the engine does not say ${JSON.stringify(is === undefined ? has : is)} at ${get} ${find || ""}`, async () => {
-      const r = await http(world.ports[run.node], "GET", encodeURI(get), "t-" + (list.nodes[run.node].people ? Object.keys(list.nodes[run.node].people)[0] : ""));
+      const r = await http(world.ports[run.node], "GET", encodeURI(get), person(Object.keys(list.nodes[run.node].people || { nobody: "" })[0]));
       const v = find === undefined ? r.json : at(r.json, find);
       const text = JSON.stringify(v);
       return (has !== undefined ? String(text).includes(has) : text === JSON.stringify(is)) || `${r.status} ${text}`;
@@ -237,7 +233,13 @@ async function as(browser, who, run, steps) {
   const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 } });
   if (who !== "nobody") {
     if (!(list.nodes[run.node].people || {})[who]) throw new Error("checklist.yaml: nobody is called " + who);
-    await ctx.addInitScript((t) => { if (!sessionStorage.getItem("opentag.token")) sessionStorage.setItem("opentag.token", t); }, "t-" + who);
+    const { json } = await http(world.ports[run.node], "POST", "/api/v1/login", "", { name: who, password: PASSWORD });
+    // as the desktop app does it: once in the life of a tab, so that signing out stays signed out
+    await ctx.addInitScript((session) => {
+      if (sessionStorage.getItem("test.given")) return;
+      sessionStorage.setItem("test.given", "yes");
+      sessionStorage.setItem("opentag.session", session);
+    }, json.session);
   }
   const page = await ctx.newPage();
   watch(page, run.name);

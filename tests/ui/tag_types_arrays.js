@@ -14,7 +14,8 @@ const path = require("path");
 const net = require("net");
 
 const [engine, shots] = process.argv.slice(2);
-const TOKEN = "ui-types-admin";
+const { person, basic, writeAccounts, signIn } = require("./accounts.js");
+const ADA = person("ada");
 const problems = [];
 const holder = { page: null };
 
@@ -53,7 +54,7 @@ function project() {
 
 async function api(base, method, urlPath, body, headers) {
   const res = await fetch(base + urlPath, {
-    method, headers: { Authorization: "Bearer " + TOKEN, "Content-Type": "application/json", ...(headers || {}) },
+    method, headers: { ...basic(ADA), "Content-Type": "application/json", ...(headers || {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   let json = null;
@@ -85,8 +86,9 @@ async function main() {
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   const port = await freePort();
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
-    `instance: ui-types\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADA}\n`);
-  const child = spawn(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, env: { ...process.env, UI_ADA: TOKEN }, stdio: "ignore" });
+    `instance: ui-types\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n`);
+  writeAccounts(path.join(dir, "cfg"), { ada: "admin" });
+  const child = spawn(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, stdio: "ignore" });
   const base = `http://127.0.0.1:${port}`;
   try {
     for (let i = 0; ; i++) {
@@ -143,9 +145,7 @@ async function run(base) {
   check(["int8", "uint8", "bcd16", "bcd32", "date"].every((d) => sim.dtypes.includes(d)), "the simulator reads the five types of D-470");
 
   await page.goto(base + "/ui/");
-  await page.waitForSelector("#view-login");
-  await page.fill("#view-login input[name=token]", TOKEN);
-  await page.click("#view-login button[type=submit]");
+  await signIn(page, ADA);
   await page.waitForSelector("#view-tree");
 
   // ---------------------------------------------------------------- the tag table: shapes, types and values
