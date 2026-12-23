@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 use serde_json::{json, Value};
@@ -277,7 +277,7 @@ fn what_root_makes_can_be_read_by_the_user_of_the_engine_or_it_says_who_has_to()
     use std::os::unix::fs::{chown, MetadataExt, PermissionsExt};
     let node = Node::new("root", PLAIN);
     let cfg = node.0.join("cfg");
-    let owner = |path: &Path| fs::metadata(path).map(|m| (m.uid(), m.gid())).unwrap();
+    let owner = |path: &std::path::Path| fs::metadata(path).map(|m| (m.uid(), m.gid())).unwrap();
     if owner(&cfg).0 != 0 {
         return;
     }
