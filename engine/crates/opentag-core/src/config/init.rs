@@ -1,6 +1,6 @@
 //! `opentag-engine init`: a fresh configuration is a project v2 (ADR-0013): `project.json` with no channels and a
-//! `node.yaml` with the node's settings. Secrets are never written: the API token and the broker password are named
-//! by environment variables.
+//! `node.yaml` with the node's settings. Secrets are never written: the password of the broker is named by an
+//! environment variable.
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -1,5 +1,4 @@
-//! First-login setup from the web UI: the first account ([`first_login`]) and the MQTT broker settings. [`apply`] still sets an API
-//! token instead of an account, for the API as it is until accounts replace its tokens (RFC 0005).
+//! First-login setup from the web UI: the first account and the MQTT broker settings (RFC 0005).
 //!
 //! Secrets never go into `node.yaml`, which keeps only the NAMES of environment variables. The setup writes the
 //! values to `opentag.ui.env` next to it (`KEY=VALUE` lines, mode 0600). The engine loads that file at start
@@ -24,9 +23,6 @@ use crate::accounts::{Account, Accounts, Edited, Note, Record, Refused};
 
 /// The env file the setup writes (and the engine reads at start), in the config directory.
 pub const UI_ENV_FILE: &str = "opentag.ui.env";
-/// The shortest token the setup accepts.
-pub const MIN_TOKEN_LEN: usize = 12;
-const MAX_TOKEN_LEN: usize = 256;
 /// The password variable written when `node.yaml` names none.
 const DEFAULT_PASSWORD_ENV: &str = "OPENTAG_MQTT_PASSWORD";
 
@@ -76,8 +72,8 @@ fn env_line(key: &str, value: &str) -> Result<String, SetupError> {
 }
 
 /// Put the variables of `<dir>/opentag.ui.env` into this process's environment, those not already set. One that is set to
-/// nothing (`OPENTAG_API_TOKEN=` in an env file somebody was to fill in) is not set: the engine takes it so, and the login made
-/// in the web UI would be gone after a restart. Call it once, before the engine starts its threads. Returns how many it set.
+/// nothing (`OPENTAG_MQTT_PASSWORD=` in an env file somebody was to fill in) is not set: the engine takes it so, and what was
+/// set in the web UI would be gone after a restart. Call it once, before the engine starts its threads. Returns how many it set.
 pub fn load_ui_env(dir: &Path) -> usize {
     let Ok(text) = fs::read_to_string(dir.join(UI_ENV_FILE)) else { return 0 };
     let mut set = 0;
@@ -149,23 +145,6 @@ pub struct FirstLoginDone {
     pub notes: Vec<Note>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct SetupRequest {
-    /// The admin token to set; `None` sets none (the MQTT settings alone).
-    pub token: Option<String>,
-    pub mqtt: Option<MqttSetup>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SetupOutcome {
-    /// The variable the token is stored under (`api.token_env`).
-    pub token_env: String,
-    /// The MQTT connection settings changed: the broker link is built at start, so the engine must be restarted.
-    pub mqtt_restart_needed: bool,
-    /// What was written, for the audit log.
-    pub files: Vec<PathBuf>,
-}
-
 /// What the setup page shows: the broker settings now in `node.yaml`, never a secret.
 pub fn current(dir: &Path) -> Result<Json, String> {
     let node = load_node(&dir.join(NODE_FILE)).map_err(|e| e.to_string())?;
@@ -177,27 +156,11 @@ pub fn current(dir: &Path) -> Result<Json, String> {
     Ok(json!({
         "host": m.host, "port": m.port, "tls": m.tls, "username": m.username,
         "topic_prefix": m.topic_prefix, "password_set": password_set,
-        "token_env": node.api.token_env,
     }))
 }
 
 fn stored_env(dir: &Path) -> BTreeMap<String, String> {
     fs::read_to_string(dir.join(UI_ENV_FILE)).map(|t| parse_env(&t).into_iter().collect()).unwrap_or_default()
-}
-
-/// Check a token the way the bearer header will carry it.
-pub fn check_token(token: &str) -> Result<(), SetupError> {
-    let n = token.chars().count();
-    if n < MIN_TOKEN_LEN {
-        return Err(SetupError::Invalid(format!("the token needs at least {MIN_TOKEN_LEN} characters")));
-    }
-    if token.len() > MAX_TOKEN_LEN {
-        return Err(SetupError::Invalid(format!("the token may have at most {MAX_TOKEN_LEN} characters")));
-    }
-    if token.chars().any(|c| c.is_whitespace() || c.is_control()) || !token.is_ascii() {
-        return Err(SetupError::Invalid("the token may use visible ASCII characters only, no spaces".into()));
-    }
-    Ok(())
 }
 
 /// Make the first account and write the settings of the broker: both or neither. `record` puts it into the audit log. It hashes a
@@ -238,25 +201,6 @@ pub fn first_login(
             Err(not_written.take().unwrap_or(SetupError::Refused(refused)))
         }
     }
-}
-
-/// Write the setup: the env file first, then `node.yaml` (kept as `node.yaml.bak`). Nothing is written when a
-/// value is refused, and the env file is put back when `node.yaml` cannot be written.
-pub fn apply(dir: &Path, req: &SetupRequest) -> Result<SetupOutcome, SetupError> {
-    let node = load(dir)?;
-    if let Some(t) = &req.token {
-        check_token(t)?;
-    }
-    let mut planned = match &req.mqtt {
-        Some(mqtt) => plan_mqtt(dir, &node, mqtt)?,
-        None => Planned::default(),
-    };
-    let token_env = node.api.token_env;
-    if let Some(t) = &req.token {
-        planned.env.push((token_env.clone(), t.clone()));
-    }
-    let files = planned.write(dir)?.files;
-    Ok(SetupOutcome { token_env, mqtt_restart_needed: planned.restart, files })
 }
 
 fn load(dir: &Path) -> Result<PollerConfig, SetupError> {
@@ -330,7 +274,7 @@ fn plan_mqtt(dir: &Path, node: &PollerConfig, m: &MqttSetup) -> Result<Planned, 
 }
 
 impl Planned {
-    /// All of it or nothing.
+    /// All of it or nothing: the env file first, then `node.yaml` (kept as `node.yaml.bak`).
     fn write(&self, dir: &Path) -> Result<Written, SetupError> {
         let (env_path, node_path) = (dir.join(UI_ENV_FILE), dir.join(NODE_FILE));
         let mut written = Written { files: Vec::new(), old_env: fs::read_to_string(&env_path).ok(), old_node: None };
@@ -454,55 +398,6 @@ mod tests {
 
     const NODE: &str = "# my node\ninstance: t1\n\nmqtt:\n  host: localhost\n  port: 1883\n  qos: 0\n\n# the api\napi:\n  port: 8080\n";
 
-    #[test]
-    fn token_rules() {
-        assert!(check_token("short").is_err());
-        assert!(check_token("has a space in it ok").is_err());
-        assert!(check_token("ünïcödé-token-123").is_err());
-        assert!(check_token("a-good-token-1234").is_ok());
-    }
-
-    #[test]
-    fn setup_writes_the_env_file_and_only_the_mqtt_block() {
-        let d = dir("full");
-        fs::write(d.join("node.yaml"), NODE).unwrap();
-        let req = SetupRequest {
-            token: Some("my-secret-token-1".into()),
-            mqtt: Some(MqttSetup {
-                host: Some("broker.example".into()),
-                port: Some(8883),
-                tls: Some(true),
-                username: Some("opentag".into()),
-                password: Some("p w#d".into()),
-                topic_prefix: None,
-            }),
-        };
-        let out = apply(&d, &req).unwrap();
-        assert!(out.mqtt_restart_needed);
-        assert_eq!(out.token_env, "OPENTAG_API_TOKEN");
-        let env = fs::read_to_string(d.join(UI_ENV_FILE)).unwrap();
-        let pairs: BTreeMap<_, _> = parse_env(&env).into_iter().collect();
-        assert_eq!(pairs["OPENTAG_API_TOKEN"], "my-secret-token-1");
-        assert_eq!(pairs["OPENTAG_MQTT_PASSWORD"], "p w#d");
-        let node = fs::read_to_string(d.join("node.yaml")).unwrap();
-        assert!(node.contains("# my node") && node.contains("# the api") && node.contains("instance: t1"), "{node}");
-        assert!(!node.contains("p w#d") && !node.contains("my-secret-token"), "{node}");
-        let loaded = load_node(&d.join("node.yaml")).unwrap();
-        assert_eq!(
-            (loaded.mqtt.host.as_str(), loaded.mqtt.port, loaded.mqtt.tls, loaded.mqtt.qos),
-            ("broker.example", 8883, true, 0)
-        );
-        assert_eq!(loaded.mqtt.username.as_deref(), Some("opentag"));
-        assert_eq!(loaded.api.port, 8080);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            assert_eq!(fs::metadata(d.join(UI_ENV_FILE)).unwrap().permissions().mode() & 0o777, 0o600);
-        }
-        assert_eq!(current(&d).unwrap()["password_set"], true);
-        fs::remove_dir_all(&d).unwrap();
-    }
-
     /// The first login of a node in `dir`, whose audit log works or does not.
     fn login(dir: &Path, name: &str, mqtt: MqttSetup, audit: Result<(), String>) -> Result<FirstLoginDone, SetupError> {
         use crate::accounts::{Cost, Place};
@@ -516,18 +411,38 @@ mod tests {
     }
 
     #[test]
-    fn the_first_login_makes_an_admin_and_writes_the_broker() {
+    fn the_first_login_makes_an_admin_and_writes_the_env_file_and_only_the_mqtt_block() {
         let d = dir("first");
         fs::write(d.join("node.yaml"), NODE).unwrap();
-        let mqtt =
-            MqttSetup { host: Some("broker.example".into()), password: Some("p w#d".into()), ..Default::default() };
+        let mqtt = MqttSetup {
+            host: Some("broker.example".into()),
+            port: Some(8883),
+            tls: Some(true),
+            username: Some("opentag".into()),
+            password: Some("p w#d".into()),
+            topic_prefix: None,
+        };
         let done = login(&d, "anna", mqtt.clone(), Ok(())).unwrap();
         assert!(done.mqtt_restart_needed && done.account.name == "anna" && !done.account.change_password);
-        assert_eq!(load_node(&d.join("node.yaml")).unwrap().mqtt.host, "broker.example");
-        let env = fs::read_to_string(d.join(UI_ENV_FILE)).unwrap();
-        assert!(env.contains("OPENTAG_MQTT_PASSWORD=p w#d") && !env.contains("good password"), "{env}");
-        assert!(!env.contains("OPENTAG_API_TOKEN"), "there is no token any more: {env}");
         assert!(d.join("users.json").exists());
+        let env = fs::read_to_string(d.join(UI_ENV_FILE)).unwrap();
+        assert_eq!(parse_env(&env), [("OPENTAG_MQTT_PASSWORD".to_string(), "p w#d".to_string())], "no login is in it");
+        let node = fs::read_to_string(d.join("node.yaml")).unwrap();
+        assert!(node.contains("# my node") && node.contains("# the api") && node.contains("instance: t1"), "{node}");
+        assert!(!node.contains("p w#d") && !node.contains("good password"), "{node}");
+        let loaded = load_node(&d.join("node.yaml")).unwrap();
+        assert_eq!(
+            (loaded.mqtt.host.as_str(), loaded.mqtt.port, loaded.mqtt.tls, loaded.mqtt.qos),
+            ("broker.example", 8883, true, 0)
+        );
+        assert_eq!(loaded.mqtt.username.as_deref(), Some("opentag"));
+        assert_eq!(loaded.api.port, 8080);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(d.join(UI_ENV_FILE)).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        assert_eq!(current(&d).unwrap()["password_set"], true);
 
         let again = login(&d, "eve", mqtt, Ok(())).unwrap_err();
         assert_eq!(again, SetupError::Refused(Refused::NotTheFirst));
@@ -604,26 +519,24 @@ mod tests {
             MqttSetup { host: Some("a b".into()), ..Default::default() },
             MqttSetup { topic_prefix: Some("a/#".into()), ..Default::default() },
         ] {
-            let r = SetupRequest { token: Some("my-secret-token-1".into()), mqtt: Some(mqtt) };
-            assert!(matches!(apply(&d, &r), Err(SetupError::Invalid(_))));
+            let mqtt = MqttSetup { password: Some("p w#d".into()), ..mqtt };
+            assert!(matches!(login(&d, "anna", mqtt, Ok(())), Err(SetupError::Invalid(_))));
         }
-        assert!(!d.join(UI_ENV_FILE).exists());
+        assert!(!d.join(UI_ENV_FILE).exists() && !d.join("users.json").exists());
         assert_eq!(fs::read_to_string(d.join("node.yaml")).unwrap(), NODE);
         fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
-    fn token_alone_keeps_node_yaml_and_a_second_run_replaces_the_line() {
-        let d = dir("tok");
+    fn a_second_password_of_the_broker_replaces_its_line() {
+        let d = dir("twice");
         fs::write(d.join("node.yaml"), NODE).unwrap();
-        let t = |s: &str| SetupRequest { token: Some(s.into()), mqtt: None };
-        let out = apply(&d, &t("first-token-1234")).unwrap();
-        assert!(!out.mqtt_restart_needed);
-        apply(&d, &t("second-token-123")).unwrap();
+        for password in ["the first", "the second"] {
+            let mqtt = MqttSetup { password: Some(password.into()), ..Default::default() };
+            plan_mqtt(&d, &load(&d).unwrap(), &mqtt).unwrap().write(&d).unwrap();
+        }
         let env = fs::read_to_string(d.join(UI_ENV_FILE)).unwrap();
-        assert_eq!(env.matches("OPENTAG_API_TOKEN").count(), 1, "{env}");
-        assert!(env.contains("second-token-123"));
-        assert_eq!(fs::read_to_string(d.join("node.yaml")).unwrap(), NODE);
+        assert_eq!(parse_env(&env), [("OPENTAG_MQTT_PASSWORD".to_string(), "the second".to_string())]);
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -631,17 +544,12 @@ mod tests {
     fn a_node_without_an_mqtt_block_gets_one_and_an_empty_username_clears_it() {
         let d = dir("add");
         fs::write(d.join("node.yaml"), "instance: t1\n").unwrap();
-        let r = SetupRequest {
-            token: None,
-            mqtt: Some(MqttSetup { host: Some("10.0.0.5".into()), username: Some("u".into()), ..Default::default() }),
-        };
-        apply(&d, &r).unwrap();
+        let set = |mqtt: MqttSetup| plan_mqtt(&d, &load(&d).unwrap(), &mqtt).unwrap().write(&d).unwrap();
+        set(MqttSetup { host: Some("192.0.2.5".into()), username: Some("u".into()), ..Default::default() });
         assert_eq!(load_node(&d.join("node.yaml")).unwrap().mqtt.username.as_deref(), Some("u"));
-        let clear =
-            SetupRequest { token: None, mqtt: Some(MqttSetup { username: Some(String::new()), ..Default::default() }) };
-        apply(&d, &clear).unwrap();
+        set(MqttSetup { username: Some(String::new()), ..Default::default() });
         let n = load_node(&d.join("node.yaml")).unwrap();
-        assert_eq!((n.mqtt.host.as_str(), n.mqtt.username), ("10.0.0.5", None));
+        assert_eq!((n.mqtt.host.as_str(), n.mqtt.username), ("192.0.2.5", None));
         fs::remove_dir_all(&d).unwrap();
     }
 

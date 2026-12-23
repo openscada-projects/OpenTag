@@ -1,18 +1,29 @@
-//! The live feed (`/api/v1/ws`) over a real socket: auth, origin, snapshots, conflated changes,
+//! The live feed (`/api/v1/ws`) over a real socket: who may open it and until when, origin, snapshots, conflated changes,
 //! tag filters, devices that are not polled, resync of a slow reader (#164).
 
 use std::collections::HashMap;
+use std::future::{pending, Future, IntoFuture};
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use base64::prelude::{Engine as _, BASE64_STANDARD};
 use futures_util::{SinkExt, StreamExt};
-use opentag_api::{router, ApiOptions, Auth, EngineView, LiveCfg};
+use opentag_api::{router, serve, ApiOptions, Auth, EngineView, LiveCfg};
+use opentag_core::accounts::By;
+use opentag_core::config::audit::AuditLog;
+use opentag_core::config::Role;
 use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::{HeaderName, HeaderValue};
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::MaybeTlsStream;
+
+use crate::client::{
+    accounts_in, add, auth_in, empty_project, password, people, people_in, Answer, Api, Dir, ADMIN, OPERATOR, VIEWER,
+};
 
 /// The values of the devices, with the counter that says when they changed.
 #[derive(Default)]
@@ -44,28 +55,36 @@ fn tv(v: i64) -> Value {
     json!({"value": v, "quality": "good", "source_ts": "2026-01-01T00:00:00Z"})
 }
 
-async fn start(devices: Arc<Devices>, auth: Auth, cors: &[&str], live: LiveCfg) -> SocketAddr {
+/// A server, and its API to be asked without a socket.
+async fn start(devices: Arc<Devices>, auth: Arc<Auth>, cors: &[&str], live: LiveCfg) -> (SocketAddr, Api) {
     let cors_origins = cors.iter().map(|s| s.to_string()).collect();
     let app = router(devices, auth, ApiOptions { cors_origins, live, ..Default::default() });
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(l, app).await;
-    });
-    addr
+    tokio::spawn(serve(l, app.clone(), pending()));
+    (addr, Api::new(app))
+}
+
+/// The protocols a page offers for its session.
+fn protocols(session: &str) -> String {
+    format!("opentag.v1, opentag.session.{session}")
+}
+
+fn basic(name: &str, password: &str) -> String {
+    format!("Basic {}", BASE64_STANDARD.encode(format!("{name}:{password}")))
 }
 
 fn quick() -> LiveCfg {
     LiveCfg { conflate: Duration::from_millis(60), tick: Duration::from_millis(10), ..LiveCfg::default() }
 }
 
-/// A connection of the token "tok" to a server with these devices.
+/// A connection of a viewer to a server with these devices.
 async fn connected(devices: &Arc<Devices>, live: LiveCfg) -> Ws {
-    let addr = start(devices.clone(), Auth::single("tok"), &[], live).await;
-    connect(addr, TOK, &[]).await.unwrap()
+    let (addr, a) = start(devices.clone(), people(), &[], live).await;
+    connect(addr, &protocols(&a.session(VIEWER).await), &[]).await.unwrap()
 }
 
-type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+type Ws = tokio_tungstenite::WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn connect(addr: SocketAddr, protocols: &str, extra: &[(&str, &str)]) -> Result<Ws, u16> {
     let mut req = format!("ws://{addr}/api/v1/ws").into_client_request().unwrap();
@@ -96,8 +115,6 @@ fn names(m: &Value) -> Vec<String> {
     n.sort();
     n
 }
-
-const TOK: &str = "opentag.v1, opentag.bearer.dG9r"; // the token "tok"
 
 #[tokio::test]
 async fn subscribe_snapshot_then_only_changes() {
@@ -162,44 +179,183 @@ async fn bad_messages_get_an_error_and_the_connection_stays() {
 }
 
 #[tokio::test]
-async fn auth_and_origin_are_checked_before_the_upgrade() {
-    let addr = start(Arc::default(), Auth::single("tok"), &["https://app.example"], quick()).await;
+async fn who_asks_and_the_origin_are_checked_before_the_upgrade() {
+    let (addr, a) = start(Arc::default(), people(), &["https://app.example"], quick()).await;
+    let session = a.session(VIEWER).await;
+    let mine = protocols(&session);
     assert_eq!(connect(addr, "opentag.v1", &[]).await.err(), Some(401));
-    assert_eq!(connect(addr, "opentag.v1, opentag.bearer.d3Jvbmc", &[]).await.err(), Some(401)); // "wrong"
-    assert_eq!(connect(addr, "opentag.v1, opentag.bearer.%%%", &[]).await.err(), Some(401));
-    assert!(connect(addr, "opentag.v1", &[("Authorization", "Bearer tok")]).await.is_ok());
+    for wrong in ["opentag.v1, opentag.session.0123", "opentag.v1, opentag.session.", "opentag.v1, opentag.bearer.dG9r"]
+    {
+        assert_eq!(connect(addr, wrong, &[]).await.err(), Some(401), "{wrong}");
+    }
+    assert!(connect(addr, "opentag.v1", &[("X-OpenTag-Session", &session)]).await.is_ok());
+    let right = basic(VIEWER, &password(VIEWER));
+    assert!(connect(addr, "opentag.v1", &[("Authorization", &right)]).await.is_ok());
+    assert_eq!(connect(addr, "opentag.v1", &[("Authorization", &basic(VIEWER, "wrong"))]).await.err(), Some(401));
+    // a proxy with a login of its own
+    assert!(connect(addr, &mine, &[("Authorization", "Basic cHJveHk6cHJveHk=")]).await.is_ok());
     let own = format!("http://{addr}");
-    assert!(connect(addr, TOK, &[("Origin", "https://app.example")]).await.is_ok());
-    assert!(connect(addr, TOK, &[("Origin", own.as_str())]).await.is_ok());
-    assert_eq!(connect(addr, TOK, &[("Origin", "https://evil.example")]).await.err(), Some(403));
+    assert!(connect(addr, &mine, &[("Origin", "https://app.example")]).await.is_ok());
+    assert!(connect(addr, &mine, &[("Origin", own.as_str())]).await.is_ok());
+    assert_eq!(connect(addr, &mine, &[("Origin", "https://evil.example")]).await.err(), Some(403));
 }
 
 #[tokio::test]
-async fn open_mode_answers_loopback_only() {
-    let addr = start(Arc::default(), Auth::default(), &[], quick()).await;
+async fn without_accounts_the_feed_is_for_loopback_names_only() {
+    let (addr, _) = start(Arc::default(), auth_in(&Dir::new()), &[], quick()).await;
     assert!(connect(addr, "opentag.v1", &[]).await.is_ok());
     assert_eq!(connect(addr, "opentag.v1", &[("Host", "plc.example")]).await.err(), Some(403));
+}
+
+/// The code of the close frame, after whatever else is still sent, if it comes within the 2 seconds of RFC 0005.
+async fn close_code(ws: &mut Ws) -> u16 {
+    let closed = async {
+        loop {
+            match ws.next().await {
+                Some(Ok(Message::Close(Some(frame)))) => return u16::from(frame.code),
+                Some(Ok(_)) => {}
+                other => panic!("the feed ended without a close code: {other:?}"),
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(2), closed).await.expect("the feed ends within 2 s")
+}
+
+const SIGNED_OUT: u16 = 4401;
+
+/// The page asks for the password then. A feed that was opened with Basic has no session and ends all the same.
+#[tokio::test]
+async fn a_feed_ends_with_its_session_or_its_account() {
+    type End = for<'a> fn(&'a Api, &'a str) -> Pin<Box<dyn Future<Output = Answer> + Send + 'a>>;
+    let sign_out: End = |a, session| Box::pin(a.post("/api/v1/logout").in_session(session).into_future());
+    let disable: End = |a, _| Box::pin(a.patch(WALL).by(ADMIN).json(json!({"enabled": false})).into_future());
+    let demote: End = |a, _| Box::pin(a.patch(WALL).by(ADMIN).json(json!({"role": "operator"})).into_future());
+    let password_of: End =
+        |a, _| Box::pin(a.patch(WALL).by(ADMIN).json(json!({"password": "another long one"})).into_future());
+    let delete: End = |a, _| Box::pin(a.delete(WALL).by(ADMIN).into_future());
+    for (end, ends_basic) in [(sign_out, false), (disable, true), (demote, true), (password_of, true), (delete, true)] {
+        let d = Dir::new();
+        let (addr, a) = start(Arc::default(), people_in(&d), &[], quick()).await;
+        let session = a.session(VIEWER).await;
+        let mut of_session = connect(addr, &protocols(&session), &[]).await.unwrap();
+        let right = basic(VIEWER, &password(VIEWER));
+        let mut of_basic = connect(addr, "opentag.v1", &[("Authorization", &right)]).await.unwrap();
+        let mut of_other = connect(addr, &protocols(&a.session(OPERATOR).await), &[]).await.unwrap();
+
+        end(&a, &session).await.expect(200);
+        assert_eq!(close_code(&mut of_session).await, SIGNED_OUT);
+        if ends_basic {
+            assert_eq!(close_code(&mut of_basic).await, SIGNED_OUT);
+        }
+        for goes_on in [Some(&mut of_other), (!ends_basic).then_some(&mut of_basic)].into_iter().flatten() {
+            sub(goes_on, json!({"subscribe": {"devices": []}})).await;
+            assert_eq!(next(goes_on).await["type"], "subscribed");
+        }
+    }
+}
+
+const WALL: &str = "/api/v1/users/wall";
+
+#[tokio::test]
+async fn a_feed_goes_on_when_its_own_session_changes_the_password_and_others_end() {
+    let d = Dir::new();
+    let (addr, a) = start(Arc::default(), people_in(&d), &[], quick()).await;
+    let mine = a.session(VIEWER).await;
+    let other = a.login(VIEWER, &password(VIEWER)).await.expect(200)["session"].as_str().unwrap().to_string();
+    let mut feeds =
+        [connect(addr, &protocols(&mine), &[]).await.unwrap(), connect(addr, &protocols(&other), &[]).await.unwrap()];
+    let own = json!({"current": password(VIEWER), "new": "my own long one"});
+    a.put("/api/v1/account/password").in_session(&mine).json(own).await.expect(200);
+    assert_eq!(close_code(&mut feeds[1]).await, SIGNED_OUT);
+    sub(&mut feeds[0], json!({"subscribe": {"devices": []}})).await;
+    assert_eq!(next(&mut feeds[0]).await["type"], "subscribed");
+}
+
+/// What the command line did is seen by the look at the file that the engine makes once a second.
+#[tokio::test]
+async fn a_feed_ends_when_the_command_line_changes_its_account() {
+    let d = Dir::new();
+    let auth = people_in(&d);
+    let (addr, a) = start(Arc::default(), auth.clone(), &[], quick()).await;
+    let mut feed = connect(addr, &protocols(&a.session(VIEWER).await), &[]).await.unwrap();
+    let by = By::CommandLine { user: "root", now: chrono::Utc::now() };
+    accounts_in(&d).delete(&by, VIEWER, &|_, _| Ok(())).unwrap();
+    auth.refresh(&AuditLog::new(None));
+    assert_eq!(close_code(&mut feed).await, SIGNED_OUT);
+}
+
+/// It was open for everybody on this computer, and is not any more.
+#[tokio::test]
+async fn a_feed_of_nobody_ends_when_the_first_account_is_made() {
+    for on_the_command_line in [false, true] {
+        let d = Dir::with_project(&empty_project(), "instance: t\n");
+        let auth = auth_in(&d);
+        let options = ApiOptions { config_dir: Some(d.to_path_buf()), ..Default::default() };
+        let app = router(Arc::new(Devices::default()), auth.clone(), options);
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(serve(l, app.clone(), pending()));
+        let mut feed = connect(addr, "opentag.v1", &[]).await.unwrap();
+        if on_the_command_line {
+            add(&accounts_in(&d), ADMIN, Role::Admin);
+            auth.refresh(&AuditLog::new(None));
+        } else {
+            let ask = Api::new(app).post("/api/v1/setup").header("X-OpenTag-Client", "ui");
+            let ask = ask.header("Content-Type", "application/json");
+            ask.json(json!({"name": "anna", "password": "a long password"})).await.expect(200);
+        }
+        assert_eq!(close_code(&mut feed).await, SIGNED_OUT);
+    }
+}
+
+/// It holds a place, and nobody would end it: what is being sent waits for a client that does not read.
+#[tokio::test]
+async fn a_feed_ends_also_while_its_client_does_not_read() {
+    let devices = Arc::new(Devices::default());
+    let much: serde_json::Map<String, Value> =
+        (0..200).map(|n| (format!("tag {n}"), json!({"value": "x".repeat(1000)}))).collect();
+    for n in 0..100 {
+        devices.set(&format!("S/{n}"), Value::Object(much.clone()));
+    }
+    let cfg = LiveCfg { max_connections: 1, ..quick() };
+    let (addr, a) = start(devices, people(), &[], cfg).await;
+    let session = a.session(VIEWER).await;
+    let mut deaf = connect(addr, &protocols(&session), &[]).await.unwrap();
+    let all: Vec<String> = (0..100).map(|n| format!("S/{n}")).collect();
+    sub(&mut deaf, json!({"subscribe": {"devices": all}})).await;
+    // the 20 MB do not fit between the two ends: once the first of it is here, the rest waits
+    let mut first_byte = [0; 1];
+    let MaybeTlsStream::Plain(socket) = deaf.get_ref() else { panic!("no TLS here") };
+    socket.peek(&mut first_byte).await.unwrap();
+    let started = Instant::now();
+    a.post("/api/v1/logout").in_session(&session).await.expect(200);
+    let other = protocols(&a.session(OPERATOR).await);
+    while connect(addr, &other, &[]).await.is_err() {
+        assert!(started.elapsed() < Duration::from_secs(2), "its place is free within 2 s");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    drop(deaf);
 }
 
 #[tokio::test]
 async fn the_connection_cap_refuses_with_503() {
     let cfg = LiveCfg { max_connections: 1, ..quick() };
-    let addr = start(Arc::default(), Auth::single("tok"), &[], cfg).await;
-    let h = [("Authorization", "Bearer tok")];
+    let (addr, a) = start(Arc::default(), people(), &[], cfg).await;
+    let mine = protocols(&a.session(VIEWER).await);
     // many at once: one of them gets the place
-    let tries = futures_util::future::join_all((0..8).map(|_| connect(addr, "opentag.v1", &h))).await;
+    let tries = futures_util::future::join_all((0..8).map(|_| connect(addr, &mine, &[]))).await;
     let (open, refused): (Vec<_>, Vec<_>) = tries.into_iter().partition(Result::is_ok);
     assert_eq!((open.len(), refused.len()), (1, 7));
     assert!(refused.into_iter().all(|r| r.err() == Some(503)));
     // and leaves it to the next one
     drop(open);
-    let mut next = connect(addr, "opentag.v1", &h).await;
+    let mut next = connect(addr, &mine, &[]).await;
     for _ in 0..500 {
         if next.is_ok() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
-        next = connect(addr, "opentag.v1", &h).await;
+        next = connect(addr, &mine, &[]).await;
     }
     assert!(next.is_ok(), "the place of a client that has left is free");
 }

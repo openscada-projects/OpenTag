@@ -195,20 +195,27 @@ The steps are in [CONTRIBUTING.md](../../CONTRIBUTING.md#how-to-add-a-driver); t
 
 - `api/openapi.json` is the contract and is written by hand, together with the code. Within `/api/v1` nothing is removed or
   given another meaning; what is added raises the minor version in `info.version` ([api/README.md](../../api/README.md)).
+  3.0.0 is the one exception: accounts replaced the API tokens (RFC 0005).
+- **Who asks** is a user account or nobody: `auth.rs` and its files decide it before a byte of the body is read, and look again
+  when the body is there. A handler that needs more than the name and the role in `Caller` takes `Who`. A refusal that a program
+  has to understand gets a `reason` beside its text (`Problem::because`). A password is hashed in `work::hashing` only, which
+  bounds how many are hashed at once.
 - A handler takes what it needs as arguments: `Caller`, `Params`, `JsonBody`, `Edit` (a change of the configuration), `Act` (an
   action that is recorded). Only `Params` and `JsonBody` refuse a request, in the order of the arguments, which is
   therefore part of the contract; `If-Match` is checked when the change is made. The handler returns `Answer` and uses `?`; how a
   failure of a resource becomes a status stands once, as `From<…> for Problem`.
 - Write the path as a literal where it is routed, so that a search finds it.
-- An unknown path is 404 (401 without a token, like every path). A path that does not take a method is 405 with `Allow`. Nothing
+- An unknown path is 404 (401 for somebody who is not signed in, like every path). A path that does not take a method is 405 with `Allow`. Nothing
   answers 501.
 - **Who may do something is decided in `paths.rs`,** not in the handler, and an admin is the default. For everything that is not a
   read it says three things: whether it changes the project (`is_project_edit`; a standby refuses it) or acts on this node (a line
-  in `ON_THIS_NODE` of its test), whether an operator may do it (`is_for_operators`), and whether it needs no token (`OPEN`). A
-  test goes over the contract and asks the first question; the other two nobody asks for you, nor the first for a new action below
+  in `ON_THIS_NODE` of its test), whether an operator may do it (`is_for_operators`), and whether nobody has to sign in for it
+  (`OPEN`). What everybody who is signed in may do, also before they have a password of their own, is `is_for_everybody`. A
+  test goes over the contract and asks the first question; the others nobody asks for you, nor the first for a new action below
   `/streams/{id}`, `/derived/{id}` or `/devices/{id}`, which counts as an edit until it is named.
 - **Every role may read.** A read that is not for all, because it asks a device or shows a staged import, calls
-  `caller.must_be_admin(…)` first.
+  `caller.must_be_admin(…)` first; the accounts are for an admin by `paths.rs` (`is_for_admins_to_read`), so that they are not
+  open while there is no account either.
 - A change takes `Edit` and an action takes `Act`: both write the audit log with who asked. A few older actions (reload,
   switchover, the probes of a device) only write a log line; that is not the example to follow.
 

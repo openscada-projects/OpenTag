@@ -11,7 +11,7 @@ use opentag_core::config::audit::AuditLog;
 use opentag_core::config::reader::ConfigReader;
 use opentag_core::config::writes::ConfigWriter;
 #[cfg(feature = "writes")]
-use opentag_core::writes::service::WriteService;
+use opentag_core::writes::service::{WriteService, ACCOUNT_CHANGED};
 
 use crate::answer::Problem;
 use crate::auth::Auth;
@@ -28,7 +28,7 @@ pub(crate) type App = Arc<AppState>;
 pub(crate) struct AppState {
     /// The running engine.
     pub view: Arc<dyn EngineView>,
-    pub auth: Auth,
+    pub auth: Arc<Auth>,
     /// Every change and every action, with who made it.
     pub audit: Arc<AuditLog>,
     /// The configuration on disk; `None`: the API was started without a directory.
@@ -36,8 +36,6 @@ pub(crate) struct AppState {
     pub refusals: RefusalLog,
     /// The body cap of the import routes.
     pub import_max: usize,
-    /// One first login at a time.
-    pub setup_lock: tokio::sync::Mutex<()>,
     pub live: Arc<LiveHub>,
     pub cors_origins: Vec<String>,
     pub identities: Identities,
@@ -82,7 +80,7 @@ fn no_config() -> Problem {
     Problem::new(StatusCode::SERVICE_UNAVAILABLE, "the configuration API needs a config directory")
 }
 
-/// What the API needs besides the engine and the tokens. The default is an API without a configuration.
+/// What the API needs besides the engine and the accounts. The default is an API without a configuration.
 #[derive(Default)]
 pub struct ApiOptions {
     /// The directory of the configuration (`None`: its routes answer 503).
@@ -104,14 +102,20 @@ pub struct ApiOptions {
     pub writes: Option<Arc<WriteService>>,
 }
 
-/// The API of `view` for the holders of the tokens in `auth`.
-pub fn router(view: Arc<dyn EngineView>, auth: Auth, options: ApiOptions) -> Router {
+/// The API of `view` for the people of `auth`.
+pub fn router(view: Arc<dyn EngineView>, auth: Arc<Auth>, options: ApiOptions) -> Router {
+    #[cfg(feature = "writes")]
+    if let Some(writes) = options.writes.clone() {
+        // what somebody asked for does not wait for an account that is another one by now (RFC 0005 section 6)
+        auth.when_an_account_changes(move |name| {
+            writes.cancel_of(name, ACCOUNT_CHANGED);
+        });
+    }
     let app = Arc::new(AppState {
         audit: options.audit_log.unwrap_or_else(|| Arc::new(AuditLog::new(options.audit_path))),
         config: options.config_dir.map(|dir| Config::new(dir, &view)),
         refusals: options.refusals,
         import_max: options.import_max_bytes.unwrap_or(guard::IMPORT_MAX),
-        setup_lock: tokio::sync::Mutex::default(),
         live: LiveHub::new(view.clone(), options.live),
         cors_origins: options.cors_origins,
         identities: Identities::default(),

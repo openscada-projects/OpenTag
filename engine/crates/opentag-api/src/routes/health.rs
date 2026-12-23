@@ -1,4 +1,4 @@
-//! What a monitoring system asks, without a token: `/health`, `/health/live`, `/health/ready`, `/metrics`.
+//! What a monitoring system asks, without signing in: `/health`, `/health/live`, `/health/ready`, `/metrics`.
 
 use axum::extract::State;
 use axum::http::{header, StatusCode};

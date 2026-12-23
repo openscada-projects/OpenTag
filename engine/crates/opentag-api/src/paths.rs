@@ -1,11 +1,12 @@
 //! What the guard has to know of a path before a handler sees the request: who may ask, and what it is about. A new
-//! route that is not a read for every token is looked at here; the test below reads the contract and names one that
+//! route that is not a read for every role is looked at here; the test below reads the contract and names one that
 //! nobody has thought about.
 
 use axum::http::Method;
 
-/// Answered without a token: health and metrics, what the login page needs, the web UI.
-const OPEN: [&str; 9] = [
+/// Answered to everybody, whatever they send to say who they are: health and metrics, what the login page needs, the web UI. The first
+/// login and the login take a small body; the others take none.
+const OPEN: [&str; 10] = [
     "/health",
     "/health/ready",
     "/health/live",
@@ -13,6 +14,7 @@ const OPEN: [&str; 9] = [
     "/api/v1/auth-info",
     "/api/v1/about",
     "/api/v1/setup",
+    "/api/v1/login",
     "/",
     "/ui",
 ];
@@ -30,6 +32,22 @@ pub(crate) fn is_open(path: &str) -> bool {
 /// The routes that take the export of a whole plant as their body.
 pub(crate) fn is_import(method: &Method, path: &str) -> bool {
     *method == Method::POST && is_at_or_below(path, "/api/v1/project/import")
+}
+
+/// What everybody who is signed in may do, whatever the role, and also before they have chosen a password of their own: ask who they are,
+/// choose the password, and sign out.
+pub(crate) fn is_for_everybody(method: &Method, path: &str) -> bool {
+    match path {
+        "/api/v1/whoami" => is_read(method),
+        "/api/v1/account/password" => *method == Method::PUT,
+        "/api/v1/logout" => *method == Method::POST,
+        _ => false,
+    }
+}
+
+/// A read that is not for every role: who has an account.
+pub(crate) fn is_for_admins_to_read(path: &str) -> bool {
+    is_at_or_below(path, "/api/v1/users")
 }
 
 /// What an `operator` may do besides reading: acknowledge an alarm, and ask for the write of a value (where the pipeline
@@ -93,6 +111,32 @@ mod tests {
             assert!(is_open(open), "{open}");
         }
         assert!(!is_open("/uix") && !is_open("/channels") && !is_open("/api/v1/support"));
+        assert!(!is_open("/api/v1/login/x") && !is_open("/api/v1/logout") && !is_open("/api/v1/whoami"));
+    }
+
+    #[test]
+    fn an_account_without_a_password_of_its_own_has_three_routes() {
+        for (method, path) in [
+            (Method::GET, "/api/v1/whoami"),
+            (Method::PUT, "/api/v1/account/password"),
+            (Method::POST, "/api/v1/logout"),
+        ] {
+            assert!(is_for_everybody(&method, path), "{method} {path}");
+        }
+        for (method, path) in [
+            (Method::POST, "/api/v1/whoami"),
+            (Method::GET, "/api/v1/status"),
+            (Method::PUT, "/api/v1/account/password/x"),
+            (Method::PATCH, "/api/v1/users/anna"),
+        ] {
+            assert!(!is_for_everybody(&method, path), "{method} {path}");
+        }
+    }
+
+    #[test]
+    fn the_accounts_are_for_an_admin_to_read() {
+        assert!(is_for_admins_to_read("/api/v1/users") && is_for_admins_to_read("/api/v1/users/anna"));
+        assert!(!is_for_admins_to_read("/api/v1/usersx") && !is_for_admins_to_read("/api/v1/audit"));
     }
 
     #[test]
@@ -136,9 +180,11 @@ mod tests {
 
     /// What the contract has besides reads and changes of the project: it acts on this node only, so a standby does it too.
     /// An operation that is in neither list would be taken by a standby and lost at the next copy of the project.
-    const ON_THIS_NODE: [&str; 33] = [
+    const ON_THIS_NODE: [&str; 39] = [
         "delete /api/v1/opcua-server/certificates/{thumbprint}",
         "delete /api/v1/streams/{id}/dead",
+        "delete /api/v1/users/{name}",
+        "patch /api/v1/users/{name}",
         "post /api/v1/alarms/ack-all",
         "post /api/v1/alarms/{key}/ack",
         "post /api/v1/derived/_preview",
@@ -148,6 +194,8 @@ mod tests {
         "post /api/v1/devices/{device_id}/browse",
         "post /api/v1/devices/{device_id}/field-check",
         "post /api/v1/devices/{device_id}/read-once",
+        "post /api/v1/login",
+        "post /api/v1/logout",
         "post /api/v1/north/{agent}/outbox/pause",
         "post /api/v1/north/{agent}/outbox/purge",
         "post /api/v1/north/{agent}/outbox/resume",
@@ -160,6 +208,7 @@ mod tests {
         "post /api/v1/streams/{id}/pause",
         "post /api/v1/streams/{id}/resume",
         "post /api/v1/streams/{id}/test-publish",
+        "post /api/v1/users",
         "post /api/v1/writes/maintenance",
         "post /api/v1/writes/maintenance/close",
         "post /api/v1/writes/off",
@@ -169,7 +218,8 @@ mod tests {
         "post /api/v1/writes/{id}/confirm",
         "post /devices/{device_id}/read-once",
         "post /reload",
-        // `node.yaml` is each node's own
+        "put /api/v1/account/password",
+        // `node.yaml` is each node's own, and so are the accounts
         "put /api/v1/opcua-server/limits",
     ];
 

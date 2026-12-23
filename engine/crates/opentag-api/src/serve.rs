@@ -6,7 +6,7 @@
 
 use std::future::Future;
 use std::io::ErrorKind;
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,20 +23,6 @@ use socket2::{SockRef, TcpKeepalive};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{watch, Semaphore};
 use tower::ServiceExt;
-
-use crate::auth::Auth;
-
-/// Without a token the API answers this machine only: `Err` when `bind` is reachable from others.
-pub fn check_bind(bind: &str, auth: &Auth, token_env: &str) -> Result<(), String> {
-    if auth.is_open() && !is_loopback(bind) {
-        return Err(format!("API bound to {bind} without a token: set {token_env} or bind to 127.0.0.1"));
-    }
-    Ok(())
-}
-
-fn is_loopback(bind: &str) -> bool {
-    bind == "localhost" || bind.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
-}
 
 /// The socket of the API. When it cannot be had, the reason is one of `in_use`, `permission_denied`, `address_unavailable`,
 /// `bad_address` and `io` (`api.bind_failed`, D-079).
@@ -90,7 +76,7 @@ async fn serve_within(limits: Limits, listener: TcpListener, app: Router, shutdo
         let app = app.clone();
         let answer = service_fn(move |request: Request<Incoming>| {
             let mut request = request.map(Body::new);
-            // the address of the peer is what the log of refused requests names as `client`
+            // who is told to wait after wrong passwords, and what the logs name as `client`
             request.extensions_mut().insert(ConnectInfo(peer));
             app.clone().oneshot(request)
         });
@@ -228,15 +214,5 @@ mod tests {
         ask(&mut client, "/who").await;
         let me = client.local_addr().unwrap().to_string();
         assert!(rest(&mut client).await.ends_with(&me));
-    }
-
-    #[test]
-    fn without_a_token_the_api_binds_to_this_machine_only() {
-        let open = Auth::default();
-        assert!(check_bind("192.0.2.11", &open, "OPENTAG_NO_TOKEN").is_err());
-        for bind in ["127.0.0.1", "127.8.8.8", "localhost", "::1"] {
-            assert!(check_bind(bind, &open, "X").is_ok(), "{bind}");
-        }
-        assert!(check_bind("192.0.2.11", &Auth::single("t"), "X").is_ok());
     }
 }

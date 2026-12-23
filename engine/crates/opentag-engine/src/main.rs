@@ -20,6 +20,7 @@
 //! `--config` (default `config`) is the directory of a project: `project.json`, and `node.yaml` with the settings of this
 //! node. The configuration files of before the first release are refused (D-424).
 
+mod accounts;
 mod check;
 mod fieldcheck;
 mod healthcheck;
@@ -742,7 +743,13 @@ fn drivers_json() -> serde_json::Value {
 }
 
 fn main() {
-    let cli = Cli::parse();
+    let mut cli = Cli::parse();
+    // for `run --child` only. Nothing the engine starts, and no setting that names a variable, gets to see it
+    let secret = std::env::var(opentag_shared::child::SECRET_ENV).ok();
+    std::env::remove_var(opentag_shared::child::SECRET_ENV);
+    if let Cmd::Run(args) = &mut cli.cmd {
+        args.secret = secret;
+    }
     opentag_drivers::register_load_checks();
     // The SCM runs `service run` and its dispatcher owns the thread; it starts its own runtime.
     #[cfg(windows)]

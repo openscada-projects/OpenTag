@@ -1,42 +1,48 @@
-//! The first login: while the API has no token, the web UI on this machine may set the one of the admin, and the MQTT
-//! broker with it (`/api/v1/setup`). Once there is a token this says `needed: false` or 409, and settings are changed as
-//! any others are.
+//! The first login: while there is no account, the web UI on the computer of the engine may make the first one, an admin, and set the
+//! MQTT broker with it (`/api/v1/setup`). Once there are accounts this says `needed: false` or 409, and settings are changed as any
+//! others are.
 //!
-//! Nobody has a token here, so little is let through: only while there is none, only to a loopback host name, only
-//! with the header of the UI and a body that says it is JSON (a page of another site cannot send both without a CORS
-//! preflight, which the API never grants), only 16 KiB, and one at a time. No secret is answered or logged.
+//! Nobody is signed in here, so little is let through: only while there is no account, only from this computer (RFC 0005 section 3),
+//! only with the header of the UI and a body that says it is JSON (a page of another site cannot send both without a CORS preflight,
+//! which the API never grants), and only a small body. Of two at once the second is told that there is an account.
 
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::routing::get;
-use axum::Router;
+use axum::{Extension, Router};
 use serde_json::{json, Value};
 
-use opentag_core::config::audit::Change;
-use opentag_core::config::setup::{apply, current, MqttSetup, SetupError, SetupRequest, MIN_TOKEN_LEN};
+use opentag_core::accounts::{password, Note, Refused};
+use opentag_core::config::setup::{current, first_login, FirstLogin, MqttSetup, SetupError};
 
+use super::login::signed_in;
 use crate::answer::{self, Answer, Problem};
-use crate::auth::{is_for_this_machine, DEFAULT_TOKEN};
-use crate::extract::Caller;
+use crate::auth::{record_in, Client};
+use crate::fields::{required, Fields};
 use crate::guard::is_the_ui;
-use crate::state::App;
-use crate::work::blocking;
+use crate::state::{App, AppState};
+use crate::work::{blocking, hashing};
 
 pub(crate) const PATH: &str = "/api/v1/setup";
-pub(crate) const BODY_MAX: usize = 16 * 1024;
 
 pub(crate) fn routes() -> Router<App> {
-    Router::new().route("/api/v1/setup", get(state).post(first_login))
+    Router::new().route("/api/v1/setup", get(state).post(make_the_first_account))
 }
 
-/// May a first login come from where these headers come from? The guard asks before it reads the body.
-pub(crate) fn check_headers(headers: &HeaderMap) -> Result<(), Problem> {
-    if !is_for_this_machine(headers) {
-        return Err(forbidden("the first-login setup answers requests to localhost only"));
+/// May a first login come from this client, with these headers? The guard asks before it reads the body.
+pub(crate) fn may_begin(app: &AppState, client: Client, headers: &HeaderMap) -> Result<(), Problem> {
+    if app.auth.has_accounts() {
+        app.auth.can_sign_in()?;
+        return Err(Refused::NotTheFirst.into());
+    }
+    is_from_here(client, headers)?;
+    if !app.auth.offers_first_login() {
+        return Err(Refused::CommandLineOnly.into());
     }
     if !is_the_ui(headers) {
-        return Err(forbidden("the first-login setup is made from the web UI"));
+        let text = "the first account is made in the web UI";
+        return Err(Problem::because(StatusCode::FORBIDDEN, "origin", text));
     }
     let content = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
     if !content.trim().to_ascii_lowercase().starts_with("application/json") {
@@ -45,17 +51,24 @@ pub(crate) fn check_headers(headers: &HeaderMap) -> Result<(), Problem> {
     Ok(())
 }
 
-fn forbidden(text: &str) -> Problem {
-    Problem::new(StatusCode::FORBIDDEN, text)
+fn is_from_here(client: Client, headers: &HeaderMap) -> Result<(), Problem> {
+    if client.address.is_this_computer(headers) {
+        return Ok(());
+    }
+    let text =
+        "the first account is made on the computer of the engine: open the web UI there as http://localhost, or run \
+                `opentag-engine user add <name> --role admin`";
+    Err(Problem::because(StatusCode::FORBIDDEN, "no_accounts", text))
 }
 
 /// Is a first login needed, and what are the settings of the broker now?
-async fn state(State(app): State<App>, headers: HeaderMap) -> Answer {
-    if !app.auth.is_open() {
+async fn state(State(app): State<App>, Extension(client): Extension<Client>, headers: HeaderMap) -> Answer {
+    if app.auth.has_accounts() {
         return answer::json(json!({"needed": false}));
     }
-    if !is_for_this_machine(&headers) {
-        return Err(forbidden("no API token is configured: only requests to localhost are answered"));
+    is_from_here(client, &headers)?;
+    if !app.auth.offers_first_login() {
+        return answer::json(json!({"needed": false, "reason": Refused::CommandLineOnly.to_string()}));
     }
     if !app.has_config() {
         return answer::json(json!({"needed": false, "reason": "the API runs without a config directory"}));
@@ -63,85 +76,72 @@ async fn state(State(app): State<App>, headers: HeaderMap) -> Answer {
     let mqtt = blocking("the read of node.yaml", move || Ok::<_, Problem>(current(app.reader()?.dir()))).await??;
     let mqtt =
         mqtt.map_err(|why| Problem::new(StatusCode::INTERNAL_SERVER_ERROR, format!("cannot read node.yaml: {why}")))?;
-    answer::json(json!({"needed": true, "min_token_length": MIN_TOKEN_LEN, "mqtt": mqtt}))
+    answer::json(json!({"needed": true, "min_password_length": password::MIN_LEN, "mqtt": mqtt}))
+}
+
+/// `{name, password, mqtt}`: makes the account, sets the broker if the body has one, and signs in.
+async fn make_the_first_account(State(app): State<App>, Extension(client): Extension<Client>, body: Bytes) -> Answer {
+    let asked = asked(&body)?;
+    let with_mqtt = asked.mqtt.is_some();
+    let made = {
+        let app = app.clone();
+        hashing("the setup", move || {
+            let record = record_in(&app.audit);
+            let done = first_login(app.reader()?.dir(), app.auth.accounts(), &asked, client.via, &record)?;
+            done.notes.iter().for_each(Note::log);
+            app.auth.have_changed(&[]);
+            let session = app.auth.sign_in_first(&done.account, &client, &app.audit)?;
+            Ok::<_, Problem>((session, done))
+        })
+    };
+    let (session, done) = made.await??;
+    tracing::info!(who = %done.account.name, mqtt = with_mqtt, restart = done.mqtt_restart_needed, "setup_first_login");
+    // the prefix of the topics follows a reload; the link to the broker is made at the start (`mqtt_restart_needed`)
+    let reloaded = !with_mqtt || app.view.reload_by(&done.account.name, client.via).await.is_ok();
+    let mut answer = signed_in(&session, &done.account);
+    answer["mqtt_restart_needed"] = json!(done.mqtt_restart_needed);
+    answer["reloaded"] = json!(reloaded);
+    answer::json(answer)
+}
+
+impl From<SetupError> for Problem {
+    fn from(failure: SetupError) -> Self {
+        match failure {
+            SetupError::Invalid(why) => bad(why),
+            SetupError::Io(why) => Self::new(StatusCode::INTERNAL_SERVER_ERROR, why),
+            SetupError::Refused(why) => why.into(),
+        }
+    }
 }
 
 fn bad(text: impl Into<String>) -> Problem {
     Problem::new(StatusCode::BAD_REQUEST, text)
 }
 
-fn too_late() -> Problem {
-    Problem::new(StatusCode::CONFLICT, "the API token is already set: the first-login setup is done")
-}
-
-/// Set the token of the admin, and the broker if the body has one.
-async fn first_login(State(app): State<App>, caller: Caller, body: Bytes) -> Answer {
-    let _one_at_a_time = app.setup_lock.lock().await;
-    if !app.auth.is_open() {
-        return Err(too_late());
-    }
-    if !app.has_config() {
-        return Err(Problem::new(StatusCode::SERVICE_UNAVAILABLE, "the API runs without a config directory"));
-    }
-    let body: Value = serde_json::from_slice(&body).map_err(|e| bad(format!("invalid JSON: {e}")))?;
-    let asked = asked(&body).map_err(bad)?;
-    let (token, with_mqtt) = (asked.token.clone().unwrap_or_default(), asked.mqtt.is_some());
-    let done = {
-        let app = app.clone();
-        blocking("the setup", move || Ok::<_, Problem>(apply(app.reader()?.dir(), &asked))).await??
-    };
-    let done = done.map_err(|failure| match failure {
-        SetupError::Invalid(why) => bad(why),
-        SetupError::Io(why) => Problem::new(StatusCode::INTERNAL_SERVER_ERROR, why),
-        SetupError::Refused(why) => Problem::new(StatusCode::CONFLICT, why.to_string()),
-    })?;
-    if !app.auth.set_first_admin(&token) {
-        return Err(too_late());
-    }
-    let change = Change {
-        action: "setup.first_login".into(),
-        target: "node".into(),
-        files: Some(done.files.iter().map(|file| file.display().to_string()).collect()),
-        detail: Some(json!({"token_set": true, "mqtt_set": with_mqtt, "token_env": done.token_env})),
-        ..Default::default()
-    };
-    if let Err(e) = app.audit.record(&caller.clone().actor(), &change) {
-        tracing::warn!(error = %e, "setup_audit_failed");
-    }
-    tracing::info!(mqtt = with_mqtt, restart = done.mqtt_restart_needed, "setup_first_login");
-    // the prefix of the topics follows a reload; the link to the broker is made at the start (`mqtt_restart_needed`)
-    let reloaded = !with_mqtt || app.view.reload_by(&caller.name, caller.via).await.is_ok();
-    answer::json(json!({
-        "ok": true,
-        "name": DEFAULT_TOKEN,
-        "role": "admin",
-        "mqtt_restart_needed": done.mqtt_restart_needed,
-        "reloaded": reloaded,
-    }))
-}
-
-/// The body as the setup takes it: `{"token", "mqtt"?: {"host"?, "port"?, "tls"?, "username"?, "password"?,
+/// The body as the setup takes it: `{"name", "password", "mqtt"?: {"host"?, "port"?, "tls"?, "username"?, "password"?,
 /// "topic_prefix"?}}`.
-fn asked(body: &Value) -> Result<SetupRequest, String> {
-    let token = field(body, "token", "token must be text", text)?.ok_or("the admin token is required")?;
-    let object = |mqtt: &Value| mqtt.is_object().then(|| mqtt.clone());
-    let mqtt = field(body, "mqtt", "mqtt must be an object", object)?;
-    let mqtt = mqtt.map(|mqtt| {
-        let string = |name: &str| field(&mqtt, name, &format!("{name} must be text"), text);
-        Ok::<_, String>(MqttSetup {
-            host: string("host")?,
-            port: field(&mqtt, "port", "port must be a whole number", Value::as_i64)?,
-            tls: field(&mqtt, "tls", "tls must be true or false", Value::as_bool)?,
-            username: string("username")?,
-            password: string("password")?,
-            topic_prefix: string("topic_prefix")?,
-        })
-    });
-    Ok(SetupRequest { token: Some(token), mqtt: mqtt.transpose()? })
+fn asked(body: &[u8]) -> Result<FirstLogin, Problem> {
+    let mut fields = Fields::of(body)?;
+    let (name, password) = (fields.text("name")?, fields.text("password")?);
+    let mqtt = fields.take("mqtt", "an object", |mqtt| mqtt.is_object().then(|| mqtt.clone()))?;
+    fields.end()?;
+    Ok(FirstLogin {
+        name: required("name", name)?,
+        password: required("password", password)?,
+        mqtt: mqtt.as_ref().map(broker).transpose().map_err(bad)?,
+    })
 }
 
-fn text(value: &Value) -> Option<String> {
-    value.as_str().map(str::to_string)
+fn broker(mqtt: &Value) -> Result<MqttSetup, String> {
+    let string = |name: &str| field(mqtt, name, &format!("{name} must be text"), |v| v.as_str().map(str::to_string));
+    Ok(MqttSetup {
+        host: string("host")?,
+        port: field(mqtt, "port", "port must be a whole number", Value::as_i64)?,
+        tls: field(mqtt, "tls", "tls must be true or false", Value::as_bool)?,
+        username: string("username")?,
+        password: string("password")?,
+        topic_prefix: string("topic_prefix")?,
+    })
 }
 
 /// A field that may be left out or `null`; `Err` when `parse` does not take its value.

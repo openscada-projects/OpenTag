@@ -1,4 +1,4 @@
-//! What the tests of the API share: a project in a directory of its own, three people with a token each, and requests put
+//! What the tests of the API share: a project in a directory of its own, three people with an account each, and requests put
 //! to the router without a socket.
 //!
 //! ```text
@@ -7,40 +7,94 @@
 //! a.get("/api/v1/channels").await.expect(401);
 //! a.post("/api/v1/channels").by(ADMIN).at("old").json(json!({"name": "B"})).await.expect(412);
 //! let made = a.edit("POST", "/api/v1/channels", json!({"name": "B"})).await.expect(201);
+//! a.get("/api/v1/channels").basic("boss", "wrong").from("192.0.2.7").await.expect(401);
 //! ```
+//!
+//! Somebody named with `by` is signed in at their first request and keeps the session.
 
+use std::collections::HashMap;
 use std::future::{Future, IntoFuture};
+use std::net::{IpAddr, SocketAddr};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use axum::body::{to_bytes, Body};
+use axum::extract::ConnectInfo;
 use axum::http::{request, HeaderMap, Request, StatusCode};
 use axum::Router;
-use serde_json::Value;
+use base64::prelude::{Engine as _, BASE64_STANDARD};
+use serde_json::{json, Value};
 use tower::ServiceExt;
 
-use opentag_api::{router, ApiOptions, Auth, EngineView};
-use opentag_core::config::{ApiToken, Role};
+use opentag_api::{router, ApiOptions, Auth, Clock, EngineView, Reach};
+use opentag_core::accounts::{Accounts, By, Cost, NewAccount, Place, USERS_FILE};
+use opentag_core::config::{ManageUsers, Role};
 
-/// The tokens of [`people`]: long enough to be found in a log that should not have them.
-pub const ADMIN: &str = "secret-of-boss";
-pub const OPERATOR: &str = "secret-of-shift";
-pub const VIEWER: &str = "secret-of-wall";
+/// The three of [`people`].
+pub const ADMIN: &str = "boss";
+pub const OPERATOR: &str = "shift";
+pub const VIEWER: &str = "wall";
 
-/// `boss` is an admin, `shift` an operator, `wall` a viewer.
-pub fn people() -> Auth {
-    let token = |name: &str, role| ApiToken { name: name.into(), role, token_env: name.into() };
-    let secret = |name: &str| match name {
-        "boss" => Some(ADMIN.to_string()),
-        "shift" => Some(OPERATOR.to_string()),
-        "wall" => Some(VIEWER.to_string()),
-        _ => None,
-    };
-    let tokens = [token("boss", Role::Admin), token("shift", Role::Operator), token("wall", Role::Viewer)];
-    Auth::new(None, &tokens, secret).unwrap()
+/// Of anybody here: long enough to be found in a log that should not have it.
+pub fn password(name: &str) -> String {
+    format!("secret-of-{name}")
+}
+
+/// `boss` is an admin, `shift` an operator, `wall` a viewer, and the file with them is gone.
+pub fn people() -> Arc<Auth> {
+    people_in(&Dir::new())
+}
+
+/// The three of [`people`], in `users.json` of this directory.
+pub fn people_in(dir: &Path) -> Arc<Auth> {
+    static USERS: OnceLock<String> = OnceLock::new();
+    let users = USERS.get_or_init(|| {
+        let dir = Dir::new();
+        let accounts = accounts_in(&dir);
+        for (name, role) in [(ADMIN, Role::Admin), (OPERATOR, Role::Operator), (VIEWER, Role::Viewer)] {
+            add(&accounts, name, role);
+        }
+        dir.text(USERS_FILE)
+    });
+    std::fs::write(dir.join(USERS_FILE), users).unwrap();
+    auth_in(dir)
+}
+
+/// The accounts in this directory. Their passwords are hashed cheaply.
+pub fn accounts_in(dir: &Path) -> Accounts {
+    Accounts::open(Place::new(dir, None), ManageUsers::Api, Cost::FOR_TESTS)
+}
+
+/// Makes the account of somebody whose password is the one of [`password`].
+pub fn add(accounts: &Accounts, name: &str, role: Role) {
+    let new = NewAccount { name: name.into(), role, password: password(name), change_password: Some(false) };
+    accounts.create(&By::Desktop { via: "test" }, &new, &|_, _| Ok(())).unwrap();
+}
+
+/// Whoever has an account in this directory: nobody in a new one.
+pub fn auth_in(dir: &Path) -> Arc<Auth> {
+    Arc::new(Auth::new(Arc::new(accounts_in(dir)), Reach::ThisComputer))
+}
+
+/// The time of the sessions and of the waiting after wrong passwords. It stands still until it is told.
+#[derive(Clone, Default)]
+pub struct Time(Arc<Mutex<Duration>>);
+
+impl Time {
+    pub fn pass(&self, seconds: u64) {
+        *self.0.lock().unwrap() += Duration::from_secs(seconds);
+    }
+
+    /// [`auth_in`], by this clock.
+    pub fn auth_in(&self, dir: &Path) -> Arc<Auth> {
+        let time = self.0.clone();
+        let clock: Clock = Arc::new(move || *time.lock().unwrap());
+        Arc::new(Auth::with_clock(Arc::new(accounts_in(dir)), Reach::ThisComputer, clock))
+    }
 }
 
 /// A project without a channel.
@@ -85,8 +139,12 @@ impl Dir {
         serde_json::from_str(&self.text("project.json")).unwrap()
     }
 
-    /// The entries of the audit log, the oldest first.
+    /// The entries of the audit log, the oldest first. The sign-ins of [`Ask::by`] are left out.
     pub fn audited(&self) -> Vec<Value> {
+        self.all_audited().into_iter().filter(|entry| entry["action"] != "session.login").collect()
+    }
+
+    pub fn all_audited(&self) -> Vec<Value> {
         self.text("audit.jsonl").lines().map(|line| serde_json::from_str(line).unwrap()).collect()
     }
 
@@ -116,28 +174,54 @@ impl Drop for Dir {
 
 /// The API under test.
 #[derive(Clone)]
-pub struct Api(pub Router);
+pub struct Api {
+    router: Router,
+    /// Of those who have asked for something, by name.
+    sessions: Arc<Mutex<HashMap<String, String>>>,
+}
 
 impl Api {
-    /// The API of `engine` for [`people`], with the project in `dir` and its audit log in `audit.jsonl` there.
-    pub fn of(engine: Arc<dyn EngineView>, dir: &Path) -> Self {
-        Self::with(engine, people(), dir)
+    pub fn new(router: Router) -> Self {
+        Self { router, sessions: Arc::default() }
     }
 
-    pub fn with(engine: Arc<dyn EngineView>, auth: Auth, dir: &Path) -> Self {
+    /// The API of `engine` for [`people`], with the project in `dir` and its audit log in `audit.jsonl` there.
+    pub fn of(engine: Arc<dyn EngineView>, dir: &Path) -> Self {
+        Self::with(engine, people_in(dir), dir)
+    }
+
+    pub fn with(engine: Arc<dyn EngineView>, auth: Arc<Auth>, dir: &Path) -> Self {
         let (config_dir, audit_path) = (Some(dir.to_path_buf()), Some(dir.join("audit.jsonl")));
-        Self(router(engine, auth, ApiOptions { config_dir, audit_path, ..Default::default() }))
+        Self::new(router(engine, auth, ApiOptions { config_dir, audit_path, ..Default::default() }))
     }
 
     /// An API without a directory of a configuration.
-    pub fn bare(engine: Arc<dyn EngineView>, auth: Auth) -> Self {
-        Self(router(engine, auth, ApiOptions::default()))
+    pub fn bare(engine: Arc<dyn EngineView>, auth: Arc<Auth>) -> Self {
+        Self::new(router(engine, auth, ApiOptions::default()))
+    }
+
+    /// The answer to a login.
+    pub fn login(&self, name: &str, password: &str) -> Ask {
+        self.post("/api/v1/login").json(json!({"name": name, "password": password}))
+    }
+
+    /// A session of somebody whose password is the one of [`password`]. It is always the same one.
+    pub async fn session(&self, name: &str) -> String {
+        if let Some(session) = self.sessions.lock().unwrap().get(name) {
+            return session.clone();
+        }
+        let answer = self.login(name, &password(name)).await.expect(200);
+        let session = answer["session"].as_str().unwrap().to_string();
+        self.sessions.lock().unwrap().insert(name.to_string(), session.clone());
+        session
     }
 
     pub fn ask(&self, method: &str, path: &str) -> Ask {
         let uri = path.replace(' ', "%20");
         Ask {
-            router: self.0.clone(),
+            api: self.clone(),
+            by: None,
+            from: IpAddr::from([127, 0, 0, 1]),
             asked: format!("{method} {path}"),
             host: Some("127.0.0.1:8080".into()),
             request: Request::builder().method(method).uri(uri),
@@ -194,7 +278,9 @@ impl Api {
 /// A request that is being put together; `await` sends it.
 #[must_use = "a request is sent when it is awaited"]
 pub struct Ask {
-    router: Router,
+    api: Api,
+    by: Option<String>,
+    from: IpAddr,
     asked: String,
     host: Option<String>,
     request: request::Builder,
@@ -202,9 +288,25 @@ pub struct Ask {
 }
 
 impl Ask {
-    /// With this token. Without a call of `by` the request has none.
-    pub fn by(self, token: &str) -> Self {
-        self.header("Authorization", &format!("Bearer {token}"))
+    /// In the session of this person, see [`Api::session`]. Without a call of `by` nobody asks.
+    pub fn by(mut self, name: &str) -> Self {
+        self.by = Some(name.into());
+        self
+    }
+
+    pub fn in_session(self, session: &str) -> Self {
+        self.header("X-OpenTag-Session", session)
+    }
+
+    pub fn basic(self, name: &str, password: &str) -> Self {
+        let pair = BASE64_STANDARD.encode(format!("{name}:{password}"));
+        self.header("Authorization", &format!("Basic {pair}"))
+    }
+
+    /// From this address. Otherwise it is this computer.
+    pub fn from(mut self, address: &str) -> Self {
+        self.from = address.parse().unwrap();
+        self
     }
 
     /// With this revision, or whatever the route compares, in `If-Match`.
@@ -245,9 +347,16 @@ impl IntoFuture for Ask {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let request = self.host.into_iter().fold(self.request, |request, host| request.header("Host", host));
-            let request = request.body(self.body).unwrap();
-            let (parts, body) = self.router.oneshot(request).await.unwrap().into_parts();
+            let session = match &self.by {
+                Some(name) => Some(Box::pin(self.api.session(name)).await),
+                None => None,
+            };
+            let request =
+                session.iter().fold(self.request, |request, session| request.header("X-OpenTag-Session", session));
+            let request = self.host.into_iter().fold(request, |request, host| request.header("Host", host));
+            let mut request = request.body(self.body).unwrap();
+            request.extensions_mut().insert(ConnectInfo(SocketAddr::from((self.from, 50_000))));
+            let (parts, body) = self.api.router.oneshot(request).await.unwrap().into_parts();
             let bytes = to_bytes(body, 8 << 20).await.unwrap();
             let body = serde_json::from_slice(&bytes)
                 .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()));

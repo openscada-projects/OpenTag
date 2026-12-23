@@ -387,7 +387,7 @@ pub trait EngineView: Send + Sync + 'static {
     fn opcua_certificate_action(&self, _thumbprint: &str, _action: CertAction) -> Result<Value, CertFailure> {
         Err(CertFailure::Conflict("this engine has no OPC UA server".into()))
     }
-    /// `POST /api/v1/reload`: load the configuration on disk. `who` is the token's name and `via` `api` or `ui`, for the
+    /// `POST /api/v1/reload`: load the configuration on disk. `who` is the name of the account and `via` `api` or `ui`, for the
     /// `config_reloaded` line. `Err`: it was refused and the running one goes on.
     async fn reload_by(&self, _who: &str, _via: &str) -> Result<Value, String> {
         Err("this engine has no configuration to load".into())

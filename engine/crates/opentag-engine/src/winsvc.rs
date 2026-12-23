@@ -307,7 +307,7 @@ fn status() -> Result<i32> {
 }
 
 /// `opentag.env` in the ProgramData root, loaded into the process environment before the engine
-/// starts: the Windows twin of `EnvironmentFile=` (API tokens, MQTT password). Not writable by the
+/// starts: the Windows twin of `EnvironmentFile=` (the MQTT password). Not writable by the
 /// service account (RT-05).
 fn load_env_file(base: &Path) {
     if let Ok(text) = std::fs::read_to_string(base.join("opentag.env")) {

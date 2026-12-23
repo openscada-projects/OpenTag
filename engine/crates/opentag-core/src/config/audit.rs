@@ -1,7 +1,7 @@
 //! The audit log (G7, RFC 0002 §11): one JSON line per entry, append-only, fsynced. Configuration changes and PLC
 //! writes share the file. Shape of a line: `ts`, `who`, `role`, `via`, `action`, `target`, then optionally `revision`,
 //! `files`, `changes`, `detail`. A configuration change that is refused is not logged (nothing changed). A write request
-//! that reaches the write pipeline is logged, accepted or refused; one that the API turns away before that (a token
+//! that reaches the write pipeline is logged, accepted or refused; one that the API turns away before that (an account
 //! without the role, a malformed request) is not.
 //!
 //! **Hash chain.** Every line also carries `seq` (1, 2, 3, ...) and `prev`: the SHA-256, in hex, of the
@@ -33,7 +33,7 @@ pub const DEFAULT_RETENTION_DAYS: u64 = 365;
 /// `prev` of the first line of a log.
 pub const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
-/// Who made a change: the token's name and role, and `via` (`api` or `ui`).
+/// Who made a change: the name and role of the account, and `via` (`api`, `ui`, or `cli` for the command line).
 #[derive(Debug, Clone)]
 pub struct Actor {
     pub who: String,

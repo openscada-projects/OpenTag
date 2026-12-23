@@ -22,6 +22,7 @@ use opentag_core::config::writes::{ConfigWriter, Outcome, WriteFailure};
 use opentag_core::config::Role;
 
 use crate::answer::{self, Answer, Problem};
+use crate::auth::{Client, Who};
 use crate::refusals::UNKNOWN;
 use crate::state::App;
 use crate::view::EngineView;
@@ -30,7 +31,7 @@ use crate::work::blocking;
 /// Who asks, as the guard found out. On the open paths nobody is known.
 #[derive(Debug, Clone)]
 pub(crate) struct Caller {
-    /// The name of the token.
+    /// The name of the account, as it is stored.
     pub name: String,
     pub role: Role,
     /// `ui` for the web UI, else `api`.
@@ -41,6 +42,10 @@ pub(crate) struct Caller {
 }
 
 impl Caller {
+    pub fn new(who: &Who, client: &Client) -> Self {
+        Self { name: who.name().into(), role: who.role(), via: client.via, client: client.address.text() }
+    }
+
     fn nobody() -> Self {
         Self { name: UNKNOWN.into(), role: Role::Viewer, via: "api", client: UNKNOWN.into() }
     }
@@ -49,7 +54,7 @@ impl Caller {
     pub fn must_be_admin(&self, text: &str) -> Result<(), Problem> {
         match self.role {
             Role::Admin => Ok(()),
-            Role::Operator | Role::Viewer => Err(Problem::new(StatusCode::FORBIDDEN, text)),
+            Role::Operator | Role::Viewer => Err(Problem::because(StatusCode::FORBIDDEN, "role", text)),
         }
     }
 

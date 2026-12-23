@@ -51,6 +51,7 @@ Without an MQTT broker the messages wait in the outbox, `data/saf.sqlite` in the
 | `drivers`, `info` | The drivers of this build (JSON); a summary for a support request, without addresses, host names or secrets |
 | `healthcheck` | Exit code 0 when the API answers (the `HEALTHCHECK` of the container) |
 | `audit-verify` | Checks the hash chain of the audit log |
+| `user` | The accounts of this node: `add`, `password`, `role`, `disable`, `enable`, `remove`, `list` |
 | `witness` | The third party of a redundant pair ([redundancy](../docs/configuration/redundancy.md)) |
 | `service` | Windows only: install, uninstall and run as a service |
 
@@ -84,12 +85,19 @@ Unknown keys are errors. A folder in the old layout (`poller.yaml`, `devices.jso
 | `/api/v1/...` | The API; its contract is [`api/openapi.json`](../api/openapi.json) |
 | `/ui/` | The web UI |
 
-The first four, `/api/v1/about` and the web UI's own files need no token. A configuration never holds a secret, only the
-**name** of the environment variable that does: `OPENTAG_API_TOKEN` for the API token and `OPENTAG_MQTT_PASSWORD` for
-the broker unless `node.yaml` names others. The first-time setup in the web UI writes them to `opentag.ui.env` next to
-`node.yaml`; a variable that is set already wins. A token has a role: `viewer` reads, `operator` may also acknowledge
-alarms and ask for a write, `admin` may do everything. Without a token the API is read-only and answers only requests to
-`localhost` (D-062). More: [tokens and roles](../docs/web-ui.md#tokens-and-roles).
+The first four, `/api/v1/about` and the web UI's own files need nobody signed in. For everything else there are user accounts in
+`users.json` next to `node.yaml` ([RFC 0005](../docs/rfc/0005-user-accounts.md)). An account has a role: `viewer` reads, `operator`
+may also acknowledge alarms and ask for a write, `admin` may do everything. The first one is made in the web UI on this computer, with
+`opentag-engine user add <name> --role admin`, or from `OPENTAG_ADMIN_PASSWORD`. Until then the API is read-only and answers only
+requests to `localhost`; one that listens on the network answers the first four rows and nothing else, and goes on reading its PLCs.
+
+```bash
+curl -u anna http://localhost:8080/api/v1/channels   # a script; the web UI signs in with POST /api/v1/login
+```
+
+A configuration never holds a secret, only the **name** of the environment variable that does: `OPENTAG_MQTT_PASSWORD` for the
+broker unless `node.yaml` names another. The first-time setup in the web UI writes it to `opentag.ui.env` next to `node.yaml`; a
+variable that is set already wins. More: [the web UI](../docs/web-ui.md).
 
 ## PLC writes
 
