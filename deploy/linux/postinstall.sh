@@ -23,7 +23,7 @@ install -d -m 0750 -o opentag -g opentag /var/lib/opentag
 
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
-    # an upgrade restarts a running service; a first install never starts one (it needs a broker and a token first)
+    # an upgrade restarts a running service; a first install never starts one (it needs a broker first)
     if systemctl is-active --quiet opentagd.service; then
         systemctl restart opentagd.service || true
     fi

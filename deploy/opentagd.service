@@ -2,8 +2,9 @@
 # "Rust engine (opentag-engine) as a service".
 #
 #   /usr/local/bin/opentag-engine   the engine binary (a release build, or from the release page)
-#   /etc/opentag/                   project.json, node.yaml (opentag-engine init --config /etc/opentag)
-#   /etc/opentag/opentag.env        secrets (OPENTAG_MQTT_PASSWORD, OPENTAG_API_TOKEN, ...), mode 0640
+#   /etc/opentag/                   project.json, node.yaml (opentag-engine init --config /etc/opentag), and users.json,
+#                                   the user accounts (opentag-engine user add <name> --role admin --config /etc/opentag)
+#   /etc/opentag/opentag.env        secrets (OPENTAG_MQTT_PASSWORD, ...), mode 0640
 #   /var/lib/opentag/               working directory: data/saf.sqlite (store-and-forward outbox)
 #
 # Type=notify: systemd counts the engine as started once it has loaded the config, started the

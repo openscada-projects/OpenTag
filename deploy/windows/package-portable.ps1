@@ -18,6 +18,10 @@ New-Item -ItemType Directory -Force $dir | Out-Null
 Copy-Item $EngineExe (Join-Path $dir 'opentag-engine.exe')
 Copy-Item (Join-Path $root 'LICENSE'), (Join-Path $root 'NOTICE') $dir
 Copy-Item -Recurse (Join-Path $root 'demo\config') (Join-Path $dir 'example-config')
+# what a run of the demo in this checkout left there
+foreach ($left in 'users.json', 'users.json.lock', 'opentag.ui.env') {
+    Remove-Item (Join-Path $dir "example-config\$left") -ErrorAction SilentlyContinue
+}
 Copy-Item (Join-Path $PSScriptRoot 'portable\*') $dir
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $zip = Join-Path (Resolve-Path $OutDir) "$name.zip"
