@@ -202,11 +202,12 @@ fn check_says_what_is_left_of_the_tokens_and_fails_when_the_accounts_cannot_be_r
     let node = Node::new("check", "api: {token_env: ADMIN_TOKEN}\n");
     fs::write(node.0.join("cfg/project.json"), r#"{"version": 2, "channels": []}"#).unwrap();
     fs::write(node.0.join("cfg/opentag.ui.env"), "ADMIN_TOKEN=a secret token\n").unwrap();
-    let check = || {
+    let check_with = |env: &[(&str, &str)]| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_opentag-engine"));
-        command.arg("check").arg("--config").arg(node.0.join("cfg"));
+        command.arg("check").arg("--config").arg(node.0.join("cfg")).envs(env.iter().copied());
         said(command.stdin(Stdio::null()).output().unwrap())
     };
+    let check = || check_with(&[]);
     let (code, out, _) = check();
     assert!(
         code == 0 && out.contains("WARNING: the API tokens are still needed (api.token_env and ADMIN_TOKEN)"),
@@ -216,6 +217,10 @@ fn check_says_what_is_left_of_the_tokens_and_fails_when_the_accounts_cannot_be_r
     let converted = json!({"version": 1, "tokens_converted": true, "users": []}).to_string();
     fs::write(node.0.join("cfg/users.json"), converted).unwrap();
     let (code, out, _) = check();
+    let line = format!("and take the line of ADMIN_TOKEN out of {}", node.0.join("cfg/opentag.ui.env").display());
+    assert!(code == 0 && out.contains("take api.token_env out of node.yaml, ") && out.contains(&line), "{out}");
+    assert!(!out.contains("a secret token") && !out.contains("unset"), "no environment has it: {out}");
+    let (code, out, _) = check_with(&[("ADMIN_TOKEN", "a secret token")]);
     assert!(code == 0 && out.contains("take api.token_env out of node.yaml, and unset ADMIN_TOKEN"), "{out}");
     assert!(!out.contains("a secret token"));
 

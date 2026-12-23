@@ -9,7 +9,9 @@ use std::path::Path;
 use super::start::DEFAULT_TOKEN;
 use super::Accounts;
 use crate::config::loader::{read_yaml, NODE_FILE};
+use crate::config::ui_env::{self, UI_ENV_FILE};
 use crate::config::ApiCfg;
+use crate::secrets;
 
 const TOKEN_ENV: &str = "api.token_env";
 const TOKENS: &str = "api.tokens";
@@ -101,13 +103,27 @@ pub(super) fn sentence(accounts: &Accounts, api: &ApiCfg, env: Env<'_>) -> Optio
         }
     }
     let variables = variables(tokens(api).filter(|(name, _)| is_account(name)), env);
+    // what the web UI of an older version stored is in a file of the engine, and nobody finds it in the environment
+    let stored = ui_env::stored(place.config_dir()).unwrap_or_default();
+    let is_stored = |name: &&str| secrets::of_environment(name).is_none() && stored.get(*name) == env(name).as_ref();
+    let (stored, variables): (Vec<&str>, Vec<&str>) = variables.into_iter().partition(is_stored);
     let mut to_do = Vec::new();
     if !settings.is_empty() {
         to_do.push(format!("take {} out of {NODE_FILE}", list(&settings)));
     }
     if !variables.is_empty() {
-        let (it, holds) = if variables.len() == 1 { ("it", "holds a secret") } else { ("they", "hold secrets") };
-        to_do.push(format!("unset {} where the engine gets it from ({it} still {holds})", list(&variables)));
+        let one = variables.len() == 1;
+        let (them, they) = if one { ("it", "it still holds a secret") } else { ("them", "they still hold secrets") };
+        to_do.push(format!("unset {} where the engine gets {them} from ({they})", list(&variables)));
+    }
+    for name in stored {
+        let file = place.config_dir().join(UI_ENV_FILE);
+        to_do.push(match accounts.account_of_token(name) {
+            Some(account) => {
+                format!("give {account} a new password, which takes {name} out of {} as well", file.display())
+            }
+            None => format!("take the line of {name} out of {}", file.display()),
+        });
     }
     let others: Vec<&str> = left_out_of(api, &left_out, place.config_dir(), env).map(|(name, _)| name).collect();
     let but = if others.is_empty() { String::new() } else { format!(", but for {},", list(&quoted(others))) };

@@ -151,6 +151,13 @@ impl Accounts {
         self.state().users.tokens_left_out.clone()
     }
 
+    /// The account whose password still is the token of this variable.
+    pub(super) fn account_of_token(&self, variable: &str) -> Option<String> {
+        let state = self.state();
+        let account = state.users.accounts.iter().find(|a| a.token_env.as_deref() == Some(variable));
+        account.map(|a| a.name.clone())
+    }
+
     /// May the first login of the web UI make an account? Who asks and from where is for the caller to know.
     pub fn offers_first_login(&self) -> bool {
         let state = self.state();

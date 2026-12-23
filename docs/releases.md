@@ -61,7 +61,9 @@ new one.
 
 **When you are sure of the update,** take the tokens away: they are the passwords of accounts in the clear. `opentag-engine check` and the
 engine's log say what is left. That is `api.token_env` and `api.tokens` in `node.yaml`, and the variables where the engine gets them from,
-`/etc/opentag/opentag.env` or `C:\ProgramData\opentag\opentag.env`. An engine that keeps its accounts in memory still needs them, and says so.
+`/etc/opentag/opentag.env` or `C:\ProgramData\opentag\opentag.env`. A token that the web UI stored at the first login is in the
+engine's own `opentag.ui.env` beside `node.yaml` instead: give its account `admin` a new password, and the engine takes the line out. An
+engine that keeps its accounts in memory still needs the tokens, and says so.
 
 ### Going back to an older version
 

@@ -746,7 +746,12 @@ fn the_old_token_leaves_the_engines_own_file_when_it_is_no_password_any_more() {
     ]}));
     let engine = node.open();
     let env = [("OPENTAG_API_TOKEN", "the old token"), ("OPS", "of ops"), ("WALL", "of the service")];
-    node.start(&engine, &api, &env);
+    let said = node.start(&engine, &api, &env);
+    for (account, variable) in [("admin", "OPENTAG_API_TOKEN"), ("ops", "OPS")] {
+        let what = format!("give {account} a new password, which takes {variable} out of {} as well", ui_env.display());
+        assert!(said.contains(&what), "nobody finds it in the environment: {said}");
+    }
+    assert!(said.contains("unset WALL where the engine gets it from (it still holds a secret)"), "{said}");
     node.change(&engine, &CLI, "ops", role(Role::Viewer)).unwrap();
     assert_eq!(fs::read_to_string(&ui_env).unwrap(), text, "it is the password still");
 
