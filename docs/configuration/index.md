@@ -66,6 +66,10 @@ Every key is optional; a missing file means all defaults. `opentag-engine init` 
 | `opcua_server.dynamic_tags_anonymous` | `false` | may an anonymous OPC UA session make or read a dynamic tag (a device's `dynamic_tags`, [OPC UA server](../northbound/opcua-server/index.md#dynamic-tags))? Off: `BadUserAccessDenied`; a user name or certificate session is served. Left out of the file while `false` |
 | `writes.*` | off | the node's write switches ([write grants](#write-grants)). The `writes` feature is compiled into every build and is off until the node, the device and the tag all say so; [how to write](writes.md). `enabled` (default `false`), `interfaces` (`rest`, …), `audit_retention_days` (at least 365), `maintenance_max_hours` (1 to 8), `limits.*`, `confirm_ttl_s`, `two_person_ttl_s`, `idempotency_hours` |
 
+| `connections.<name>` | none | where the output streams send, by a name (a slug); can be changed [over the API](streams.md#connections-over-the-api) too |
+| `streams.*` | on | the limits of the [output streams](streams.md#configuration): `enabled`, `max_streams`, `outbox_dir`, … |
+| `streams.file_dirs` | `["data/exports"]` | the folders a file connection may write to that is made over the API; relative paths start at the working directory; `[]` allows none |
+
 The outbox settings are explained in [Northbound: store-and-forward](../northbound/index.md#store-and-forward).
 
 Changes to `mqtt` connection settings and the LWT topic take effect at restart. A changed
@@ -276,12 +280,17 @@ not offered (delete and create it again).
 ## Secrets and environment variables
 
 Secrets are never stored in config files. `node.yaml` and `project.json` hold only the
-**names** of the environment variables that contain them.
+**names** of the environment variables that contain them. What is typed into the web UI or sent over the API is kept in
+`opentag.ui.env` next to `node.yaml` (mode 0600); a variable that the environment sets to something wins over it. The engine reads that
+file at the start and at each reload. A changed password of the MQTT broker (`mqtt.password_env`) or a changed API token needs a
+restart.
 
 | Variable | Used for |
 |---|---|
 | `OPENTAG_MQTT_PASSWORD` | broker password (the name is `mqtt.password_env`) |
 | `OPENTAG_API_TOKEN` | admin API bearer token (the name is `api.token_env`); required when `api.bind` is not loopback |
 | any name in `api.tokens[].token_env` | one named API/UI token each (e.g. `OPENTAG_TOKEN_ALICE`) |
+| the names in a connection's `user_env`, `password_env` and `token_env` | logins of the [output streams](streams.md#configuration) |
+| `OPENTAG_CONN_<NAME>_<FIELD>` | the same for a connection made over the API: only in `opentag.ui.env`, do not set it yourself |
 | the names in an OPC UA device's `params.username_env` / `password_env` | OPC UA client credentials |
 | `OPENTAG_HEALTH_URL` | Docker health check URL (default `http://127.0.0.1:8080/health/live`) |

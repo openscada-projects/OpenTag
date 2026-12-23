@@ -41,7 +41,8 @@ Every value of a few tags as a row of a PostgreSQL table, made in the web UI. My
 
     The connection uses TLS and checks the server's certificate; give `ca_file` for a certificate authority of your own, or `tls: false` for a
     database on the same machine or a closed network. Set the variables where the node gets its environment and restart it: a reload reads `node.yaml` again, but a running program does not
-    see new environment variables.
+    see new environment variables. A connection that is made [over the API](#connections-over-the-api) needs neither: the node keeps its
+    password itself and a reload is enough.
 
 3. **Streams > New stream.** Give it an id (`plant-to-db`) and, under Select, the tags to send: `Plant A/**` is everything in the channel `Plant A`.
 4. **Trigger.** *A value changes* writes a row when a tag changes; *Every interval* writes one of every tag each time.
@@ -99,9 +100,41 @@ streams:
 ```
 
 - A stream id is a slug (`[a-z0-9-]`, up to 40); ids starting with `_` are reserved for the built-in presets.
-- No secret in a project: a stream has no host, user or password field (an unknown key is an error); a connection names the **environment variable** that holds its password. `GET /api/v1/connections` lists the connections without secrets, and which streams use each.
+- No secret in a project: a stream has no host, user or password field (an unknown key is an error); a connection names the **environment variable** that holds its password. `GET /api/v1/connections` lists the names and types of the connections and which streams use each.
 - The link of a connection belongs to somebody else's broker: it publishes no `online`/`offline` status and leaves no will on the node's status topic.
 - The load refuses: an unknown or wrong-typed connection, a duplicate id, a trigger below the floor, a topic with `+` or `#`, a script path that leaves `scripts/`, more streams than `streams.max_streams`.
+
+### Connections over the API
+
+An admin can make, change, delete and try the connections with `/api/v1/connections` ([contract](https://github.com/openscada-projects/OpenTag/blob/main/api/openapi.json)).
+The node writes them into the block `connections` of its own `node.yaml`; every other line of the file stays as it is. Comments **inside** the
+block are lost: the answer says so (`comments_lost`), and `node.yaml.bak` still has them. Each node of a redundant pair has its own
+connections, so change them on both. A change counts from the next reload.
+
+- **Secrets go in and never come out.** A body has `user`, `password` or `token` as they are. The node keeps them in `opentag.ui.env`
+  (mode 0600) under `OPENTAG_CONN_<NAME>_<FIELD>`, for example `OPENTAG_CONN_ERP_TOKEN`, and `node.yaml` gets that name. An answer says only
+  whether a secret is set and who keeps it: `ui`, or `environment` when a variable of the engine's own environment has it. A field that is
+  left out keeps the secret, `null` takes it away. A connection that names a variable of the environment keeps it until somebody types a
+  new secret. Deleting a connection deletes what the node kept for it.
+- **No names of variables.** `password_env` and the like are refused in a body unless they are what the connection has already. Otherwise an
+  admin of the API could have any secret of the machine sent to a server of his own.
+- **A kept secret stays with its server.** When `host`, `port`, `base_url`, `brokers` or `servers` changes, or the protection gets weaker (`tls`
+  off, `trust_server_certificate` on, another `ca_file`), the secret has to be typed again.
+- **Files.** A file connection made here writes only to the folders of `streams.file_dirs` or below them (default `data/exports`, relative to the
+  working directory). `..` and symbolic links are followed before that is decided. A connection written into `node.yaml` by hand may write
+  anywhere, and stays as it is while its `directory` does not change.
+- **Delete** is refused while a stream, also a disabled one, uses the connection.
+- **Try it** (`POST /api/v1/connections/_test`): settings that need not be saved, with the secrets of the saved connection when the body names one and leaves
+  them out. The answer is `ok`, a text and the time it took, after 5 seconds at most; two can run at once. Nothing is sent or stored:
+
+| Type | What a try does |
+|---|---|
+| `mqtt` | logs in with a client id of its own, so the running link stays, and logs out |
+| `http` | `HEAD` of `base_url`: any answer means that the server is there; `401` and `403` say that the login is refused |
+| `postgres`, `mysql`, `sqlserver` | logs in and runs `SELECT 1` |
+| `kafka` | logs in and asks for the metadata |
+| `nats` | logs in and flushes |
+| `file` | makes the folder if it is missing, writes a file, and removes what it made |
 
 ### Sinks
 
@@ -119,7 +152,7 @@ message stays at the head of its connection's outbox and is tried again with the
 token or a busy service costs time, not data (the RFC rejects `401` and `403` for good; this build does not, so a rotated
 token does not turn the backlog into dead letters). Any other `4xx` and a redirect (never followed: it would leave the
 one host the stream may reach) **reject** the message for good: it becomes a dead letter and the stream goes on. The
-token or password is read from the environment at each request and never stored. HTTPS uses the bundled web PKI roots
+token or password is looked up at each request and never written to a log or an answer. HTTPS uses the bundled web PKI roots
 (a private CA is not supported yet); the `Authorization` header and `Idempotency-Key` cannot be set in `headers`.
 
 **File.** `rotate` is `{"by": "none"}` (the default, one file), `{"by": "size", "max_bytes": 10485760}`, `{"by": "hourly"}`

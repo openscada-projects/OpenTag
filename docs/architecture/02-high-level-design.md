@@ -138,7 +138,7 @@ sequenceDiagram
 |---|---|---|
 | Project (channels, devices, tags, derived tags, alarms, streams, logger groups) | `project.json` and `scripts/` in the config directory, written atomically (temp file + fsync + rename), the version before the last change kept as `project.json.bak` | Diffable, git-friendly, no database server on an edge box; see [ADR-0013](../adr/0013-project-file-v2.md) |
 | Node settings (bind addresses, brokers and servers, paths, instance name, names of secret env vars) | `node.yaml` next to it | Differ per node of a redundant pair; the project does not |
-| Secrets | Environment variables or files named by the configuration; `opentag.ui.env` (mode 0600) for what the first-login page sets | Never in `node.yaml`, `project.json`, logs, payloads, the repo |
+| Secrets | Environment variables or files named by the configuration; `opentag.ui.env` (mode 0600) for what the web UI and the API set (`opentag_core::secrets` knows both) | Never in `node.yaml`, `project.json`, logs, payloads, the repo |
 | Current values | In memory (tag store) | Rebuilt by polling after a restart; stale until the first good read |
 | Outboxes | One SQLite file (WAL) per durable agent | Ordered, crash-safe, survives restarts (D-016) |
 | Audit log | Append-only JSON Lines with a hash chain and size-based rotation (`data/audit.jsonl`) | Simple, greppable; an edited or removed line is found |

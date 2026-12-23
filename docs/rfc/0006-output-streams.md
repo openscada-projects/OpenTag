@@ -430,10 +430,12 @@ streams:
   max_streams: 64
   max_selected_tags: 100000
   outbox_dir: data/outbox
+  file_dirs: [data/exports]     # where a file connection made over the API may write (D-744)
   script: {threads: 2, call_budget: 1000000, wall_ms: 50, memory_mib: 16, output_max_bytes: 1048576}
 ```
 
 Connections and limits are per node and are not synced, exported or imported (as the write switches of RFC 0002 §3).
+Connections can be edited and tried over the API as well (D-744, D-745); the limits only in the file.
 
 ## 11. REST API
 
@@ -452,7 +454,9 @@ the other config writes (D-119, D-160).
 | `POST /scripts/check` | compile a script and run it once against a sample frame; diagnostics with positions |
 | `GET /scripts/api.d.ts` | the TypeScript definitions |
 | `GET`, `POST`, `PUT`, `PATCH`, `DELETE /derived[/{id}]` | derived tags, same rules |
-| `GET /connections` | the node's connections **without secrets**, with `connected` and `last_error` |
+| `GET /connections` | names, types and users of the node's connections |
+| `POST /connections`, `GET`, `PUT`, `DELETE /connections/{name}` | admin; the settings **without secrets**, and their changes in `node.yaml` (D-744) |
+| `POST /connections/_test` | admin; try settings without sending data (D-745) |
 
 Errors follow the other routes: 404 unknown, 409 clash, 412 stale `If-Match`, 422 invalid with the field path (and
 `line`/`col` for scripts). The frozen `api/openapi.json` is extended in the PR that adds each route.

@@ -33,7 +33,7 @@ When the engine starts with **no token at all** and has a config folder it can w
 
 The token and the broker password are written to **`opentag.ui.env`** next to `node.yaml` (mode 0600), never to
 `node.yaml`, which gets only the broker's host, port, user name and the *name* of the password variable. The engine reads
-`opentag.ui.env` when it starts; a variable that already has a value (your own `opentag.env`, the service environment) wins
+`opentag.ui.env` when it starts and at each reload; a variable that already has a value (your own `opentag.env`, the service environment) wins
 over it, and the file you manage yourself is never rewritten. The broker link is built when the engine starts, so **restart the
 engine** after changing the broker; the page tells you when that is needed. **Skip for now** keeps the UI read-only.
 
