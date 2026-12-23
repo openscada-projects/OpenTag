@@ -7585,3 +7585,57 @@ before.
 
 **Dependencies.** `base64` (MIT OR Apache-2.0) reads HTTP Basic and `ring` (Apache-2.0 AND ISC) hashes the sessions. Both were in the
 build already.
+
+### D-741 User accounts replace the API tokens, and the contract of the API becomes 3.0.0
+
+**Finding.** Whoever wanted to use the web UI had to make a random secret, put it into an environment variable of the service, restart it
+and paste the secret into a login page. A second person took a line in `node.yaml` and another variable. Nobody could change their own
+secret, and one that had left the company kept it until somebody edited the service.
+
+**Decision.** The owner asked for user accounts in place of the tokens. People sign in with a name and a password, and an admin manages the
+accounts in the web UI or with `opentag-engine user` ([RFC 0005](rfc/0005-user-accounts.md), [how to use them](configuration/users.md)).
+The three roles stay (D-167). There are no tokens beside the accounts: two ways to be somebody would be two lists to look after when a
+person leaves.
+
+- **It breaks the rule that nothing goes inside `/api/v1`,** so the contract is 3.0.0 and no release has both. A `Bearer` header gets a 401
+  with the reason `tokens_are_gone`, so that a script says what is wrong with it.
+- **Nobody is locked out by the update.** Each token becomes an account of its name and role whose password is the token. A script needs
+  `curl -u admin:$OPENTAG_API_TOKEN` where it had the header, and nothing else.
+- **The settings stay valid** in `node.yaml`: `api.token_env` and `api.tokens` are read for this and do nothing else.
+
+### D-742 A session goes in a header, and there is no cookie
+
+**Finding.** A web page keeps a login in a cookie, as a rule. A browser sends the cookies of a host to every port of it, and beside OpenTag
+other web servers run on a plant computer: each would get the session. A page of theirs counts as the same site as well, so `SameSite` does
+not keep it from sending requests in the name of whoever is signed in.
+
+**Decision.** `POST /api/v1/login` answers with the session in its body, and it goes with each request in the header `X-OpenTag-Session`. No
+other site can send that header, so nothing is needed against forged requests. The page keeps the session in the `sessionStorage` of its
+tab, where the token was. The live feed takes it as a subprotocol, since a page cannot set headers there. Scripts may send HTTP Basic instead.
+The engine never asks a browser for Basic, which the browser would keep and send by itself; where a proxy has asked for it, a request that
+changes something is refused when it comes from a page of another site.
+
+**What it costs.** Each tab signs in for itself, and a restart of the engine ends every session, since they are in its memory only.
+
+### D-743 A node without accounts runs, and is closed to the network
+
+**Finding.** An engine that listened on the network and had no token did not start. A token whose variable was not set stopped it too. The
+readings of a plant hung on the environment of a service that only the web UI needed.
+
+**Decision.** The engine reads its PLCs and publishes whatever the accounts are like. Without one, an API on this computer only can be read
+and changes nothing, as before; one on the network answers `/health` and `/metrics`, the page and the first login, and that login only
+to a browser on the computer itself. The log says so once at the start (`api.no_accounts`). An `users.json` that cannot be read counts as
+damaged and not as empty: nobody gets in until it is put right.
+
+**What changes for a node.** A mistake in the accounts shows as a web UI that lets nobody in, and no more as a service that does not
+start. A container gets its first admin from `OPENTAG_ADMIN_PASSWORD`, because no browser is on its own computer.
+
+### D-744 The API gets no HTTPS of its own
+
+**Finding.** With passwords the question came up again whether the API should speak HTTPS. A password that crosses the network over HTTP can
+be read by whoever listens there, and people use the same password elsewhere, which nobody did with a token.
+
+**Decision.** The owner's: OpenTag runs on the plant's own computers and its own network, so the API gets no HTTPS. The password crosses the
+network in the clear, as the token did. Where that is not enough, a reverse proxy with a certificate goes in front, or the web UI is opened
+over a VPN. The documentation says this wherever it says how to open the API to the network. MQTT, the OPC UA server and the output streams
+have the encryption of their own that they had.
