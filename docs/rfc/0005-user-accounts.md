@@ -156,7 +156,7 @@ This breaks the rule that nothing is removed inside `/api/v1`. It is the owner's
 ## 5. Audit
 
 `user.create`, `user.change` (which fields), `user.delete`, `user.password` and `session.login` are in the audit log with who did it
-and never with a password. A change of the accounts that cannot be recorded is not made. A sign-in is not stopped by it, since the
+and never with a password. A change over the API that cannot be recorded is not made. A sign-in is not stopped by it, since the
 person may be needed to repair the disk, and it is recorded once an hour for the same account and address, so that a script cannot fill
 the disk. Only an admin sees `user.*` and `session.*` in `GET /api/v1/audit`.
 
