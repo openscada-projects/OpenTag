@@ -10,7 +10,7 @@ open the repository's **Security** tab and choose **Report a vulnerability** (a 
 security advisory). Include:
 
 - the OpenTag version or commit, and how it was deployed (Docker, systemd, Windows service);
-- what an attacker can do, and the preconditions (network position, a token, config);
+- what an attacker can do, and the preconditions (network position, an account, config);
 - steps to reproduce, using simulators and documentation addresses (`192.0.2.x`), never a
   real plant.
 
@@ -28,7 +28,7 @@ Not in issues, pull requests, discussions or logs, not even in a "private" repos
 - **KEPServerEX project exports**, your OpenTag `project.json` and `node.yaml`, the reports of an
   import, and the audit log. They contain addresses, plant structure, and (the export)
   sometimes credentials;
-- **credentials**: MQTT passwords, API tokens, OPC UA users and certificates;
+- **credentials**: MQTT passwords, the passwords and `users.json` of the user accounts, sessions, OPC UA users and certificates;
 - site, customer or plant names, and screenshots that show them.
 
 `opentag-engine info` and `GET /api/v1/support` print a summary without any of this; attach
@@ -48,17 +48,22 @@ contained, and tell the maintainers so the history can be cleaned.
   vulnerability: report it. What was looked at, and which test holds each point: the [threat
   model](docs/plan/writes-threat-model.md).
 - **Secrets stay out of files.** Config files hold only the *names* of environment
-  variables (`mqtt.password_env`, `api.token_env`, OPC UA `username_env` / `password_env`).
-  One file is the exception: the first-login page of the web UI writes the token and the broker
-  password to `opentag.ui.env` in the config directory, mode 0600.
+  variables (`mqtt.password_env`, OPC UA `username_env` / `password_env`).
+  Two files beside them are private (mode 0600; on Windows the permissions of the folder protect them): `users.json` has the user accounts,
+  each password as an argon2id hash, and `opentag.ui.env` the broker password that the first login in the web UI was given.
   The KEPServerEX importer never copies credentials from a project.
-- **Admin API.** Open without a token: `/health`, `/health/live`, `/health/ready` and `/metrics`
-  for monitoring, and what the login page needs (the files of the web UI, `/api/v1/about`,
-  `/api/v1/auth-info`, `/api/v1/setup`). Every other route needs a bearer token (constant-time
-  compare) of the role `viewer`, `operator` or `admin`; only an admin changes the configuration.
-  Without any token configured, the API binds to a loopback address only, answers requests to a
-  loopback host name only, and changes nothing but the first login. The API has no TLS of its own: bind it to localhost
-  or a VPN interface, or put it behind a TLS reverse proxy.
+- **User accounts** ([how they work](docs/configuration/users.md), [design](docs/rfc/0005-user-accounts.md)). Open to everybody: `/health`,
+  `/health/live`, `/health/ready` and `/metrics` for monitoring, and what the login page needs (the files of the web UI,
+  `/api/v1/about`, `/api/v1/auth-info`, `/api/v1/login`, `/api/v1/setup`). Every other route needs an account of the role `viewer`,
+  `operator` or `admin`; only an admin changes the configuration and the accounts, or, with `api.manage_users: command_line`, only somebody
+  on the computer changes accounts. Wrong passwords have to wait. The audit log has every sign-in and every change of an account.
+  - **Without an account** nothing can be changed. An API on this computer only answers requests to a loopback host name; one on the network answers
+    `/health` and `/metrics`. The first account can be made on the computer of the engine only, so make it before you put a proxy in
+    front: a proxy on the same computer that adds no `X-Forwarded-For` looks like a browser there.
+  - **No HTTPS, by decision** ([D-744](docs/decisions.md)). Passwords and sessions cross the network in the clear. Bind the API to localhost, a
+    plant network or a VPN interface, never to the internet, or put it behind a TLS reverse proxy.
+  - **Not covered:** whoever has the user of the service, or root, has the accounts too. Behind a proxy all people share the limits on wrong
+    passwords.
 - **MQTT.** Use TLS (`mqtt.tls: true`) and broker authentication on any network you do not
   fully control. `isSecure` in the payload reflects `mqtt.tls`.
 - **Least privilege.** The container image runs as a non-root user. The systemd unit runs
