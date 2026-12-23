@@ -233,10 +233,19 @@ async fn test_device_reads_a_device_that_is_not_in_the_project() {
     let ok = poller.test_device(device(port)).await.expect("a valid device");
     assert_eq!((ok["ok"].clone(), ok["tags"].clone(), ok["good"].clone()), (json!(true), json!(1), json!(1)), "{ok}");
     assert_eq!(ok["values"]["T1"]["quality"], "good");
+    let without_tags = |port: u16| {
+        let mut d = device(port);
+        d["tags"] = json!([]);
+        d
+    };
+    let open = poller.test_device(without_tags(port)).await.expect("a device without tags");
+    assert_eq!((open["ok"].clone(), open["tags"].clone()), (json!(true), json!(0)), "{open}");
     stop.store(true, Ordering::SeqCst);
     let _ = server.await;
     let down = poller.test_device(device(port)).await.expect("an unreachable device is a report");
     assert_eq!(down["ok"], false, "{down}");
+    let dead = poller.test_device(without_tags(port)).await.expect("an unreachable device is a report");
+    assert_eq!(dead["ok"], false, "no tags is no reason to call a dead address valid: {dead}");
     assert!(poller.test_device(json!({"id": "X/Y"})).await.is_err(), "a config that does not parse is refused");
     assert_eq!(poller.channels_summary(), json!([]), "the project is untouched");
     let _ = std::fs::remove_dir_all(&dir);
@@ -318,6 +327,20 @@ async fn config_status_tells_what_a_reload_would_change() {
     std::fs::write(dir.join("node.yaml"), "# a comment\ninstance: t\nlog_level: WARNING\n").unwrap();
     let s = poller.config_status();
     assert_eq!(s["pending_reload"], false, "a comment is not a change: {s}");
+    for (part, value) in [
+        ("alarms", json!([{"id": "high", "tag": "A/S/T", "type": "limit", "limits": {"hi": {"value": 1}}}])),
+        (
+            "derived",
+            json!([{"id": "twice", "path": "Derived/X/Twice", "dtype": "float64", "inputs": {"t": "A/S/T"}, "expression": "t * 2"}]),
+        ),
+        ("title", json!("Another title")),
+    ] {
+        let mut project = json!({"version": 2, "channels": [{"name": "A", "devices": [dev("A")]}]});
+        project[part] = value;
+        std::fs::write(dir.join("project.json"), project.to_string()).unwrap();
+        let s = poller.config_status();
+        assert_eq!((s["disk_valid"].clone(), s["pending_reload"].clone()), (json!(true), json!(true)), "{part}: {s}");
+    }
     write(&["A", "B"]);
     let s = poller.config_status();
     assert_eq!((s["pending_reload"].clone(), s["channels"]["added"].clone()), (json!(true), json!(["B"])), "{s}");

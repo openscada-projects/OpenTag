@@ -250,7 +250,7 @@ impl ConfigWriter {
         if patch.get("name").is_some_and(|n| n != &json!(name)) {
             return Err(WriteFailure::new(
                 409,
-                "renaming a channel is not implemented yet: delete the device and create it again",
+                "renaming a channel is not implemented yet: create a new channel and delete this one",
             ));
         }
         let enabled = match patch.get("enabled") {

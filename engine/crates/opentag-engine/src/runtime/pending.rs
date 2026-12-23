@@ -60,10 +60,27 @@ fn compare(running: &LoadedConfig, disk: &LoadedConfig, answer: &mut Value) {
     let node_changed: Vec<&String> =
         sections.filter(|(name, value)| new_node.get(name) != Some(value)).map(|(name, _)| name).collect();
     let restart: Vec<&&String> = node_changed.iter().filter(|name| NEED_A_RESTART.contains(&name.as_str())).collect();
-    // the output streams as well (D-685): a saved stream runs only after a reload
-    let pending = [&added, &removed, &changed].iter().any(|names| !names.is_empty())
-        || !node_changed.is_empty()
-        || running.streams != disk.streams;
+    // What a reload applies besides the channels (D-685, D-736). Every field has a name here, so a new part of the project does
+    // not compile until somebody decides whether it waits for a reload.
+    let LoadedConfig {
+        poller: _,
+        channels: _,
+        excluded: _,
+        warnings: _,
+        project_name,
+        project_title,
+        derived,
+        alarms,
+        log_groups,
+        streams,
+    } = running;
+    let rest_changed = (project_name, project_title) != (&disk.project_name, &disk.project_title)
+        || *derived != disk.derived
+        || *alarms != disk.alarms
+        || *log_groups != disk.log_groups
+        || *streams != disk.streams;
+    let pending =
+        [&added, &removed, &changed].iter().any(|names| !names.is_empty()) || !node_changed.is_empty() || rest_changed;
     answer["pending_reload"] = json!(pending);
     answer["restart_needed"] = json!(restart);
     answer["poller_changed"] = json!(node_changed);

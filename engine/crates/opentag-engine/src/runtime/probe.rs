@@ -49,11 +49,26 @@ impl Poller {
             Ok(json!({"ok": false, "stage": stage, "error": error, "elapsed_ms": elapsed_ms}))
         };
         let (id, timeout_ms) = (device.id.clone(), u64::try_from(device.timeout_ms).unwrap_or(3000));
+        let limit = Duration::from_millis(timeout_ms.saturating_mul(4).clamp(2000, 30_000));
+        if device.tags.is_empty() {
+            // Nothing to read, so the connection itself is the test: a dead address must not pass for a good one.
+            let mut driver = match (self.factory)(&device) {
+                Ok(driver) => driver,
+                Err(e) => return failed("plan", e.to_string()),
+            };
+            let connected = tokio::time::timeout(limit, driver.connect()).await;
+            driver.close().await;
+            return match connected {
+                Err(_) => failed("read", format!("no answer within {} ms", limit.as_millis())),
+                Ok(Err(e)) => failed("read", e.to_string()),
+                Ok(Ok(())) => Ok(json!({"ok": true, "stage": "read", "tags": 0, "good": 0, "values": {},
+                                        "elapsed_ms": started.elapsed().as_millis() as u64})),
+            };
+        }
         let worker = match self.worker_apart(device) {
             Ok(worker) => worker,
             Err(e) => return failed("plan", e),
         };
-        let limit = Duration::from_millis(timeout_ms.saturating_mul(4).clamp(2000, 30_000));
         let read = tokio::time::timeout(limit, worker.read_once(&id)).await;
         worker.stop().await;
         let values = match read {
