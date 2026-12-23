@@ -316,6 +316,14 @@ async function main() {
     await d.save();
     const merged = (await saved("plant-broker")).settings;
     check(merged.client_id === "theirs" && merged.username === "line", "and the second save undoes nothing of theirs: " + JSON.stringify(merged));
+    await row("plant-broker").locator("button.cn-edit").click();
+    await d.field("host").waitFor();
+    const says = () => d.box.locator("label:has([name=cn-password]) .cn-hint").innerText();
+    const before = await says();
+    await d.set({ username: "" });
+    check(before.includes("keep the one that is set") && (await says()).includes("the password that is set is removed"), "without a user name the form says that the password goes: " + (await says()));
+    await d.save();
+    check((await saved("plant-broker")).secrets.password.set === false, "and so it does");
     await row("mes").locator("button.cn-edit").click();
     await d.field("host").waitFor();
     await somebodyElse("DELETE", "mes");

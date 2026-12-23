@@ -238,6 +238,7 @@
       cdOption: function (r, option) { return tr("connections." + r.key + "_" + option); },
       cdIsSet: function (r) { return r.isSet ? tr("connections.is_set") : ""; },
       cdHint: function (r) {
+        if (r.isSet && r.key === "password" && this.cd.kind === "mqtt" && !valuesOf(this.cd).username.trim()) return tr("connections.password_goes");
         if (r.isSet) return r.error ? "" : tr(r.keptBy === "environment" ? "connections.kept_environment" : "connections.kept");
         var of = (DATABASES.indexOf(this.cd.kind) !== -1 ? "sql" : this.cd.kind) + "_" + r.key;
         if (r.key === "directory" && !this.cd.dirs.length) return tr("connections.no_dirs");
