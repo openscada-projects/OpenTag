@@ -63,19 +63,24 @@
   }
 
   // ---------------------------------------------------------------- axes
+  // The power of ten that `v` begins with.
+  function power10(v) { return Math.floor(Math.log(Math.abs(v)) / Math.LN10 + 1e-9); }
   // The decimals that tell the multiples of `step` apart.
-  function decimals(step) { return Math.max(0, -Math.floor(Math.log(step) / Math.LN10 + 1e-9)); }
+  function decimals(step) { return Math.max(0, -power10(step)); }
 
   // Round numbers from `lo` to `hi`, about `count` of them, and the ends of the axis, which are on them.
   function valueTicks(lo, hi, count) {
-    if (!(hi > lo)) {
+    // What differs in the last digits of a 64-bit float only is one value: a ratio is 1.1 or 1.0999999999999999, and no step fits between.
+    if (!(hi - lo > 1e-14 * Math.max(Math.abs(lo), Math.abs(hi)))) {
       var pad = Math.abs(lo) > 1 ? Math.abs(lo) * 0.05 : 1;
       lo -= pad; hi += pad;
     }
     var raw = (hi - lo) / Math.max(1, count), power = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), part = raw / power;
     var step = (part <= 1 ? 1 : part <= 2 ? 2 : part <= 5 ? 5 : 10) * power;
     var first = Math.floor(lo / step + 1e-9), last = Math.ceil(hi / step - 1e-9), ticks = [];
-    for (var i = first; i <= last; i++) ticks.push(Number((i * step).toPrecision(12)));
+    // a tick is `i` times a round number: it has one digit more than `i` at most
+    var digits = Math.min(17, String(Math.max(Math.abs(first), Math.abs(last))).length + 1);
+    for (var i = first; i <= last; i++) ticks.push(Number((i * step).toPrecision(digits)));
     return { lo: ticks[0], hi: ticks[ticks.length - 1], step: step, ticks: ticks, decimals: decimals(step) };
   }
 
@@ -83,7 +88,7 @@
   function axisNumber(v, axis) {
     var top = Math.max(Math.abs(axis.lo), Math.abs(axis.hi));
     var units = [[1e12, "T"], [1e9, "G"], [1e6, "M"], [1e4, "k"]];
-    if (top >= 1e15 || (top > 0 && top < 1e-4)) return v === 0 ? "0" : v.toExponential(1);
+    if (top >= 1e15 || (top > 0 && top < 1e-4)) return v === 0 ? "0" : v.toExponential(Math.max(1, power10(v) - power10(axis.step)));
     for (var i = 0; i < units.length; i++) {
       if (top < units[i][0]) continue;
       var by = units[i][0] === 1e4 ? 1e3 : units[i][0];

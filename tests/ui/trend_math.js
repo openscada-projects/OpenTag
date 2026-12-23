@@ -52,8 +52,12 @@ test("an address that makes no sense is an hour of what does", () => {
 test("the ticks of a value axis are round and hold every value", () => {
   assert.deepStrictEqual(math.valueTicks(0.3, 9.7, 5), { lo: 0, hi: 10, step: 2, ticks: [0, 2, 4, 6, 8, 10], decimals: 0 });
   assert.deepStrictEqual(math.valueTicks(-0.02, 0.05, 4).ticks, [-0.02, 0, 0.02, 0.04, 0.06]);
-  for (const [lo, hi] of [[5, 5], [0, 0], [-1e-7, 1e-7], [1e9, 1e9 + 1], [-273.15, 1200], [0, 65535]]) {
-    const axis = math.valueTicks(lo, hi, 4);
+  // the last two rows of each: a large number that changes a little, and values that differ in the last digit of a float64 only
+  const pairs = [[5, 5], [0, 0], [-1e-7, 1e-7], [1e9, 1e9 + 1], [-273.15, 1200], [0, 65535], [1e-5, 1.02e-5], [0, 2 ** 64], [-(2 ** 63), -(2 ** 63) + 2 ** 20],
+                 [123456789012.01, 123456789012.07], [9007199254740000, 9007199254740100], [1e15 + 1, 1e15 + 3],
+                 [1.0999999999999999, 1.1], [0.3, 0.30000000000000004], [70.1, 70.10000000000001], [100, 100.00000000000001]];
+  for (const [lo, hi] of pairs) for (const count of [3, 4, 6]) {
+    const axis = math.valueTicks(lo, hi, count);
     assert(axis.lo <= lo && axis.hi >= hi && axis.hi > axis.lo && axis.ticks.length >= 2 && axis.ticks.length <= 8, JSON.stringify([lo, hi, axis]));
     const labels = axis.ticks.map((v) => math.axisNumber(v, axis));
     assert.strictEqual(new Set(labels).size, labels.length, "each tick has its own label: " + labels);
@@ -66,6 +70,8 @@ test("numbers of an axis are written in one way", () => {
   assert.deepStrictEqual(labels(0, 8000), ["0", "2000", "4000", "6000", "8000"]);
   assert.deepStrictEqual(labels(0, 60000), ["0k", "20k", "40k", "60k"]);
   assert.deepStrictEqual(labels(1e6, 1.2e6), ["1.00M", "1.05M", "1.10M", "1.15M", "1.20M"]);
+  assert.deepStrictEqual(labels(123456789012.01, 123456789012.07), ["123.45678901200G", "123.45678901202G", "123.45678901204G", "123.45678901206G", "123.45678901208G"]);
+  assert.deepStrictEqual(labels(1e15, 1.2e15), ["1.00e+15", "1.05e+15", "1.10e+15", "1.15e+15", "1.20e+15"]);
 });
 
 test("the ticks of the time are full hours and midnights of this computer", () => {
