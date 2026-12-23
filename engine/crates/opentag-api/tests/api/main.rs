@@ -12,6 +12,7 @@ mod alarms;
 mod auth;
 mod bodies;
 mod channels;
+mod connections;
 mod derived;
 mod devices;
 mod drivers;

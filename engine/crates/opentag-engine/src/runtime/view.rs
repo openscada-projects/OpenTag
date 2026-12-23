@@ -11,6 +11,7 @@ use opentag_api::{
     BrowseFailure, BrowseTarget, CertAction, CertFailure, DerivedFailure, EngineView, FieldCheckFailure,
     FieldCheckRequest, HistoryFailure, HistoryRequest, OutboxFailure, OutboxOp, ReadOnceError, StreamFailure, StreamOp,
 };
+use opentag_core::config::connection_edit::Trial;
 use opentag_core::config::loader::from_json;
 use opentag_core::config::{config_revision, Device};
 use opentag_core::driver::{BrowseRequest, BrowseResult};
@@ -108,6 +109,10 @@ impl EngineView for Poller {
 
     async fn test_device(&self, device: Value) -> Result<Value, String> {
         self.test_device_json(device).await
+    }
+
+    async fn test_connection(&self, trial: Trial) -> Result<Value, String> {
+        super::streams::trial::try_connection(trial).await
     }
 
     async fn field_check(&self, device_id: &str, request: FieldCheckRequest) -> Result<Value, FieldCheckFailure> {

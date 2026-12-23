@@ -9,6 +9,7 @@ use opentag_core::config::logger::DestinationCfg;
 
 use crate::record::{ColType, Record};
 
+pub mod ca_file;
 pub mod csv;
 #[cfg(feature = "odbc")]
 pub mod odbc;

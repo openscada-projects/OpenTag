@@ -13,9 +13,9 @@ use tokio_postgres::types::{ToSql, Type};
 use tokio_postgres::{Client, Config, Error, NoTls, Statement};
 
 use super::sql::{Database, Failure};
-use super::{millis, variable};
+use super::{millis, Secrets};
 
-pub struct Postgres(pub PostgresConnection);
+pub struct Postgres(pub PostgresConnection, pub Secrets);
 
 pub struct Conn {
     client: Client,
@@ -52,11 +52,11 @@ impl Database for Postgres {
             .host(&cfg.host)
             .port(cfg.port)
             .dbname(&cfg.database)
-            .user(variable(&cfg.user_env)?)
+            .user(self.1.get(&cfg.user_env)?)
             .connect_timeout(Duration::from_secs(10))
             .application_name("opentag-streams");
         if let Some(name) = &cfg.password_env {
-            config.password(variable(name)?);
+            config.password(self.1.get(name)?);
         }
         let failed = |e: Error| described(&e);
         let (client, task) = if cfg.tls {

@@ -126,6 +126,8 @@ fn a_stream_produces_every_message_in_order_through_an_outage_a_kill_and_a_refus
     let mut node = Node::prepare("streams-kafka", project("opentag-e2e", json!({})), false);
     with_connection(&node, &format!("{{type: kafka, brokers: ['{}'], timeout_ms: 5000}}", kafka.broker));
     node.start();
+    let (works, found) = node.try_connection("bus");
+    assert!(works, "{found}");
 
     until("records in the topic", 90, || {
         records(&rt, &kafka.broker, "opentag-e2e").iter().filter_map(Rec::n).count() >= 8
@@ -327,6 +329,8 @@ fn sasl_over_tls_logs_in_from_the_environment_and_a_wrong_password_waits() {
         node.set_env("E2E_KAFKA_USER", "alice");
         node.set_env("E2E_KAFKA_PASSWORD", "wrong-password");
         node.start();
+        let (works, why) = node.try_connection("bus");
+        assert!(!works && !why.contains("wrong-password"), "{why}");
         let mut why = String::new();
         until("the connection to say why it waits", 60, || {
             let st = node.http("GET", "/api/v1/streams/_status", "vera", None).1;

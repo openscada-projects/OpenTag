@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use opentag_api::{HistoryFailure, HistoryRequest};
 use opentag_core::config::PollerConfig;
+use opentag_core::secrets;
 use opentag_core::sync::{lock, rlock};
 use opentag_core::system_tags::NorthState;
 use opentag_datalogger::engine::KIND;
@@ -79,9 +80,14 @@ impl NorthAgent for LoggerAgent {
         for name in node.destinations.keys() {
             outboxes::report_location(&format!("logger-{name}"), &directory.join(format!("{name}.sqlite")));
         }
-        let env = Arc::new(|name: &str| std::env::var(name).ok());
-        let (logger, status) =
-            LoggerPlugin::build_with(&node, &directory, &groups, &engine.channels_and_derived(), env, &saf);
+        let (logger, status) = LoggerPlugin::build_with(
+            &node,
+            &directory,
+            &groups,
+            &engine.channels_and_derived(),
+            Arc::new(secrets::value),
+            &saf,
+        );
         self.set_status(Ok(status));
         run.spawn(Box::new(logger), engine.north_context(KIND));
     }

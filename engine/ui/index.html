@@ -20,6 +20,7 @@
 <script src="trends.js" defer></script>
 <script src="opcuaserver.js" defer></script>
 <script src="northservers.js" defer></script>
+<script src="connections.js" defer></script>
 <script src="app.js" defer></script>
 <script src="vendor/alpine-csp-3.17.5.min.js" defer></script>
 </head>
@@ -1526,17 +1527,26 @@
 <section x-data="streamsView" id="view-streams">
   <div class="toolbar">
     <h1 x-text="t('streams.title')"></h1>
-    <div class="actions"><a class="button primary" id="streams-new" x-show="mayEdit()" href="#/streamnew" x-text="t('streams.new')"></a></div>
+    <div class="actions">
+      <a class="button primary" id="streams-new" x-show="mayEdit() && !cnTab()" href="#/streamnew" x-text="t('streams.new')"></a>
+      <button type="button" class="primary" id="connections-new" x-show="cnMayEdit() && cnTab() && cn.list.length" @click="cnNew()" x-text="t('connections.new')"></button>
+    </div>
   </div>
+  <nav class="al-tabs" id="streams-tabs">
+    <a href="#/streams" :aria-current="cnTab() ? null : 'page'" x-text="t('streams.title')"></a>
+    <a href="#/streams/connections" :aria-current="cnTab() ? 'page' : null" x-text="t('connections.title')"></a>
+  </nav>
+  <div id="streams-tab" x-show="!cnTab()">
   <p class="muted" x-rich="rich('streams.intro')"></p>
   <p class="error" role="alert" id="streams-error" x-show="error" x-text="error"></p>
   <p class="banner info" id="streams-node-off" x-show="nodeLine()" x-text="nodeLine()"></p>
   <p class="muted" id="streams-empty" x-show="none()" x-text="t('streams.empty')"></p>
+  <p class="banner info" id="streams-connect-first" x-show="cnMayEdit() && cnNone()"><span x-text="t('connections.first')"></span> <a href="#/streams/connections" x-text="t('connections.set_up')"></a></p>
   <div class="error-box" id="streams-confirm" x-show="askDelete">
     <p x-text="askText()"></p>
     <div class="buttons"><button type="button" class="danger" id="streams-confirm-yes" :disabled="busy" @click="remove()" x-text="t('streams.delete')"></button> <button type="button" @click="cancelAsk()" x-text="t('ws.cancel')"></button></div>
   </div>
-  <table class="grid" id="streams-table" x-show="rows().length">
+  <div class="table-wrap"><table class="grid" id="streams-table" x-show="rows().length">
     <thead><tr>
       <th x-text="t('streams.col_stream')"></th><th x-text="t('streams.col_state')"></th><th x-text="t('streams.col_run')"></th><th x-text="t('streams.col_trigger')"></th>
       <th x-text="t('streams.col_shape')"></th><th x-text="t('streams.col_sink')"></th><th></th>
@@ -1564,11 +1574,11 @@
         </tr>
       </template>
     </tbody>
-  </table>
+  </table></div>
   <div id="streams-builtin" x-show="builtin.length">
     <h2 x-text="t('streams.builtin_title')"></h2>
     <p class="muted" x-text="t('streams.builtin_intro')"></p>
-    <table class="grid" id="streams-builtin-table">
+    <div class="table-wrap"><table class="grid" id="streams-builtin-table">
       <thead><tr><th x-text="t('streams.col_stream')"></th><th x-text="t('streams.col_run')"></th><th x-text="t('streams.col_shape')"></th><th x-text="t('streams.col_sink')"></th></tr></thead>
       <tbody>
         <template x-for="b in builtin" :key="b.id">
@@ -1581,9 +1591,92 @@
           </tr>
         </template>
       </tbody>
+    </table></div>
+  </div>
+  </div>
+
+  <!-- where the streams send to (connections.js) -->
+  <div id="connections-tab" x-show="cnTab()">
+    <p class="muted" x-text="t('connections.intro')"></p>
+    <p class="error" role="alert" id="connections-error" x-show="cnError()" x-text="cnError()"></p>
+    <div id="connections-empty" x-show="cnNone()">
+      <p x-text="t(cnMayEdit() ? 'connections.empty' : 'connections.empty_viewer')"></p>
+      <button type="button" class="primary" id="connections-first" x-show="cnMayEdit()" @click="cnNew()" x-text="t('connections.new')"></button>
+    </div>
+    <div class="error-box" id="connections-confirm" role="alertdialog" :aria-label="cnAskText()" tabindex="-1" x-show="cn.ask">
+      <p x-text="cnAskText()"></p>
+      <div class="buttons"><button type="button" class="danger" id="connections-confirm-yes" x-show="!cnInUse()" :disabled="cn.busy" @click="cnDelete()" x-text="t('streams.delete')"></button> <button type="button" id="connections-confirm-no" @click="cnKeep()" x-text="t(cnInUse() ? 'shell.close' : 'ws.cancel')"></button></div>
+    </div>
+    <div class="al-bar" x-show="cnHasFilter()"><label class="al-filter"><span x-text="t('connections.filter')"></span> <input type="search" name="cn-q" autocomplete="off" x-model="cn.q"></label></div>
+    <p class="muted" id="connections-none-found" x-show="cnNoneFound()" x-text="t('connections.none_found')"></p>
+    <table class="grid responsive cn-table" id="connections-table" x-show="cnRows().length">
+      <thead><tr><th x-text="t('common.name')"></th><th x-text="t('connections.col_kind')"></th><th x-show="cnMayEdit()" x-text="t('connections.col_place')"></th><th x-text="t('connections.col_users')"></th><th x-text="t('connections.col_state')"></th><th x-show="cnMayEdit()"></th></tr></thead>
+      <tbody>
+        <template x-for="c in cnRows()" :key="c.name">
+          <tr :data-name="c.name">
+            <td :data-label="t('common.name')"><strong x-text="c.name"></strong></td>
+            <td :data-label="t('connections.col_kind')" x-text="c.kind"></td>
+            <td class="wrap cn-place" x-show="cnMayEdit()" :data-label="t('connections.col_place')"><code x-text="c.place"></code></td>
+            <td class="wrap cn-users" :data-label="t('connections.col_users')"><span><template x-for="u in c.users" :key="u.id"><a :href="u.href" x-text="u.id"></a></template><span class="muted" x-show="c.unused" x-text="t('connections.no_users')"></span></span></td>
+            <td class="wrap cn-state" :data-label="t('connections.col_state')"><span><span :class="c.dot"></span> <span x-text="c.state"></span><span class="small error cn-last-error" x-show="c.error" x-text="c.error"></span></span></td>
+            <td x-show="cnMayEdit()"><div class="actions">
+              <button type="button" class="cn-edit" @click="cnEdit(c.name)" x-text="t('streams.edit')"></button>
+              <button type="button" class="danger cn-delete" @click="cnAskDelete(c.name)" x-text="t('streams.delete')"></button>
+            </div></td>
+          </tr>
+        </template>
+      </tbody>
     </table>
+    <p class="muted small" x-show="cnMore()" x-text="cnMore()"></p>
   </div>
 </section>
+</template>
+
+<!-- ============================================================ connections: the dialog, over the list and over a stream -->
+<template x-if="active('streams stream streamnew')">
+<div x-data="connectionDialog">
+  <div class="ws-modal" x-show="cd.open" x-cloak @keydown.escape.window="cd.open && cdClose()">
+    <div id="cn-dlg" class="ws-dlg ws-ddlg cn-dlg" role="dialog" aria-modal="true" :aria-label="cdTitle()" tabindex="-1">
+      <div class="ws-dlg-head"><h2 x-text="cdTitle()"></h2><button type="button" class="link close" @click="cdClose()" :aria-label="t('shell.close')">×</button></div>
+      <div class="ws-dlg-body">
+        <div class="error-box" id="cn-errors" role="alert" x-show="has(cd.general)"><ul><template x-for="(e, i) in cd.general" :key="i"><li x-text="e"></li></template></ul></div>
+        <div id="cn-pick" x-show="cdPicking()">
+          <p x-text="t('connections.pick_kind')"></p>
+          <div class="wz-drivers" id="cn-kinds">
+            <template x-for="k in cd.types" :key="k"><button type="button" class="wz-drv" :name="'cn-kind-' + k" @click="cdPick(k)"><strong x-text="cdKind(k)"></strong> <span class="muted small" x-text="cdAbout(k)"></span></button></template>
+          </div>
+        </div>
+        <form id="cn-form" class="grid-form" x-show="cdEditing()" @submit.prevent="cdSave()" @input="cdTouched()">
+          <p class="small" x-show="cdMayPick()"><span class="muted" x-text="cdAbout(cd.kind)" x-show="cd.kind"></span> <button type="button" class="link" id="cn-pick-again" @click="cdPickAgain()" x-text="t('connections.other_kind')"></button></p>
+          <label class="field wide" x-show="cd.isNew"><span x-text="t('common.name')"></span> <input type="text" name="cn-name" autocomplete="off" spellcheck="false" maxlength="40" x-model="cd.name" :aria-invalid="cd.nameError ? 'true' : null"><span class="field-error" x-show="cd.nameError" x-text="cd.nameError"></span><span class="muted small" x-text="t('connections.hint_name')"></span></label>
+          <template x-for="part in cd.parts" :key="part.id">
+            <fieldset :class="'cn-' + part.id">
+              <template x-if="cdHasMore(part)"><div class="wide"><button type="button" class="link" id="cn-more-toggle" :aria-expanded="cdMoreOpen()" @click="cdToggleMore()" x-text="t('connections.more')"></button></div></template>
+              <template x-for="r in part.rows" :key="r.key">
+                <label :class="r.css" :data-field="r.key" x-show="cdPartOpen(part) && cdShows(r)">
+                  <span x-text="cdLabel(r)"></span>
+                  <template x-if="r.control === 'text'"><input type="text" :name="'cn-' + r.key" autocomplete="off" spellcheck="false" x-model="r.value" :placeholder="cdIsSet(r)" :aria-invalid="cdInvalid(r)"></template>
+                  <template x-if="r.control === 'password'"><input type="password" :name="'cn-' + r.key" autocomplete="new-password" x-model="r.value" :placeholder="cdIsSet(r)" :aria-invalid="cdInvalid(r)"></template>
+                  <template x-if="r.control === 'number'"><input type="text" inputmode="numeric" :name="'cn-' + r.key" autocomplete="off" x-model="r.value" :aria-invalid="cdInvalid(r)"></template>
+                  <template x-if="r.control === 'lines'"><textarea rows="3" :name="'cn-' + r.key" spellcheck="false" x-model="r.value" :aria-invalid="cdInvalid(r)"></textarea></template>
+                  <template x-if="r.control === 'select'"><select :name="'cn-' + r.key" x-model="r.value"><template x-for="o in r.options" :key="o"><option :value="o" x-text="cdOption(r, o)"></option></template></select></template>
+                  <template x-if="r.control === 'check'"><input type="checkbox" :name="'cn-' + r.key" x-model="r.value" @change="cdSwitched(r)"></template>
+                  <span class="field-error" x-show="r.error" x-text="r.error"></span>
+                  <span class="muted small cn-hint" x-show="cdHint(r)" x-text="cdHint(r)"></span>
+                </label>
+              </template>
+            </fieldset>
+          </template>
+        </form>
+      </div>
+      <div class="ws-dlg-foot">
+        <div class="left cn-try" x-show="cdEditing()"><button type="button" id="cn-test" :disabled="cd.test.busy" @click="cdTest()" x-text="t('ws.test_connection')"></button> <span id="cn-test-answer" role="status" :class="cd.test.css" x-text="cd.test.text"></span></div>
+        <button type="button" @click="cdClose()" x-text="t('ws.cancel')"></button>
+        <button type="submit" form="cn-form" class="primary" id="cn-save" x-show="cdEditing()" :disabled="cd.busy" x-text="cdSaveText()"></button>
+      </div>
+    </div>
+  </div>
+</div>
 </template>
 
 <!-- ============================================================ streams: one stream -->
@@ -1697,11 +1790,12 @@
       <h3 x-text="t('streams.sec_sink')"></h3>
       <label><span x-text="t('streams.sink_type')"></span>
         <select name="stype" x-model="form.stype" @change="pickSink(form.stype)"><option value="mqtt" x-text="t('streams.sink_mqtt')"></option><option value="http" x-text="t('streams.sink_http')"></option><option value="file" x-text="t('streams.sink_file')"></option><option value="sql" x-text="t('streams.sink_sql')"></option><option value="kafka" x-text="t('streams.sink_kafka')"></option><option value="nats" x-text="t('streams.sink_nats')"></option></select></label>
-      <label><span x-text="t('streams.connection')"></span>
+      <div class="field cn-choose"><label><span x-text="t('streams.connection')"></span>
         <select name="connection" x-model="form.connection" x-show="hasConnections()"><option value="" x-text="t('streams.choose')"></option><template x-for="c in connectionList()" :key="c"><option :value="c" x-text="c"></option></template></select>
         <input name="connection-text" x-model="form.connection" x-show="!hasConnections()" autocomplete="off" spellcheck="false">
-        <span class="muted small" x-show="noConnections()" x-text="t('streams.no_connections')"></span>
+        <span class="muted small" id="stream-no-connections" x-show="noConnections()" x-text="t('streams.no_connections')"></span>
         <span class="field-error" x-show="err('sink.connection')" x-text="err('sink.connection')"></span></label>
+        <button type="button" class="link" id="stream-new-connection" x-show="mayEdit() && hasConnections()" @click="newConnection()" x-text="t(noConnections() ? 'connections.set_up' : 'connections.new_here')"></button></div>
       <label class="wide" x-show="!isSink('sql')"><span x-text="targetLabel()"></span><input name="topic" x-model="form.topic" autocomplete="off" spellcheck="false"><span class="field-error" x-show="err('sink.topic')" x-text="err('sink.topic')"></span></label>
       <template x-if="isSink('mqtt')"><div class="grid-form wide">
         <label><span x-text="t('streams.qos')"></span><select name="qos" x-model="form.qos"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></label>

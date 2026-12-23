@@ -418,8 +418,8 @@ input[type=file] { border: 0; padding: 0; }
 button, .button { background: linear-gradient(var(--btn-top), var(--btn-bot)); border: 1px solid var(--line-strong); border-radius: 2px; padding: 3px 14px; line-height: 1.35; }
 button:hover:not(:disabled), .button:hover { background: var(--btn-hover); border-color: var(--accent); }
 button:active:not(:disabled) { background: var(--info-bg); }
-button.primary { background: linear-gradient(#2f86cf, #0a64ad); border-color: #07508c; color: #fff; }
-button.primary:hover:not(:disabled) { background: linear-gradient(#3a93dd, #0d6fbf); border-color: #07508c; }
+button.primary, .button.primary { background: linear-gradient(#2f86cf, #0a64ad); border-color: #07508c; color: #fff; }
+button.primary:hover:not(:disabled), .button.primary:hover { background: linear-gradient(#3a93dd, #0d6fbf); border-color: #07508c; }
 button.danger { background: linear-gradient(var(--btn-top), var(--btn-bot)); }
 button.link, button.link:hover:not(:disabled) { background: none; border: 0; padding: 0; }
 button.small { padding: 1px 8px; font-size: 12px; }
@@ -493,7 +493,7 @@ table.grid th { background: var(--bg); border-bottom-color: var(--line-strong); 
 .drv-json summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 .tag-examples code { white-space: normal; word-break: break-word; }
 button.chip { padding: 0 8px; margin: 0 4px 2px 0; font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border-radius: 10px; }
-.grid-form .wide { grid-column: 1 / -1; }
+.grid-form .wide { grid-column: 1 / -1; min-width: 0; }
 .grid-form fieldset.drv-settings, .ws-ddlg fieldset.drv-settings { display: block; grid-column: 1 / -1; border: 1px solid var(--line); padding: 4px 10px 10px; margin: 2px 0; }
 .drv-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .drv-grid select, .drv-grid input { width: 100%; }
@@ -731,4 +731,33 @@ button.wz-drv.on { border-color: var(--accent); background: var(--info-bg); box-
   .tr-add { flex-basis: 100%; }
   .tr-seg button { padding: 4px 7px; }
   .tr-about { flex-basis: 100%; order: 5; padding-left: 28px; }
+}
+
+/* connections (connections.js): the list on the Streams page and its dialog */
+.cn-table .cn-place code { white-space: normal; overflow-wrap: anywhere; }
+.cn-users a + a { margin-left: 8px; }
+.cn-last-error { display: block; overflow-wrap: anywhere; }
+.cn-dlg { width: min(760px, 96vw); }
+.cn-dlg .grid-form, .cn-dlg .grid-form fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.cn-dlg .grid-form .field { justify-content: flex-start; min-height: 0; }
+.cn-dlg .grid-form .field.check { flex-wrap: wrap; padding-top: 18px; }
+.cn-dlg .field.check input { order: -1; }
+.cn-dlg .field.check .cn-hint, .cn-dlg .field.check .field-error { flex: 1 0 100%; }
+.cn-dlg .field[data-field=base_url], .cn-dlg .field[data-field=brokers], .cn-dlg .field[data-field=servers], .cn-dlg .field[data-field=directory] { grid-column: 1 / -1; }
+.cn-dlg .field[data-field=username], .cn-dlg .field[data-field=user] { grid-column-start: 1; }
+.cn-dlg input[type=password] { width: 100%; }
+#cn-more-toggle::before { content: "\25B8\00A0"; }
+#cn-more-toggle[aria-expanded=true]::before { content: "\25BE\00A0"; }
+.cn-dlg .error-box { margin-bottom: 10px; }
+.cn-dlg .ws-dlg-foot { align-items: center; }
+.cn-try { display: flex; align-items: center; gap: 10px; min-width: 0; text-align: left; }
+.cn-try button, .cn-dlg .ws-dlg-foot > button { flex: 0 0 auto; }
+.cn-try span { overflow-wrap: anywhere; }
+.cn-choose { gap: 4px; align-items: flex-start; }
+.cn-choose label { width: 100%; }
+@media (max-width: 640px) {
+  .cn-dlg .grid-form, .cn-dlg .grid-form fieldset { grid-template-columns: 1fr; }
+  .cn-dlg .grid-form .field.check { padding-top: 0; }
+  .cn-dlg .ws-dlg-foot { flex-wrap: wrap; }
+  .cn-try { flex: 1 0 100%; flex-wrap: wrap; }
 }

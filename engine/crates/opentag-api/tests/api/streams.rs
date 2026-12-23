@@ -1,4 +1,4 @@
-//! RFC 0006 over HTTP: the streams of the project, the connections of the node, and the dry run.
+//! RFC 0006 over HTTP: the streams of the project and the dry run.
 
 use std::sync::Arc;
 
@@ -128,18 +128,6 @@ async fn a_stream_is_replaced_and_deleted_and_the_node_says_how_many_there_can_b
     assert_eq!(stored["streams"].as_array().map(Vec::len), Some(1), "{stored}");
     assert_eq!(d.actions(), ["stream.create", "stream.update", "stream.create", "stream.delete", "channel.create"]);
     assert!(d.audited().iter().all(|entry| entry["who"] == "boss"));
-}
-
-#[tokio::test]
-async fn a_connection_has_its_name_its_type_and_who_uses_it_and_nothing_else() {
-    let (_d, a) = setup();
-    let connections = a.read("/api/v1/connections").await;
-    assert_eq!(connections["connections"], json!([{"name": "historian", "type": "mqtt", "used_by": []}]));
-    let text = connections.to_string();
-    assert!(!text.contains("192.0.2.30") && !text.contains("HISTORIAN_PASSWORD"), "{text}");
-    let new = stream("plant-a", "historian");
-    a.edit("POST", STREAMS, new).await.expect(201);
-    assert_eq!(a.read("/api/v1/connections").await["connections"][0]["used_by"], json!(["plant-a"]));
 }
 
 #[tokio::test]

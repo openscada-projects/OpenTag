@@ -32,6 +32,10 @@
       "max_streams": 16,
       "max_selected_tags": 50000,
       "outbox_dir": "data/outbox",
+      "file_dirs": [
+        "data/exports",
+        "/var/lib/opentag/exports"
+      ],
       "script": {
         "threads": 2,
         "call_budget": 500000,

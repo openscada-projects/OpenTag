@@ -87,7 +87,7 @@ Unknown keys are errors. A folder in the old layout (`poller.yaml`, `devices.jso
 The first four, `/api/v1/about` and the web UI's own files need no token. A configuration never holds a secret, only the
 **name** of the environment variable that does: `OPENTAG_API_TOKEN` for the API token and `OPENTAG_MQTT_PASSWORD` for
 the broker unless `node.yaml` names others. The first-time setup in the web UI writes them to `opentag.ui.env` next to
-`node.yaml`; a variable that is set already wins. A token has a role: `viewer` reads, `operator` may also acknowledge
+`node.yaml`, and the logins of connections made over the API go there too; a variable that is set already wins. A token has a role: `viewer` reads, `operator` may also acknowledge
 alarms and ask for a write, `admin` may do everything. Without a token the API is read-only and answers only requests to
 `localhost` (D-062). More: [tokens and roles](../docs/web-ui.md#tokens-and-roles).
 

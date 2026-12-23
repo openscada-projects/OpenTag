@@ -311,7 +311,7 @@ fn status() -> Result<i32> {
 /// service account (RT-05).
 fn load_env_file(base: &Path) {
     if let Ok(text) = std::fs::read_to_string(base.join("opentag.env")) {
-        for (key, value) in opentag_core::config::setup::parse_env(&text) {
+        for (key, value) in opentag_core::config::ui_env::parse_env(&text) {
             std::env::set_var(key, value);
         }
     }
@@ -364,7 +364,7 @@ fn run_service() -> Result<i32> {
     std::env::set_current_dir(&base)?;
     load_env_file(&base);
     let config = CONFIG.get().cloned().unwrap_or_else(|| base.join("config"));
-    opentag_core::config::setup::load_ui_env(&config); // what the web UI's first-login setup wrote
+    opentag_core::config::ui_env::load_ui_env(&config); // the secrets that were typed into the web UI
 
     let stop = async move {
         let _ = stop_rx.wait_for(|stop| *stop).await;

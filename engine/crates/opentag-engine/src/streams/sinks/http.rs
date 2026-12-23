@@ -1,11 +1,13 @@
 //! The HTTP sink (RFC 0006 §6): a request per message to the connection's `base_url` and the rendered path.
 
+use std::time::Duration;
+
 use base64::Engine as _;
 use opentag_core::config::streams::{http_header_reserved, HttpAuth, HttpConnection, HttpSink, SinkSpec};
 use opentag_shared::https;
 use tracing::warn;
 
-use super::{millis, required};
+use super::{millis, no_answer, Secrets};
 use crate::streams::out::{Item, SendError, Sender};
 
 pub struct HttpSender {
@@ -13,27 +15,31 @@ pub struct HttpSender {
     /// `base_url` without a `/` at its end.
     base: String,
     agent: ureq::Agent,
+    secrets: Secrets,
 }
 
 impl HttpSender {
-    pub fn new(cfg: &HttpConnection) -> HttpSender {
-        let agent = https::agent(&cfg.base_url, millis(cfg.timeout_ms), |errors| {
-            warn!(errors, "stream.no_system_roots");
-        });
-        HttpSender { base: cfg.base_url.trim_end_matches('/').to_string(), cfg: cfg.clone(), agent }
+    pub fn new(cfg: &HttpConnection, secrets: Secrets) -> HttpSender {
+        let agent = agent(cfg, millis(cfg.timeout_ms));
+        HttpSender { base: cfg.base_url.trim_end_matches('/').to_string(), cfg: cfg.clone(), agent, secrets }
     }
 
     fn authorization(&self) -> Result<Option<String>, String> {
         Ok(match self.cfg.auth {
             HttpAuth::None => None,
-            HttpAuth::BearerEnv => Some(format!("Bearer {}", required(&self.cfg.token_env)?)),
+            HttpAuth::BearerEnv => Some(format!("Bearer {}", self.secrets.required(&self.cfg.token_env)?)),
             HttpAuth::BasicEnv => {
                 let user = self.cfg.username.as_deref().unwrap_or_default();
-                let pair = format!("{user}:{}", required(&self.cfg.password_env)?);
+                let pair = format!("{user}:{}", self.secrets.required(&self.cfg.password_env)?);
                 Some(format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(pair)))
             }
         })
     }
+}
+
+/// A client that waits for a whole answer as long as `limit`.
+fn agent(cfg: &HttpConnection, limit: Duration) -> ureq::Agent {
+    https::agent(&cfg.base_url, limit, |errors| warn!(errors, "stream.no_system_roots"))
 }
 
 /// What an answer means (RFC 0006 §6): 2xx accepted; 401, 403, 408, 425, 429 and 5xx wait (a wrong token or a busy
@@ -74,6 +80,31 @@ impl Sender for HttpSender {
         match self.agent.run(request) {
             Ok(answer) => classify(answer.status().as_u16()),
             Err(e) => Err(SendError::Retry(e.to_string())),
+        }
+    }
+
+    /// Asks the base address with HEAD, which changes nothing. Whatever comes back, there is a server.
+    fn probe(&self, limit: Duration) -> Result<String, String> {
+        let mut request = ureq::http::Request::head(&self.cfg.base_url);
+        let authorization = self.authorization()?;
+        let logs_in = authorization.is_some();
+        if let Some(authorization) = authorization {
+            request = request.header("Authorization", authorization);
+        }
+        let request = request.body(()).map_err(|e| format!("not a valid request: {e}"))?;
+        let status = match agent(&self.cfg, limit).run(request) {
+            Ok(answer) => answer.status().as_u16(),
+            Err(ureq::Error::Timeout(_)) => return Err(no_answer(limit)),
+            Err(e) => return Err(e.to_string()),
+        };
+        match status {
+            401 | 403 if logs_in => Err(format!("the server is there and refuses the login (HTTP {status})")),
+            401 | 403 => Err(format!("the server is there and wants a login (HTTP {status})")),
+            300..=399 => Ok(format!(
+                "the server answers with a redirect (HTTP {status}); a stream does not follow one: use the address it leads to"
+            )),
+            500..=599 => Ok(format!("the server is there and reports an error of its own (HTTP {status})")),
+            _ => Ok(format!("the server answers (HTTP {status})")),
         }
     }
 }
@@ -144,7 +175,11 @@ mod tests {
     }
 
     fn sender(base: &str) -> HttpSender {
-        HttpSender::new(&read(json!({"base_url": base, "timeout_ms": 1000})))
+        with(json!({"base_url": base, "timeout_ms": 1000}))
+    }
+
+    fn with(connection: serde_json::Value) -> HttpSender {
+        HttpSender::new(&read(connection), Secrets::default())
     }
 
     fn sink() -> SinkSpec {
@@ -217,8 +252,8 @@ mod tests {
     fn bearer_and_basic_auth_come_from_the_environment_never_the_config() {
         let (base, seen) = server(vec![200]);
         let bearer = |variable: &str| {
-            let cfg = read(json!({"base_url": base, "auth": "bearer_env", "token_env": variable}));
-            HttpSender::new(&cfg).send(&Item::sample("p", b"x"), &sink())
+            with(json!({"base_url": base, "auth": "bearer_env", "token_env": variable}))
+                .send(&Item::sample("p", b"x"), &sink())
         };
         let e = bearer("OPENTAG_TEST_NO_SUCH_TOKEN_VAR").unwrap_err();
         assert!(matches!(&e, SendError::Retry(m) if m.contains("OPENTAG_TEST_NO_SUCH_TOKEN_VAR is not set")), "{e:?}");
@@ -226,10 +261,29 @@ mod tests {
         std::env::set_var("OPENTAG_TEST_TOKEN_VAR", "s3cret");
         bearer("OPENTAG_TEST_TOKEN_VAR").unwrap();
         assert!(seen.lock().unwrap()[0].to_lowercase().contains("authorization: bearer s3cret"));
-        let cfg = read(json!({"base_url": base, "auth": "basic_env", "username": "u",
-                              "password_env": "OPENTAG_TEST_TOKEN_VAR"}));
-        HttpSender::new(&cfg).send(&Item::sample("p", b"x"), &sink()).unwrap();
+        let basic = json!({"base_url": base, "auth": "basic_env", "username": "u",
+                           "password_env": "OPENTAG_TEST_TOKEN_VAR"});
+        with(basic).send(&Item::sample("p", b"x"), &sink()).unwrap();
         assert!(seen.lock().unwrap()[1].contains("Basic dTpzM2NyZXQ="), "u:s3cret");
+    }
+
+    #[test]
+    fn a_server_is_tried_with_a_harmless_method_and_any_answer_will_do_but_a_refused_login() {
+        let (base, seen) = server(vec![204, 404, 405, 503, 302, 401, 403]);
+        let limit = Duration::from_secs(5);
+        for (status, says) in [(204, "answers"), (404, "answers"), (405, "answers"), (503, "error"), (302, "redirect")]
+        {
+            let found = sender(&base).probe(limit).unwrap();
+            assert!(found.contains(says) && found.contains(&format!("HTTP {status}")), "{found}");
+        }
+        assert!(sender(&base).probe(limit).unwrap_err().contains("wants a login (HTTP 401)"));
+        let secrets = Secrets::of([("T".to_string(), "s3cret".to_string())].into());
+        let cfg = read(json!({"base_url": base, "auth": "bearer_env", "token_env": "T"}));
+        let refused = HttpSender::new(&cfg, secrets).probe(limit).unwrap_err();
+        assert!(refused.contains("refuses the login (HTTP 403)"), "{refused}");
+        let seen = seen.lock().unwrap();
+        assert!(seen.iter().all(|asked| asked.starts_with("HEAD /api/ |") && asked.ends_with("| ")), "{seen:#?}");
+        assert!(seen[6].to_lowercase().contains("authorization: bearer s3cret"));
     }
 
     #[test]
@@ -246,8 +300,8 @@ mod tests {
         ]
         .map(|(k, v)| (k.into(), v.into()))
         .into();
-        let cfg = read(json!({"base_url": base, "auth": "bearer_env", "token_env": "OPENTAG_TEST_TOKEN_VAR2"}));
-        HttpSender::new(&cfg).send(&item, &sink()).unwrap();
+        let bearer = json!({"base_url": base, "auth": "bearer_env", "token_env": "OPENTAG_TEST_TOKEN_VAR2"});
+        with(bearer).send(&item, &sink()).unwrap();
         let low = seen.lock().unwrap()[0].to_lowercase();
         assert_eq!(low.matches("authorization:").count(), 1, "{low}");
         assert!(low.contains("authorization: bearer real") && low.contains("idempotency-key: s:node:7"), "{low}");

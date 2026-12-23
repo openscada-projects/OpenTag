@@ -752,10 +752,10 @@ fn main() {
         };
         std::process::exit(code);
     }
-    // secrets the web UI's first-login setup wrote (`opentag.ui.env`): into the environment while the process is still
-    // one thread; a variable already set (the admin's env file, the service environment) wins
+    // the secrets that were typed into the web UI (`opentag.ui.env`); a variable the environment sets (the admin's env file,
+    // the service environment) wins
     if let Cmd::Run(run::Args { config, .. }) | Cmd::Check { config, .. } = &cli.cmd {
-        opentag_core::config::setup::load_ui_env(config);
+        opentag_core::config::ui_env::load_ui_env(config);
     }
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
     let code = rt.block_on(async {

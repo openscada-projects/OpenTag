@@ -220,6 +220,8 @@ checks:
       steps:
         - open: "#/streams"
         - see: ["#view-streams", _default]
+        - open: "#/streams/connections"
+        - see: ["#connections-table", exports]
         - open: "#/alarms"
         - see: ["#view-alarms", Everything is normal]
         - open: "#/logger"
@@ -551,6 +553,45 @@ checks:
         - not_see: "#pending"
         - see: {in: "#streams-table", text: Running}
         - changes: "#streams-table"
+    - check: A connection is tried and made while a stream is written
+      as: ada
+      steps:
+        - open: "#/streamnew"
+        - fill: {"#stream-form input[name=id]": to-second, "textarea[name=include]": "Water Plant/Pump1/**"}
+        - select: {"select[name=stype]": file}
+        - click: "#stream-new-connection"
+        - see: "New connection: Files"
+        - fill: {"#cn-dlg input[name=cn-name]": second, "#cn-dlg input[name=cn-directory]": /etc/opentag}
+        - click: "#cn-test"
+        - see: is not below a folder that this node allows
+        - fill: {"#cn-dlg input[name=cn-directory]": data/exports/second}
+        - click: "#cn-test"
+        - see: It works
+        - click: "#cn-save"
+        - not_see: "#cn-dlg"
+        - see: Changes not applied yet
+        - value: {"#stream-form input[name=id]": to-second, "select[name=connection]": second}
+        - engine_says: {get: /api/v1/connections, has: second}
+    - check: A connection that a stream uses stays, and another one is deleted after a question
+      as: ada
+      steps:
+        - open: "#/streams"
+        - click: {in: "#streams-tabs a", text: Connections}
+        - see: [{in: "#connections-table tr[data-name=exports]", text: to-file}, {in: "#connections-table tr[data-name=exports]", text: Connected}]
+        - click: "#connections-table tr[data-name=exports] button.cn-delete"
+        - see: cannot be deleted
+        - not_see: "#connections-confirm-yes"
+        - click: "#connections-confirm-no"
+        - click: "#connections-table tr[data-name=second] button.cn-delete"
+        - see: Delete the connection second?
+        - click: "#connections-confirm-yes"
+        - not_see: "#connections-table tr[data-name=second]"
+    - check: Who may only look sees the connections without their addresses
+      as: otto
+      steps:
+        - open: "#/streams/connections"
+        - see: {in: "#connections-table tr[data-name=exports]", text: Files}
+        - not_see: ["#connections-new", "#connections-table button", Goes to]
     - check: A new derived tag asks for what it needs
       as: ada
       steps:
@@ -688,6 +729,13 @@ checks:
         - open: "#/trends?tag=Water Plant/Tank1/Level_pct&range=5m"
         - see: {in: "#trend-charts", text: Water Plant/Tank1/Level_pct}
         - fits:
+        - open: "#/streams/connections"
+        - see: {in: "#connections-table", text: exports}
+        - fits:
+        - click: "#connections-table tr[data-name=exports] button.cn-edit"
+        - see: Allowed here
+        - fits:
+        - press: Escape
     - check: The dark theme stays after a reload
       as: vera
       steps:

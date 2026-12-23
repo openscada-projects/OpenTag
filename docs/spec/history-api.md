@@ -1,7 +1,7 @@
 # History API: reading logged values back (issue #443)
 
 `GET /api/v1/history` returns what the data logger (`data-logger.md`) wrote for one tag, so a dashboard, a report or a script
-does not need its own database client. This note is the design; decisions D-690 to D-695 and D-746 in `docs/decisions.md`.
+does not need its own database client. This note is the design; decisions D-690 to D-695 and D-747 in `docs/decisions.md`.
 
 ## 1. Which destinations can be read back
 
@@ -27,7 +27,7 @@ destination is SQLite, and (unless `logger` names it) it is enabled.
   a comma list of `min,max,avg,first,last,count,quality` (default `min,max,avg,count`) and needs `interval`.
 - `limit`: rows a page (default 1000, at most 10 000) or buckets a page (default 1000, at most 5 000). `cursor`: the `next_cursor`
   of the last answer, with the other parameters unchanged.
-- `before=true`: also `before`, the last row before `from` (D-746). A group that writes on change may have written the value that held
+- `before=true`: also `before`, the last row before `from` (D-747). A group that writes on change may have written the value that held
   when the range began long before it.
 
 ## 3. Answer
@@ -93,7 +93,7 @@ who may *see* the data is the same decision as who may see the live values. Noth
 
 ## 8. Which tags have a history
 
-`GET /api/v1/history/tags[?q=][&tag=][&all=true][&limit=][&offset=]` (any token) lists the tags that `/history` can read back (D-746):
+`GET /api/v1/history/tags[?q=][&tag=][&all=true][&limit=][&offset=]` (any token) lists the tags that `/history` can read back (D-747):
 
 ```json
 {"tags": [{"tag": "Plant A/PLC1/LEVEL", "dtype": "float32", "description": "Level of the tank", "unit": "%", "groups": ["tanks"]}],

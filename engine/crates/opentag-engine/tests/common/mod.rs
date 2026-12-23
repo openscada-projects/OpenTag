@@ -255,6 +255,16 @@ impl Node {
         self.try_http(method, path, Some(token), &[], body).expect("http")
     }
 
+    /// Try the connection `name` as it is saved: does it work, and what does the node say of it?
+    pub fn try_connection(&self, name: &str) -> (bool, String) {
+        let saved = self.http("GET", &format!("/api/v1/connections/{name}"), "ada", None).1;
+        let mut body = saved["settings"].clone();
+        body["name"] = json!(name);
+        let (code, answer) = self.http("POST", "/api/v1/connections/_test", "ada", Some(&body));
+        assert_eq!(code, 200, "{body}: {answer}");
+        (answer["ok"] == json!(true), answer["message"].as_str().unwrap().to_string())
+    }
+
     /// What a viewer reads there; the test fails when it is refused.
     pub fn get(&self, path: &str) -> Value {
         let (code, body) = self.http("GET", path, "vera", None);

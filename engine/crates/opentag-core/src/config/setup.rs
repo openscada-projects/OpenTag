@@ -1,12 +1,8 @@
 //! First-login setup from the web UI: the API token and the MQTT broker settings.
 //!
 //! Secrets never go into `node.yaml`, which keeps only the NAMES of environment variables. The setup writes the
-//! values to `opentag.ui.env` next to it (`KEY=VALUE` lines, mode 0600). The engine loads that file at start
-//! ([`load_ui_env`]) and a variable already set in the environment wins over it, so a deployment that keeps its
-//! secrets in `/etc/opentag/opentag.env` or the service environment is not changed by it. The admin's own
-//! `opentag.env` is never rewritten (the service account cannot replace it, RT-05); the UI has a file of its own.
+//! values to `opentag.ui.env` next to it ([`ui_env`](super::ui_env)).
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -14,75 +10,15 @@ use serde_json::{json, Value as Json};
 
 use super::loader::{load_node, NODE_FILE};
 use super::models::MqttCfg;
-use crate::files::replace_private;
+use super::node_text;
+use super::ui_env::{self, UiEnv, UI_ENV_FILE};
+use crate::secrets;
 
-/// The env file the setup writes (and the engine reads at start), in the config directory.
-pub const UI_ENV_FILE: &str = "opentag.ui.env";
 /// The shortest token the setup accepts.
 pub const MIN_TOKEN_LEN: usize = 12;
 const MAX_TOKEN_LEN: usize = 256;
 /// The password variable written when `node.yaml` names none.
 const DEFAULT_PASSWORD_ENV: &str = "OPENTAG_MQTT_PASSWORD";
-
-/// The `KEY=VALUE` lines of an environment file, this module's own and the one the Windows service reads: `#` comments,
-/// blank lines, an optional `export `, and one pair of single or double quotes. Malformed lines are skipped.
-pub fn parse_env(text: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for line in text.trim_start_matches('\u{feff}').lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let line = line.strip_prefix("export ").unwrap_or(line);
-        let Some((key, value)) = line.split_once('=') else { continue };
-        let key = key.trim();
-        if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-            continue;
-        }
-        let mut value = value.trim();
-        for q in ['"', '\''] {
-            if value.len() >= 2 && value.starts_with(q) && value.ends_with(q) {
-                value = &value[1..value.len() - 1];
-                break;
-            }
-        }
-        out.push((key.to_string(), value.to_string()));
-    }
-    out
-}
-
-/// `KEY=VALUE` for the file, quoted when the value would not read back as written.
-fn env_line(key: &str, value: &str) -> Result<String, SetupError> {
-    if value.chars().any(|c| c.is_control()) {
-        return Err(SetupError::Invalid(format!("{key}: control characters are not allowed")));
-    }
-    let plain = value == value.trim()
-        && !(value.len() >= 2 && (value.starts_with(['"', '\'']) && value.ends_with(['"', '\''])));
-    if plain {
-        Ok(format!("{key}={value}"))
-    } else if !value.contains('"') {
-        Ok(format!("{key}=\"{value}\""))
-    } else if !value.contains('\'') {
-        Ok(format!("{key}='{value}'"))
-    } else {
-        Err(SetupError::Invalid(format!("{key}: a value with leading or trailing spaces cannot hold both quote kinds")))
-    }
-}
-
-/// Put the variables of `<dir>/opentag.ui.env` into this process's environment, those not already set. One that is set to
-/// nothing (`OPENTAG_API_TOKEN=` in an env file somebody was to fill in) is not set: the engine takes it so, and the login made
-/// in the web UI would be gone after a restart. Call it once, before the engine starts its threads. Returns how many it set.
-pub fn load_ui_env(dir: &Path) -> usize {
-    let Ok(text) = fs::read_to_string(dir.join(UI_ENV_FILE)) else { return 0 };
-    let mut set = 0;
-    for (key, value) in parse_env(&text) {
-        if std::env::var_os(&key).is_none_or(|set| set.is_empty()) {
-            std::env::set_var(&key, value);
-            set += 1;
-        }
-    }
-    set
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetupError {
@@ -126,19 +62,15 @@ pub struct SetupOutcome {
 pub fn current(dir: &Path) -> Result<Json, String> {
     let node = load_node(&dir.join(NODE_FILE)).map_err(|e| e.to_string())?;
     let m = &node.mqtt;
-    let stored = stored_env(dir);
+    let stored = ui_env::stored(dir).unwrap_or_default();
     let password_set = m.password_env.as_deref().is_some_and(|name| {
-        std::env::var(name).is_ok_and(|v| !v.is_empty()) || stored.get(name).is_some_and(|v| !v.is_empty())
+        secrets::of_environment(name).is_some() || stored.get(name).is_some_and(|value| !value.is_empty())
     });
     Ok(json!({
         "host": m.host, "port": m.port, "tls": m.tls, "username": m.username,
         "topic_prefix": m.topic_prefix, "password_set": password_set,
         "token_env": node.api.token_env,
     }))
-}
-
-fn stored_env(dir: &Path) -> BTreeMap<String, String> {
-    fs::read_to_string(dir.join(UI_ENV_FILE)).map(|t| parse_env(&t).into_iter().collect()).unwrap_or_default()
 }
 
 /// Check a token the way the bearer header will carry it.
@@ -172,7 +104,7 @@ pub fn apply(dir: &Path, req: &SetupRequest) -> Result<SetupOutcome, SetupError>
     let mut restart = false;
     if let Some(m) = &req.mqtt {
         let old_text = fs::read_to_string(&node_path).unwrap_or_default();
-        let mut block = old_mqtt_map(&old_text)?;
+        let mut block = node_text::block(&old_text, "mqtt").map_err(SetupError::Invalid)?;
         let set = |block: &mut serde_json::Map<String, Json>, key: &str, v: Json| {
             block.insert(key.to_string(), v);
         };
@@ -207,36 +139,29 @@ pub fn apply(dir: &Path, req: &SetupRequest) -> Result<SetupOutcome, SetupError>
             set(&mut block, "password_env", json!(name));
             env_updates.push((name, pw.to_string()));
         }
-        let cfg: MqttCfg = serde_json::from_value(Json::Object(block.clone()))
-            .map_err(|e| SetupError::Invalid(format!("mqtt: {e}")))?;
+        new_node = Some(node_text::with_block(&old_text, "mqtt", &block).map_err(SetupError::Invalid)?);
+        let cfg: MqttCfg =
+            serde_json::from_value(Json::Object(block)).map_err(|e| SetupError::Invalid(format!("mqtt: {e}")))?;
         cfg.validate().map_err(|e| SetupError::Invalid(format!("mqtt: {e}")))?;
         restart = cfg != node.mqtt || !env_updates.is_empty();
-        let yaml = serde_yaml_ng::to_string(&json!({ "mqtt": Json::Object(block) }))
-            .map_err(|e| SetupError::Io(format!("cannot write the mqtt block: {e}")))?;
-        new_node = Some(replace_mqtt_block(&old_text, &yaml));
     }
     if let Some(t) = &req.token {
         env_updates.push((token_env.clone(), t.clone()));
     }
 
+    let mut env = UiEnv::read(dir).map_err(|e| SetupError::Io(format!("cannot read {UI_ENV_FILE}: {e}")))?;
+    for (name, value) in &env_updates {
+        env.set(name, value).map_err(SetupError::Invalid)?;
+    }
     let mut files = Vec::new();
-    let env_path = dir.join(UI_ENV_FILE);
-    let old_env = fs::read_to_string(&env_path).ok();
     if !env_updates.is_empty() {
-        let text = upsert_env(old_env.as_deref().unwrap_or(""), &env_updates)?;
-        replace_private(&env_path, &text).map_err(|e| SetupError::Io(format!("cannot write {UI_ENV_FILE}: {e}")))?;
-        files.push(env_path.clone());
+        env.write().map_err(|e| SetupError::Io(format!("cannot write {UI_ENV_FILE}: {e}")))?;
+        files.push(dir.join(UI_ENV_FILE));
     }
     if let Some(text) = new_node {
         if let Err(e) = super::writer::write_files(dir, &[(NODE_FILE, &text)]) {
-            match &old_env {
-                Some(old) if !env_updates.is_empty() => {
-                    let _ = replace_private(&env_path, old);
-                }
-                None if !env_updates.is_empty() => {
-                    let _ = fs::remove_file(&env_path);
-                }
-                _ => {}
+            if !env_updates.is_empty() {
+                env.undo();
             }
             return Err(SetupError::Io(format!("cannot write {NODE_FILE}: {}", e.message())));
         }
@@ -245,82 +170,12 @@ pub fn apply(dir: &Path, req: &SetupRequest) -> Result<SetupOutcome, SetupError>
     Ok(SetupOutcome { token_env, mqtt_restart_needed: restart, files })
 }
 
-/// The `mqtt:` mapping now in the text (empty when there is none).
-fn old_mqtt_map(text: &str) -> Result<serde_json::Map<String, Json>, SetupError> {
-    let Some((start, end)) = mqtt_block_lines(text) else { return Ok(Default::default()) };
-    let block: String = text.lines().skip(start).take(end - start).collect::<Vec<_>>().join("\n");
-    let v: Json = serde_yaml_ng::from_str(&block).map_err(|e| SetupError::Invalid(format!("node.yaml mqtt: {e}")))?;
-    match v.get("mqtt") {
-        Some(Json::Object(m)) => Ok(m.clone()),
-        _ => Ok(Default::default()),
-    }
-}
-
-/// The line range of the top-level `mqtt:` key: from its line to just before the next top-level line.
-fn mqtt_block_lines(text: &str) -> Option<(usize, usize)> {
-    let lines: Vec<&str> = text.lines().collect();
-    let start = lines.iter().position(|l| l.starts_with("mqtt:"))?;
-    let end = lines[start + 1..]
-        .iter()
-        .position(|l| !l.is_empty() && !l.starts_with([' ', '\t']))
-        .map_or(lines.len(), |i| start + 1 + i);
-    // blank lines that trail the block belong to the gap before the next key
-    let mut end = end;
-    while end > start + 1 && lines[end - 1].trim().is_empty() {
-        end -= 1;
-    }
-    Some((start, end))
-}
-
-/// `text` with its `mqtt:` block replaced by `block` (added at the end when there is none). Every other line,
-/// comments included, stays.
-fn replace_mqtt_block(text: &str, block: &str) -> String {
-    let block = block.trim_end();
-    let Some((start, end)) = mqtt_block_lines(text) else {
-        let mut out = text.trim_end().to_string();
-        if !out.is_empty() {
-            out.push_str("\n\n");
-        }
-        out.push_str(block);
-        out.push('\n');
-        return out;
-    };
-    let lines: Vec<&str> = text.lines().collect();
-    let mut out: Vec<&str> = lines[..start].to_vec();
-    out.extend(block.lines());
-    out.extend(&lines[end..]);
-    let mut s = out.join("\n");
-    s.push('\n');
-    s
-}
-
-/// `text` with each `KEY=VALUE` set: an existing line is replaced in place, a new one appended.
-fn upsert_env(text: &str, updates: &[(String, String)]) -> Result<String, SetupError> {
-    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
-    if lines.is_empty() {
-        lines
-            .push("# Written by the opentag web UI setup. Secrets: keep this file readable by the engine only.".into());
-    }
-    for (key, value) in updates {
-        let new = env_line(key, value)?;
-        let at = lines.iter().position(|l| {
-            let l = l.trim_start();
-            let l = l.strip_prefix("export ").unwrap_or(l);
-            l.split_once('=').is_some_and(|(k, _)| k.trim() == key)
-        });
-        match at {
-            Some(i) => lines[i] = new,
-            None => lines.push(new),
-        }
-    }
-    let mut s = lines.join("\n");
-    s.push('\n');
-    Ok(s)
-}
-
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
+    use crate::config::ui_env::parse_env;
 
     fn dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("opentag-setup-{tag}-{}", std::process::id()));
@@ -381,19 +236,6 @@ mod tests {
     }
 
     #[test]
-    fn the_secrets_of_the_login_are_set_where_the_environment_has_none() {
-        let d = dir("load");
-        assert_eq!(load_ui_env(&d), 0, "no login yet");
-        fs::write(d.join(UI_ENV_FILE), "OPENTAG_LOAD_A=new\nOPENTAG_LOAD_B=new\nOPENTAG_LOAD_C=new\n").unwrap();
-        std::env::set_var("OPENTAG_LOAD_B", "the admin's own");
-        std::env::set_var("OPENTAG_LOAD_C", "");
-        assert_eq!(load_ui_env(&d), 2);
-        let now = ["A", "B", "C"].map(|name| std::env::var(format!("OPENTAG_LOAD_{name}")).unwrap());
-        assert_eq!(now, ["new", "the admin's own", "new"]);
-        fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
     fn a_refused_value_writes_nothing() {
         let d = dir("refuse");
         fs::write(d.join("node.yaml"), NODE).unwrap();
@@ -441,23 +283,5 @@ mod tests {
         let n = load_node(&d.join("node.yaml")).unwrap();
         assert_eq!((n.mqtt.host.as_str(), n.mqtt.username), ("10.0.0.5", None));
         fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn an_environment_file_is_read_line_by_line() {
-        let text = "\u{feff}# secrets\nOPENTAG_API_TOKEN=abc123\n\nexport OPENTAG_MQTT_PASSWORD=\"p w=d\"\nQ='x'\nbad line\n=novalue\nEMPTY=\n";
-        let want = [("OPENTAG_API_TOKEN", "abc123"), ("OPENTAG_MQTT_PASSWORD", "p w=d"), ("Q", "x"), ("EMPTY", "")];
-        assert_eq!(parse_env(text), want.map(|(key, value)| (key.to_string(), value.to_string())));
-    }
-
-    #[test]
-    fn env_values_read_back_as_written() {
-        for v in ["plain", " lead", "tr ail ", "\"q\"", "it's \"x\" ", "a#b=c"] {
-            match env_line("K", v) {
-                Ok(line) => assert_eq!(parse_env(&line), vec![("K".to_string(), v.to_string())], "{v:?}"),
-                Err(_) => assert!(v.contains('"') && v.contains('\'')),
-            }
-        }
-        assert!(env_line("K", "a\nb").is_err());
     }
 }

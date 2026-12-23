@@ -29,16 +29,15 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use opentag_core::config::streams::{kafka_topic_ok, KafkaConnection, KafkaSasl, SinkSpec};
 use opentag_core::sync::lock;
+use opentag_datalogger::sink::ca_file;
 use rskafka::client::error::{Error as KafkaError, ProtocolError};
 use rskafka::client::partition::{Compression, PartitionClient, UnknownTopicHandling};
 use rskafka::client::{Client, ClientBuilder, Credentials, SaslConfig};
 use rskafka::record::Record;
 use rskafka::BackoffConfig;
-use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::CertificateDer;
 use tokio::runtime::Handle;
 
-use super::{millis, required, with_causes};
+use super::{millis, wait, with_causes, Secrets};
 use crate::streams::out::{Item, SendError, Sender};
 
 /// What is known of the cluster. It is kept between messages and dropped when something went wrong, so the next attempt starts
@@ -57,15 +56,17 @@ pub struct KafkaSender {
     /// `brokers` of the connection, each with a port.
     brokers: Vec<String>,
     timeout: Duration,
+    secrets: Secrets,
     state: Mutex<State>,
 }
 
 impl KafkaSender {
-    pub fn new(cfg: &KafkaConnection) -> KafkaSender {
+    pub fn new(cfg: &KafkaConnection, secrets: Secrets) -> KafkaSender {
         KafkaSender {
             cfg: cfg.clone(),
             brokers: cfg.brokers.iter().map(|b| with_port(b)).collect(),
             timeout: millis(cfg.timeout_ms),
+            secrets,
             state: Mutex::default(),
         }
     }
@@ -110,8 +111,8 @@ impl KafkaSender {
     }
 
     fn sasl(&self) -> Result<Option<SaslConfig>, String> {
-        let login =
-            || Ok::<_, String>(Credentials::new(required(&self.cfg.user_env)?, required(&self.cfg.password_env)?));
+        let secret = |name| self.secrets.required(name);
+        let login = || Ok::<_, String>(Credentials::new(secret(&self.cfg.user_env)?, secret(&self.cfg.password_env)?));
         Ok(match self.cfg.sasl {
             KafkaSasl::None => None,
             KafkaSasl::Plain => Some(SaslConfig::Plain(login()?)),
@@ -132,14 +133,19 @@ impl KafkaSender {
         }
     }
 
+    /// Every topic that this login may see, with its partitions.
+    async fn topics(&self, client: &Client) -> Result<HashMap<String, Vec<i32>>, SendError> {
+        let listed = self
+            .in_time("the brokers did not answer the metadata request", client.list_topics())
+            .await?
+            .map_err(|e| classify(&e, "cannot read the topics"))?;
+        Ok(listed.into_iter().map(|t| (t.name, t.partitions.into_iter().collect())).collect())
+    }
+
     /// The partitions of `topic`: every topic is asked for once, and again when this one is not among them.
     async fn partitions<'s>(&self, st: &'s mut State, client: &Client, topic: &str) -> Result<&'s [i32], SendError> {
         if !st.topics.contains_key(topic) {
-            let listed = self
-                .in_time("the brokers did not answer the metadata request", client.list_topics())
-                .await?
-                .map_err(|e| classify(&e, "cannot read the topics"))?;
-            st.topics.extend(listed.into_iter().map(|t| (t.name, t.partitions.into_iter().collect())));
+            st.topics = self.topics(client).await?;
         }
         st.topics.get(topic).map(Vec::as_slice).filter(|p| !p.is_empty()).ok_or_else(|| {
             SendError::Retry(format!(
@@ -193,6 +199,13 @@ impl Sender for KafkaSender {
         }
         sent
     }
+
+    /// Asks for the metadata of the topics.
+    fn probe(&self, limit: Duration) -> Result<String, String> {
+        let asked = async { self.topics(&self.connect().await?).await };
+        let found = wait(limit, async { asked.await.map_err(SendError::into_text) })?;
+        Ok(format!("the brokers answer; the login can see {} topics", found.len()))
+    }
 }
 
 /// `host` -> `host:9092`, `host:port` as it is.
@@ -210,21 +223,7 @@ fn with_port(b: &str) -> String {
 
 /// rustls with the CA file's authorities, or the system's.
 fn tls_config(ca_file: Option<&str>) -> Result<Arc<rustls::ClientConfig>, String> {
-    let mut roots = rustls::RootCertStore::empty();
-    match ca_file {
-        Some(path) => {
-            for cert in CertificateDer::pem_file_iter(path).map_err(|e| format!("ca_file {path}: {e}"))? {
-                let cert = cert.map_err(|e| format!("ca_file {path}: {e}"))?;
-                roots.add(cert).map_err(|e| format!("ca_file {path}: {e}"))?;
-            }
-        }
-        None => {
-            roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-        }
-    }
-    if roots.is_empty() {
-        return Err("kafka: no certificate authority to verify the brokers with".into());
-    }
+    let roots = ca_file::roots(ca_file).map_err(|why| format!("kafka: {why}"))?;
     let config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .with_safe_default_protocol_versions()
         .map_err(|e| e.to_string())?
@@ -452,7 +451,7 @@ mod tests {
 
     #[test]
     fn a_bad_topic_is_a_dead_letter() {
-        let sender = KafkaSender::new(&read(json!({"brokers": ["127.0.0.1:1"]})));
+        let sender = KafkaSender::new(&read(json!({"brokers": ["127.0.0.1:1"]})), Secrets::default());
         for topic in ["a/b", "a b", "", "..", &"x".repeat(250)] {
             let bad = Item::sample(topic, b"{}");
             assert!(matches!(sender.send(&bad, &sink()), Err(SendError::Reject(_))), "{topic:?}");
@@ -467,12 +466,12 @@ mod tests {
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         let _guard = rt.enter();
         let cfg = read(json!({"brokers": [format!("127.0.0.1:{port}")], "timeout_ms": 500}));
-        let e = KafkaSender::new(&cfg).send(&item(), &sink()).unwrap_err();
+        let e = KafkaSender::new(&cfg, Secrets::default()).send(&item(), &sink()).unwrap_err();
         assert!(matches!(&e, SendError::Retry(m) if m.contains("kafka")), "{e:?}");
         let cfg = read(json!({"brokers": ["127.0.0.1:1"],
             "tls": true, "sasl": "scram_sha_256", "user_env": "OPENTAG_TEST_NO_SUCH_KAFKA_USER",
             "password_env": "OPENTAG_TEST_NO_SUCH_KAFKA_PASSWORD", "timeout_ms": 500}));
-        let e = KafkaSender::new(&cfg).send(&item(), &sink()).unwrap_err();
+        let e = KafkaSender::new(&cfg, Secrets::default()).send(&item(), &sink()).unwrap_err();
         assert!(matches!(&e, SendError::Retry(m) if m.contains("OPENTAG_TEST_NO_SUCH_KAFKA_USER is not set")), "{e:?}");
     }
 }

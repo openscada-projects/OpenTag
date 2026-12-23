@@ -125,6 +125,8 @@ static FILES: LazyLock<Vec<File>> = LazyLock::new(|| {
         file!("opcuaserver.js", "text/javascript; charset=utf-8"),
         // the North servers page: the Modbus TCP server, the IEC 104 server and the DNP3 outstation (docs/northbound/), read only
         file!("northservers.js", "text/javascript; charset=utf-8"),
+        // the Connections tab of the Streams page and its dialog: where the streams send to (docs/configuration/streams.md)
+        file!("connections.js", "text/javascript; charset=utf-8"),
         // the browse, auto-generate, generate-many and address-help dialogs (D-241), a mixin of the project tree page
         file!("browse.js", "text/javascript; charset=utf-8"),
         // the field check dialog of a device (the first-contact check of `field-check`, read only), a mixin of the project tree page

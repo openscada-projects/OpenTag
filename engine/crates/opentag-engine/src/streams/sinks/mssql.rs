@@ -7,14 +7,15 @@
 use std::time::Duration;
 
 use opentag_core::config::streams::SqlserverConnection;
+use opentag_datalogger::sink::ca_file;
 use tiberius::{error::Error as TdsError, AuthMethod, Client, Config, EncryptionLevel, ToSql};
 use tokio::net::TcpStream;
 use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 
 use super::sql::{Database, Failure};
-use super::{millis, variable};
+use super::{millis, Secrets};
 
-pub struct SqlServer(pub SqlserverConnection);
+pub struct SqlServer(pub SqlserverConnection, pub Secrets);
 
 impl Database for SqlServer {
     const NAME: &'static str = "sqlserver";
@@ -38,13 +39,14 @@ impl Database for SqlServer {
         config.port(cfg.port);
         config.database(&cfg.database);
         config.application_name("opentag-streams");
-        let password = cfg.password_env.as_deref().map(variable).transpose()?.unwrap_or_default();
-        config.authentication(AuthMethod::sql_server(variable(&cfg.user_env)?, password));
+        let password = cfg.password_env.as_deref().map(|name| self.1.get(name)).transpose()?.unwrap_or_default();
+        config.authentication(AuthMethod::sql_server(self.1.get(&cfg.user_env)?, password));
         if cfg.tls {
             config.encryption(EncryptionLevel::Required);
             if cfg.trust_server_certificate {
                 config.trust_cert();
             } else if let Some(ca) = &cfg.ca_file {
+                ca_file::certificates(ca).map_err(|why| format!("sqlserver: {why}"))?; // the client would say what is in the file
                 config.trust_cert_ca(ca);
             }
         } else {

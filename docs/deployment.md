@@ -15,8 +15,8 @@ OpenTag is one long-running process: `opentag-engine run`. It needs:
 - **secrets in environment variables**: `node.yaml` only names the variables
   (`mqtt.password_env`, `api.token_env`). The template is
   [`deploy/opentag.env.example`](../deploy/opentag.env.example). The first-login page of the web UI writes the token and the
-  broker password to `opentag.ui.env` in the config directory (mode 0600), which the engine reads at start; a variable that is
-  already set wins.
+  broker password to `opentag.ui.env` in the config directory (mode 0600), and the logins of [connections made over the API](configuration/streams.md#connections-over-the-api) are kept there too. The engine
+  reads the file at the start and at each reload; a variable that is already set wins.
   **MQTT without its password:** if `mqtt.username` is set but the variable `mqtt.password_env` names is empty or unset,
   the broker would refuse every connection, so OpenTag **queues nothing for MQTT** (the outbox stays empty instead of
   filling up) and logs `mqtt_credentials_missing` once at start. Set the variable and restart. A broker with no

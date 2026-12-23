@@ -73,6 +73,8 @@ fn a_stream_writes_every_message_once_through_outages_crashes_and_a_refused_row(
     ));
     let mut node = node_for(&server, "streams-pg", project());
     node.start();
+    let (works, found) = node.try_connection("hist");
+    assert!(works, "{found}");
 
     until("rows in the database", 90, || number(&server, &format!("SELECT count(*) FROM {TABLE}")) >= 10);
     let status = node.http("GET", "/api/v1/north/streams-hist/outbox", "vera", None).1;

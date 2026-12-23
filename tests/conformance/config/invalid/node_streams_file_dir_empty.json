@@ -1,0 +1,12 @@
+{
+  "document": "node",
+  "expected_error": "streams.file_dirs[1]",
+  "data": {
+    "streams": {
+      "file_dirs": [
+        "data/exports",
+        ""
+      ]
+    }
+  }
+}

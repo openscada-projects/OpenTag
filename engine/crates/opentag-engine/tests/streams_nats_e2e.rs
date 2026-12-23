@@ -87,6 +87,8 @@ fn a_stream_publishes_every_message_once_and_in_order_through_an_outage_a_kill_a
     let mut node = Node::prepare("streams-nats", project("opentag.e2e.counter"), false);
     with_connection(&node, &format!("{{type: nats, servers: ['{}'], timeout_ms: 2000}}", nats.url));
     node.start();
+    let (works, found) = node.try_connection("bus");
+    assert!(works, "{found}");
 
     until("messages in the JetStream stream", 60, || numbers(&stored(&rt, &nats.url, STREAM)).len() >= 8);
     let status = node.http("GET", "/api/v1/north/streams-bus/outbox", "vera", None).1;
@@ -231,6 +233,8 @@ fn tls_with_the_tests_own_authority_and_a_token_from_the_environment_a_wrong_tok
     // a wrong token: the server refuses the login, the messages wait, and none is made a dead letter
     node.set_env("E2E_NATS_TOKEN", "wrong-token");
     node.start();
+    let (works, why) = node.try_connection("bus");
+    assert!(!works && why.to_lowercase().contains("authorization") && !why.contains("wrong-token"), "{why}");
     until("the connection to say why it waits", 30, || {
         let st = node.http("GET", "/api/v1/streams/_status", "vera", None).1.to_string();
         st.contains("\"connected\":false") && st.to_lowercase().contains("authorization")

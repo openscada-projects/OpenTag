@@ -47,6 +47,13 @@ The running server does not serve this document.
   users of the node's connections; no host, no secret). Reads: any token; writes: admin, `If-Match` required, a 422 `loc`
   is `["streams", id, ...field path]`. These are the routes that change the streams of a project; `whoami.streams_writable` says whether the caller may use them. A stream is the
   `StreamSpec` of `schema/project.schema.json`.
+- **Connections of the streams** (since 2.2.0, D-744, D-745), all for an admin: `POST /api/v1/connections`, `GET`/`PUT`/`DELETE
+  /api/v1/connections/{name}` and `POST /api/v1/connections/_test`. They write `node.yaml`, so a standby takes them. `If-Match` as everywhere;
+  a 422 `loc` is `["body", field]`. The body is flat: `name`, `type`, the settings, and the secrets `user`, `password` or `token` as they are.
+  A secret that is left out (or `""`) is kept, `null` takes it away; an answer has only `set` and `kept_by` (`ui`, `environment` or null) for each.
+  A kept secret does not go to another server: 422 "type the password again". `DELETE` is 409 while a stream uses the connection.
+  `_test` is 200 with `ok`, `message` and `elapsed_ms` whether it works or not, and 409 when two tests are running.
+  `GET /api/v1/connections` has `file_dirs` now, the folders a file connection may write to.
 - **Stream preview** (since 1.8.0, RFC 0006, D-217): `POST /api/v1/streams/_preview` (admin) takes a draft `stream` and an optional `frame`
   and returns what the stream would send now: the selected tag paths, the frame (live values, or synthetic, or the one you
   supplied), the shaped messages and the errors by stage with line and column. A faulty draft is a 200 with `ok: false`; nothing

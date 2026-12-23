@@ -2,6 +2,7 @@
 //! and what the API, the system tags and `/metrics` show of them.
 
 mod links;
+pub(super) mod trial;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
@@ -622,6 +623,47 @@ mod tests {
         eventually("the stream to be paused", 20, || state() == "paused").await;
         control(StreamOp::Resume).expect("the end of the pause");
         eventually("the stream to deliver again", 20, || state() == "ok").await;
+        rig.finish().await;
+    }
+
+    /// The one test of this crate with a file of secrets: what is kept of it is one for the process.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_connection_is_opened_again_when_only_its_secret_changed() {
+        let project = json!({"version": 2, "revision": 1, "name": "rig", "channels": [],
+            "streams": [{"id": "to-erp", "select": {"include": ["Sim/**"]}, "trigger": {"kind": "on_change"},
+                "shape": {"kind": "template", "template": "{{value}}"},
+                "sink": {"type": "http", "connection": "erp", "path": "/v"}}]});
+        let node = |dir: &str| {
+            format!(
+                "streams: {{outbox_dir: \"{dir}/streams\"}}\n\
+                 connections: {{erp: {{type: http, base_url: \"http://127.0.0.1:1\", auth: bearer_env, \
+                 token_env: OPENTAG_CONN_ERP_TOKEN}}}}\n"
+            )
+        };
+        let rig = Rig::start("streams-secret", &project, node).await;
+        let engine = &rig.poller;
+        let link = || engine.streams.links.by_kind().1["erp"].clone();
+        let type_in = |token: &str| {
+            let text = format!("OPENTAG_CONN_ERP_TOKEN={token}\n");
+            std::fs::write(engine.config_dir.join("opentag.ui.env"), text).unwrap();
+        };
+        let first = link();
+        engine.reload().await.expect("a reload");
+        assert!(Arc::ptr_eq(&first, &link()), "nothing has changed");
+        assert_eq!(engine.config_status_json()["pending_reload"], false);
+
+        type_in("one");
+        let status = engine.config_status_json();
+        assert_eq!((&status["pending_reload"], &status["poller_changed"]), (&json!(true), &json!(["connections"])));
+        assert!(Arc::ptr_eq(&first, &link()), "it waits for the reload");
+        engine.reload().await.expect("a reload");
+        let second = link();
+        assert!(!Arc::ptr_eq(&first, &second), "the connection logs in with the new secret");
+        assert_eq!(engine.config_status_json()["pending_reload"], false);
+
+        type_in("one");
+        engine.reload().await.expect("a reload");
+        assert!(Arc::ptr_eq(&second, &link()), "the same secret again");
         rig.finish().await;
     }
 }

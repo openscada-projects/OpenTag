@@ -1012,7 +1012,7 @@ Screenshots from `tests/ui/datalogger.js`: [log groups](screenshots/logger-group
 Below the destinations, one row per durable agent (`mqtt`, `sparkplug`, `logger-<destination>`): the state (running, paused, disk low, degraded with the reason and the number of messages held in memory), messages, backlog in bytes, age of the oldest message, capacity left, free disk and the reserve, and drops. An admin has **Pause** / **Resume** and **Purge** (which asks, and sends the count it saw; a queue that has grown since is not deleted unseen). Others see the table and no buttons. Screenshots from `tests/ui/outbox.js`: [degraded](screenshots/outbox/outbox-degraded.png), [paused](screenshots/outbox/outbox-paused.png), [purge asks first](screenshots/outbox/outbox-purge.png), [running again](screenshots/outbox/outbox-running.png).
 
 
-## Trends (D-747)
+## Trends (D-748)
 
 **`#/trends`**: how up to eight tags went over the last minutes, hours or weeks, and what they do now. A tab of the top bar and a
 node of the project tree. Every role may use it; it reads `GET /api/v1/history/tags` and `GET /api/v1/history`
@@ -1051,6 +1051,33 @@ Screenshots from `tests/ui/trends.js`: [30 days in strips](screenshots/trends-30
 [a stretch of bad quality](screenshots/trends-gap.png), [live, with a tag that is not recorded](screenshots/trends-live.png),
 [dark](screenshots/trends-dark.png), [on a phone](screenshots/trends-phone.png),
 [without a log group](screenshots/trends-no-groups.png).
+
+## Connections of the streams (D-746)
+
+**`#/streams/connections`**, the second tab of the Streams page. It is where a person sets up the places the streams send to
+without knowing `node.yaml`.
+
+- **The list:** name, kind in plain words, where it goes, the streams that use it (links), and the state: *Connected*, *Not connected* with
+  the last error, *Nothing sent yet*, *Starts at the next reload*, *Its streams are disabled*, *Not in use*, *No stream runs on this node*. A
+  filter from the eleventh on; 100 are drawn. **New connection**, **Edit** and **Delete** need an admin, and so does the address: the
+  API gives it to nobody else.
+- **Nothing there yet:** the tab says what a connection is for and has the button; the Streams tab has a line with a link to it.
+- **The form** (a dialog): the kind first, as eight buttons, then the fields of that kind with good defaults; the rarely used ones behind
+  *More settings*, which is open when one of them is not the usual one. Hints stand where people go wrong. The port of a broker
+  follows the box for TLS as long as it is the usual one.
+- **Secrets:** a field that says *is set*, and is kept when it stays empty. A user name that the engine keeps as a secret works the same.
+- **Errors** stand at their field, and the first of them gets the keyboard, also behind *More settings*. After a change by somebody else
+  the page reads the configuration again, keeps what was typed and asks to save once more.
+- **Test connection** answers beside the button with the time it took; the answer goes as soon as the form changes.
+- **Delete** asks first. A connection in use is not deleted: the page names its streams.
+- **In the form of a stream** the same dialog opens over the page, with the kinds that fit the sink (three for a database, otherwise straight to the
+  form), so nothing typed is lost; the new connection is chosen in the stream.
+- **Keyboard and phone:** Escape closes the dialog and goes back to the button that opened it; at 390 px the list is a card for each
+  connection and the form has one column with its buttons in sight.
+
+Screenshots from `tests/ui/connections.js`: [the list](screenshots/connections-list.png), [the kinds](screenshots/connections-kinds.png),
+[a database](screenshots/connections-form-postgres.png), [a token asked for again](screenshots/connections-token-again.png),
+[in use](screenshots/connections-in-use.png), [on a phone](screenshots/connections-phone-form.png).
 
 ## OPC UA Server (D-399)
 

@@ -156,8 +156,8 @@ mqtt:
 
 Put the broker password in the environment variable `OPENTAG_MQTT_PASSWORD`, never in the file, then restart the engine (or
 choose **Reload** in the UI, or `curl -X POST -H "Authorization: Bearer $OPENTAG_API_TOKEN" localhost:8080/reload`). Check the
-data with `mosquitto_sub -h 127.0.0.1 -t '#' -v`. In the UI, **Output streams** can send selected tags to further MQTT brokers
-(and to HTTP and files) once those connections are defined in `node.yaml`
+data with `mosquitto_sub -h 127.0.0.1 -t '#' -v`. In the UI, **Streams** can send selected tags to further MQTT brokers
+(and to HTTP, files and databases); set up where they go under **Streams > Connections**
 ([Output streams](https://openscada-projects.github.io/OpenTag/configuration/streams/)).
 
 #### Start without the demo, with permanent secrets (Ubuntu)

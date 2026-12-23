@@ -13,7 +13,6 @@ use serde_json::{json, Value};
 
 use opentag_core::config::load_config;
 use opentag_core::config::loader::from_json;
-use opentag_core::config::stream_edit::read_connections;
 use opentag_core::config::streams::StreamSpec;
 use opentag_streams::catalog::{Catalog, CatalogTag};
 use opentag_streams::preview::{preview as dry_run, LiveValue, PreviewInput};
@@ -46,12 +45,6 @@ pub(crate) fn routes() -> Router<App> {
         .route("/api/v1/streams/{id}/pause", post(pause))
         .route("/api/v1/streams/{id}/resume", post(resume))
         .route("/api/v1/streams/{id}/test-publish", post(test_publish))
-        .route("/api/v1/connections", get(connections))
-}
-
-/// The connections a stream can send over. They are in `node.yaml`: no route changes them.
-async fn connections(State(app): State<App>) -> Answer {
-    off_runtime(move || answer::revised(read_connections(app.reader()?.dir())?)).await
 }
 
 // -------------------------------------------------------------------------------------------------- the dry run

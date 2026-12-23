@@ -7537,7 +7537,72 @@ shows. The two differ by that change alone, or the engine would have refused it.
 answer to a GET that was begun before a change is not used, and nobody joins such a GET. A change by somebody else is refused as
 before.
 
-### D-746 The history lists its tags and says what held before a range
+### D-743 One module knows the value of a secret, and a new one counts from the next reload
+
+**Finding.** The engine put what the web UI keeps in `opentag.ui.env` into its own environment at the start, and every part read the
+environment. A secret typed later would have needed a restart, because changing the environment of a process whose threads read it is not
+safe.
+
+**Decision.** `opentag_core::secrets` answers for the value of a variable: the environment first when it is set to something, then what
+the file held when it was read last. The file is read at the start and at each reload, and nothing is put into the environment. Streams,
+the MQTT link, the data logger, the OPC UA server's users and the drivers ask this module.
+
+- A link of a connection is opened again when only its secret has changed. It compares **how often** the value changed, a number that
+  says nothing about the value and may stand in a log.
+- `pending_reload` is true while the file has a secret that a connection uses and the engine does not know yet.
+- The password of the node's own MQTT broker and the API tokens still count from the next start (D-028).
+
+### D-744 The connections of the streams are edited over the API, and their secrets stay where they are
+
+**Decision.** `POST /api/v1/connections` and `GET`, `PUT` and `DELETE /api/v1/connections/{name}` change the block `connections` of
+`node.yaml` and leave every other line alone (`node_text.rs`, shared with the MQTT settings). A comment inside the block is lost; the
+answer says so and `node.yaml.bak` has it. The result is loaded as the engine would before it is written. A pair does not sync them, so a
+standby takes them.
+
+**Secrets.** They come in as they are, go to `opentag.ui.env` as `OPENTAG_CONN_<NAME>_<FIELD>` and are in no answer, log line or audit
+entry; those say *set* or *changed*. An admin of the API is not an admin of the machine, so:
+
+- the name of a variable is refused in a body unless the connection has it already. With `password_env: OTHER_SECRET` and a server of
+  his own he could read any secret of the engine;
+- a kept secret, that of the environment too, is not sent to another server and not with less protection than before: when the
+  address changes, TLS is switched off, the certificate is no longer verified or `ca_file` changes, it has to be typed again;
+- a `file` connection made here writes only below `streams.file_dirs` (default `data/exports`), decided after `..` and symbolic links are
+  followed. One written by hand into `node.yaml` is not limited, and is kept while its folder stays.
+
+**Not covered.** A device or a log destination can still name any variable in its own `password_env`. A symbolic link that somebody with
+access to the machine makes after the check is not looked at again.
+
+### D-745 A connection can be tried without sending anything
+
+**Decision.** `POST /api/v1/connections/_test` tries settings that need not be saved. Each sink has a `probe` beside its `send`: MQTT logs in
+with a client id of its own, so the running session stays; HTTP asks `base_url` with `HEAD`; the databases log in and run `SELECT 1`; Kafka
+asks for the metadata; NATS logs in and flushes; a file connection writes a file and removes it, with every folder it made for that.
+
+- **200 also when it does not work**, with a text a person can act on. An error status is for a body that cannot be tried (422) and for a third
+  test while two are running (409).
+- **Limits.** 5 seconds, on a thread of its own. A test that hangs longer keeps its place among the two until it ends.
+- **Texts** never have a secret in them: the secrets of the test are taken out of whatever a library says. What is wrong with a `ca_file` is
+  said in fixed words, because the libraries quote its lines, and the path may be that of any file of the machine.
+
+### D-746 The connections are a tab of the Streams page, and their form opens over a stream
+
+**Decision.** `#/streams/connections` in `engine/ui/connections.js` lists, makes, changes, tries and deletes the connections of D-744. A tab and
+not a section below the streams, because a node with many streams would hide it, and because it has an address of its own to link to.
+The form is a component beside the pages that an event opens. So the form of a stream opens it over itself, keeps what was typed, and
+takes the new revision only when the connection is all that changed.
+
+- **The kinds and their fields are a table in the page** (`KINDS`), with the defaults and the ranges of the engine. The engine checks
+  everything again; its answer goes to the field it names.
+- **The addresses** are asked for one by one, by admins only and only after a change of the configuration, because the list of the API is for
+  every role and has none.
+- **A user name** that the API keeps as a secret (the databases, Kafka, NATS) is a text field that says *is set*. A person who types it wants
+  to see it.
+- **Not possible here:** to take the password of a database or a broker away again without another one. The API does it with `null`.
+
+**Found on the way.** `GET /api/v1/project/pending` compared only the sections the running `node.yaml` has. `connections` is left out while it is
+empty, so the first connection of a node waited for a reload without a word. The sections of both are compared now.
+
+### D-747 The history lists its tags and says what held before a range
 
 **Finding.** A page that draws trends could not ask which tags have a history, nor what a missing row means: a gap when the group writes
 by time, nothing at all when it writes on change. A range of an on-change group began with nothing, although a value held. And the
@@ -7554,7 +7619,7 @@ group is found now.
 **What it does not do.** The table has no index on the tag, so `before` looks at the 200,000 rows before the range and no further. An
 index would make every write dearer for a question that is asked when somebody opens a page.
 
-### D-747 The Trends page draws what is known and marks what is not
+### D-748 The Trends page draws what is known and marks what is not
 
 **Decision.** `#/trends` draws up to eight tags as strips over one time axis, by hand in SVG: no library, no build step, and the
 strict Content-Security-Policy stays as it is. `trendmath.js` has the arithmetic without a page and is tested in Node, `trendplot.js`
@@ -7564,7 +7629,7 @@ draws one plot, `trendcharts.js` has the crosshair, the zoom and the table, `tre
   distance of two axes makes up.
 - **A long range shows the average and a band from the lowest to the highest value.** The average alone hides a peak that is shorter
   than a bucket, and a peak is what an operator looks for.
-- **A gap is what the group says it is** (D-746). A stretch with another quality than good is never drawn as a value.
+- **A gap is what the group says it is** (D-747). A stretch with another quality than good is never drawn as a value.
 - **The address holds the choice,** nothing is stored on the node or in the browser: a trend is shared by sending its address.
 - **Memory is bounded.** A tag has at most 4,000 stored and 2,000 live points on the page; what leaves the range is let go. When a tag
   that is not recorded has more, its older points are thinned and keep the lowest and highest value.

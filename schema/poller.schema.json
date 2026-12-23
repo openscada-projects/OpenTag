@@ -1560,6 +1560,17 @@
           "default": true,
           "type": "boolean"
         },
+        "file_dirs": {
+          "default": [
+            "data/exports"
+          ],
+          "description": "The folders below which the API may make a file connection write; a connection written into the file by hand is not held to them. A relative one is relative to the working directory of the engine, as outbox_dir is.",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
         "max_selected_tags": {
           "default": 100000,
           "maximum": 10000000,

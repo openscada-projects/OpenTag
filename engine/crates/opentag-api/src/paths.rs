@@ -136,11 +136,14 @@ mod tests {
 
     /// What the contract has besides reads and changes of the project: it acts on this node only, so a standby does it too.
     /// An operation that is in neither list would be taken by a standby and lost at the next copy of the project.
-    const ON_THIS_NODE: [&str; 33] = [
+    const ON_THIS_NODE: [&str; 37] = [
+        "delete /api/v1/connections/{name}",
         "delete /api/v1/opcua-server/certificates/{thumbprint}",
         "delete /api/v1/streams/{id}/dead",
         "post /api/v1/alarms/ack-all",
         "post /api/v1/alarms/{key}/ack",
+        "post /api/v1/connections",
+        "post /api/v1/connections/_test",
         "post /api/v1/derived/_preview",
         "post /api/v1/derived/{derived_id}/reset-total",
         "post /api/v1/devices/browse",
@@ -170,6 +173,7 @@ mod tests {
         "post /devices/{device_id}/read-once",
         "post /reload",
         // `node.yaml` is each node's own
+        "put /api/v1/connections/{name}",
         "put /api/v1/opcua-server/limits",
     ];
 

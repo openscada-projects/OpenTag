@@ -29,6 +29,7 @@ use opentag_core::sync::lock;
 use opentag_streams::table::{self, Own};
 use tokio::runtime::Handle;
 
+use super::wait;
 use crate::streams::out::{Item, SendError, Sender};
 
 /// Reaching the server and logging in may take this long.
@@ -209,6 +210,12 @@ impl<D: Database> Sender for SqlSender<D> {
 
     fn flush(&self) -> Result<(), String> {
         Handle::current().block_on(self.commit(&mut lock(&self.state)))
+    }
+
+    /// Logs in on a connection of its own and has the server answer a SELECT.
+    fn probe(&self, limit: Duration) -> Result<String, String> {
+        wait(limit, async { D::control(&mut self.database.connect().await?, "SELECT 1").await })?;
+        Ok("the server takes the login and answers a SELECT".into())
     }
 }
 
