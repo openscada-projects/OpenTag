@@ -27,8 +27,9 @@ async function main() {
   fs.writeFileSync(file, JSON.stringify(project()));
   const port = await w.freePort();
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
-    `instance: ui-publish\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-publish}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADMIN}\n`);
-  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, env: Object.assign({}, process.env, { UI_ADMIN: ADMIN }) }, "engine");
+    `instance: ui-publish\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-publish}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n`);
+  w.writeAccounts(path.join(dir, "cfg"), { ada: "admin" });
+  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir }, "engine");
   const base = `http://127.0.0.1:${port}`;
   const api = async (method, p, body) => (await http(port, method, p, ADMIN, body)).json;
   const onDisk = () => JSON.parse(fs.readFileSync(file, "utf8")).channels[0].devices;
@@ -124,8 +125,7 @@ async function main() {
 
       // ---- they survive a reload of the page (and in the pseudo pass: the dialog shows what the first pass saved)
       await page.reload();
-      await page.waitForTimeout(1000);
-      if (page.url().includes("login")) await w.login(page, base);
+      await page.waitForSelector("#view-tree", { state: "attached" });   // the session is still in the tab
       await edit("Sim/S1");
       if (!pseudo) {
         check((await page.inputValue(f("mode"))) === "on_change", "after a reload the mode is on change");

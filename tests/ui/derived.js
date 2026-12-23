@@ -13,7 +13,8 @@ const path = require("path");
 const net = require("net");
 
 const [engine, shots] = process.argv.slice(2);
-const TOKEN = "ui-derived-admin";
+const { person, basic, writeAccounts, signIn } = require("./accounts.js");
+const ADA = person("ada");
 const problems = [];
 
 function check(cond, what) {
@@ -52,8 +53,9 @@ async function main() {
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   const port = await freePort();
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
-    `instance: ui-derived\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADA}\nderived:\n  persist_interval_s: 3600\n`);
-  const child = spawn(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, env: { ...process.env, UI_ADA: TOKEN }, stdio: "ignore" });
+    `instance: ui-derived\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\nderived:\n  persist_interval_s: 3600\n`);
+  writeAccounts(path.join(dir, "cfg"), { ada: "admin" });
+  const child = spawn(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, stdio: "ignore" });
   const base = `http://127.0.0.1:${port}`;
   try {
     for (let i = 0; ; i++) {
@@ -79,9 +81,7 @@ async function run(base) {
   page.on("console", (m) => { if ((m.type() === "error" || m.type() === "warning") && !/status of 4\d\d/.test(m.text())) problems.push(`console ${m.type()}: ${m.text()}`); });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   await page.goto(base + "/ui/");
-  await page.waitForSelector("#view-login");
-  await page.fill("#view-login input[name=token]", TOKEN);
-  await page.click("#view-login button[type=submit]");
+  await signIn(page, ADA);
   await page.waitForSelector("#view-tree");
 
   // the branch is in the tree, with the tags under it and live values
@@ -148,7 +148,7 @@ async function run(base) {
   check(true, "the saved tag is in the table");
 
   // apply with a reload (the banner), then the tag has a value
-  const res = await fetch(base + "/api/v1/reload", { method: "POST", headers: { Authorization: "Bearer " + TOKEN } });
+  const res = await fetch(base + "/api/v1/reload", { method: "POST", headers: basic(ADA) });
   check(res.ok, "reload");
   await page.waitForFunction(() => /2/.test(document.querySelector("#tree-list li[data-key='derived:diff']")?.textContent || ""), null, { timeout: 30000 });
   check(true, "after the reload the new tag has the value 2");
@@ -198,7 +198,7 @@ async function run(base) {
   const audit = fs.readFileSync(path.join(holder.dir, "audit.jsonl"), "utf8");
   check(/derived\.reset_total/.test(audit) && /"ada"/.test(audit), "the audit log has the resets under the admin's name");
   // the API says the same
-  const vals = await (await fetch(base + "/api/v1/devices/Derived%2FCalc/values", { headers: { Authorization: "Bearer " + TOKEN } })).json();
+  const vals = await (await fetch(base + "/api/v1/devices/Derived%2FCalc/values", { headers: basic(ADA) })).json();
   check(vals.Total.value >= 5000, "the API shows the total " + vals.Total.value);
 
   check(problems.length === 0, "no console error or CSP violation: " + problems.join("; "));

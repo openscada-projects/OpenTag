@@ -39,11 +39,12 @@ async function main() {
   fs.writeFileSync(path.join(dir, "blocker"), "a file where the directory of a database should be");
   const port = await w.freePort();
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
-    `instance: ui-logger\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-logger}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADMIN}\n    - {name: vera, role: viewer, token_env: UI_VIEWER}\n` +
+    `instance: ui-logger\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-logger}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n` +
     `logger:\n  outbox_dir: '${dir}/outbox'\n  destinations:\n    db: {type: sqlite, path: '${dir}/log.sqlite'}\n    files: {type: csv, directory: '${dir}/csv'}\n    offsite: {type: sqlite, path: '${dir}/blocker/x.sqlite'}\n`);
-  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, env: Object.assign({}, process.env, { UI_ADMIN: ADMIN, UI_VIEWER: VIEWER }) }, "engine");
+  w.writeAccounts(path.join(dir, "cfg"), { ada: "admin", vera: "viewer" });
+  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir }, "engine");
   const base = `http://127.0.0.1:${port}`;
-  const api = async (method, p, token, body) => (await http(port, method, p, token || ADMIN, body)).json;
+  const api = async (method, p, who, body) => (await http(port, method, p, who || ADMIN, body)).json;
   await waitFor(async () => (await http(port, "GET", "/health/ready")).status === 200, "the engine");
   const group = async (id) => ((await api("GET", "/api/v1/logger/status")).groups || []).find((g) => g.id === id);
   await waitFor(async () => ((await group("tanks")) || {}).rows >= 2, "the first rows of the tank group", 30000);
@@ -240,11 +241,7 @@ async function main() {
         const vctx = await w.newContext(browser, false);
         const v = await vctx.newPage();
         watch(v, "viewer");
-        await v.goto(base + "/ui/");
-        await v.waitForSelector("#view-login");
-        await v.fill("#view-login input[name=token]", VIEWER);
-        await v.click("#view-login button[type=submit]");
-        await waitFor(async () => !v.url().includes("login"), "the viewer's login", 15000);
+        await w.login(v, base, VIEWER);
         await v.goto(base + "/ui/#/logger");
         await v.waitForSelector("#dl-table tr[data-id=tanks]");
         check((await v.locator("#dl-new").isVisible()) === false, "a viewer has no new log group button");

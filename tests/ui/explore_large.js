@@ -51,12 +51,13 @@ async function main() {
   const tagp = (i) => `Plant.D0000.T${i}`;
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
     `instance: explore\nmqtt: {host: 127.0.0.1, port: ${broker.port}, client_id: explore}\nsaf: {path: ${dir}/saf.sqlite}\n` +
-    `api:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADMIN}\n` +
+    `api:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n` +
     `opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:${ua}/opentag\n  anonymous: true\n  pki_dir: ${dir}/pki\n` +
     `modbus_server:\n  enabled: true\n  port: ${mb}\n  map:\n${map(Math.min(perDev, 50), (i) => `    - {tag: "${tagp(i)}", table: holding, address: ${i * 2}, type: float32}`)}\n` +
     `iec104_server:\n  enabled: true\n  port: ${i104}\n  map:\n${map(Math.min(perDev, 50), (i) => `    - {tag: "${tagp(i)}", ioa: ${1000 + i}, type: M_ME_NC_1}`)}\n` +
     `dnp3_server:\n  enabled: true\n  port: ${dn}\n  map:\n${map(Math.min(perDev, 50), (i) => `    - {tag: "${tagp(i)}", type: analog_input, index: ${i}}`)}\n`);
-  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, env: Object.assign({}, process.env, { UI_ADMIN: ADMIN }) }, "engine");
+  w.writeAccounts(path.join(dir, "cfg"), { ada: "admin" });
+  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir }, "engine");
   const base = `http://127.0.0.1:${port}`;
   const tStart = Date.now();
   await waitFor(async () => (await http(port, "GET", "/health/ready")).status === 200, "the engine", 180000);

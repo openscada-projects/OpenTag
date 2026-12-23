@@ -67,10 +67,11 @@ async function main() {
   fs.writeFileSync(pf, JSON.stringify(p, null, 2));
   const port = await w.freePort();
   fs.writeFileSync(path.join(cfg, "node.yaml"),
-    `instance: ui-import\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-import}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADMIN}\n    - {name: vera, role: viewer, token_env: UI_VIEWER}\n`);
-  w.spawnLogged(engine, ["run", "--config", cfg], { cwd: dir, env: Object.assign({}, process.env, { UI_ADMIN: ADMIN, UI_VIEWER: VIEWER }) }, "engine");
+    `instance: ui-import\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-import}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n`);
+  w.writeAccounts(cfg, { ada: "admin", vera: "viewer" });
+  w.spawnLogged(engine, ["run", "--config", cfg], { cwd: dir }, "engine");
   const base = `http://127.0.0.1:${port}`;
-  const api = async (method, p2, token, body) => (await http(port, method, p2, token || ADMIN, body));
+  const api = async (method, p2, who, body) => (await http(port, method, p2, who || ADMIN, body));
   await waitFor(async () => (await http(port, "GET", "/health/ready")).status === 200, "the engine");
   const project = () => readJson(pf);
   const revision = () => project().revision;
@@ -173,10 +174,7 @@ async function main() {
         // a viewer cannot import
         const viewer = await (await w.newContext(browser, false)).newPage();
         watch(viewer, "viewer");
-        await viewer.goto(base + "/ui/");
-        await viewer.waitForSelector("#view-login");
-        await viewer.fill("#view-login input[name=token]", VIEWER);
-        await viewer.click("#view-login button[type=submit]");
+        await w.login(viewer, base, VIEWER);
         await viewer.waitForSelector("#view-dashboard, #view-tree", { state: "attached" });
         await viewer.goto(base + "/ui/#/import");
         await viewer.waitForSelector("#view-import");

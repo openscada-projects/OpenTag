@@ -312,7 +312,7 @@ table.grid code { background: none; padding: 0; }
 .ws-dlg { width: min(720px, 94vw); max-height: 86vh; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35); }
 .ws-dlg:focus { outline: none; }
 .ws-dlg-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-.ws-dlg-head h2 { font-size: 14px; word-break: break-word; }
+.ws-dlg-head h2 { margin: 0; padding: 0; border: 0; font-size: 14px; word-break: break-word; }
 .ws-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 6px 12px 0; border-bottom: 1px solid var(--line); }
 .ws-tabs .tab { background: none; border: 1px solid transparent; border-bottom: 0; padding: 4px 12px; border-radius: 4px 4px 0 0; font: inherit; color: var(--muted); cursor: default; }
 .ws-tabs .tab.on { background: var(--panel); border-color: var(--line); color: var(--text); font-weight: 600; margin-bottom: -1px; }
@@ -778,3 +778,30 @@ table.cn-table td.wrap { white-space: normal; overflow-wrap: anywhere; min-width
   .cn-dlg .ws-dlg-foot { flex-wrap: wrap; }
   .cn-try { flex: 1 0 100%; flex-wrap: wrap; }
 }
+
+/* who is signed in (signin.js, account.js, users.js) */
+.notice { margin: 0 0 10px; padding: 6px 10px; border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--bg); }
+.notice-warn { border-left-color: var(--warn); }
+.login .error-box p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.login ul { padding-left: 18px; }
+.login li { margin-bottom: 6px; }
+.login code { overflow-wrap: anywhere; }
+.login form.stack { margin-top: 12px; }
+.login form .error, .ws-dlg-body.stack p { margin: 0; }
+[aria-invalid=true] { border-color: var(--bad); }
+.who { position: relative; }
+#who-button { padding: 1px 8px; }
+.who-menu { left: auto; right: 0; min-width: 240px; white-space: normal; }
+.who-menu p { margin: 0; padding: 6px 14px; border-bottom: 1px solid var(--line); }
+.who-menu ul { margin: 3px 0 0; padding: 0; list-style: none; }
+/* over the page, its dialogs and its context menu */
+.ws-modal.cover { z-index: 70; }
+.ws-modal.cover + .cover { z-index: 80; }
+.ws-dlg form { display: flex; flex-direction: column; min-height: 0; }
+.role-choice label.check { align-items: baseline; }
+.user-actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.roles { max-width: 900px; margin: 0 0 8px; }
+.roles > div { display: flex; gap: 10px; padding: 2px 0; }
+.roles dt { flex: 0 0 70px; font-weight: 600; }
+.roles dd { margin: 0; }
+@media (max-width: 640px) { .who { padding: 4px 0; } .who-menu { left: 0; right: auto; } .user-actions { justify-content: flex-end; } }

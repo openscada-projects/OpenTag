@@ -38,10 +38,11 @@ async function main() {
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   const port = await w.freePort();
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
-    `instance: ui-alarms\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-alarms}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADMIN}\n    - {name: olga, role: operator, token_env: UI_OPERATOR}\n    - {name: vera, role: viewer, token_env: UI_VIEWER}\n`);
-  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, env: Object.assign({}, process.env, { UI_ADMIN: ADMIN, UI_VIEWER: VIEWER }) }, "engine");
+    `instance: ui-alarms\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-alarms}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n`);
+  w.writeAccounts(path.join(dir, "cfg"), { ada: "admin", olga: "operator", vera: "viewer" });
+  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir }, "engine");
   const base = `http://127.0.0.1:${port}`;
-  const api = async (method, p, token, body) => (await http(port, method, p, token || ADMIN, body)).json;
+  const api = async (method, p, who, body) => (await http(port, method, p, who || ADMIN, body)).json;
   await waitFor(async () => (await http(port, "GET", "/health/ready")).status === 200, "the engine");
   await waitFor(async () => (await api("GET", "/api/v1/alarms")).total >= 4, "the standing alarms");
   await waitFor(async () => (await api("GET", "/api/v1/alarms/history?key=wave:hi&event=cleared")).items.length > 0, "a cleared alarm", 30000);
@@ -167,11 +168,7 @@ async function main() {
         const vctx = await w.newContext(browser, false);
         const v = await vctx.newPage();
         watch(v, "viewer");
-        await v.goto(base + "/ui/");
-        await v.waitForSelector("#view-login");
-        await v.fill("#view-login input[name=token]", VIEWER);
-        await v.click("#view-login button[type=submit]");
-        await waitFor(async () => !v.url().includes("login"), "the viewer's login", 15000);
+        await w.login(v, base, VIEWER);
         await v.goto(base + "/ui/#/alarms");
         await v.waitForSelector("#al-table tr[data-key='pump-trip:state']");
         check((await v.locator("#al-table button.al-ack:visible").count()) === 0, "a viewer has no acknowledge button");

@@ -29,9 +29,10 @@ async function main() {
   const port = await w.freePort();
   const uaPort = await w.freePort();
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
-    `instance: ui-dynamic\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-dynamic}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADMIN}\n` +
+    `instance: ui-dynamic\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-dynamic}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n` +
     `opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:${uaPort}/opentag\n  anonymous: true\n  dynamic_tags_anonymous: true\n`);
-  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, env: Object.assign({}, process.env, { UI_ADMIN: ADMIN }) }, "engine");
+  w.writeAccounts(path.join(dir, "cfg"), { ada: "admin" });
+  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir }, "engine");
   const base = `http://127.0.0.1:${port}`;
   const api = async (method, p, body) => (await http(port, method, p, ADMIN, body)).json;
   const onDisk = () => JSON.parse(fs.readFileSync(file, "utf8")).channels[0].devices;
@@ -122,8 +123,7 @@ async function main() {
 
       // ---- it survives a reload of the page (and in the pseudo pass: the dialog shows what the first pass saved)
       await page.reload();
-      await page.waitForTimeout(1000);
-      if (page.url().includes("login")) await w.login(page, base);     // the page keeps no token across a reload
+      await page.waitForSelector("#view-tree", { state: "attached" });   // the session is still in the tab
       await edit("Sim/S1");
       check(await page.locator("#ws-ddlg input[name=device-dynamic]").isChecked(), "after a reload of the page the box is ticked");
       check((await page.inputValue("#ws-ddlg input[name=device-dynamic-max]")) === "5" && (await page.inputValue("#ws-ddlg input[name=device-dynamic-idle]")) === "30", "with the saved Max and Idle");

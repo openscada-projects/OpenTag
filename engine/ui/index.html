@@ -21,13 +21,16 @@
 <script src="opcuaserver.js" defer></script>
 <script src="northservers.js" defer></script>
 <script src="connections.js" defer></script>
+<script src="account.js" defer></script>
+<script src="signin.js" defer></script>
+<script src="users.js" defer></script>
 <script src="app.js" defer></script>
 <script src="vendor/alpine-csp-3.17.5.min.js" defer></script>
 </head>
 <body x-data="shell">
 <header class="top">
   <a class="brand" href="#/tree">opentag</a>
-  <nav class="nav" x-show="app().name && !app().setupNeeded" x-cloak>
+  <nav class="nav" x-show="isIn() && !app().setupNeeded" x-cloak>
     <a href="#/tree" :aria-current="active('tree') ? 'page' : null" x-text="t('common.project')"></a>
     <a href="#/dashboard" :aria-current="active('dashboard device') ? 'page' : null" x-text="t('common.dashboard')"></a>
     <a href="#/quick" :aria-current="active('quick') ? 'page' : null" x-text="t('common.quick_client')"></a>
@@ -40,16 +43,28 @@
     <a href="#/config" :aria-current="active('config channel edit check') ? 'page' : null" x-text="t('common.config')"></a>
     <a href="#/import" :aria-current="active('import') ? 'page' : null" x-text="t('common.import')"></a>
     <a href="#/audit" :aria-current="active('audit') ? 'page' : null" x-text="t('shell.audit')"></a>
+    <a href="#/users" x-show="isAdmin()" :aria-current="active('users') ? 'page' : null" x-text="t('users.nav')"></a>
   </nav>
-  <div class="who" x-show="app().name && !app().setupNeeded" x-cloak>
-    <span :class="'role-' + app().role" x-text="userText()"></span>
-    <button class="link" x-show="!app().open" @click="logout()" x-text="t('shell.log_out')"></button>
+  <div class="who" x-data="accountMenu" x-show="isIn() && !app().setupNeeded" x-cloak @click.outside="close()">
+    <span id="who-text" x-show="!hasMenu()" x-text="userText()"></span>
+    <button type="button" id="who-button" x-show="hasMenu()" aria-haspopup="menu" aria-controls="who-menu" :aria-expanded="open" :title="t('account.menu')" @click="toggle()" @keydown="buttonKey($event)"><span :class="'role-' + app().role" x-text="userText()"></span> <span aria-hidden="true">▾</span></button>
+    <div id="who-menu" class="ws-dropdown who-menu" x-show="open" x-cloak>
+      <p class="muted small" id="who-role" x-text="roleText()"></p>
+      <ul role="menu" aria-labelledby="who-button" aria-describedby="who-role" @keydown="menuKey($event)">
+        <li role="none"><button type="button" role="menuitem" tabindex="-1" id="who-password" @click="changePassword()" x-text="t('account.change_password')"></button></li>
+        <li role="none"><button type="button" role="menuitem" tabindex="-1" id="who-sign-out" @click="signOut()" x-text="t('account.sign_out')"></button></li>
+      </ul>
+    </div>
   </div>
   <select :class="app().name ? 'lang' : 'lang end'" name="lang" x-show="languageChoice()" x-cloak x-model="language" @change="pickLanguage()" :aria-label="t('shell.language')">
     <template x-for="l in languageList()" :key="l.code"><option :value="l.code" :selected="l.code === language" x-text="l.name"></option></template>
   </select>
 </header>
-<div class="banner info" x-show="app().open && !app().setupNeeded" x-cloak x-rich="rich('shell.open_mode_banner')"></div>
+<div class="banner info" id="no-accounts" x-show="app().open && !app().setupNeeded" x-cloak>
+  <span x-text="t('shell.open_mode')"></span>
+  <a href="#/setup" x-show="app().setup" x-text="t('shell.first_account')"></a>
+  <span x-show="!app().setup" x-rich="rich('shell.first_account_command')"></span>
+</div>
 <div class="banner warn" id="readonly-config" x-show="app().name && isAdmin() && !app().writable" x-cloak x-text="t('shell.readonly_config', {reason: app().writableReason})"></div>
 <div class="banner warn" id="pending" x-show="pendingShown()" x-cloak>
   <span x-text="pendingText()"></span>
@@ -65,32 +80,55 @@
 <noscript><p class="error">The opentag UI needs JavaScript.</p></noscript>
 
 <main>
-<!-- ============================================================ login -->
+<!-- ============================================================ login (signin.js) -->
 <template x-if="view('login')">
 <section class="login" x-data="loginView" id="view-login">
-  <h1 x-text="t('login.log_in')"></h1>
-  <p class="muted" x-rich="rich('login.intro')"></p>
-  <p class="error" role="alert" x-show="error" x-text="error"></p>
-  <form class="stack" @submit.prevent="submit()">
-    <label><span x-text="t('login.token')"></span> <input type="password" name="token" autocomplete="off" required x-model="token"></label>
-    <button type="submit" class="primary" :disabled="busy" x-text="t('login.log_in')"></button>
+  <h1 x-text="t('login.title')"></h1>
+  <p class="error" id="login-no-answer" role="alert" x-show="is('no_answer')" x-text="t('login.no_answer_wait')"></p>
+  <div class="error-box" id="login-unreadable" role="alert" x-show="is('unreadable')">
+    <p x-text="t('login.unreadable')"></p>
+    <p><code x-text="problem()"></code></p>
+    <p x-text="t('login.unreadable_wait')"></p>
+  </div>
+  <div id="login-no-accounts" x-show="is('no_accounts')">
+    <p x-text="t('login.no_accounts')"></p>
+    <ul>
+      <li x-show="elsewhere()" x-rich="rich('login.no_accounts_page', {page: pageThere()})"></li>
+      <li x-rich="rich('login.no_accounts_command')"></li>
+      <li x-rich="rich('login.no_accounts_container')"></li>
+    </ul>
+    <p class="muted" x-text="t('login.no_accounts_wait')"></p>
+  </div>
+  <p class="notice" id="login-tokens" x-show="tokensArePasswords()" x-rich="rich('login.tokens_are_passwords')"></p>
+  <form class="stack" x-show="is('form')" @submit.prevent="submit()">
+    <p class="error" id="login-error" role="alert" x-show="error" x-text="error"></p>
+    <p class="error" id="login-wait" x-show="wait" x-text="t('login.wait', {n: wait})"></p>
+    <label><span x-text="t('login.name')"></span> <input type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="64" :aria-invalid="invalid()" aria-describedby="login-error" x-model="name"></label>
+    <label><span x-text="t('login.password')"></span> <input :type="passwordType()" name="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required :aria-invalid="invalid()" aria-describedby="login-error" x-model="password"></label>
+    <label class="check"><input type="checkbox" name="reveal" x-model="reveal"> <span x-text="t('password.reveal')"></span></label>
+    <button type="submit" class="primary" :disabled="cannotSubmit()" aria-describedby="login-wait" x-text="t('login.sign_in')"></button>
   </form>
 </section>
 </template>
 
-<!-- ============================================================ first-login setup -->
+<!-- ============================================================ first login (signin.js) -->
 <template x-if="view('setup')">
 <section class="login setup" x-data="setupView" id="view-setup">
   <h1 x-text="t('setup.title')"></h1>
   <p class="muted" x-text="t('setup.intro')"></p>
-  <p class="error" role="alert" x-show="error" x-text="error"></p>
   <form class="stack" @submit.prevent="submit()">
+    <p class="error" id="setup-error" role="alert" x-show="error" x-text="error"></p>
     <fieldset>
-      <legend x-text="t('setup.token_title')"></legend>
-      <label><span x-text="t('setup.token')"></span> <input :type="tokenType()" name="token" autocomplete="new-password" required x-model="token"></label>
-      <label><span x-text="t('setup.token_again')"></span> <input :type="tokenType()" name="token2" autocomplete="new-password" required x-model="token2"></label>
-      <p class="muted small" x-text="t('setup.token_hint', {n: minLength()})"></p>
-      <button type="button" class="link" id="setup-generate" @click="generate()" x-text="t('setup.generate')"></button>
+      <legend x-text="t('setup.account_title')"></legend>
+      <label><span x-text="t('login.name')"></span> <input type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="64" :aria-invalid="invalid('name')" aria-describedby="setup-name-error setup-name-hint" x-model="name">
+        <span class="muted small" id="setup-name-hint" x-show="!err('name')" x-text="t('users.name_hint')"></span>
+        <span class="field-error" id="setup-name-error" x-show="err('name')" x-text="err('name')"></span></label>
+      <label><span x-text="t('login.password')"></span> <input :type="passwordType()" name="password" autocomplete="new-password" autocapitalize="none" spellcheck="false" required :aria-invalid="invalid('password')" aria-describedby="setup-password-error setup-password-hint" x-model="password">
+        <span class="muted small" id="setup-password-hint" x-show="!err('password')" x-text="t('password.hint')"></span>
+        <span class="field-error" id="setup-password-error" x-show="err('password')" x-text="err('password')"></span></label>
+      <label><span x-text="t('password.again')"></span> <input :type="passwordType()" name="password-again" autocomplete="new-password" autocapitalize="none" spellcheck="false" required :aria-invalid="invalid('again')" aria-describedby="setup-again-error" x-model="again">
+        <span class="field-error" id="setup-again-error" x-show="err('again')" x-text="err('again')"></span></label>
+      <label class="check"><input type="checkbox" name="reveal" x-model="reveal"> <span x-text="t('password.reveal')"></span></label>
     </fieldset>
     <fieldset>
       <legend x-text="t('setup.mqtt_title')"></legend>
@@ -98,11 +136,11 @@
       <label><span x-text="t('setup.mqtt_port')"></span> <input type="number" name="mqtt-port" min="1" max="65535" required x-model="port"></label>
       <label class="check"><input type="checkbox" name="mqtt-tls" x-model="tls"> <span x-text="t('setup.mqtt_tls')"></span></label>
       <label><span x-text="t('setup.mqtt_user')"></span> <input type="text" name="mqtt-user" autocomplete="off" x-model="username"></label>
-      <label><span x-text="t('setup.mqtt_password')"></span> <input type="password" name="mqtt-password" autocomplete="new-password" :placeholder="passwordHint()" x-model="password"></label>
+      <label><span x-text="t('setup.mqtt_password')"></span> <input type="password" name="mqtt-password" autocomplete="off" :placeholder="brokerPasswordHint()" x-model="brokerPassword"></label>
       <label><span x-text="t('setup.mqtt_prefix')"></span> <input type="text" name="mqtt-prefix" x-model="prefix"></label>
     </fieldset>
     <button type="submit" class="primary" :disabled="busy" x-text="t('setup.save')"></button>
-    <button type="button" class="link" id="setup-skip" @click="skip()" x-text="t('setup.skip')"></button>
+    <button type="button" class="link" id="setup-skip" x-show="canSkip()" @click="skip()" x-text="t('setup.skip')"></button>
   </form>
 </section>
 </template>
@@ -2829,7 +2867,146 @@
   <p class="pager"><button class="link" x-show="offset > 0" @click="newer()" x-text="t('audit.newer')"></button><button class="link" x-show="more" @click="older()" x-text="t('audit.older')"></button></p>
 </section>
 </template>
+
+<!-- ============================================================ users (users.js) -->
+<template x-if="view('users')">
+<section x-data="usersView" id="view-users">
+  <div class="toolbar">
+    <h1 x-text="t('users.title')"></h1>
+    <div class="actions" x-show="isAdmin()">
+      <label class="al-filter"><span x-text="t('users.filter')"></span> <input type="search" name="filter" x-model="q"></label>
+      <button type="button" class="primary" id="users-add" x-show="can('add')" @click="ask('add')" x-text="t('users.add')"></button>
+    </div>
+  </div>
+  <p class="muted" id="users-not-admin" x-show="!isAdmin()" x-text="t('users.for_admins')"></p>
+  <p class="error" role="alert" x-show="loadError" x-text="loadError"></p>
+  <div class="notice notice-warn" id="users-blocked" x-show="blockedText()" x-text="blockedText()"></div>
+  <div class="notice" id="users-pair" x-show="writable && inPair()" x-text="t('users.pair')"></div>
+  <div class="notice" id="users-no-admin" x-show="writable && noAdmin()" x-text="t('users.no_admin')"></div>
+  <div x-show="isLoaded()">
+    <div class="table-wrap">
+      <table class="responsive" id="users-table">
+        <thead><tr><th x-text="t('common.name')"></th><th x-text="t('users.role')"></th><th x-text="t('common.state')"></th><th x-text="t('users.last_login')"></th><th x-show="writable" x-text="t('users.actions')"></th></tr></thead>
+        <tbody>
+          <template x-for="u in rows()" :key="u.name">
+            <tr :data-user="u.name">
+              <td :data-label="t('common.name')"><span><strong x-text="u.name"></strong> <span class="badge small" x-show="isOwn(u)" x-text="t('users.you')"></span></span></td>
+              <td :data-label="t('users.role')" :title="roleText(u.role)" x-text="u.role"></td>
+              <td :data-label="t('common.state')"><span><span :class="stateBadge(u)" x-text="enabledText(u)"></span> <span class="badge state-demoted" x-show="u.change_password" x-text="t('users.has_to_choose')"></span></span></td>
+              <td :data-label="t('users.last_login')" :title="lastLogin(u)" x-text="lastLoginText(u)"></td>
+              <td x-show="writable" :data-label="t('users.actions')"><span class="user-actions">
+                <button type="button" class="small" x-show="can('role', u)" @click="ask('role', u)" :aria-label="t('users.title_role', {name: u.name})" x-text="t('users.act_role')"></button>
+                <button type="button" class="small" x-show="can('password', u)" @click="ask('password', u)" :aria-label="t('users.title_password', {name: u.name})" x-text="t('users.act_password')"></button>
+                <button type="button" class="small" x-show="can('disable', u)" @click="ask('disable', u)" :aria-label="t('users.title_disable', {name: u.name})" x-text="t('users.act_disable')"></button>
+                <button type="button" class="small" x-show="can('enable', u)" @click="ask('enable', u)" :aria-label="t('users.title_enable', {name: u.name})" x-text="t('users.act_enable')"></button>
+                <button type="button" class="small danger" x-show="can('delete', u)" @click="ask('delete', u)" :aria-label="t('users.title_delete', {name: u.name})" x-text="t('users.act_delete')"></button>
+                <span class="muted small" x-show="rowNote(u)" x-text="rowNote(u)"></span>
+              </span></td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted" x-show="nobody()" x-text="t('users.none')"></p>
+    <p class="muted" x-show="!nobody() && !has(rows())" x-text="t('users.none_found')"></p>
+    <p class="muted" x-show="moreRows()" x-text="t('users.more', {n: moreRows()})"></p>
+    <h2 x-text="t('users.roles_title')"></h2>
+    <dl class="roles">
+      <template x-for="r in allRoles()" :key="r"><div><dt x-text="r"></dt><dd x-text="roleText(r)"></dd></div></template>
+    </dl>
+    <p class="muted small" x-text="t('users.last_login_note')"></p>
+  </div>
+
+  <div class="ws-modal" x-show="dlg.open" x-cloak @keydown.escape.window="dlg.open && close()">
+    <div id="users-dlg" class="ws-dlg ws-wdlg" role="dialog" aria-modal="true" :aria-label="title()" aria-describedby="users-effect" tabindex="-1">
+      <div class="ws-dlg-head"><h2 x-text="title()"></h2><button type="button" class="link close" @click="close()" :aria-label="t('shell.close')">×</button></div>
+      <form @submit.prevent="submit()">
+        <div class="ws-dlg-body stack">
+          <p class="error" id="users-error" role="alert" x-show="dlg.error" x-text="dlg.error"></p>
+          <p id="users-effect" x-text="effectText()"></p>
+          <label x-show="is('add')"><span x-text="t('login.name')"></span> <input type="text" name="new-name" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" :required="is('add')" :aria-invalid="invalid('name')" aria-describedby="users-name-error users-name-hint" x-model="dlg.name">
+            <span class="muted small" id="users-name-hint" x-show="!err('name')" x-text="t('users.name_hint')"></span>
+            <span class="field-error" id="users-name-error" x-show="err('name')" x-text="err('name')"></span></label>
+          <fieldset class="role-choice" x-show="is('add role')">
+            <legend x-text="t('users.role')"></legend>
+            <template x-for="r in roles()" :key="r">
+              <label class="check"><input type="radio" name="role" :value="r" x-model="dlg.role"> <span><strong x-text="r"></strong> <span class="muted" x-text="roleText(r)"></span></span></label>
+            </template>
+          </fieldset>
+          <template x-if="is('add password')">
+            <div class="stack">
+              <label><span x-text="t('login.password')"></span> <input :type="passwordType()" name="new-password" autocomplete="new-password" autocapitalize="none" spellcheck="false" required :aria-invalid="invalid('password')" aria-describedby="users-password-error users-password-hint" x-model="password">
+                <span class="muted small" id="users-password-hint" x-show="!err('password')" x-text="t('password.hint')"></span>
+                <span class="field-error" id="users-password-error" x-show="err('password')" x-text="err('password')"></span></label>
+              <label><span x-text="t('password.again')"></span> <input :type="passwordType()" name="new-password-again" autocomplete="new-password" autocapitalize="none" spellcheck="false" required :aria-invalid="invalid('again')" aria-describedby="users-again-error" x-model="again">
+                <span class="field-error" id="users-again-error" x-show="err('again')" x-text="err('again')"></span></label>
+              <label class="check"><input type="checkbox" name="reveal" x-model="reveal"> <span x-text="t('password.reveal')"></span></label>
+              <label class="check"><input type="checkbox" name="has-to-choose" x-model="dlg.change"> <span x-text="t('users.choose_own')"></span></label>
+              <p class="muted small" x-show="!dlg.change" x-text="t('users.choose_own_off')"></p>
+            </div>
+          </template>
+          <p class="notice" x-show="inPair()" x-text="t('users.pair')"></p>
+        </div>
+        <div class="ws-dlg-foot">
+          <button type="button" @click="close()" x-text="t('ws.cancel')"></button>
+          <button type="submit" :class="isDanger() ? 'danger' : 'primary'" :disabled="dlg.busy" x-text="buttonText()"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+</template>
 </main>
+
+<!-- ============================================================ over the whole page: one's own password (account.js), and signing in again (signin.js) -->
+<div class="ws-modal cover" x-data="ownPassword" x-show="open" x-cloak @keydown.stop>
+  <div id="own-password" class="ws-dlg ws-wdlg" role="dialog" aria-modal="true" :aria-label="title()" aria-describedby="own-why" tabindex="-1" @keydown.escape="close()">
+    <div class="ws-dlg-head"><h2 x-text="title()"></h2><button type="button" class="link close" x-show="!forced" @click="close()" :aria-label="t('shell.close')">×</button></div>
+    <form @submit.prevent="submit()">
+      <div class="ws-dlg-body stack">
+        <p id="own-why" x-show="forced" x-text="t('password.why_forced')"></p>
+        <p class="error" role="alert" x-show="error" x-text="error"></p>
+        <input type="text" name="username" autocomplete="username" :value="name" readonly hidden>
+        <label x-show="askCurrent"><span x-text="t('password.current')"></span> <input :type="passwordType()" name="current" autocomplete="current-password" autocapitalize="none" spellcheck="false" :required="askCurrent" :aria-invalid="invalid('current')" aria-describedby="own-current-error" x-model="current">
+          <span class="field-error" id="own-current-error" x-show="err('current')" x-text="err('current')"></span></label>
+        <label><span x-text="t('password.new')"></span> <input :type="passwordType()" name="new-password" autocomplete="new-password" autocapitalize="none" spellcheck="false" required :aria-invalid="invalid('password')" aria-describedby="own-new-error own-new-hint" x-model="password">
+          <span class="muted small" id="own-new-hint" x-show="!err('password')" x-text="t('password.hint')"></span>
+          <span class="field-error" id="own-new-error" x-show="err('password')" x-text="err('password')"></span></label>
+        <label><span x-text="t('password.again')"></span> <input :type="passwordType()" name="new-password-again" autocomplete="new-password" autocapitalize="none" spellcheck="false" required :aria-invalid="invalid('again')" aria-describedby="own-again-error" x-model="again">
+          <span class="field-error" id="own-again-error" x-show="err('again')" x-text="err('again')"></span></label>
+        <label class="check"><input type="checkbox" name="reveal" x-model="reveal"> <span x-text="t('password.reveal')"></span></label>
+        <p class="muted small" x-text="t('password.others_end')"></p>
+        <p class="notice" x-show="inPair()" x-text="t('password.pair')"></p>
+      </div>
+      <div class="ws-dlg-foot">
+        <button type="button" x-show="!forced" @click="close()" x-text="t('ws.cancel')"></button>
+        <button type="button" class="left" id="own-sign-out" x-show="forced" @click="signOut()" x-text="t('account.sign_out')"></button>
+        <button type="submit" class="primary" :disabled="busy" x-text="t('password.change')"></button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="ws-modal cover" x-data="signInAgain" x-show="open" x-cloak @keydown.stop>
+  <div id="again" class="ws-dlg ws-wdlg" role="dialog" aria-modal="true" :aria-label="t('again.title')" aria-describedby="again-why" tabindex="-1">
+    <div class="ws-dlg-head"><h2 x-text="t('again.title')"></h2></div>
+    <form @submit.prevent="submit()">
+      <div class="ws-dlg-body stack">
+        <p id="again-why"><span x-text="t('again.why')"></span> <span x-show="!other && !isDesktop()" x-rich="rich('again.goes_on', {name: was})"></span><span x-show="isDesktop()" x-text="t('again.desktop')"></span></p>
+        <p class="notice notice-warn" x-show="other" x-text="t('again.other_warning', {name: was})"></p>
+        <p class="error" id="again-error" role="alert" x-show="error" x-text="error"></p>
+        <p class="error" id="again-wait" x-show="wait" x-text="t('login.wait', {n: wait})"></p>
+        <label x-show="other"><span x-text="t('login.name')"></span> <input type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" :required="other" :aria-invalid="invalid()" aria-describedby="again-error" x-model="name"></label>
+        <label x-show="!isDesktop()"><span x-text="t('login.password')"></span> <input :type="passwordType()" name="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" :required="!isDesktop()" :aria-invalid="invalid()" aria-describedby="again-error" x-model="password"></label>
+        <label class="check" x-show="!isDesktop()"><input type="checkbox" name="reveal" x-model="reveal"> <span x-text="t('password.reveal')"></span></label>
+      </div>
+      <div class="ws-dlg-foot" x-show="!isDesktop()">
+        <button type="button" class="link left" id="again-other" x-show="!other" @click="somebodyElse(true)" x-text="t('again.somebody_else')"></button>
+        <button type="button" class="link left" id="again-back" x-show="other" @click="somebodyElse(false)" x-text="t('again.back', {name: was})"></button>
+        <button type="submit" class="primary" :disabled="cannotSubmit()" aria-describedby="again-wait" x-text="t('login.sign_in')"></button>
+      </div>
+    </form>
+  </div>
+</div>
 <footer class="foot" x-rich="rich(writesLive() ? 'writes.footer' : 'shell.footer')"></footer>
 </body>
 </html>

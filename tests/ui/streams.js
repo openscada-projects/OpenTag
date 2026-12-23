@@ -28,11 +28,12 @@ async function main() {
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   const port = await w.freePort();
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
-    `instance: ui-streams\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-streams}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADMIN}\n    - {name: vera, role: viewer, token_env: UI_VIEWER}\n` +
+    `instance: ui-streams\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-streams}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n` +
     `streams:\n  outbox_dir: '${dir}/streams-outbox'\nconnections:\n  hist: {type: mqtt, host: 127.0.0.1, port: 1}\n  erp: {type: http, base_url: "http://127.0.0.1:1/api/", timeout_ms: 500}\n  exports: {type: file, directory: '${dir}/exports'}\n  reports: {type: postgres, host: 127.0.0.1, port: 1, database: plant, user_env: UI_PG_USER, tls: false}\n  events: {type: kafka, brokers: ['127.0.0.1:1'], timeout_ms: 500}\n  bus: {type: nats, servers: ['nats://127.0.0.1:1'], timeout_ms: 500}\n`);
-  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, env: Object.assign({}, process.env, { UI_ADMIN: ADMIN, UI_VIEWER: VIEWER }) }, "engine");
+  w.writeAccounts(path.join(dir, "cfg"), { ada: "admin", vera: "viewer" });
+  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir }, "engine");
   const base = `http://127.0.0.1:${port}`;
-  const api = async (method, p, token, body) => (await http(port, method, p, token || ADMIN, body)).json;
+  const api = async (method, p, who, body) => (await http(port, method, p, who || ADMIN, body)).json;
   await waitFor(async () => (await http(port, "GET", "/health/ready")).status === 200, "the engine");
   const stat2 = async (id) => ((await api("GET", "/api/v1/streams/_status")).streams || []).find((s) => s.id === id) || {};
   const stat = async () => ((await api("GET", "/api/v1/streams/_status")).streams || []).find((s) => s.id === "to-hist") || {};
@@ -187,7 +188,7 @@ async function main() {
           shape: { kind: "script", source: "export default function (frame, ctx) {\n  ctx.state.n = (ctx.state.n || 0) + 1;\n  return { payload: { tags: frame.samples.length, stream: ctx.stream.id }, key: 'k' + ctx.state.n };\n}\n" },
           sink: { type: "mqtt", connection: "hist", topic: "plant/js" }, delivery: { retry: { initial_ms: 100, max_ms: 500 } } };
         const resp = await fetch(`http://127.0.0.1:${port}/api/v1/streams`, { method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: "Bearer " + ADMIN, "If-Match": String(status.revision) }, body: JSON.stringify(body) });
+          headers: { "Content-Type": "application/json", ...w.basic(ADMIN), "If-Match": String(status.revision) }, body: JSON.stringify(body) });
         check(resp.status === 201 || resp.status === 200, "a stream with a script shape is accepted: " + resp.status + " " + (await resp.text()));
         await page.goto(base + "/ui/#/stream/js-shape");
         await page.waitForSelector("#tab-script[aria-selected=true]");
@@ -387,11 +388,7 @@ async function main() {
         const vctx = await w.newContext(browser, false);
         const v = await vctx.newPage();
         watch(v, "viewer");
-        await v.goto(base + "/ui/");
-        await v.waitForSelector("#view-login");
-        await v.fill("#view-login input[name=token]", VIEWER);
-        await v.click("#view-login button[type=submit]");
-        await waitFor(async () => !v.url().includes("login"), "the viewer's login", 15000);
+        await w.login(v, base, VIEWER);
         await v.goto(base + "/ui/#/streams");
         await v.waitForSelector("#streams-table tr[data-id=to-hist]");
         check((await v.locator("#streams-table button:visible").count()) === 0, "a viewer has no pause, test, disable or delete button");
