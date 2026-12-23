@@ -141,10 +141,12 @@ mod tests {
 
     #[test]
     fn the_file_is_beside_node_yaml_unless_it_is_said_where() {
-        let of = |users_file| Place::new(Path::new("/etc/opentag"), users_file).file().to_path_buf();
-        assert_eq!(of(None), Path::new("/etc/opentag/users.json"));
-        assert_eq!(of(Some("state/people.json")), Path::new("/etc/opentag/state/people.json"));
-        assert_eq!(of(Some("/var/lib/opentag/users.json")), Path::new("/var/lib/opentag/users.json"));
+        // whole paths of this system: on Windows one without a drive is not whole
+        let (config, state) = (std::env::temp_dir().join("etc"), std::env::temp_dir().join("var"));
+        let of = |users_file| Place::new(&config, users_file).file().to_path_buf();
+        assert_eq!(of(None), config.join("users.json"));
+        assert_eq!(of(Some("state/people.json")), config.join("state/people.json"));
+        assert_eq!(of(state.join("users.json").to_str()), state.join("users.json"));
         let relative = Place::new(Path::new("config"), None);
         assert!(relative.file().is_absolute() && relative.file().ends_with("config/users.json"));
         assert!(relative.lock_file().ends_with("config/users.json.lock"));
