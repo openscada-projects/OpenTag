@@ -198,8 +198,8 @@ back, and one that is not in there waits:
 
 - **A token that comes into `node.yaml` later** becomes an account in the same way: an old configuration copied into a new
   installation, for example.
-- **`null` is a token that gets no account,** because somebody made or deleted an account of the name it would have had. No account
-  appears by surprise that a person has decided about.
+- **`null` is a token that gets no account,** because somebody made or deleted an account of the name it would have had, or the engine made
+  that one of `OPENTAG_ADMIN_PASSWORD`. No account appears by surprise that a person has decided about.
 - **Without `api.token_env` in `node.yaml`** the variable of the default token, `OPENTAG_API_TOKEN`, is looked at by the first start of all,
   the one that finds no `tokens` in the file. Who never named a token does not get an admin because the variable is set one day.
 - The command line never writes `tokens` into a file without it, so an account made before the first start of the new version does not

@@ -77,12 +77,21 @@ impl Start {
             match &self.admin {
                 Some(Ok(password)) => {
                     deeds.push(make_admin(users, password));
+                    // a token that waits for its variable would get this name, and does not any more
+                    let dealt_with = users.tokens.get_or_insert_default();
+                    let is_admin = |token: &&Token| token.is_named && name::is_same(&token.account, ADMIN);
+                    for token in self.tokens.iter().filter(is_admin) {
+                        dealt_with.entry(token.name.clone()).or_insert(None);
+                    }
                     notes.push(Note::info(format!("the account {ADMIN} has the password of {ADMIN_PASSWORD_ENV} now")));
                 }
                 Some(Err(why)) => notes.push(Note::warning(format!("{ADMIN_PASSWORD_ENV} is not used: {why}"))),
                 None => {}
             }
         }
+        let without = self.tokens.iter().filter(|token| token.is_named || token.password.is_some());
+        let why = without.filter_map(|token| tokens_left::why_none(users, &token.name, &token.env, token.is_named));
+        notes.extend(why.map(Note::warning));
         if !users.has_admin() && !users.accounts.is_empty() {
             let how = how_to_make_an_admin(config_dir);
             notes.push(Note::warning(format!("no account is an enabled admin, so nobody can change anything. {how}")));
@@ -126,9 +135,6 @@ impl Start {
             dealt_with.insert(old.clone(), Some(new));
         }
         users.tokens = Some(dealt_with);
-        let without = self.tokens.iter().filter(|token| token.is_named || token.password.is_some());
-        let why = without.filter_map(|token| tokens_left::why_none(users, &token.name, &token.env, token.is_named));
-        notes.extend(why.map(Note::warning));
     }
 }
 
@@ -457,6 +463,21 @@ mod tests {
         let before = there.accounts.clone();
         assert_eq!(apply(&plan(&[]), &mut there).0, []);
         assert_eq!(there.accounts, before, "with an admin it is not looked at");
+    }
+
+    /// It would get none at the next start either, when its variable is set by then.
+    #[test]
+    fn a_token_whose_name_the_admin_of_the_environment_has_is_promised_no_account() {
+        let env = |name: &str| (name == ADMIN_PASSWORD_ENV).then(|| "from the environment".to_string());
+        let listed = api(&[("Admin", "operator"), ("ops", "viewer")]);
+        let mut users = Users::default();
+        let (deeds, said) = apply(&plan(&listed, &env, &users), &mut users);
+        assert_eq!((names(&users), deeds.len(), tokens(&users)), (vec!["admin"], 1, json!({"Admin": null})));
+        assert!(said.contains(r#""Admin" is not valid any more: there was an account admin already"#), "{said}");
+        assert!(
+            said.contains(r#""ops" has no account. It gets one"#) && said.matches("gets one").count() == 1,
+            "{said}"
+        );
     }
 
     #[test]
