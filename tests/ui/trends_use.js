@@ -139,6 +139,20 @@ async function ranges(page, t, node) {
   check(Math.abs((await length()) - 2 * zoomed) <= 2, `after Earlier it is twice what is on the screen: ${zoomed} s and ${await length()} s`);
 }
 
+async function back(page, t, base) {
+  await page.goto(base + "/ui/#/dashboard");
+  await page.reload(); // the page remembers its tags until then
+  await page.waitForSelector("#view-dashboard");
+  await page.click('.nav a[href="#/trends"]');
+  await page.waitForSelector("#trend-add");
+  await t.add("T3");
+  await page.click("#trend-options li");
+  await t.member("T3").waitFor();
+  await page.goBack();
+  await page.waitForSelector("#view-dashboard", { timeout: 5000 });
+  check(true, "Back leaves the page after its first tag was added");
+}
+
 async function main() {
   w.makeTmp();
   const node = await startNode("use", world()), browser = await w.launch();
@@ -153,6 +167,7 @@ async function main() {
     await search(page, t);
     await eight(page, t);
     await ranges(page, t, node);
+    await back(page, t, node.base);
   } finally {
     await browser.close();
   }

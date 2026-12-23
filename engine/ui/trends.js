@@ -147,7 +147,9 @@
       // `changes` of the tags, the range or the view: into the address, and from there back to load()
       go: function (changes) {
         var query = math.formatQuery(Object.assign({}, state, changes));
-        location.hash = "#/trends?" + query;
+        // a page without a tag is nothing to go back to: load() would only bring the tags again
+        if (state.tags.length) location.hash = "#/trends?" + query;
+        else location.replace("#/trends?" + query);
         return query;
       },
       fillInputs: function () { var w = this.window(); this.from = math.forInput(w.from); this.to = math.forInput(w.to); },
