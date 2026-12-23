@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::DateTime;
 use opentag_core::accounts::{
@@ -209,6 +209,28 @@ fn a_password_opens_the_account_it_belongs_to_and_no_disabled_one() {
     assert!(engine.check("ben", "the password of ben").is_none());
 }
 
+/// The fastest of three, because the machine may be busy. Without a hash the answer would be there in a thousandth of the time.
+#[test]
+fn the_time_a_check_takes_does_not_tell_whether_there_is_such_an_account() {
+    let node = Node::new("time");
+    let engine = Accounts::open(Place::new(&node.dir, None), ManageUsers::Api, Cost::STANDARD);
+    node.add(&engine, &CLI, "anna", Role::Admin).unwrap();
+    node.add(&engine, &CLI, "ben", Role::Viewer).unwrap();
+    node.change(&engine, &CLI, "ben", disabled()).unwrap();
+    let fastest = |name: &str| {
+        let once = |()| {
+            let begun = Instant::now();
+            assert!(engine.check(name, "a wrong password").is_none());
+            begun.elapsed()
+        };
+        [(); 3].map(once).into_iter().min().unwrap()
+    };
+    let wrong = fastest("anna");
+    for name in ["ben", "nobody"] {
+        assert!(4 * fastest(name) > wrong, "{name}");
+    }
+}
+
 #[test]
 fn a_name_or_a_password_that_breaks_the_rules_is_refused_before_anything_is_written() {
     let node = Node::new("rules");
@@ -288,6 +310,9 @@ fn a_session_that_ends_while_the_change_waits_changes_nothing() {
     node.add(&node.open(), &CLI, "carl", Role::Admin).unwrap();
     node.change(&node.open(), &CLI, "anna", role(Role::Viewer)).unwrap();
     assert_eq!(node.add(&engine, &signed_in(&anna), "eve", Role::Admin).unwrap_err(), Refused::SignedOut);
+    let own = engine
+        .change_own_password(&signed_in(&anna), &password_of("anna"), "a new password", &|a, c| node.record(a, c));
+    assert_eq!(own.unwrap_err(), Refused::SignedOut);
     assert_eq!(names(&node.open()), ["anna", "carl"]);
 }
 
@@ -348,6 +373,7 @@ fn a_file_that_cannot_be_understood_lets_nobody_in_and_is_left_as_it_is() {
         (r#"{"version": 2, "people": []}"#, "a newer version of OpenTag"),
     ] {
         fs::write(node.file(), bad).unwrap();
+        fs::remove_file(node.dir.join("users.json.lock")).unwrap_or_default();
         for engine in [&engine, &node.open()] {
             node.refresh(engine);
             let overview = engine.overview();
@@ -368,6 +394,8 @@ fn a_file_that_cannot_be_understood_lets_nobody_in_and_is_left_as_it_is() {
             assert_eq!(refused, [(); 4].map(|()| Refused::Unreadable(problem.clone())));
         }
         assert_eq!(node.text(), bad);
+        // it would belong to whoever tried, and the engine could not open it
+        assert!(!node.dir.join("users.json.lock").exists());
     }
     let said = engine.refresh(&|a, c| node.record(a, c)).notes;
     assert!(said.is_empty(), "it is said once: {said:?}");
@@ -405,6 +433,21 @@ fn what_the_command_line_changes_is_in_force_at_the_next_look_and_told_once() {
     assert_eq!(node.refresh(&engine), ["anna", "ben", "carl"]);
     assert_eq!(node.refresh(&engine), [""; 0]);
     assert_eq!(names(&engine), ["anna", "ben", "dora", "eve"]);
+}
+
+/// Somebody may have been let in between two looks, so also what was there only then is told.
+#[test]
+fn an_account_that_came_and_went_between_two_looks_is_told_too() {
+    let node = Node::new("between");
+    let (engine, shell) = (node.open(), node.open());
+    node.add(&engine, &DESKTOP, "anna", Role::Admin).unwrap();
+    node.refresh(&engine);
+    node.add(&shell, &CLI, "ben", Role::Viewer).unwrap();
+    node.change(&engine, &DESKTOP, "anna", password("another password")).unwrap();
+    let ben = engine.check("ben", "the password of ben").unwrap();
+    node.delete(&shell, &CLI, "ben").unwrap();
+    assert_eq!(node.refresh(&engine), ["ben"]);
+    assert!(!engine.is_current(&ben));
 }
 
 #[test]

@@ -51,8 +51,8 @@ struct State {
     taken: Vec<Done>,
     /// There is something in the file for the audit log, or for the file, that did not work the last time.
     again: bool,
-    /// The accounts as [`Accounts::refresh`] last told about them.
-    told: Vec<Account>,
+    /// The names of the accounts that are different or gone since [`Accounts::refresh`] last told.
+    changed: Vec<String>,
     said: Vec<Note>,
 }
 
@@ -91,10 +91,7 @@ impl Accounts {
     pub fn open(place: Place, manage: ManageUsers, cost: Cost) -> Self {
         let accounts = Self { place, manage, cost, nobody: Hash::of_nobody(cost), state: Mutex::default() };
         let (seen, read) = (accounts.place.seen(), accounts.place.read());
-        let mut state = accounts.state();
-        state.put(read, seen);
-        state.told = state.users.accounts.clone();
-        drop(state);
+        accounts.state().put(read, seen);
         accounts
     }
 
@@ -192,11 +189,7 @@ impl Accounts {
         };
         // no time to wait for a lock: the next look is in a second
         let notes = if is_same { Vec::new() } else { self.settle(Duration::ZERO, record) };
-        let mut state = self.state();
-        let is_other = |a: &&Account| state.users.find(&a.name).is_none_or(|now| !a.is_unchanged(now));
-        let changed = state.told.iter().filter(is_other).map(|a| a.name.clone()).collect();
-        state.told = state.users.accounts.clone();
-        Refreshed { changed, notes }
+        Refreshed { changed: std::mem::take(&mut self.state().changed), notes }
     }
 
     /// Takes over what is in the file, and puts there and into the audit log what is not yet.
@@ -349,6 +342,7 @@ impl Accounts {
     }
 
     pub fn delete(&self, by: &By<'_>, name: &str, record: Record<'_>) -> Result<Edited, Refused> {
+        by.may_manage(&self.users(), self.manage)?;
         self.edit(by, name, record, |users| {
             by.may_manage(users, self.manage)?;
             users.delete(name, by).map(Some)
@@ -405,8 +399,7 @@ impl Accounts {
         state.again = !users.done.is_empty();
         state.put(Ok(users), None);
         // whoever changed it knows; what else was new in the file is still to be told
-        state.told.retain(|a| !name::is_same(&a.name, name));
-        state.told.extend(account.clone());
+        state.changed.retain(|changed| !name::is_same(changed, name));
         Ok(Edited { account, is_changed: true, notes })
     }
 
@@ -459,10 +452,17 @@ fn record_all(
 
 impl State {
     fn put(&mut self, read: Result<Users, String>, seen: Seen) {
-        (self.users, self.problem) = match read {
+        let (users, problem) = match read {
             Ok(users) => (users, None),
             Err(why) => (Users::default(), Some(why)),
         };
+        for before in std::mem::replace(&mut self.users, users).accounts {
+            let is_other = self.users.find(&before.name).is_none_or(|now| !before.is_unchanged(now));
+            if is_other && !self.changed.contains(&before.name) {
+                self.changed.push(before.name);
+            }
+        }
+        self.problem = problem;
         self.seen = seen;
         self.generation += 1;
     }
