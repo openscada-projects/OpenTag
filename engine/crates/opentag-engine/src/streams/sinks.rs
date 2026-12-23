@@ -17,6 +17,7 @@ mod sql;
 use std::sync::Arc;
 
 use opentag_core::config::streams::ConnectionCfg;
+use opentag_core::secrets;
 
 use super::out::Sender;
 use sql::SqlSender;
@@ -37,13 +38,10 @@ pub fn sender_for(connection: &ConnectionCfg) -> Option<Arc<dyn Sender>> {
     })
 }
 
-/// The user name or the secret in the environment variable `name`. An empty one counts as missing. A message waits for it:
-/// the variable is the operator's to set.
+/// The user name or the secret in the variable `name`. An empty one counts as missing. A message waits for it: the variable
+/// is the operator's to set.
 fn variable(name: &str) -> Result<String, String> {
-    match std::env::var(name) {
-        Ok(value) if !value.is_empty() => Ok(value),
-        _ => Err(format!("the environment variable {name} is not set")),
-    }
+    secrets::value(name).ok_or_else(|| format!("the environment variable {name} is not set"))
 }
 
 /// [`variable`] for a setting that the configuration's check has made sure of.

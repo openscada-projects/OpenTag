@@ -43,6 +43,7 @@ pub mod setup;
 pub mod stream_edit;
 pub mod streams;
 pub mod tag_edit;
+pub mod ui_env;
 pub mod writer;
 pub mod writes;
 

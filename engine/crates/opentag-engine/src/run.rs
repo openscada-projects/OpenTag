@@ -16,6 +16,7 @@ use opentag_api::{ApiOptions, Auth, EngineView};
 use opentag_core::config::audit::{AuditLog, DEFAULT_RETENTION_DAYS, MAX_BYTES};
 use opentag_core::config::models::ApiCfg;
 use opentag_core::config::{load_config, PollerConfig};
+use opentag_core::secrets;
 use opentag_shared::child::{self, Failed, Line, Reason};
 use opentag_shared::lock::FileLock;
 use tokio::net::TcpListener;
@@ -171,7 +172,7 @@ fn hold_outbox(outbox: &Path, child: bool) -> Result<Option<FileLock>, Failed> {
 /// The tokens and the socket of the API.
 async fn open_api(cfg: &ApiCfg, args: &Args) -> Result<(Auth, TcpListener), Failed> {
     let config = |message: String| Failed::new(Reason::Config, message);
-    let from_env = opentag_api::token_from_env;
+    let from_env = secrets::value;
     let (bind, token_env) = if args.child { ("127.0.0.1", child::TOKEN_ENV) } else { (&*cfg.bind, &*cfg.token_env) };
     let auth = Auth::new(from_env(token_env), &cfg.tokens, from_env).map_err(config)?;
     if args.child && from_env(token_env).is_none() {

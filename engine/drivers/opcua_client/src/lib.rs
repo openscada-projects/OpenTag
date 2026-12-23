@@ -36,6 +36,7 @@ use opentag_core::driver::{
     Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, PushSink, ReadResult, SubscribeRequest,
     Subscribed,
 };
+use opentag_core::secrets;
 use opentag_core::sync::lock;
 use opentag_core::value::{Quality, TagValue};
 
@@ -178,7 +179,7 @@ impl Drop for OpcUaClientDriver {
 
 impl OpcUaClientDriver {
     pub fn new(device: &Device) -> Result<Self, String> {
-        Self::with_env(device, Arc::new(|n| std::env::var(n).ok()))
+        Self::with_env(device, Arc::new(secrets::value))
     }
 
     /// `env` resolves the user name and password variable names.

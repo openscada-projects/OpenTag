@@ -19,6 +19,7 @@ pub mod pyfmt;
 pub mod reasons;
 pub mod registry;
 pub mod scheduler;
+pub mod secrets;
 pub mod store;
 pub mod system_tags;
 pub mod text;
