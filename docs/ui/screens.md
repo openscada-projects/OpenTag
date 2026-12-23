@@ -1023,20 +1023,21 @@ node of the project tree. Every role may use it; it reads `GET /api/v1/history/t
 - **Tags:** the search asks the engine, tags with a history first, the others marked *not recorded*. **Trend** in the table of a
   device page, above the tag table of the project tree and in the menu of a tag opens the page with that tag.
 - **Range:** 5 min to 30 d up to now, or **From–to** in the time of the computer. **Earlier** and **Later** go on by the length of the
-  range, dragging over a chart zooms, **Zoom out** goes back to the range before.
+  range, dragging over a chart zooms, **Zoom out** goes back to where the zoom that led to this range began, or shows more time.
 - **Strips:** a plot for each tag, one below the other over one time axis and with one crosshair. **In one chart** puts the numbers of
   one unit into one plot; another unit gets a plot of its own, so there are never two scales in one. A bool is a line in steps, in a
   strip of its own. Texts and arrays are not drawn, and the page says so.
 - **Rows or buckets:** a short range shows the rows as they were written. When there would be more than the width can show, the line is
   the average of a bucket and the band behind it goes from the lowest to the highest value, so a peak that is shorter than a bucket
-  stays visible. A range that takes long to read is drawn piece by piece. Of a bool, and of a group that writes on change, the line is the last value of each bucket, in steps, and what held
-  when a bucket began is in its band.
+  stays visible. Of a bool, and of a group that writes on change, the line is the last value of each bucket, in steps, and what held
+  when a bucket began is in its band. A range that takes long to read is drawn piece by piece.
 - **What is not known** is not drawn as a line. A stretch whose quality was not good is hatched and has its quality as text, one whose
   value was not a finite number says so; a bucket that was good only in part has a mark at the foot. A stretch without rows is a gap when
   the group writes by time; when it writes on change the last value holds, and is dashed when the group does not write while its run
-  window is closed (without a heartbeat) or leaves out rows that are not good: whether it held is not in the database. The line of a tag that is
-  switched off (or its group, device or channel, or the log group) ends with its last row, and a note says so. In a chart with several tags the marks are bars at the foot in the colour of the tag. The line below the
-  name of a tag says how its group writes; a note says when the range begins before what the group keeps.
+  window is closed (without a heartbeat) or leaves out rows that are not good: whether it held is not in the database. The line of a
+  tag that is switched off (or its group, device or channel, or the log group) ends with its last row, and a note says so. In a chart
+  with several tags the marks are bars at the foot in the colour of the tag. The line below the name of a tag says how its group
+  writes; a note says when the range begins before what the group keeps.
 - **Live:** while the range ends now the axis moves along, new rows are asked for every 5 s (buckets less often), and live values fill
   the time until they are in the database. **Pause** holds the charts. A **From–to** range that ends after now fills as the
   time goes on. The badge beside the title says whether the live feed is there, in the words of the Quick Client; while nothing is
@@ -1044,8 +1045,8 @@ node of the project tree. Every role may use it; it reads `GET /api/v1/history/t
   added. A hidden window draws nothing.
 - **Reading values:** the pointer or the arrow keys (Shift: farther; Home, End, `+`, `-`, Escape) move the crosshair; one tooltip has the
   values of all tags, and a screen reader is told them. Each chart has a text with its range, lowest and highest value and its gaps.
-  **Values as a table** has the same values, and **Save as CSV** writes them with ISO times. Times are those of the computer; across
-  a change of the clocks each end of the range has its zone, and so has every time.
+  **Values as a table** has the same values, with what held when the range began, and **Save as CSV** writes them with ISO times. The
+  other times are those of the computer; across a change of the clocks each end of the range has its zone, and so has every time.
 - **Loading and errors:** a chart says that it is loading, and only when everything is read that a stretch has no values; until then it
   draws what it has, and nothing can be saved. When a read fails the error stands above the chart, what was read stays, and the page
   tries again every ten seconds.
