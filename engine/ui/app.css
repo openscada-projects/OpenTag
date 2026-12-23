@@ -418,8 +418,8 @@ input[type=file] { border: 0; padding: 0; }
 button, .button { background: linear-gradient(var(--btn-top), var(--btn-bot)); border: 1px solid var(--line-strong); border-radius: 2px; padding: 3px 14px; line-height: 1.35; }
 button:hover:not(:disabled), .button:hover { background: var(--btn-hover); border-color: var(--accent); }
 button:active:not(:disabled) { background: var(--info-bg); }
-button.primary { background: linear-gradient(#2f86cf, #0a64ad); border-color: #07508c; color: #fff; }
-button.primary:hover:not(:disabled) { background: linear-gradient(#3a93dd, #0d6fbf); border-color: #07508c; }
+button.primary, .button.primary { background: linear-gradient(#2f86cf, #0a64ad); border-color: #07508c; color: #fff; }
+button.primary:hover:not(:disabled), .button.primary:hover { background: linear-gradient(#3a93dd, #0d6fbf); border-color: #07508c; }
 button.danger { background: linear-gradient(var(--btn-top), var(--btn-bot)); }
 button.link, button.link:hover:not(:disabled) { background: none; border: 0; padding: 0; }
 button.small { padding: 1px 8px; font-size: 12px; }
@@ -493,7 +493,7 @@ table.grid th { background: var(--bg); border-bottom-color: var(--line-strong); 
 .drv-json summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 .tag-examples code { white-space: normal; word-break: break-word; }
 button.chip { padding: 0 8px; margin: 0 4px 2px 0; font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border-radius: 10px; }
-.grid-form .wide { grid-column: 1 / -1; }
+.grid-form .wide { grid-column: 1 / -1; min-width: 0; }
 .grid-form fieldset.drv-settings, .ws-ddlg fieldset.drv-settings { display: block; grid-column: 1 / -1; border: 1px solid var(--line); padding: 4px 10px 10px; margin: 2px 0; }
 .drv-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .drv-grid select, .drv-grid input { width: 100%; }

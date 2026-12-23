@@ -1530,7 +1530,7 @@
     <p x-text="askText()"></p>
     <div class="buttons"><button type="button" class="danger" id="streams-confirm-yes" :disabled="busy" @click="remove()" x-text="t('streams.delete')"></button> <button type="button" @click="cancelAsk()" x-text="t('ws.cancel')"></button></div>
   </div>
-  <table class="grid" id="streams-table" x-show="rows().length">
+  <div class="table-wrap"><table class="grid" id="streams-table" x-show="rows().length">
     <thead><tr>
       <th x-text="t('streams.col_stream')"></th><th x-text="t('streams.col_state')"></th><th x-text="t('streams.col_run')"></th><th x-text="t('streams.col_trigger')"></th>
       <th x-text="t('streams.col_shape')"></th><th x-text="t('streams.col_sink')"></th><th></th>
@@ -1558,11 +1558,11 @@
         </tr>
       </template>
     </tbody>
-  </table>
+  </table></div>
   <div id="streams-builtin" x-show="builtin.length">
     <h2 x-text="t('streams.builtin_title')"></h2>
     <p class="muted" x-text="t('streams.builtin_intro')"></p>
-    <table class="grid" id="streams-builtin-table">
+    <div class="table-wrap"><table class="grid" id="streams-builtin-table">
       <thead><tr><th x-text="t('streams.col_stream')"></th><th x-text="t('streams.col_run')"></th><th x-text="t('streams.col_shape')"></th><th x-text="t('streams.col_sink')"></th></tr></thead>
       <tbody>
         <template x-for="b in builtin" :key="b.id">
@@ -1575,7 +1575,7 @@
           </tr>
         </template>
       </tbody>
-    </table>
+    </table></div>
   </div>
 </section>
 </template>
