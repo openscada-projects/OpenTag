@@ -93,6 +93,7 @@ async fn first_login(State(app): State<App>, caller: Caller, body: Bytes) -> Ans
     let done = done.map_err(|failure| match failure {
         SetupError::Invalid(why) => bad(why),
         SetupError::Io(why) => Problem::new(StatusCode::INTERNAL_SERVER_ERROR, why),
+        SetupError::Refused(why) => Problem::new(StatusCode::CONFLICT, why.to_string()),
     })?;
     if !app.auth.set_first_admin(&token) {
         return Err(too_late());

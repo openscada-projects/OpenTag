@@ -1,4 +1,5 @@
-//! First-login setup from the web UI: the API token and the MQTT broker settings.
+//! First-login setup from the web UI: the first account ([`first_login`]) and the MQTT broker settings. [`apply`] still sets an API
+//! token instead of an account, for the API as it is until accounts replace its tokens (RFC 0005).
 //!
 //! Secrets never go into `node.yaml`, which keeps only the NAMES of environment variables. The setup writes the
 //! values to `opentag.ui.env` next to it (`KEY=VALUE` lines, mode 0600). The engine loads that file at start
@@ -6,6 +7,7 @@
 //! secrets in `/etc/opentag/opentag.env` or the service environment is not changed by it. The admin's own
 //! `opentag.env` is never rewritten (the service account cannot replace it, RT-05); the UI has a file of its own.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
@@ -15,8 +17,10 @@ use opentag_shared::files::{prepare_private, replace_private, Prepared};
 use opentag_shared::owner::Owner;
 use serde_json::{json, Value as Json};
 
+use super::audit::{Actor, Change};
 use super::loader::{load_node, NODE_FILE};
-use super::models::MqttCfg;
+use super::models::{MqttCfg, PollerConfig};
+use crate::accounts::{Account, Accounts, Edited, Note, Record, Refused};
 
 /// The env file the setup writes (and the engine reads at start), in the config directory.
 pub const UI_ENV_FILE: &str = "opentag.ui.env";
@@ -111,6 +115,8 @@ pub enum SetupError {
     Invalid(String),
     /// The files could not be written (500).
     Io(String),
+    /// The account could not be made.
+    Refused(Refused),
 }
 
 /// The broker settings the setup page sets. `None` leaves a field as `node.yaml` has it.
@@ -124,6 +130,23 @@ pub struct MqttSetup {
     /// `Some("")` or `None` keeps the stored password; a value replaces it.
     pub password: Option<String>,
     pub topic_prefix: Option<String>,
+}
+
+/// The first login: the first account of the node, which is an admin, and the broker.
+#[derive(Clone)]
+pub struct FirstLogin {
+    pub name: String,
+    pub password: String,
+    pub mqtt: Option<MqttSetup>,
+}
+
+#[derive(Debug, Clone)]
+pub struct FirstLoginDone {
+    /// The account, to sign it in.
+    pub account: Account,
+    /// The MQTT connection settings changed: the broker link is built at start, so the engine must be restarted.
+    pub mqtt_restart_needed: bool,
+    pub notes: Vec<Note>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -177,93 +200,172 @@ pub fn check_token(token: &str) -> Result<(), SetupError> {
     Ok(())
 }
 
+/// Make the first account and write the settings of the broker: both or neither. `record` puts it into the audit log. It hashes a
+/// password, so it takes long.
+pub fn first_login(
+    dir: &Path,
+    accounts: &Accounts,
+    asked: &FirstLogin,
+    via: &str,
+    record: Record<'_>,
+) -> Result<FirstLoginDone, SetupError> {
+    let planned = match &asked.mqtt {
+        Some(mqtt) => plan_mqtt(dir, &load(dir)?, mqtt)?,
+        None => Planned::default(),
+    };
+    // written when nobody else can change the accounts and the new file of the accounts is ready to be put in its place
+    let written = RefCell::new(None);
+    let not_written = RefCell::new(None);
+    let write_and_record = |actor: &Actor, change: &Change| {
+        let done = planned.write(dir).map_err(|e| {
+            *not_written.borrow_mut() = Some(e);
+            String::new()
+        })?;
+        let files = done.files.iter().map(|file| file.display().to_string()).collect();
+        *written.borrow_mut() = Some(done);
+        record(actor, &Change { files: Some(files), ..change.clone() })
+    };
+    let made = accounts.first_login(&asked.name, &asked.password, via, &write_and_record);
+    match made {
+        Ok(Edited { account: Some(account), notes, .. }) => {
+            Ok(FirstLoginDone { account, mqtt_restart_needed: planned.restart, notes })
+        }
+        Ok(_) => Err(SetupError::Io("the new account is gone already".into())),
+        Err(refused) => {
+            if let Some(written) = written.take() {
+                written.undo(dir);
+            }
+            Err(not_written.take().unwrap_or(SetupError::Refused(refused)))
+        }
+    }
+}
+
 /// Write the setup: the env file first, then `node.yaml` (kept as `node.yaml.bak`). Nothing is written when a
 /// value is refused, and the env file is put back when `node.yaml` cannot be written.
 pub fn apply(dir: &Path, req: &SetupRequest) -> Result<SetupOutcome, SetupError> {
-    let node_path = dir.join(NODE_FILE);
-    let node = load_node(&node_path).map_err(|e| SetupError::Invalid(e.to_string()))?;
-    let token_env = node.api.token_env.clone();
+    let node = load(dir)?;
     if let Some(t) = &req.token {
         check_token(t)?;
     }
-
-    // the new mqtt block, validated as the engine will load it
-    let mut env_updates: Vec<(String, String)> = Vec::new();
-    let mut new_node: Option<String> = None;
-    let mut restart = false;
-    if let Some(m) = &req.mqtt {
-        let old_text = fs::read_to_string(&node_path).unwrap_or_default();
-        let mut block = old_mqtt_map(&old_text)?;
-        let set = |block: &mut serde_json::Map<String, Json>, key: &str, v: Json| {
-            block.insert(key.to_string(), v);
-        };
-        if let Some(h) = &m.host {
-            let h = h.trim();
-            if h.is_empty() || h.chars().any(|c| c.is_whitespace() || c.is_control()) {
-                return Err(SetupError::Invalid("the broker host must be a name or an address".into()));
-            }
-            set(&mut block, "host", json!(h));
-        }
-        if let Some(p) = m.port {
-            if !(1..=65535).contains(&p) {
-                return Err(SetupError::Invalid(format!("the broker port {p} is not between 1 and 65535")));
-            }
-            set(&mut block, "port", json!(p));
-        }
-        if let Some(t) = m.tls {
-            set(&mut block, "tls", json!(t));
-        }
-        if let Some(u) = &m.username {
-            if u.is_empty() {
-                block.remove("username");
-            } else {
-                set(&mut block, "username", json!(u));
-            }
-        }
-        if let Some(t) = &m.topic_prefix {
-            set(&mut block, "topic_prefix", json!(t.trim()));
-        }
-        if let Some(pw) = m.password.as_deref().filter(|p| !p.is_empty()) {
-            let name = node.mqtt.password_env.clone().unwrap_or_else(|| DEFAULT_PASSWORD_ENV.to_string());
-            set(&mut block, "password_env", json!(name));
-            env_updates.push((name, pw.to_string()));
-        }
-        let cfg: MqttCfg = serde_json::from_value(Json::Object(block.clone()))
-            .map_err(|e| SetupError::Invalid(format!("mqtt: {e}")))?;
-        cfg.validate().map_err(|e| SetupError::Invalid(format!("mqtt: {e}")))?;
-        restart = cfg != node.mqtt || !env_updates.is_empty();
-        let yaml = serde_yaml_ng::to_string(&json!({ "mqtt": Json::Object(block) }))
-            .map_err(|e| SetupError::Io(format!("cannot write the mqtt block: {e}")))?;
-        new_node = Some(replace_mqtt_block(&old_text, &yaml));
-    }
+    let mut planned = match &req.mqtt {
+        Some(mqtt) => plan_mqtt(dir, &node, mqtt)?,
+        None => Planned::default(),
+    };
+    let token_env = node.api.token_env;
     if let Some(t) = &req.token {
-        env_updates.push((token_env.clone(), t.clone()));
+        planned.env.push((token_env.clone(), t.clone()));
     }
+    let files = planned.write(dir)?.files;
+    Ok(SetupOutcome { token_env, mqtt_restart_needed: planned.restart, files })
+}
 
-    let mut files = Vec::new();
-    let env_path = dir.join(UI_ENV_FILE);
-    let old_env = fs::read_to_string(&env_path).ok();
-    if !env_updates.is_empty() {
-        let text = upsert_env(old_env.as_deref().unwrap_or(""), &env_updates)?;
-        replace_private(&env_path, &text).map_err(|e| SetupError::Io(format!("cannot write {UI_ENV_FILE}: {e}")))?;
-        files.push(env_path.clone());
-    }
-    if let Some(text) = new_node {
-        if let Err(e) = super::writer::write_files(dir, &[(NODE_FILE, &text)]) {
-            match &old_env {
-                Some(old) if !env_updates.is_empty() => {
-                    let _ = replace_private(&env_path, old);
-                }
-                None if !env_updates.is_empty() => {
-                    let _ = fs::remove_file(&env_path);
-                }
-                _ => {}
-            }
-            return Err(SetupError::Io(format!("cannot write {NODE_FILE}: {}", e.message())));
+fn load(dir: &Path) -> Result<PollerConfig, SetupError> {
+    load_node(&dir.join(NODE_FILE)).map_err(|e| SetupError::Invalid(e.to_string()))
+}
+
+/// What to write, all of it checked.
+#[derive(Default)]
+struct Planned {
+    /// For `opentag.ui.env`.
+    env: Vec<(String, String)>,
+    /// The new text of `node.yaml`.
+    node: Option<String>,
+    restart: bool,
+}
+
+/// What was written, and what was there before.
+struct Written {
+    files: Vec<PathBuf>,
+    old_env: Option<String>,
+    old_node: Option<String>,
+}
+
+/// The new `mqtt:` block, validated as the engine will load it.
+fn plan_mqtt(dir: &Path, node: &PollerConfig, m: &MqttSetup) -> Result<Planned, SetupError> {
+    let mut env = Vec::new();
+    let old_text = fs::read_to_string(dir.join(NODE_FILE)).unwrap_or_default();
+    let mut block = old_mqtt_map(&old_text)?;
+    let set = |block: &mut serde_json::Map<String, Json>, key: &str, v: Json| {
+        block.insert(key.to_string(), v);
+    };
+    if let Some(h) = &m.host {
+        let h = h.trim();
+        if h.is_empty() || h.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            return Err(SetupError::Invalid("the broker host must be a name or an address".into()));
         }
-        files.push(node_path);
+        set(&mut block, "host", json!(h));
     }
-    Ok(SetupOutcome { token_env, mqtt_restart_needed: restart, files })
+    if let Some(p) = m.port {
+        if !(1..=65535).contains(&p) {
+            return Err(SetupError::Invalid(format!("the broker port {p} is not between 1 and 65535")));
+        }
+        set(&mut block, "port", json!(p));
+    }
+    if let Some(t) = m.tls {
+        set(&mut block, "tls", json!(t));
+    }
+    if let Some(u) = &m.username {
+        if u.is_empty() {
+            block.remove("username");
+        } else {
+            set(&mut block, "username", json!(u));
+        }
+    }
+    if let Some(t) = &m.topic_prefix {
+        set(&mut block, "topic_prefix", json!(t.trim()));
+    }
+    if let Some(pw) = m.password.as_deref().filter(|p| !p.is_empty()) {
+        let name = node.mqtt.password_env.clone().unwrap_or_else(|| DEFAULT_PASSWORD_ENV.to_string());
+        set(&mut block, "password_env", json!(name));
+        env_line(&name, pw)?; // refused before anything is written
+        env.push((name, pw.to_string()));
+    }
+    let cfg: MqttCfg =
+        serde_json::from_value(Json::Object(block.clone())).map_err(|e| SetupError::Invalid(format!("mqtt: {e}")))?;
+    cfg.validate().map_err(|e| SetupError::Invalid(format!("mqtt: {e}")))?;
+    let restart = cfg != node.mqtt || !env.is_empty();
+    let yaml = serde_yaml_ng::to_string(&json!({ "mqtt": Json::Object(block) }))
+        .map_err(|e| SetupError::Io(format!("cannot write the mqtt block: {e}")))?;
+    Ok(Planned { env, node: Some(replace_mqtt_block(&old_text, &yaml)), restart })
+}
+
+impl Planned {
+    /// All of it or nothing.
+    fn write(&self, dir: &Path) -> Result<Written, SetupError> {
+        let (env_path, node_path) = (dir.join(UI_ENV_FILE), dir.join(NODE_FILE));
+        let mut written = Written { files: Vec::new(), old_env: fs::read_to_string(&env_path).ok(), old_node: None };
+        if !self.env.is_empty() {
+            let text = upsert_env(written.old_env.as_deref().unwrap_or(""), &self.env)?;
+            replace_private(&env_path, &text)
+                .map_err(|e| SetupError::Io(format!("cannot write {UI_ENV_FILE}: {e}")))?;
+            written.files.push(env_path);
+        }
+        if let Some(text) = &self.node {
+            let old_node = fs::read_to_string(&node_path).ok();
+            if let Err(e) = super::writer::write_files(dir, &[(NODE_FILE, text)]) {
+                written.undo(dir);
+                return Err(SetupError::Io(format!("cannot write {NODE_FILE}: {}", e.message())));
+            }
+            written.files.push(node_path);
+            written.old_node = old_node;
+        }
+        Ok(written)
+    }
+}
+
+impl Written {
+    fn undo(&self, dir: &Path) {
+        let env = dir.join(UI_ENV_FILE);
+        if self.files.contains(&env) {
+            let _ = match &self.old_env {
+                Some(old) => replace_private(&env, old),
+                None => fs::remove_file(&env),
+            };
+        }
+        if let Some(old) = &self.old_node {
+            let _ = super::writer::write_files(dir, &[(NODE_FILE, old)]);
+        }
+    }
 }
 
 /// The `mqtt:` mapping now in the text (empty when there is none).
@@ -398,6 +500,85 @@ mod tests {
             assert_eq!(fs::metadata(d.join(UI_ENV_FILE)).unwrap().permissions().mode() & 0o777, 0o600);
         }
         assert_eq!(current(&d).unwrap()["password_set"], true);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The first login of a node in `dir`, whose audit log works or does not.
+    fn login(dir: &Path, name: &str, mqtt: MqttSetup, audit: Result<(), String>) -> Result<FirstLoginDone, SetupError> {
+        use crate::accounts::{Cost, Place};
+        let accounts = Accounts::open(Place::new(dir, None), Default::default(), Cost::FOR_TESTS);
+        let asked = FirstLogin { name: name.into(), password: "a good password".into(), mqtt: Some(mqtt) };
+        first_login(dir, &accounts, &asked, "ui", &|actor, change| {
+            assert_eq!((change.action.as_str(), actor.who.as_str()), ("user.create", "setup"));
+            assert_eq!(change.files.as_ref().map(Vec::len), Some(2), "it names what it wrote");
+            audit.clone()
+        })
+    }
+
+    #[test]
+    fn the_first_login_makes_an_admin_and_writes_the_broker() {
+        let d = dir("first");
+        fs::write(d.join("node.yaml"), NODE).unwrap();
+        let mqtt =
+            MqttSetup { host: Some("broker.example".into()), password: Some("p w#d".into()), ..Default::default() };
+        let done = login(&d, "anna", mqtt.clone(), Ok(())).unwrap();
+        assert!(done.mqtt_restart_needed && done.account.name == "anna" && !done.account.change_password);
+        assert_eq!(load_node(&d.join("node.yaml")).unwrap().mqtt.host, "broker.example");
+        let env = fs::read_to_string(d.join(UI_ENV_FILE)).unwrap();
+        assert!(env.contains("OPENTAG_MQTT_PASSWORD=p w#d") && !env.contains("good password"), "{env}");
+        assert!(!env.contains("OPENTAG_API_TOKEN"), "there is no token any more: {env}");
+        assert!(d.join("users.json").exists());
+
+        let again = login(&d, "eve", mqtt, Ok(())).unwrap_err();
+        assert_eq!(again, SetupError::Refused(Refused::NotTheFirst));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_first_login_that_fails_leaves_everything_as_it_was() {
+        let d = dir("first-fails");
+        let mqtt = || MqttSetup {
+            host: Some("broker.example".into()),
+            password: Some("of the broker".into()),
+            ..Default::default()
+        };
+        for old_env in [None, Some("OTHER=x\n")] {
+            fs::write(d.join("node.yaml"), NODE).unwrap();
+            if let Some(old) = old_env {
+                fs::write(d.join(UI_ENV_FILE), old).unwrap();
+            }
+            let refused = [
+                login(&d, "anna", mqtt(), Err("the disk is full".into())).unwrap_err(),
+                login(&d, "setup", mqtt(), Ok(())).unwrap_err(),
+                login(&d, "anna", MqttSetup { port: Some(0), ..mqtt() }, Ok(())).unwrap_err(),
+                login(&d, "anna", MqttSetup { password: Some("a\nb".into()), ..mqtt() }, Ok(())).unwrap_err(),
+            ];
+            assert_eq!(refused[0], SetupError::Refused(Refused::NotRecorded("the disk is full".into())));
+            assert!(matches!(refused[1], SetupError::Refused(Refused::BadName(_))), "{refused:?}");
+            assert!(matches!(refused[2..], [SetupError::Invalid(_), SetupError::Invalid(_)]), "{refused:?}");
+            assert_eq!(fs::read_to_string(d.join("node.yaml")).unwrap(), NODE);
+            assert_eq!(fs::read_to_string(d.join(UI_ENV_FILE)).ok().as_deref(), old_env);
+            assert!(!d.join("users.json").exists());
+        }
+        fs::create_dir_all(d.join(format!(".{UI_ENV_FILE}.tmp/something"))).unwrap();
+        let refused = login(&d, "anna", mqtt(), Ok(())).unwrap_err();
+        assert!(matches!(&refused, SetupError::Io(why) if why.contains(UI_ENV_FILE)), "{refused:?}");
+        assert!(!d.join("users.json").exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn one_line_of_the_env_file_is_forgotten_when_it_holds_what_is_meant() {
+        let d = dir("forget");
+        assert!(!forget_env(&d, "A", &|_| true).unwrap(), "no file, nothing to forget");
+        assert!(!d.join(UI_ENV_FILE).exists());
+        let text = "# a comment\nexport A=\"1 \"\nB=2\n\nA_LONGER=1\n";
+        fs::write(d.join(UI_ENV_FILE), text).unwrap();
+        assert!(!forget_env(&d, "A", &|value| value == "1").unwrap());
+        assert!(!forget_env(&d, "C", &|_| true).unwrap());
+        assert_eq!(fs::read_to_string(d.join(UI_ENV_FILE)).unwrap(), text);
+        assert!(forget_env(&d, "A", &|value| value == "1 ").unwrap());
+        assert_eq!(fs::read_to_string(d.join(UI_ENV_FILE)).unwrap(), "# a comment\nB=2\n\nA_LONGER=1\n");
         fs::remove_dir_all(&d).unwrap();
     }
 
