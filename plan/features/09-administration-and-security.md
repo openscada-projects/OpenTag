@@ -22,11 +22,9 @@ are planned in their plug-in files.
   `/devices/{id}…`, `/read-once`, `/reload`) on both engines, configuration API `/api/v1` and web
   UI `/ui/` on the Python engine (#63), desktop launcher with connection profiles
   (#87, #27). Service control through systemd, Docker or WinSW (`deploy/`).
-- **Authentication:** named bearer tokens in `poller.yaml` `api.tokens` with roles `viewer` and
-  `admin`, secrets only in env vars (D-040, `src/opentag/api/auth.py`); with no token the API is
-  read-only and loopback-only (D-040); authentication before the body is read and a body cap
-  (`src/opentag/api/guard.py`); the same on Rust (#84, D-062). Users, groups and the
-  viewer/operator/engineer/admin roles wait for the security RFC (#21).
+- **Authentication** (brought up to date 2026-12-23): user accounts with a name, a password and one of the roles
+  `viewer`, `operator` and `admin` (RFC 0005, D-741 to D-744), managed in the web UI and with `opentag-engine user`.
+  They replaced the named bearer tokens of D-040. With no account the API is read-only and loopback-only.
 - **Audit:** JSON-lines audit log `api.audit_log` (default `data/audit.jsonl`) with who/role/via
   and field-level changes, rotated at 16 MiB, `GET /api/v1/audit` (D-043).
 - **CORS:** `api.cors_origins` (Python applies it; Rust accepts and ignores it, D-062).
@@ -47,7 +45,7 @@ are planned in their plug-in files.
   - Every administrative action except service start/stop is available through the API, so the UI
     and the desktop app need no other channel.
   - The desktop launcher shows each node's `/health` (version, instance, device states, MQTT)
-    and checks the stored token (#87).
+    and checks that the saved user name and password work (#87, RFC 0005).
 - **Acceptance:** UI browser smoke test (`tests/ui/browser_smoke.js`); desktop unit tests (#87).
 
 ### ADM-02 Start, stop and reinitialize the runtime (manual p. 56)
@@ -60,7 +58,7 @@ are planned in their plug-in files.
 - **Requirements:**
   - `POST /api/v1/reload` (admin) returns the started, restarted, stopped and unchanged channels;
     an invalid config keeps the old one running (exists).
-  - Every reload is in the audit log with the token name (exists, D-043).
+  - Every reload is in the audit log with the name of the account (exists, D-043).
   - A full reinitialize that restarts every channel (proposed `POST /api/v1/reload?all=true`,
     admin, audited) for troubleshooting.
 - **Acceptance:** existing reload tests on both engines (`tests/integration/test_rust_engine_api.py`);
@@ -129,14 +127,13 @@ are planned in their plug-in files.
 - **What:** The TCP port between the configuration client and the runtime; a cap on simultaneous
   configuration connections (1–64, default 10); an idle session timeout (10–3600 s, default 60).
 - **Decision:** Adapt — configuration clients use the API listener (`api.bind`, `api.port`,
-  01 RT-11); there are no server sessions (a bearer token on each request), so concurrent editors
-  are handled by revisions and the store lock (D-041); an idle logout in the UI replaces the
-  session timeout; a request cap protects small edge boxes.
-- **Status:** Done for the port; idle logout and caps Not started.
+  01 RT-11); a session belongs to one person and does not lock anything, so concurrent editors
+  are handled by revisions and the store lock (D-041); a request cap protects small edge boxes.
+- **Status:** Done for the port and the session timeout (12 hours without a request, 30 days at most, RFC 0005 §2);
+  a shorter idle logout and caps Not started.
 - **Requirements:**
   - `api.port` defaults to 8080 on `127.0.0.1` (exists).
-  - The UI clears its token from `sessionStorage` after a period without activity (proposed
-    `ui.idle_logout_s`, value for the owner to choose).
+  - The UI signs out after a period without activity (proposed `ui.idle_logout_s`, value for the owner to choose).
   - A cap on concurrent API requests (proposed `api.max_concurrent_requests`) answers 503 past the
     cap.
   - Writes are serialized by the store lock (exists).
@@ -218,19 +215,16 @@ are planned in their plug-in files.
   disabled; custom ones can be added, disabled and restored (a disabled group disables its
   users), deleted and moved; names are limited in length and may not contain slashes; user names
   cannot change.
-- **Decision:** Adapt — today named API tokens with the roles `viewer` and `admin` (D-040); the
-  security RFC (#21) adds users and the roles viewer/operator/engineer/admin (FR-11, 03 §3.7).
+- **Decision:** Adapt — user accounts with the roles `viewer`, `operator` and `admin` (RFC 0005).
   Groups become roles; the built-in anonymous client is the read-only loopback open mode (D-040).
   Disabling keeps the audit history.
-- **Status:** Planned (#21); named tokens and two roles Done on both engines (#63, #84).
-- **Requirements:**
-  - `api.tokens: [{name, role, token_env}]` with unique names and `default` reserved (exists).
-  - #21 defines user records (name, role, enabled, credential); `enabled: false` gives 401 and
-    keeps the audit trail; names are immutable, 1–64 characters, without `/` or `\` (proposed).
-  - One role-to-permission table (ADM-14) shared by both engines as conformance vectors.
-  - The last enabled admin cannot be disabled or deleted.
-- **Acceptance:** role tests for every API route on both engines (RFC 0001 §7 User Manager row);
-  vectors for the role table.
+- **Status:** Done (RFC 0005, D-741; #21). The named tokens of D-040 become accounts at the first start.
+- **Requirements** (exist):
+  - An account has a name, a role, `enabled` and a password; a disabled one gets 401 and the audit log keeps its
+    name; names never change and have 1–64 characters out of a fixed set, without `/` or `\`.
+  - The last enabled admin cannot be disabled, deleted or given another role.
+- **Acceptance:** tests of the routes and roles in `engine/crates/opentag-api/tests/api/` (`auth.rs`, `users.rs`) and of
+  the rules in `engine/crates/opentag-core/src/accounts/`.
 
 ### ADM-14 Permission categories (manual pp. 67–68)
 - **What:** Group permissions in categories: project changes, server functions (never for
@@ -241,10 +235,10 @@ are planned in their plug-in files.
   administration. North-side tag access becomes a per-interface read policy (who may browse and
   read which channels, devices and tags: the Security Policies plug-in counterpart, FR-11). Tag
   write permissions do not exist (ADR-0008; any change only through RFC 0002, #19).
-- **Status:** Planned (#21); the viewer/admin split (viewer = safe methods, admin = the rest
-  including read-once) Done (D-040).
+- **Status:** Planned (read policies per interface); the three roles Done (RFC 0005): a viewer reads, an operator also
+  acknowledges alarms and asks for PLC writes, an admin does the rest.
 - **Requirements:**
-  - #21 publishes the capability table; every API route declares exactly one capability.
+  - A table of the capabilities; every API route declares exactly one capability.
   - Read policies apply to OPC UA browse and read (a denied node is not browsable and reads
     return BadUserAccessDenied) and to REST value reads.
   - System tags (`_System`, `_Statistics`, `_Error`) follow the same policies as their device.
@@ -252,34 +246,27 @@ are planned in their plug-in files.
 - **Acceptance:** a coverage test that fails when a route has no capability; an OPC UA L1 test
   with two users holding different read policies.
 
-### ADM-15 Password and token strength (manual p. 68)
+### ADM-15 Password strength (manual p. 68)
 - **What:** Case-sensitive user passwords of 14–512 characters mixing letter cases, digits and
   symbols; the old password is needed to change one.
-- **Decision:** Adapt — API tokens are random secrets provided through env vars and get a minimum
-  length; user passwords (after #21) follow the 14-character rule and are stored only as argon2
-  hashes (RFC 0001 §3.4).
-- **Status:** Planned (#21).
-- **Requirements:**
-  - Start refuses a token shorter than a minimum length (proposed 32 characters; a warning first
-    for one release); duplicate token secrets are refused (exists, D-040).
-  - Passwords: at least 14 characters from at least three character classes; argon2id hashes;
-    changing one needs the current password or an admin.
-  - A helper prints a new random token (proposed `opentag token new`).
-- **Acceptance:** unit tests on both engines for the refusal messages; vectors for the password
-  rule.
+- **Decision:** Adapt — 10 to 256 characters of any kind, not the user name and not the old password; no rule about
+  character classes (RFC 0005 §1). Stored only as argon2id hashes. Wrong passwords have to wait.
+- **Status:** Done (RFC 0005; #21).
+- **Requirements** (exist):
+  - Changing one needs the current password, an admin, or the command line on the computer.
+  - A password that somebody else chose has to be replaced at the next sign-in, unless the admin says otherwise.
+- **Acceptance:** unit tests of the rules and the refusal texts (`engine/crates/opentag-core/src/accounts/`).
 
 ### ADM-16 User import and export (manual p. 65)
 - **What:** Users can be exported to an optionally password-protected XML file and imported on
   another machine, replacing the users there (except the built-in administrator).
-- **Decision:** Adapt — token and user definitions are node config (`poller.yaml` now, `node.yaml`
-  with v2) and contain no secrets, so moving a node means copying that file and re-provisioning
-  the secrets; a hashed user store (after #21) is exported as hashes only.
-- **Status:** Done for token definitions; user records Planned (#21).
-- **Requirements:**
-  - `GET /api/v1/project` exports token definitions without any secret value.
-  - Importing a config that changes `api` needs admin and is audited (exists, D-042).
-- **Acceptance:** a test sets token env vars, exports, and checks that no secret value appears in
-  the export.
+- **Decision:** Adapt — the accounts are a file of the node, `users.json`, with hashes only; moving a node means
+  copying that file with the configuration folder. There is no route that exports or imports accounts, and they are in
+  no export of the project (RFC 0005 §1).
+- **Status:** Done (RFC 0005; #21).
+- **Requirements** (exist):
+  - `GET /api/v1/project` has no account and no secret value.
+- **Acceptance:** a test exports the project and checks that no secret value appears in it.
 
 ### ADM-17 ThingWorx interface users (manual pp. 68–69, 75)
 - **What:** A built-in group for the ThingWorx link, which needs project-change rights for data
@@ -291,13 +278,13 @@ are planned in their plug-in files.
 ### ADM-18 Login before configuring (manual p. 35)
 - **What:** An optional login dialog before the configuration client may edit the runtime, which
   the manual recommends turning on with one account per person.
-- **Decision:** Adapt — always on: every non-open route needs a bearer token; with no token the
-  API is read-only and answers loopback requests only (D-040, D-062). Each person gets a named
-  token so the audit log names them.
-- **Status:** Done (#63, #84).
+- **Decision:** Adapt — always on: every non-open route needs somebody who is signed in; with no account the
+  API is read-only and answers loopback requests only (D-040, RFC 0005). Each person gets an
+  account so the audit log names them.
+- **Status:** Done (#63, #84, RFC 0005).
 - **Requirements** (exist):
   - 401 before any body byte is read; 403 for a viewer on unsafe methods.
-  - The UI keeps the token in the tab's `sessionStorage` only; the desktop app keeps it in the
+  - The UI keeps the session in the tab's `sessionStorage` only; the desktop app keeps the password in the
     OS keychain (PR #87).
 - **Acceptance:** existing API tests on both engines (`tests/integration/test_rust_engine_api.py`);
   UI smoke test.
@@ -324,19 +311,9 @@ are planned in their plug-in files.
 - **What:** HTTPS next to or instead of HTTP, plain HTTP only on otherwise protected networks,
   strict-transport headers in every response, TLS 1.2 as the default floor, and a warning not to
   send secrets over HTTP.
-- **Decision:** Adapt — optional built-in TLS or a reverse proxy (03 §3.7, RFC 0001 §5); TLS 1.2
-  or newer only; HSTS only when served over TLS; remote access needs a token and TLS.
-- **Status:** Planned (#21); today there is no built-in TLS and the docs say to bind to loopback
-  or a VPN address.
-- **Requirements:**
-  - Keys (proposed) `api.tls.cert_file`, `api.tls.key_file`, `api.tls.min_version` (`1.2`
-    default, `1.3` allowed); with TLS on, the same port does not serve plain HTTP.
-  - A non-loopback bind without TLS logs a warning at start (or is refused unless
-    `api.allow_plain_http: true`; owner decision).
-  - HSTS header only on TLS responses.
-  - The certificate comes from the certificate store (ADM-22).
-- **Acceptance:** integration test on both engines with a test certificate: a TLS 1.1 handshake is
-  refused, TLS 1.2 works, the token check still applies.
+- **Decision:** Out of scope — the API has no HTTPS, by decision of the owner (D-744). Bind it to loopback, a plant
+  network or a VPN address, or put a reverse proxy with a certificate in front (`docs/configuration/users.md`).
+- **Status:** Out of scope
 
 ### ADM-21 Audit log (Configuration API transaction log) (manual pp. 71–72)
 - **What:** A transaction log of API calls kept in memory, one file or a multi-file store, with a
@@ -397,15 +374,12 @@ are planned in their plug-in files.
 - **Acceptance:** the listener test of 01 RT-11 on both engines.
 
 ## Open questions
-- API without TLS on a non-loopback address (ADM-20): warn only, or refuse unless explicitly
-  allowed? Today a token over plain HTTP on a VPN address is accepted.
-- Users with passwords (#21): does the owner want username/password login in the UI (server
-  sessions, CSRF to handle), or stay with tokens for people and use passwords only for OPC UA
-  user tokens?
+- API without TLS on a non-loopback address (ADM-20): answered, no HTTPS (D-744).
+- Users with passwords (#21): answered, user accounts in place of the tokens (RFC 0005, D-741).
 - ProgID aliases (ADM-12): may the DA bridge register a KEPServerEX ProgID so clients need no
   change? This needs a trademark/legal view (C-7).
-- Token minimum length (ADM-15): enforcing it would stop nodes with short tokens at upgrade; is a
-  one-release warning enough?
+- Token minimum length (ADM-15): answered, a short token goes on working as a password and only new passwords have to
+  be 10 characters long (RFC 0005 §7).
 - UI idle logout (ADM-08): what period? The manual's default is 60 s for its console sessions.
 - Event log (ADM-11): default retention, and must the file format be identical between engines
   from the start?
@@ -428,14 +402,14 @@ are planned in their plug-in files.
 | ADM-10 | OPC DCOM connection security | Defer | Planned (#18) | #18 | M5 |
 | ADM-11 | Event log, settings and reset | Adapt | Planned (#136) | #136 | M5 |
 | ADM-12 | ProgID redirect | Defer | Planned (#18) | #18 | M5 |
-| ADM-13 | Users, groups and roles | Adapt | Planned (#21) | #63, #84, #21 | M5 |
-| ADM-14 | Permission categories | Adapt | Planned (#21) | #21 | M5 |
-| ADM-15 | Password and token strength | Adapt | Planned (#21) | #21 | M5 |
-| ADM-16 | User import and export | Adapt | Done (users Planned) | #21 | M5 |
+| ADM-13 | Users, groups and roles | Adapt | Done | #21, RFC 0005, D-741 | M5 |
+| ADM-14 | Permission categories | Adapt | Planned (the roles Done) | #21, RFC 0005 | M5 |
+| ADM-15 | Password strength | Adapt | Done | #21, RFC 0005 | M5 |
+| ADM-16 | User import and export | Adapt | Done | #21, RFC 0005 | M5 |
 | ADM-17 | ThingWorx interface users | Out of scope | Out of scope | — | — |
 | ADM-18 | Login before configuring | Adapt | Done | #63, #84 | M1 |
 | ADM-19 | Configuration API service settings | Adapt | Done | #63, #88 | M1/M3 |
-| ADM-20 | HTTPS for the API | Adapt | Planned (#21) | #21 | M4 |
+| ADM-20 | HTTPS for the API | Out of scope | Out of scope | D-744 | — |
 | ADM-21 | Audit log (transaction log) | Adapt | Done | #63 | M1 |
 | ADM-22 | Certificate store and API certificates | Adapt | Not started | PR #61 | M3 |
 | ADM-23 | Internal service ports | Adapt | Done | — | — |

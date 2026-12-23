@@ -29,8 +29,8 @@ If this file and one of those disagree, **they win**; fix this file.
 | Modem, phonebook, auto-dial (TAPI) | See the plan file's decision (legacy, Windows TAPI) | FR-1 | [08](features/08-communications-management.md) |
 | Client interfaces: OPC UA, DA, AE, HDA, .NET, DDE, FastDDE/SuiteLink, iFIX, ThingWorx | North servers. OPC UA first; OPC DA through a Windows bridge; closed protocols not offered | ADR-0009, ADR-0005 | [02](features/02-client-interfaces.md), [13](features/13-ifix.md) |
 | Store and Forward (ThingWorx, IoT Gateway) | One SQLite outbox per durable agent | ADR-0011, D-016 | [11](features/11-store-and-forward.md) |
-| Configuration API service | `/api/v1` REST API: revisions/ETag, If-Match, audit log, named tokens; OpenAPI contract (#32) | 03 §3.6, D-039 … D-044 | [10](features/10-configuration-api.md) |
-| User Manager, user groups, permissions | Named bearer tokens with viewer/admin roles today (D-040); full users/roles in the security RFC (#21) | D-040, D-062, RFC 0005 | [09](features/09-administration-and-security.md) |
+| Configuration API service | `/api/v1` REST API: revisions/ETag, If-Match, audit log, user accounts; OpenAPI contract (#32) | 03 §3.6, D-039 … D-044 | [10](features/10-configuration-api.md) |
+| User Manager, user groups, permissions | User accounts with the roles viewer, operator and admin, in the web UI and on the command line; no groups. They replaced the named bearer tokens of D-040 | RFC 0005, D-741 | [09](features/09-administration-and-security.md) |
 | Certificate store | OPC UA PKI folders (`pki/own`, `trusted`, `rejected`, `issuers`), managed from the UI | 02 §2.4 | [09](features/09-administration-and-security.md) |
 | Event log, OPC diagnostics, communication diagnostics | Structured JSON logs, audit log JSONL, `/health`, Prometheus `/metrics`, an event-log view in the UI, comm diagnostics capture | FR-10, 02 §2.4 | [12](features/12-diagnostics.md), [15](features/15-event-log-messages.md) |
 | Quick Client (test client) | Device page with live values and read-once in the web UI; WebSocket live feed (#31) | ADR-0010, #31 | [14](features/14-ui-and-tools.md) |
@@ -89,8 +89,8 @@ flowchart LR
    outbox first, ordered, crash-safe.
 8. **KEPServerEX-compatible naming** ([ADR-0009](../docs/adr/0009-scada-connectivity-strategy.md)):
    `Channel.Device[.Group…].Tag` everywhere (OPC UA `ns=<idx>;s=<path>`).
-9. **Security defaults:** loopback bind without a token; with no token the API is read-only and
-   answers only loopback host names; authentication before the body is read; bodies capped;
+9. **Security defaults:** loopback bind; with no user account the API is read-only, answers only loopback
+   host names, and on the network nothing but `/health` and `/metrics`; authentication before the body is read; bodies capped;
    secrets only in environment variables or files named by config, never in config, logs or
    payloads (D-019, D-040, D-062).
 10. **Proven by simulators and vectors** ([ADR-0014](../docs/adr/0014-conformance-by-simulators-and-vectors.md)):
@@ -146,6 +146,6 @@ Follows the milestones in [06 §6.1](../docs/architecture/06-roadmap-and-migrati
 - **Configuration is plain files** (JSON/YAML, schema-validated, diffable, revisioned) instead
   of a binary project; KEPServerEX projects are imported (`import-kep`), not edited in place.
 - **One web UI** for every platform (plus the desktop shell) instead of a Windows GUI.
-- **Tokens and roles first** (viewer/admin), full users and groups in the security RFC (#21).
+- **User accounts with three roles** (viewer, operator, admin; RFC 0005), no groups.
 - **MQTT and OPC UA first** for northbound data.
 - **No licensing, activation or time-limited demo mode.**
