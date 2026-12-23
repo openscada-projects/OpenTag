@@ -3958,7 +3958,7 @@
 
     Alpine.data("streamEditView", function () {
       return Object.assign({}, helpers, {
-        isNew: false, id: "", form: blankStream(), keep: {}, connections: null, revision: "", loaded: false, loadError: "",
+        isNew: false, id: "", form: blankStream(), keep: {}, connections: null, revision: "", asItWas: "", loaded: false, loadError: "",
         tab: "template", origKind: "", errors: {}, general: [], busy: false, problems: [], frameReady: false, _onMessage: null,
         pv: { busy: false, data: null, note: "", off: false, frameText: "" }, _pvTimer: 0, _pvToken: 0, tagPaths: [], tagTypes: {}, tagNote: "", otherFields: null,
         init: function () {
@@ -3996,7 +3996,7 @@
             if (!self.isNew) {
               var found = (res.streams || []).filter(function (s) { return s.id === self.id; })[0];
               if (!found) { self.loadError = tr("streams.not_found", { id: self.id }); self.loaded = true; return; }
-              self.form = streamToForm(found);
+              self.form = streamToForm(found); self.asItWas = JSON.stringify(found);
               if (found.trigger && found.trigger.kind === "any_of") self.keep.trigger = found.trigger;
               if (found.shape && (found.shape.kind === "preset" || found.shape.file)) self.keep.shape = found.shape;
               self.tab = found.shape && (found.shape.kind === "jq" || found.shape.kind === "fields") ? found.shape.kind : found.shape && found.shape.kind === "script" && !found.shape.file ? "script" : "template";
@@ -4222,9 +4222,20 @@
           var body = formToStream(this.form, this.keep, errs);
           if (!body) { this.errors = errs; this.general = [tr("streams.fix_fields")]; return; }
           this.busy = true;
-          var req = this.isNew ? call("POST", "/api/v1/streams", { body: body, rev: this.revision })
-                               : call("PUT", "/api/v1/streams/" + enc(this.id), { body: body, rev: this.revision });
-          req.then(function () {
+          var send = function () {
+            return self.isNew ? call("POST", "/api/v1/streams", { body: body, rev: self.revision })
+                              : call("PUT", "/api/v1/streams/" + enc(self.id), { body: body, rev: self.revision });
+          };
+          send().catch(function (e) {
+            if (e.status !== 412) throw e;
+            // The revision is that of all the files. Only a change of this stream is one that a save would undo (D-746).
+            return call("GET", "/api/v1/streams").then(function (r) {
+              var now = (r.streams || []).filter(function (s) { return s.id === self.id; })[0];
+              if (!self.isNew && JSON.stringify(now) !== self.asItWas) throw e;
+              self.revision = r.revision;
+              return send();
+            });
+          }).then(function () {
             self.busy = false; changed();
             shellFlash(tr(self.isNew ? "streams.created" : "streams.saved", { id: body.id }), "ok");
             go("streams");

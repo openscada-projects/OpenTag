@@ -7615,6 +7615,8 @@ takes the new revision only when the connection is all that changed.
 - **A change by somebody else** while the form is open does not go lost under the next save. When it was something else, the page saves over what
   there is now. When it was this connection, their values come into the fields where nothing was typed, the page names them and those that
   both changed, and a person looks before it is saved. A password that they typed cannot be seen, and stays when none was typed here.
+- **The form of a stream** is saved too when something else than this stream has changed since it was opened, a connection for example. It said
+  that everything has to be typed again.
 - **Not possible here:** to take the password of a database or a broker away again without another one. The API does it with `null`.
 
 **Found on the way.** `GET /api/v1/project/pending` compared only the sections the running `node.yaml` has. `connections` is left out while it is

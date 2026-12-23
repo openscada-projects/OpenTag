@@ -391,6 +391,22 @@ async function main() {
     check((await page.inputValue("select[name=connection]")) === "erp", "a save that is answered after the dialog was closed chooses nothing in the stream");
     await page.unrouteAll({ behavior: "wait" });
 
+    // ---- a stream is saved over a change of a connection somewhere else, and not over one of the stream itself
+    const toErp = async () => (await http(port, "GET", "/api/v1/streams", ADMIN)).json.streams.find((s) => s.id === "to-erp");
+    await page.fill("input[name=name]", "To the ERP");
+    await somebodyElse("DELETE", "erp-2");
+    await page.click("#stream-save");
+    await page.waitForSelector("#streams-table tr[data-id=to-erp]:visible");
+    check((await toErp()).name === "To the ERP", "a stream is saved although somebody changed a connection meanwhile");
+    await page.goto(base + "/ui/#/stream/to-erp");
+    await waitFor(async () => (await page.inputValue("input[name=name]")) === "To the ERP", "the stream", 10000);
+    await page.fill("input[name=name]", "Mine");
+    const project = path.join(dir, "project.json");
+    fs.writeFileSync(project, fs.readFileSync(project, "utf8").replace("To the ERP", "Theirs"));
+    await page.click("#stream-save");
+    await waitFor(async () => (await page.innerText("#view-stream")).includes("The streams changed since"), "the refusal", 10000);
+    check((await toErp()).name === "Theirs", "and not over what somebody changed of the stream itself");
+
     // ---- a stream to a database: the dialog offers the three kinds that fit
     await page.goto(base + "/ui/#/streamnew");
     await page.waitForSelector("#stream-form:visible");
