@@ -549,7 +549,7 @@
         var g = s.group, info = s.info || {}, value = s.now ? s.now.value : null;
         return {
           tag: s.tag, slot: s.slot, key: "tr-key tr-s" + s.slot, drawn: this.drawn(s) && !!(g || s.live.length), unit: info.unit || "", description: info.description || "", loading: s.loading, whole: !s.load && !(s.error && !s.info),
-          now: !s.now ? "—" : s.kind === "bool" && typeof value === "boolean" ? tr(value ? "trends.on" : "trends.off") : this.fmt(value), quality: s.now && s.now.quality !== "good" ? s.now.quality : "",
+          now: !s.now ? "—" : s.kind === "bool" && typeof value === "boolean" ? tr(value ? "trends.on" : "trends.off") : this.valueShown(s, value), quality: s.now && s.now.quality !== "good" ? s.now.quality : "",
           how: g ? this.howText(s) : "", group: g ? this.groupName(g) : "", notes: this.notes(s, w), log: g ? g.id : "", off: !!s.info && !info.unknown && !g,
           groups: ((s.info && s.info.groups) || []).map(function (id) { return { id: id, name: (groups[id] && groups[id].name) || id }; }),
         };

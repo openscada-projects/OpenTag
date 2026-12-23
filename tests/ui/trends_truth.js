@@ -30,6 +30,9 @@ const cases = {
   UNREAD: { trigger: CHANGE, enabled: false, rows: () => [[3 * HOUR, 6], [2 * HOUR, 7]] },
   // what the engine writes while the test runs
   RAMP: { address: "RAMP(10000, 0, 100)", trigger: { kind: "interval", every_ms: 1000 }, rows: () => [] },
+  // a counter of energy, and a whole number that a float64 has no room for
+  ENERGY: { trigger: CHANGE, rows: () => [[5 * HOUR, 1234567.11], [4 * HOUR, 1234569.42]] },
+  SERIAL: { trigger: CHANGE, dtype: "uint64", rows: () => [[5 * HOUR, 18446744073709551000, "18446744073709551557"]] },
 };
 
 function world() {
@@ -203,6 +206,18 @@ async function cutOff(ctx, base) {
   await page.close();
 }
 
+async function exactNumbers(page, t, node) {
+  await t.open(t.query("ENERGY", "SERIAL") + "&" + ranged(node.now - 6 * HOUR, node.now - HOUR));
+  await t.point("ENERGY", 0.3);
+  check((await crossValues(page)).join() === "1234567.11,18446744073709551557", "the crosshair has the numbers of the rows: " + (await crossValues(page)));
+  check((await t.label("ENERGY")).includes("lowest 1234567.11, highest 1234569.42"), "and so has the text of the chart: " + (await t.label("ENERGY")));
+  await page.locator("#trend-table summary").click();
+  const cells = async () => (await page.locator("#trend-table tbody td.num:visible").allInnerTexts()).map((x) => x.trim());
+  await waitFor(async () => (await cells()).length > 1, "the table");
+  check((await cells()).includes("1234567.11"), "and the table: " + (await cells()));
+  await page.locator("#trend-table summary").click();
+}
+
 async function manyBuckets(page, t, node) {
   await page.setViewportSize({ width: 2600, height: 900 });
   await t.open(t.query("NAN") + "&" + ranged(node.now - 25 * DAY, node.now - 25 * DAY + 99 * HOUR));
@@ -234,6 +249,7 @@ async function main() {
     await whileLoading(page, t, node);
     await whenItFails(page, t, node);
     await untilLater(page, t);
+    await exactNumbers(page, t, node);
     await cutOff(ctx, node.base);
   } finally {
     await browser.close();

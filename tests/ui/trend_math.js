@@ -53,6 +53,15 @@ test("an address that makes no sense is an hour of what does", () => {
 });
 
 // ------------------------------------------------------------------ axes
+test("a value that is read off is not rounded before its decimal point", () => {
+  const text = (v, axis) => math.numberText(v, axis);
+  assert.deepStrictEqual([1234567.11, 1234567, 61.23000030517578, 1 / 3, -1234.5678, 98765432109.375, 0, 1e-7, 2.5e-7, 2 ** 53].map((v) => text(v)),
+    ["1234567.11", "1234567", "61.23", "0.333333", "-1234.57", "98765432109.38", "0", "1e-7", "2.5e-7", "9007199254740992"]);
+  // a small change of a large number, whose axis has five decimals
+  assert.deepStrictEqual([text(1234.567891, 5), text(1234.567891)], ["1234.567891", "1234.57"]);
+  assert.deepStrictEqual([text(NaN), text(-Infinity)], ["NaN", "-Infinity"]);
+});
+
 test("the ticks of a value axis are round and hold every value", () => {
   assert.deepStrictEqual(math.valueTicks(0.3, 9.7, 5), { lo: 0, hi: 10, step: 2, ticks: [0, 2, 4, 6, 8, 10], decimals: 0 });
   assert.deepStrictEqual(math.valueTicks(-0.02, 0.05, 4).ticks, [-0.02, 0, 0.02, 0.04, 0.06]);

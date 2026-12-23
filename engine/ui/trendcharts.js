@@ -103,14 +103,15 @@
           s.drawnLast = { how: how, from: known.from, until: known.until, range: range, gaps: out.gaps, points: points };
           return { slot: s.slot, runs: out.runs, held: out.held, dots: out.dots, gaps: out.gaps, end: end, name: math.shortName(s.tag) };
         });
-        var y = isBool ? { lo: -0.15, hi: 1.15, ticks: [{ v: 0, text: tr("trends.off") }, { v: 1, text: tr("trends.on") }] } : null;
+        var axis = null, y = isBool ? { lo: -0.15, hi: 1.15, ticks: [{ v: 0, text: tr("trends.off") }, { v: 1, text: tr("trends.on") }] } : null;
         if (!isBool && any) {
-          var axis = math.valueTicks(lo, hi, card.kind === "one" ? 6 : 3);
+          axis = math.valueTicks(lo, hi, card.kind === "one" ? 6 : 3);
           y = { lo: axis.lo, hi: axis.hi, ticks: axis.ticks.map(function (v) { return { v: v, text: math.axisNumber(v, axis) }; }) };
         }
         if (!any) y = null;
         var left = 0;
         (y ? y.ticks : []).forEach(function (t) { left = Math.max(left, plots.textWidth(t.text) + 14); });
+        tags.forEach(function (s) { s.fine = axis ? axis.decimals : 0; });
         return { left: left, tags: tags, scene: {
           height: card.kind === "one" ? ONE : isBool ? BOOL_STRIP : STRIP, from: w.from, to: w.to, y: y, series: lines, named: card.kind === "one" && card.members.length > 1 && card.members.length <= 4 && this.width().right > 24,
           gapText: function (g) { return g.why === "bad" ? self.faultText(g.q) : tr("trends.gap_none"); },
@@ -132,7 +133,7 @@
           var bad = count("bad"), parts = count("part").filter(function (g) { return !bad.some(function (b) { return g.to >= b.from && g.from <= b.to; }); });
           if (s.loading || (s.error && !d.range)) return tr(s.loading ? "trends.say_loading" : "trends.say_not_read", { tag: s.tag, span: self.span });
           if (!d.range) return tr("trends.say_none", { tag: s.tag, span: self.span });
-          return tr("trends.say_chart", { tag: s.tag, span: self.span, lo: self.fmt(d.range[0]) + unit, hi: self.fmt(d.range[1]) + unit, bad: bad.length + parts.length, none: count("none").length });
+          return tr("trends.say_chart", { tag: s.tag, span: self.span, lo: self.valueShown(s, d.range[0]) + unit, hi: self.valueShown(s, d.range[1]) + unit, bad: bad.length + parts.length, none: count("none").length });
         }).join(" ");
       },
 
@@ -216,12 +217,12 @@
         if (!r.at) return tr(s.loading ? "trends.loading" : "trends.gap_none");
         if (!r.at.p) return this.faultText(r.at.q);
         if (r.v === null) return "—";
-        return s.kind === "bool" ? tr(r.v >= 0.5 ? "trends.on" : "trends.off") : this.fmt(r.v) + unit;
+        return s.kind === "bool" ? tr(r.v >= 0.5 ? "trends.on" : "trends.off") : this.valueShown(s, r.at.p.text === undefined ? r.v : r.at.p.text) + unit;
       },
       spreadText: function (r) {
         var p = r.at && r.at.p;
         if (p && r.at.held && r.s.drawnLast.how.unsure && r.v !== null) return tr("trends.last_written");
-        return p && p.e > p.t && !r.at.held && r.s.kind === "number" ? tr("trends.spread", { lo: this.fmt(p.lo), hi: this.fmt(p.hi) }) : "";
+        return p && p.e > p.t && !r.at.held && r.s.kind === "number" ? tr("trends.spread", { lo: this.valueShown(r.s, p.lo), hi: this.valueShown(r.s, p.hi) }) : "";
       },
       sayCross: function () {
         var self = this;
@@ -258,22 +259,24 @@
       },
 
       // ------------------------------------------------------------ the values as a table and as a file
-      cell: function (v) { return v === null || v === undefined || v === "" ? "—" : this.fmt(v); },
+      // a value of tag `s`: a whole number beyond 2^53 is a text
+      valueShown: function (s, v) { return typeof v === "number" ? math.numberText(v, s.fine) : this.fmt(v); },
+      cell: function (s, v) { return v === null || v === undefined || v === "" ? "—" : this.valueShown(s, v); },
       valueLists: function (tag) {
         var self = this;
-        return series().filter(function (s) { return !tag || s.tag === tag; }).map(function (s) { return { tag: s.tag, points: self.points(s), bool: s.kind === "bool", unit: (s.info && s.info.unit) || "" }; });
+        return series().filter(function (s) { return !tag || s.tag === tag; }).map(function (s) { return { tag: s.tag, points: self.points(s), s: s, bool: s.kind === "bool", unit: (s.info && s.info.unit) || "" }; });
       },
       onTable: function (ev) { this.tableOpen = ev.target.open; if (this.tableOpen) this.fillRows(); },
       fillRows: function () {
         var self = this, w = this.window(), lists = this.valueLists(this.rowsTag), all = math.rowsOf(lists, w.from, this.until(w)), n = all.length;
         this.rowsFrom = Math.min(this.rowsFrom, Math.max(0, Math.floor((n - 1) / PAGE) * PAGE));
-        var from = this.rowsFrom, units = {}, bools = {};
-        lists.forEach(function (l) { units[l.tag] = l.unit; bools[l.tag] = l.bool; });
+        var from = this.rowsFrom, units = {}, bools = {}, of = {};
+        lists.forEach(function (l) { units[l.tag] = l.unit; bools[l.tag] = l.bool; of[l.tag] = l.s; });
         this.rowsTotal = n;
         this.wide = all.some(function (r) { return r.interval_s; });
         // the newest first
         this.rows = all.slice(Math.max(0, n - from - PAGE), n - from).reverse().map(function (r, i) {
-          return { key: from + i, time: math.fine(r.t), tag: r.tag, value: self.cell(bools[r.tag] && r.value !== null ? tr(r.value ? "trends.on" : "trends.off") : r.value), unit: r.value === null ? "" : units[r.tag], words: bools[r.tag] || typeof r.value === "string", lo: self.cell(r.lo), hi: self.cell(r.hi),
+          return { key: from + i, time: math.fine(r.t), tag: r.tag, value: self.cell(of[r.tag], bools[r.tag] && r.value !== null ? tr(r.value ? "trends.on" : "trends.off") : r.value), unit: r.value === null ? "" : units[r.tag], words: bools[r.tag] || typeof r.value === "string", lo: self.cell(of[r.tag], r.lo), hi: self.cell(of[r.tag], r.hi),
                    quality: r.q || tr("trends.gap_bad"), part: r.bad && r.q === "good" ? tr("trends.bad_n", { n: r.bad }) : "" };
         });
         this.rowsNote = this.waits() ? tr("trends.loading") : n ? tr("trends.rows_of", { from: from + 1, to: Math.min(n, from + PAGE), n: n }) : tr("trends.no_values");

@@ -102,6 +102,15 @@
     return v.toFixed(axis.decimals);
   }
 
+  // A value as it is read off: nothing before the decimal point is rounded, and what follows is as fine as the axis can show, and at
+  // least two decimals. `fine`: the decimals of the axis.
+  function numberText(v, fine) {
+    if (v === 0 || (Number.isInteger(v) && Math.abs(v) < 1e21)) return String(v);
+    if (!isFinite(v)) return String(v);
+    var whole = Math.max(1, power10(v) + 1);
+    return String(Number(v.toPrecision(Math.min(17, Math.max(6, whole + Math.max(2, (fine || 0) + 1))))));
+  }
+
   var TIME_STEPS = [S, 2 * S, 5 * S, 10 * S, 15 * S, 30 * S, MIN, 2 * MIN, 5 * MIN, 10 * MIN, 15 * MIN, 30 * MIN, H, 2 * H, 3 * H, 6 * H, 12 * H,
                     D, 2 * D, 3 * D, 7 * D, 14 * D, 28 * D, 56 * D, 112 * D, 224 * D];
 
@@ -477,7 +486,7 @@
 
   var api = {
     RANGES: RANGES, NAN: NAN, BAD: BAD, MAX_TAGS: MAX_TAGS, MAX_RANGE: MAX_RANGE, MIN_RANGE: MIN_RANGE, MAX_ROWS: MAX_ROWS, MAX_BUCKETS: MAX_BUCKETS, DAY: D, CSV_COLUMNS: CSV_COLUMNS,
-    rangeMs: rangeMs, parseQuery: parseQuery, formatQuery: formatQuery, valueTicks: valueTicks, axisNumber: axisNumber, timeTicks: timeTicks,
+    rangeMs: rangeMs, parseQuery: parseQuery, formatQuery: formatQuery, valueTicks: valueTicks, axisNumber: axisNumber, numberText: numberText, timeTicks: timeTicks,
     finest: finest, plan: plan, fromRows: fromRows, fromBuckets: fromBuckets, fromLive: fromLive, lostAt: lostAt, join: join, renew: renew, widen: widen, beat: beat, pace: pace, pieceEnd: pieceEnd, silences: silences, renewSilences: renewSilences, trim: trim, thin: thin,
     manner: manner, draw: draw, extent: extent, snap: snap, valueAt: valueAt, middle: middle, rowsOf: rowsOf, csv: csv,
     dateOf: dateOf, timeOf: timeOf, stamp: stamp, fine: fine, forInput: forInput, zone: zone, splitTag: splitTag, shortName: shortName,

@@ -14,7 +14,7 @@ db, now = sqlite3.connect(sys.argv[1]), datetime.fromtimestamp(int(sys.argv[2]) 
 for table, rows in json.load(sys.stdin).items():
     db.execute(f'CREATE TABLE "{table}" ("time" TEXT, "tag" TEXT, "value" REAL, "text" TEXT, "quality" TEXT)')
     stamp = lambda ago: (now - timedelta(milliseconds=ago)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-    db.executemany(f'INSERT INTO "{table}" VALUES (?,?,?,?,?)', [[stamp(r[0])] + r[1:] for r in rows])
+    db.executemany(f'INSERT INTO "{table}" VALUES (?,?,?,?,?)', [[stamp(r[0]), r[1], None if r[2] is None else float(r[2])] + r[3:] for r in rows])
     db.execute(f'CREATE INDEX "ix_{table}_time" ON "{table}" ("time")')
 db.commit()
 `;
