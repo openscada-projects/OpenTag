@@ -1,0 +1,410 @@
+// The arithmetic of the Trends page: ranges, ticks, how history is asked for, and what of it is a line and what a gap. Plain
+// functions without a page, so tests/ui/trend_math.js runs them in Node. trendplot.js draws what they return, trends.js is the page.
+//
+// A point is what one row or one bucket says:
+//   t, e     its time in ms, and for a bucket its end (a row has e === t)
+//   v        the value that is drawn (the average of a bucket), null when there was no good number
+//   lo, hi   the least and the greatest value; end: the last one, which holds until the next point
+//   n, bad   how many good values it stands for, how many rows of another quality
+//   q        the quality of its last row; text: the text of a tag that has no number
+//   live     it came by the live feed and is not from the database (yet); lost: the feed broke off here
+(function () {
+  "use strict";
+  var S = 1000, MIN = 60 * S, H = 60 * MIN, D = 24 * H;
+
+  var RANGES = [["5m", 5 * MIN], ["15m", 15 * MIN], ["1h", H], ["8h", 8 * H], ["24h", D], ["7d", 7 * D], ["30d", 30 * D]];
+  var MAX_TAGS = 8;
+  // the longest range the API reads at once
+  var MAX_RANGE = 366 * D;
+  var MIN_RANGE = 1 * S;
+  // more rows than this for one tag are asked for in buckets
+  var MAX_ROWS = 2000;
+  var PX_PER_BUCKET = 2;
+  var BUCKETS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800];
+  // a group that writes by time may be late by this many periods before the stretch is a gap
+  var LATE = 2.5;
+  // and a live value follows the last stored one after at most this
+  var LIVE_LATE = 6 * S;
+
+  function rangeMs(name) {
+    var found = RANGES.filter(function (r) { return r[0] === name; })[0];
+    return found ? found[1] : 0;
+  }
+
+  // ---------------------------------------------------------------- the address: #/trends?tag=...&log=...&range=1h&view=one
+  function decode(text) { try { return decodeURIComponent(text.replace(/\+/g, " ")); } catch (e) { return ""; } }
+
+  // What the address asks for. `log` belongs to the tag before it. What does not make sense is left out.
+  function parseQuery(query) {
+    var state = { tags: [], range: "1h", from: 0, to: 0, one: false }, times = {};
+    String(query || "").split("&").forEach(function (pair) {
+      var at = pair.indexOf("="), key = at === -1 ? pair : pair.slice(0, at), value = at === -1 ? "" : decode(pair.slice(at + 1));
+      var last = state.tags[state.tags.length - 1];
+      if (key === "tag" && value && state.tags.length < MAX_TAGS && !state.tags.some(function (t) { return t.tag === value; })) state.tags.push({ tag: value, log: "" });
+      else if (key === "log" && last) last.log = value;
+      else if (key === "range" && rangeMs(value)) state.range = value;
+      else if (key === "view") state.one = value === "one";
+      else if (key === "from" || key === "to") times[key] = Date.parse(value);
+    });
+    if (times.from < times.to) { state.range = ""; state.from = Math.max(times.from, times.to - MAX_RANGE); state.to = times.to; }
+    return state;
+  }
+
+  function formatQuery(state) {
+    var parts = [];
+    state.tags.forEach(function (t) {
+      parts.push("tag=" + encodeURIComponent(t.tag));
+      if (t.log) parts.push("log=" + encodeURIComponent(t.log));
+    });
+    if (state.range) parts.push("range=" + state.range);
+    else parts.push("from=" + new Date(state.from).toISOString(), "to=" + new Date(state.to).toISOString());
+    if (state.one) parts.push("view=one");
+    return parts.join("&");
+  }
+
+  // ---------------------------------------------------------------- axes
+  // The decimals that tell the multiples of `step` apart.
+  function decimals(step) { return Math.max(0, -Math.floor(Math.log(step) / Math.LN10 + 1e-9)); }
+
+  // Round numbers from `lo` to `hi`, about `count` of them, and the ends of the axis, which are on them.
+  function valueTicks(lo, hi, count) {
+    if (!(hi > lo)) {
+      var pad = Math.abs(lo) > 1 ? Math.abs(lo) * 0.05 : 1;
+      lo -= pad; hi += pad;
+    }
+    var raw = (hi - lo) / Math.max(1, count), power = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), part = raw / power;
+    var step = (part <= 1 ? 1 : part <= 2 ? 2 : part <= 5 ? 5 : 10) * power;
+    var first = Math.floor(lo / step + 1e-9), last = Math.ceil(hi / step - 1e-9), ticks = [];
+    for (var i = first; i <= last; i++) ticks.push(Number((i * step).toPrecision(12)));
+    return { lo: ticks[0], hi: ticks[ticks.length - 1], step: step, ticks: ticks, decimals: decimals(step) };
+  }
+
+  // A number of an axis: all of one axis with the same decimals, large ones short.
+  function axisNumber(v, axis) {
+    var top = Math.max(Math.abs(axis.lo), Math.abs(axis.hi));
+    var units = [[1e12, "T"], [1e9, "G"], [1e6, "M"], [1e4, "k"]];
+    if (top >= 1e15 || (top > 0 && top < 1e-4)) return v === 0 ? "0" : v.toExponential(1);
+    for (var i = 0; i < units.length; i++) {
+      if (top < units[i][0]) continue;
+      var by = units[i][0] === 1e4 ? 1e3 : units[i][0];
+      return (v / by).toFixed(decimals(axis.step / by)) + units[i][1];
+    }
+    return v.toFixed(axis.decimals);
+  }
+
+  var TIME_STEPS = [S, 2 * S, 5 * S, 10 * S, 15 * S, 30 * S, MIN, 2 * MIN, 5 * MIN, 10 * MIN, 15 * MIN, 30 * MIN, H, 2 * H, 3 * H, 6 * H, 12 * H,
+                    D, 2 * D, 3 * D, 7 * D, 14 * D, 28 * D, 56 * D, 112 * D, 224 * D];
+
+  // Full minutes, hours and days in the time of this computer, at most `count` of them. A day is not always 24 hours long.
+  function timeTicks(from, to, count) {
+    var step = TIME_STEPS.filter(function (s) { return (to - from) / s <= count; })[0] || TIME_STEPS[TIME_STEPS.length - 1];
+    var ticks = [], start = new Date(from), y = start.getFullYear(), m = start.getMonth(), d = start.getDate();
+    var at;
+    if (step < H) at = function (i) { return new Date(y, m, d, start.getHours()).getTime() + i * step; };
+    else if (step < D) at = function (i) { return new Date(y, m, d, i * (step / H)).getTime(); };
+    else {
+      var days = step / D, over = Math.round(Date.UTC(y, m, d) / D) % days;
+      at = function (i) { return new Date(y, m, d - over + i * days).getTime(); };
+    }
+    for (var i = 0; i < 2000; i++) {
+      var t = at(i);
+      if (t > to) break;
+      if (t >= from && t !== ticks[ticks.length - 1]) ticks.push(t);
+    }
+    return { step: step, ticks: ticks };
+  }
+
+  // ---------------------------------------------------------------- what is asked of the history
+  // Which of the log groups that have a tag is shown when nobody chose one: one that writes now and keeps `ms` of the past, and of
+  // these the finest: by time the shortest interval. One that writes on change counts as five seconds, for the average of a bucket
+  // is truer from rows that come by time.
+  function finest(groups, ms) {
+    function rank(g) {
+      return (g.enabled ? 0 : 1e13) + (g.retain_days && g.retain_days * D < ms ? 1e12 : 0) + (g.writes === "interval" ? g.every_ms : g.writes === "on_change" ? 5000 : 1e10);
+    }
+    return groups.slice().sort(function (a, b) { return rank(a) - rank(b); })[0] || null;
+  }
+
+  // The rows as they were written while they are few, else buckets of round seconds, one for two pixels of the chart. How many
+  // rows a group writes that does not write by time is not known before: `rows` says so, and the page asks again when there are more.
+  function plan(ms, width, group) {
+    var s = ms / S / Math.max(50, width / PX_PER_BUCKET);
+    var bucket = BUCKETS.filter(function (b) { return b >= s; })[0] || BUCKETS[BUCKETS.length - 1];
+    if (!group) return { mode: "live", interval_s: 0 };
+    var byTime = group.writes === "interval" && group.every_ms;
+    if (!byTime) return { mode: "rows", interval_s: 0, limit: MAX_ROWS, else_s: bucket };
+    var rows = ms / group.every_ms;
+    if (rows <= MAX_ROWS) return { mode: "rows", interval_s: 0, limit: 2 * MAX_ROWS, else_s: bucket };
+    return { mode: "buckets", interval_s: bucket };
+  }
+
+  function good(q) { return q === "good"; }
+
+  // The rows of an answer as points. A row that is not good has no value, whatever is in it.
+  function fromRows(rows) {
+    return rows.map(function (r) {
+      var t = Date.parse(r.time), v = good(r.quality) && typeof r.value === "number" ? r.value : null;
+      return { t: t, e: t, v: v, lo: v, hi: v, end: v, n: v === null ? 0 : 1, bad: good(r.quality) ? 0 : 1, q: r.quality || "", text: r.text === null ? undefined : r.text };
+    });
+  }
+
+  function fromBuckets(buckets, interval_s) {
+    return buckets.map(function (b) {
+      var t = Date.parse(b.start), some = typeof b.avg === "number";
+      return { t: t, e: t + interval_s * S, v: some ? b.avg : null, lo: some ? b.min : null, hi: some ? b.max : null, end: some ? b.last : null,
+               n: b.count || 0, bad: b.not_good || 0, q: b.quality || (b.not_good ? "" : "good") };
+    });
+  }
+
+  // A value of the live feed as a point.
+  function fromLive(t, value, quality) {
+    var n = typeof value === "boolean" ? Number(value) : value, v = good(quality) && typeof n === "number" ? n : null;
+    var p = { t: t, e: t, v: v, lo: v, hi: v, end: v, n: v === null ? 0 : 1, bad: good(quality) ? 0 : 1, q: quality, live: true };
+    if (v === null && good(quality) && value !== null && value !== undefined) p.text = typeof value === "string" ? value : JSON.stringify(value);
+    return p;
+  }
+
+  // The live feed broke off: what happens from here to the next point is not known.
+  function lostAt(t) { return { t: t, e: t, v: null, lo: null, hi: null, end: null, n: 0, bad: 0, q: "", live: true, lost: true }; }
+
+  // ---------------------------------------------------------------- what is kept
+  // The stored points, and after the last of them the live ones.
+  function join(stored, live) {
+    if (!stored.length) return live;
+    var last = stored[stored.length - 1].t;
+    return stored.concat(live.filter(function (p) { return p.t > last; }));
+  }
+
+  // New points in the place of what is there from the first of them on.
+  function renew(points, fresh) {
+    if (!fresh.length) return points;
+    var from = fresh[0].t;
+    return points.filter(function (p) { return p.t < from; }).concat(fresh);
+  }
+
+  // Without the points before `from`, but for the last of them: it holds when the range begins, or a line comes from it.
+  function trim(points, from) {
+    var i = 0;
+    while (i + 1 < points.length && points[i + 1].t <= from) i += 1;
+    return i ? points.slice(i) : points;
+  }
+
+  function merged(a, b) {
+    var n = a.n + b.n;
+    return { t: a.t, e: b.e, v: (a.v * a.n + b.v * b.n) / n, lo: Math.min(a.lo, b.lo), hi: Math.max(a.hi, b.hi), end: b.end, n: n, bad: a.bad + b.bad, q: b.q, live: true };
+  }
+
+  // At most `max` points: the older half is made half as fine. The least and the greatest value stay, and so do the gaps.
+  function thin(points, max) {
+    if (points.length <= max) return points;
+    var half = Math.floor(points.length / 2), out = [];
+    for (var i = 0; i < half; i++) {
+      var a = points[i], b = points[i + 1];
+      if (i + 1 < half && a.v !== null && b.v !== null && good(a.q)) { out.push(merged(a, b)); i += 1; }
+      else out.push(a);
+    }
+    out = out.concat(points.slice(half));
+    return out.length > max ? out.slice(out.length - max) : out;
+  }
+
+  // ---------------------------------------------------------------- lines and gaps
+  // What it means that there is no row, by how the group writes (docs/spec/history-api.md section 8):
+  //   every   a point follows within this time, else there is a gap; `quiet`: which is as it should be and is not said
+  //   holds   the last value holds; `heart`: but a row comes at least this often
+  //   alone   nothing is known between two points
+  //   step    the value of a bool goes from one to the other at once
+  function manner(group, isBool) {
+    var how = { every: 0, quiet: false, holds: false, heart: 0, alone: false, step: !!isBool };
+    if (!group || group.writes === "on_change") { how.holds = true; how.heart = (group && group.heartbeat_ms) || 0; }
+    else if (group.writes === "interval") { how.every = group.every_ms; how.quiet = !!group.run_window; }
+    else if (group.every_ms) { how.every = group.every_ms; how.quiet = true; }
+    else how.alone = true;
+    return how;
+  }
+
+  // How long after `a` a point may come and still belong to it.
+  function patience(how, a, b) {
+    var late = LATE * how.every;
+    if (a.live || (b && b.live)) late = Math.max(late, LIVE_LATE);
+    return Math.max(late, 1.5 * (a.e - a.t));
+  }
+
+  function shownValue(p, how) { return how.step ? p.end : p.v; }
+  function middle(p) { return (p.t + p.e) / 2; }
+
+  // The points as lines, bands and gaps. `until`: up to when something is known (now, or the end of the range).
+  // { runs: [{ line: [[t, v], ...], band: [[t, lo, hi], ...] }], dots: [[t, v]], gaps: [{ from, to, why: "bad" | "none" | "part", q }] }
+  function draw(points, how, from, until) {
+    var runs = [], dots = [], gaps = [], run = null, prev = null;
+    function gap(a, b, why, q) {
+      a = Math.max(a, from); b = Math.min(b, until);
+      if (b <= a || (why === "none" && how.quiet)) return;
+      var last = gaps[gaps.length - 1];
+      if (last && why !== "none" && last.why === why && last.q === q && a <= last.to) last.to = Math.max(last.to, b);
+      else gaps.push({ from: a, to: b, why: why, q: q });
+    }
+    function begin() { run = { line: [], band: [] }; runs.push(run); }
+    function close() { run = null; }
+    // the bucket that is still being filled has its middle before now
+    function centre(p) { return Math.min(middle(p), until); }
+    function put(p) {
+      if (!run) begin();
+      run.line.push([how.step ? p.t : centre(p), shownValue(p, how)]);
+      if (p.e > p.t) run.band.push([p.t, p.lo, p.hi], [p.e, p.lo, p.hi]);
+      if (p.bad) gap(p.t, p.e, "part", "");
+      if (how.alone) dots.push([centre(p), shownValue(p, how)]);
+    }
+    // the last value goes on from the end of `a` to `t`
+    function hold(a, t) {
+      if (a.end === null || t <= a.t) return;
+      if (!run) begin();
+      if (a.e > a.t && !how.step) run.line.push([a.e, a.end]);
+      run.line.push([t, a.end]);
+      if (run.band.length) run.band.push([a.e, a.end, a.end], [t, a.end, a.end]);
+    }
+    // from `a` to the time `t`, at which `b` comes (or nothing yet)
+    function between(a, t, b) {
+      if (a.lost) { gap(a.t, t, "none", ""); close(); return; }
+      if (!good(a.q)) {
+        if (a.v !== null && t <= a.e) return;         // the next bucket goes on with good values
+        var began = a.v === null ? a.t : a.e, lost = how.every && t - a.t > patience(how, a, b);
+        gap(began, lost ? a.e + how.every : t, "bad", a.q);
+        if (lost) gap(a.e + how.every, t, "none", "");
+        close();
+        return;
+      }
+      if (a.v === null) { close(); return; }           // a text among numbers
+      if (how.alone) { close(); return; }
+      if (how.holds) {
+        var ends = how.heart ? a.e + LATE * how.heart : Infinity;
+        if (t > ends) { hold(a, a.e + how.heart); gap(a.e + how.heart, t, "none", ""); close(); return; }
+        // two buckets side by side, or two rows at one instant, need nothing between them
+        if (t > a.e || (b && b.e === b.t) || how.step) hold(a, t);
+        return;
+      }
+      if (t - a.t > patience(how, a, b)) { if (how.step) hold(a, Math.min(t, a.e + how.every)); gap(how.step ? a.e + how.every : a.e, t, "none", ""); close(); return; }
+      if (how.step) hold(a, t);
+    }
+    points.forEach(function (p) {
+      if (p.t > until) return;
+      if (prev) between(prev, p.t, p);
+      else if (how.every && p.t - from > patience(how, p, null)) gap(from, p.t, "none", "");
+      if (p.v !== null) put(p); else close();
+      prev = p;
+    });
+    if (prev && until > prev.e) between(prev, until, null);
+    // a run of one point has no length: it is a dot
+    if (!how.alone) runs.forEach(function (r) { if (r.line.length === 1) dots.push(r.line[0]); });
+    return { runs: runs, dots: dots, gaps: gaps };
+  }
+
+  // The least and the greatest value from `from` to `to`, null when there is none. What held when the range began counts.
+  function extent(points, from, to) {
+    var lo = Infinity, hi = -Infinity;
+    points.forEach(function (p, i) {
+      if (p.t > to || p.v === null) return;
+      if (p.e < from) { if (i + 1 < points.length && points[i + 1].t <= from) return; lo = Math.min(lo, p.end); hi = Math.max(hi, p.end); return; }
+      lo = Math.min(lo, p.lo); hi = Math.max(hi, p.hi);
+    });
+    return lo <= hi ? [lo, hi] : null;
+  }
+
+  // ---------------------------------------------------------------- the crosshair
+  // The index of the last point that begins at or before `t`, -1 when there is none.
+  function indexAt(points, t) {
+    var a = 0, b = points.length;
+    while (a < b) { var m = (a + b) >> 1; if (points[m].t <= t) a = m + 1; else b = m; }
+    return a - 1;
+  }
+
+  // The time of the point next to `t` within the range, or null.
+  function snap(points, t, from, to) {
+    var i = indexAt(points, t), best = null;
+    [i, i + 1].forEach(function (k) {
+      var p = points[k];
+      if (!p) return;
+      var m = Math.min(to, Math.max(from, middle(p)));
+      if (p.e < from || p.t > to) return;
+      if (best === null || Math.abs(m - t) < Math.abs(best - t)) best = m;
+    });
+    return best;
+  }
+
+  // What the points say about `t`: { p, v, held } with the point, or { q } when the quality was not good, or null: nothing is known.
+  function valueAt(points, how, t, until) {
+    if (t > until) return null;
+    var i = indexAt(points, t), p = points[i];
+    if (how.holds || how.step) {
+      if (!p || p.lost) return null;
+      if (t > p.e && !good(p.q)) return { q: p.q };
+      if (p.v === null) return good(p.q) ? { p: p, v: null } : { q: p.q };
+      if (how.holds && how.heart && t > p.e + LATE * how.heart) return null;
+      if (!how.holds && t - p.t > patience(how, p, points[i + 1])) return null;
+      return { p: p, v: t > p.e ? p.end : shownValue(p, how), held: t > p.e };
+    }
+    var next = points[i + 1];
+    if (!p || (next && Math.abs(middle(next) - t) < Math.abs(middle(p) - t))) p = next || p;
+    if (!p) return null;
+    var far = how.alone ? 0 : patience(how, p, null) / 2;
+    if ((t < p.t || t > p.e) && Math.abs(middle(p) - t) > far) return null;
+    if (p.v === null) return good(p.q) ? { p: p, v: null } : { q: p.q };
+    return { p: p, v: p.v, held: false };
+  }
+
+  // ---------------------------------------------------------------- the values as a file
+  function cell(v) {
+    if (v === null || v === undefined) return "";
+    var s = String(v);
+    // a text that a spreadsheet would run as a formula gets an apostrophe
+    if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  var CSV_COLUMNS = ["time", "tag", "value", "min", "max", "quality", "interval_s", "source"];
+
+  // Every value of `from` to `to` in the order of time. `list`: [{ tag, points, bool }]. Of a bucket `value` is the average (of a
+  // bool the last one).
+  function rowsOf(list, from, to) {
+    var rows = [];
+    list.forEach(function (s, order) {
+      s.points.forEach(function (p) {
+        if (p.lost || p.e < from || p.t > to || (p.e === p.t && p.t < from)) return;
+        var bucket = p.e > p.t;
+        rows.push({ t: p.t, order: order, tag: s.tag, value: p.text !== undefined ? p.text : (s.bool ? p.end : p.v), lo: bucket ? p.lo : null, hi: bucket ? p.hi : null,
+                    q: p.q, bad: p.bad, interval_s: bucket ? (p.e - p.t) / S : null, live: !!p.live });
+      });
+    });
+    return rows.sort(function (a, b) { return a.t - b.t || a.order - b.order; });
+  }
+
+  // The names of the columns are for programs and the same in every language.
+  function csv(list, from, to) {
+    var rows = rowsOf(list, from, to).map(function (r) {
+      return [new Date(r.t).toISOString(), r.tag, r.value, r.lo, r.hi, r.q || "not good", r.interval_s, r.live ? "live" : "history"];
+    });
+    return [CSV_COLUMNS].concat(rows).map(function (r) { return r.map(cell).join(","); }).join("\r\n") + "\r\n";
+  }
+
+  // ---- texts of times, in the time of this computer, and of names
+  function pad(n, w) { n = String(n); while (n.length < (w || 2)) n = "0" + n; return n; }
+  function dateOf(t) { var d = new Date(t); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  function timeOf(t) { var d = new Date(t); return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()); }
+  function stamp(t) { return dateOf(t) + " " + timeOf(t); }
+  function fine(t) { var ms = new Date(t).getMilliseconds(); return stamp(t) + (ms ? "." + pad(ms, 3) : ""); }
+  function forInput(t) { return dateOf(t) + "T" + timeOf(t); }
+  function zone(t) { var m = -new Date(t).getTimezoneOffset(); return "UTC" + (m < 0 ? "-" : "+") + pad(Math.floor(Math.abs(m) / 60)) + ":" + pad(Math.abs(m) % 60); }
+  // "Channel/Device/Tag" -> ["Channel/Device", "Tag"]
+  function splitTag(path) { var p = path.split("/"); return [p.slice(0, 2).join("/"), p.slice(2).join("/")]; }
+  // "Channel/Device/Group.Tag" -> "Group.Tag"
+  function shortName(path) { return splitTag(path)[1] || path; }
+
+  var api = {
+    RANGES: RANGES, MAX_TAGS: MAX_TAGS, MAX_RANGE: MAX_RANGE, MIN_RANGE: MIN_RANGE, MAX_ROWS: MAX_ROWS, DAY: D, CSV_COLUMNS: CSV_COLUMNS,
+    rangeMs: rangeMs, parseQuery: parseQuery, formatQuery: formatQuery, valueTicks: valueTicks, axisNumber: axisNumber, timeTicks: timeTicks,
+    finest: finest, plan: plan, fromRows: fromRows, fromBuckets: fromBuckets, fromLive: fromLive, lostAt: lostAt, join: join, renew: renew, trim: trim, thin: thin,
+    manner: manner, draw: draw, extent: extent, snap: snap, valueAt: valueAt, middle: middle, rowsOf: rowsOf, csv: csv,
+    dateOf: dateOf, timeOf: timeOf, stamp: stamp, fine: fine, forInput: forInput, zone: zone, splitTag: splitTag, shortName: shortName,
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else window.opentagTrendMath = api;
+})();

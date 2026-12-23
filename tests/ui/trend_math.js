@@ -1,0 +1,282 @@
+// The arithmetic of the Trends page (engine/ui/trendmath.js), without a browser and without an engine: the address, the ticks of the
+// axes, how history is asked for, what is a line and what a gap, joining stored and live values, and the CSV file.
+//
+//   node trend_math.js
+//
+// The times are read in a place where a day in spring has 23 hours.
+"use strict";
+process.env.TZ = "Europe/Berlin";
+const assert = require("assert");
+const path = require("path");
+const math = require(path.join(__dirname, "..", "..", "engine", "ui", "trendmath.js"));
+
+const problems = [];
+function test(name, body) {
+  try { body(); console.log("ok   " + name); } catch (e) { problems.push(name); console.log("FAIL " + name + "\n     " + String(e.message).split("\n").join("\n     ")); }
+}
+
+const T0 = Date.parse("2026-03-01T10:00:00Z");
+const at = (s) => T0 + s * 1000;
+const iso = (s) => new Date(at(s)).toISOString();
+const row = (s, value, quality = "good", text = null) => ({ time: iso(s), value, text, quality });
+const rows = (...list) => math.fromRows(list);
+const bucket = (s, avg, more = {}) => ({ start: iso(s), min: avg, max: avg, avg, last: avg, count: avg === null ? 0 : 10, not_good: 0, quality: "good", ...more });
+const EVERY = { writes: "interval", every_ms: 1000 };
+const CHANGE = { writes: "on_change", heartbeat_ms: null };
+const drawn = (points, group, from, until, bool) => math.draw(points, math.manner(group, bool), at(from), at(until));
+// a line with its times in seconds after T0
+const line = (run) => run.line.map(([t, v]) => [(t - T0) / 1000, v]);
+const gaps = (d) => d.gaps.map((g) => [(g.from - T0) / 1000, (g.to - T0) / 1000, g.why, g.q]);
+
+// ------------------------------------------------------------------ the address
+test("the address gives back what was put into it", () => {
+  const state = { tags: [{ tag: "Plant A/PLC1/100% & more=1", log: "" }, { tag: "Werk ä/P/Temp#2", log: "fast" }], range: "8h", from: 0, to: 0, one: true };
+  assert.deepStrictEqual(math.parseQuery(math.formatQuery(state)), state);
+  const fixed = { tags: [], range: "", from: at(0), to: at(60), one: false };
+  assert.strictEqual(math.formatQuery(fixed), "from=2026-03-01T10:00:00.000Z&to=2026-03-01T10:01:00.000Z");
+  assert.deepStrictEqual(math.parseQuery(math.formatQuery(fixed)), fixed);
+});
+
+test("an address that makes no sense is an hour of what does", () => {
+  const none = { tags: [], range: "1h", from: 0, to: 0, one: false };
+  for (const query of ["", undefined, "range=2h&view=three&x=%", "from=2026-03-01T10:00:00Z", "from=x&to=y", "from=2026-03-02T00:00:00Z&to=2026-03-01T00:00:00Z", "log=a"]) {
+    assert.deepStrictEqual(math.parseQuery(query), none, String(query));
+  }
+  const many = Array.from({ length: 12 }, (_, i) => "tag=" + (i % 10)).join("&");
+  assert.deepStrictEqual(math.parseQuery(many).tags.map((t) => t.tag), ["0", "1", "2", "3", "4", "5", "6", "7"], "eight, each once");
+  const long = math.parseQuery("from=2020-01-01T00:00:00Z&to=2026-01-01T00:00:00Z");
+  assert.strictEqual(long.to - long.from, 366 * 864e5, "no longer than the API reads");
+});
+
+// ------------------------------------------------------------------ axes
+test("the ticks of a value axis are round and hold every value", () => {
+  assert.deepStrictEqual(math.valueTicks(0.3, 9.7, 5), { lo: 0, hi: 10, step: 2, ticks: [0, 2, 4, 6, 8, 10], decimals: 0 });
+  assert.deepStrictEqual(math.valueTicks(-0.02, 0.05, 4).ticks, [-0.02, 0, 0.02, 0.04, 0.06]);
+  for (const [lo, hi] of [[5, 5], [0, 0], [-1e-7, 1e-7], [1e9, 1e9 + 1], [-273.15, 1200], [0, 65535]]) {
+    const axis = math.valueTicks(lo, hi, 4);
+    assert(axis.lo <= lo && axis.hi >= hi && axis.hi > axis.lo && axis.ticks.length >= 2 && axis.ticks.length <= 8, JSON.stringify([lo, hi, axis]));
+    const labels = axis.ticks.map((v) => math.axisNumber(v, axis));
+    assert.strictEqual(new Set(labels).size, labels.length, "each tick has its own label: " + labels);
+  }
+});
+
+test("numbers of an axis are written in one way", () => {
+  const labels = (lo, hi) => { const a = math.valueTicks(lo, hi, 4); return a.ticks.map((v) => math.axisNumber(v, a)); };
+  assert.deepStrictEqual(labels(0, 1), ["0.0", "0.5", "1.0"]);
+  assert.deepStrictEqual(labels(0, 8000), ["0", "2000", "4000", "6000", "8000"]);
+  assert.deepStrictEqual(labels(0, 60000), ["0k", "20k", "40k", "60k"]);
+  assert.deepStrictEqual(labels(1e6, 1.2e6), ["1.00M", "1.05M", "1.10M", "1.15M", "1.20M"]);
+});
+
+test("the ticks of the time are full hours and midnights of this computer", () => {
+  const local = (list) => list.map((t) => { const d = new Date(t); return [d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()].join(" "); });
+  const five = math.timeTicks(at(3), at(303), 6);
+  assert.deepStrictEqual([five.step, local(five.ticks)], [60000, ["1 11 1 0", "1 11 2 0", "1 11 3 0", "1 11 4 0", "1 11 5 0"]]);
+  // the night in which the clocks go from 2 to 3: every six hours, and every day at midnight
+  const spring = Date.parse("2026-03-28T12:00:00+01:00");
+  assert.deepStrictEqual(local(math.timeTicks(spring, spring + 24 * 36e5, 4).ticks), ["28 12 0 0", "28 18 0 0", "29 0 0 0", "29 6 0 0", "29 12 0 0"]);
+  const days = math.timeTicks(spring, spring + 5 * 864e5, 6);
+  assert.deepStrictEqual(local(days.ticks), ["29 0 0 0", "30 0 0 0", "31 0 0 0", "1 0 0 0", "2 0 0 0"]);
+  // never more than asked for, on any range
+  for (const ms of [1e3, 7e3, 3e5, 36e5, 864e5, 7 * 864e5, 30 * 864e5, 366 * 864e5]) {
+    for (const count of [2, 4, 9]) assert(math.timeTicks(at(0), at(0) + ms, count).ticks.length <= count + 1, ms + " in " + count);
+  }
+});
+
+// ------------------------------------------------------------------ what is asked for
+test("a short range is read as it was written and a long one in buckets", () => {
+  const plan = (range, width, group) => math.plan(math.rangeMs(range), width, group);
+  assert.deepStrictEqual(plan("15m", 1000, EVERY), { mode: "rows", interval_s: 0, limit: 4000, else_s: 2 });
+  assert.deepStrictEqual(plan("8h", 1000, EVERY), { mode: "buckets", interval_s: 60 });
+  assert.deepStrictEqual(plan("30d", 1000, EVERY), { mode: "buckets", interval_s: 7200 });
+  assert.deepStrictEqual(plan("30d", 300, EVERY), { mode: "buckets", interval_s: 21600 }, "a narrow chart needs fewer");
+  assert.deepStrictEqual(plan("30d", 1000, { writes: "interval", every_ms: 3600000 }).mode, "rows", "720 rows");
+  // how often a value changes is not known before
+  assert.deepStrictEqual(plan("30d", 1000, CHANGE), { mode: "rows", interval_s: 0, limit: 2000, else_s: 7200 });
+  assert.deepStrictEqual(plan("1h", 1000, null).mode, "live");
+  // within the limits of the API: 5000 buckets a page
+  for (const width of [50, 390, 1280, 4000]) {
+    for (const [name, ms] of math.RANGES.concat([["", math.MAX_RANGE]])) {
+      const p = math.plan(ms, width, { writes: "interval", every_ms: 100 });
+      if (p.mode === "buckets") assert(ms / 1000 / p.interval_s <= 5000, name + " at " + width);
+    }
+  }
+});
+
+test("of several log groups the finest is shown that writes now and keeps the range", () => {
+  const group = (id, more) => ({ id, enabled: true, retain_days: null, writes: "interval", every_ms: 1000, ...more });
+  const best = (range, ...groups) => (math.finest(groups, math.rangeMs(range)) || {}).id;
+  const fast = group("fast", { retain_days: 2 }), slow = group("slow", { every_ms: 60000 }), change = group("change", { writes: "on_change", every_ms: null });
+  assert.deepStrictEqual([best("1h", slow, change, fast), best("30d", slow, fast), best("30d", slow, change, fast)], ["fast", "slow", "change"]);
+  assert.strictEqual(best("1h", group("off", { enabled: false }), slow), "slow", "one that is switched off comes last");
+  assert.strictEqual(best("1h", group("rises", { writes: "condition", every_ms: null }), slow), "slow");
+  assert.strictEqual(best("1h"), undefined);
+});
+
+test("times are written in the time of this computer, and say which that is", () => {
+  const t = Date.parse("2026-07-01T22:03:04.050Z");
+  assert.deepStrictEqual([math.stamp(t), math.fine(t), math.fine(t - 50), math.forInput(t), math.zone(t)],
+    ["2026-07-02 00:03:04", "2026-07-02 00:03:04.050", "2026-07-02 00:03:04", "2026-07-02T00:03:04", "UTC+02:00"]);
+  assert.strictEqual(math.zone(Date.parse("2026-01-01T00:00:00Z")), "UTC+01:00");
+  assert.deepStrictEqual([math.splitTag("Plant A/PLC1/Pump.Speed"), math.shortName("Plant A/PLC1/Pump.Speed")], [["Plant A/PLC1", "Pump.Speed"], "Pump.Speed"]);
+});
+
+// ------------------------------------------------------------------ lines and gaps
+test("a group that writes by time has a gap where rows are missing, not where one is late", () => {
+  const points = rows(row(0, 1), row(1, 2), row(3, 3), row(4, 4), row(10, 5), row(11, 6));
+  const d = drawn(points, EVERY, 0, 12);
+  assert.deepStrictEqual(d.runs.map(line), [[[0, 1], [1, 2], [3, 3], [4, 4]], [[10, 5], [11, 6]]]);
+  assert.deepStrictEqual(gaps(d), [[4, 10, "none", ""]]);
+  // before the first row and after the last one as well
+  assert.deepStrictEqual(gaps(drawn(rows(row(20, 1)), EVERY, 0, 60)), [[0, 20, "none", ""], [20, 60, "none", ""]]);
+  assert.deepStrictEqual(drawn(rows(row(20, 1)), EVERY, 0, 60).dots.length, 1, "a lonely value is a dot");
+  // a group with a run window is silent on purpose
+  assert.deepStrictEqual(gaps(drawn(points, { ...EVERY, run_window: true }, 0, 12)), []);
+});
+
+test("the last value of a group that writes on change holds, up to now", () => {
+  const points = rows(row(-3600, 7), row(10, 1), row(50, 2));
+  const d = drawn(points, CHANGE, 0, 100);
+  assert.deepStrictEqual(d.runs.map(line), [[[-3600, 7], [10, 7], [10, 1], [50, 1], [50, 2], [100, 2]]]);
+  assert.deepStrictEqual(d.gaps, []);
+  // with a heartbeat a silence is a gap
+  const heart = drawn(rows(row(0, 1), row(100, 2)), { writes: "on_change", heartbeat_ms: 10000 }, 0, 105);
+  assert.deepStrictEqual(gaps(heart), [[10, 100, "none", ""]]);
+  assert.deepStrictEqual(heart.runs.map(line), [[[0, 1], [10, 1]], [[100, 2], [105, 2]]]);
+});
+
+test("a stretch of bad quality is a gap that says so, whatever the group does", () => {
+  const points = rows(row(0, 1), row(1, null, "bad_comm"), row(2, null, "bad_comm"), row(3, 5, "stale"), row(4, 2), row(5, 3));
+  assert.deepStrictEqual(gaps(drawn(points, EVERY, 0, 6)), [[1, 3, "bad", "bad_comm"], [3, 4, "bad", "stale"]]);
+  assert.deepStrictEqual(drawn(points, EVERY, 0, 6).runs.map(line), [[[0, 1]], [[4, 2], [5, 3]]]);
+  const change = drawn(rows(row(0, 1), row(10, null, "bad_comm"), row(90, 2)), CHANGE, 0, 100);
+  assert.deepStrictEqual(change.runs.map(line), [[[0, 1], [10, 1]], [[90, 2], [100, 2]]]);
+  assert.deepStrictEqual(gaps(change), [[10, 90, "bad", "bad_comm"]]);
+  // still bad now
+  assert.deepStrictEqual(gaps(drawn(rows(row(0, 1), row(10, null, "bad_comm")), CHANGE, 0, 100)), [[10, 100, "bad", "bad_comm"]]);
+  // bad, and then the node stopped: that is not known to be bad
+  assert.deepStrictEqual(gaps(drawn(rows(row(0, 1), row(1, null, "bad_comm")), EVERY, 0, 100)), [[1, 2, "bad", "bad_comm"], [2, 100, "none", ""]]);
+});
+
+test("a value written only when a condition turns true stands alone", () => {
+  const rising = drawn(rows(row(0, 1), row(100, 2)), { writes: "condition", every_ms: null }, 0, 200);
+  assert.deepStrictEqual([rising.dots.map((d) => d[1]), rising.gaps, rising.runs.every((r) => r.line.length === 1)], [[1, 2], [], true]);
+  const held = drawn(rows(row(0, 1), row(1, 2), row(100, 3), row(101, 4)), { writes: "condition", every_ms: 1000 }, 0, 200);
+  assert.deepStrictEqual([held.runs.length, held.gaps], [2, []], "between two times the condition held nothing is missing");
+});
+
+test("a bool goes up and down at once", () => {
+  const d = drawn(rows(row(0, 0), row(1, 1), row(2, 1), row(3, 0)), EVERY, 0, 3, true);
+  assert.deepStrictEqual(line(d.runs[0]), [[0, 0], [1, 0], [1, 1], [2, 1], [2, 1], [3, 1], [3, 0]]);
+});
+
+test("a peak shorter than a bucket is in the band and on the axis", () => {
+  const points = math.fromBuckets([bucket(0, 10), bucket(60, 12, { min: 9, max: 95 }), bucket(120, 11)], 60);
+  const d = drawn(points, EVERY, 0, 180);
+  assert.deepStrictEqual(line(d.runs[0]), [[30, 10], [90, 12], [150, 11]], "the averages, in the middle of the buckets");
+  assert.deepStrictEqual(d.runs[0].band.slice(2, 4).map((b) => b.slice(1)), [[9, 95], [9, 95]]);
+  assert.deepStrictEqual(math.extent(points, at(0), at(180)), [9, 95]);
+});
+
+test("buckets without rows are a gap for a group that writes by time and the last value for one that writes on change", () => {
+  const points = math.fromBuckets([bucket(0, 10, { last: 14 }), bucket(300, 20, { last: 25 })], 60);
+  const time = drawn(points, EVERY, 0, 360);
+  assert.deepStrictEqual([time.runs.map(line), gaps(time)], [[[[30, 10]], [[330, 20]]], [[60, 300, "none", ""]]]);
+  const change = drawn(points, CHANGE, 0, 400);
+  assert.deepStrictEqual([change.runs.map(line), change.gaps], [[[[30, 10], [60, 14], [300, 14], [330, 20], [360, 25], [400, 25]]], []]);
+});
+
+test("a bucket that ended bad does not hold, and one that was bad in part says so", () => {
+  const points = math.fromBuckets([bucket(0, 10, { not_good: 1, quality: "bad_comm" }), bucket(300, 20), bucket(360, null, { not_good: 5, quality: "stale" }),
+                                   bucket(420, 5, { not_good: 2 }), bucket(480, 6)], 60);
+  assert.deepStrictEqual(gaps(drawn(points, CHANGE, 0, 540)),
+                         [[0, 60, "part", ""], [60, 300, "bad", "bad_comm"], [360, 420, "bad", "stale"], [420, 480, "part", ""]]);
+  // the next bucket goes on with good values: the line is not cut
+  const next = math.fromBuckets([bucket(0, 1, { not_good: 1, quality: "bad_comm" }), bucket(60, 2)], 60);
+  assert.strictEqual(drawn(next, CHANGE, 0, 120).runs.length, 1);
+});
+
+test("nothing is drawn after the time up to which something is known", () => {
+  const d = drawn(rows(row(0, 1), row(50, 2)), CHANGE, 0, 20);
+  assert.deepStrictEqual(d.runs.map(line), [[[0, 1], [20, 1]]]);
+  assert.deepStrictEqual(math.valueAt(rows(row(0, 1)), math.manner(CHANGE), at(30), at(20)), null);
+});
+
+// ------------------------------------------------------------------ stored and live
+test("live values follow the stored ones and give way to them", () => {
+  const live = [1, 2, 3].map((s) => math.fromLive(at(s), s * 10, "good"));
+  assert.deepStrictEqual(math.join([], live).length, 3);
+  const joined = math.join(rows(row(0, 5), row(2, 21)), live);
+  assert.deepStrictEqual(joined.map((p) => p.v), [5, 21, 30]);
+  // the stored rows come some seconds late: that is no gap
+  assert.deepStrictEqual(drawn(math.join(rows(row(0, 1)), [math.fromLive(at(5), 2, "good")]), EVERY, 0, 6).gaps, []);
+  // what is asked again takes the place of what was there
+  const again = math.renew(math.fromBuckets([bucket(0, 1), bucket(60, 2)], 60), math.fromBuckets([bucket(60, 3), bucket(120, 4)], 60));
+  assert.deepStrictEqual(again.map((p) => p.v), [1, 3, 4]);
+});
+
+test("a live value is a number, a bool, a text or nothing", () => {
+  const live = (v, q = "good") => { const p = math.fromLive(at(0), v, q); return [p.v, p.text, p.bad]; };
+  assert.deepStrictEqual([live(1.5), live(true), live("on"), live([1, 2]), live(3, "stale"), live(null, "bad_comm")],
+                         [[1.5, undefined, 0], [1, undefined, 0], [null, "on", 0], [null, "[1,2]", 0], [null, undefined, 1], [null, undefined, 1]]);
+});
+
+test("what happened while the live feed was away is a gap", () => {
+  const points = [math.fromLive(at(0), 1, "good"), math.lostAt(at(10)), math.fromLive(at(30), 1, "good")];
+  const d = drawn(points, null, 0, 40);
+  assert.deepStrictEqual([d.runs.map(line), gaps(d)], [[[[0, 1], [10, 1]], [[30, 1], [40, 1]]], [[10, 30, "none", ""]]]);
+  assert.deepStrictEqual([5, 20, 35].map((s) => { const r = math.valueAt(points, math.manner(null), at(s), at(40)); return r && r.v; }), [1, null, 1]);
+  assert.strictEqual(math.rowsOf([{ tag: "a", points }], at(0), at(40)).length, 2);
+});
+
+test("a page that stays open keeps a bounded number of points, with every peak and every gap", () => {
+  let points = [];
+  for (let s = 0; s < 50000; s++) {
+    points.push(s === 100 ? math.fromLive(at(s), null, "bad_comm") : math.fromLive(at(s), s === 777 ? 1000 : s % 10, "good"));
+    points = math.thin(points, 500);
+    assert(points.length <= 500);
+  }
+  assert.strictEqual(points[0].t, at(0), "from the time the page was opened");
+  assert.strictEqual(Math.max(...points.map((p) => p.hi === null ? 0 : p.hi)), 1000);
+  assert.deepStrictEqual(points.filter((p) => p.v === null).map((p) => p.q), ["bad_comm"]);
+  assert(points.every((p, i) => i === 0 || p.t > points[i - 1].e), "in order and apart");
+  // also when nothing can be put together
+  let broken = [];
+  for (let s = 0; s < 3000; s++) broken = math.thin(broken.concat([math.fromLive(at(s), s % 2 ? 1 : null, s % 2 ? "good" : "stale")]), 100);
+  assert(broken.length <= 100);
+});
+
+test("of what left the range the last point is kept", () => {
+  assert.deepStrictEqual(math.trim(rows(row(0, 1), row(1, 2), row(5, 3)), at(3)).map((p) => p.v), [2, 3]);
+  assert.deepStrictEqual(math.trim([], at(3)), []);
+});
+
+// ------------------------------------------------------------------ the crosshair
+test("the crosshair stands on a value and tells what is known there", () => {
+  const points = rows(row(0, 1), row(10, 2), row(20, null, "bad_comm"), row(30, 4));
+  assert.strictEqual(math.snap(points, at(14), at(0), at(40)), at(10));
+  assert.strictEqual(math.snap([], at(14), at(0), at(40)), null);
+  const change = (s) => { const r = math.valueAt(points, math.manner(CHANGE), at(s), at(40)); return r && (r.p ? [r.v, r.held] : r.q); };
+  assert.deepStrictEqual([-1, 5, 10, 25, 35, 41].map(change), [null, [1, true], [2, false], "bad_comm", [4, true], null]);
+  const every = (s) => { const r = math.valueAt(rows(row(0, 1), row(1, 2), row(50, 3)), math.manner(EVERY), at(s), at(60)); return r && r.v; };
+  assert.deepStrictEqual([0.4, 0.7, 25, 50].map(every), [1, 2, null, 3]);
+});
+
+// ------------------------------------------------------------------ the file
+test("the file has the names of the columns, ISO times and what a bucket says", () => {
+  const list = [
+    { tag: "Plant A/PLC1/LEVEL", points: math.fromBuckets([bucket(0, 1.5, { min: 1, max: 2, not_good: 1 }), bucket(60, null, { quality: "stale", not_good: 3 })], 60), bool: false },
+    { tag: 'Plant A/PLC1/"Batch", old', points: rows(row(-5, null, "good", "before"), row(30, null, "good", "=1+1")), bool: false },
+    { tag: "Plant A/PLC1/RUN", points: [math.fromLive(at(0), true, "good")], bool: true },
+  ];
+  assert.strictEqual(math.csv(list, at(0), at(120)), [
+    "time,tag,value,min,max,quality,interval_s,source",
+    "2026-03-01T10:00:00.000Z,Plant A/PLC1/LEVEL,1.5,1,2,good,60,history",
+    "2026-03-01T10:00:00.000Z,Plant A/PLC1/RUN,1,,,good,,live",
+    "2026-03-01T10:00:30.000Z,\"Plant A/PLC1/\"\"Batch\"\", old\",'=1+1,,,good,,history",
+    "2026-03-01T10:01:00.000Z,Plant A/PLC1/LEVEL,,,,stale,60,history",
+    ""].join("\r\n"));
+});
+
+console.log(problems.length ? "\n" + problems.length + " problem(s)" : "\nall checks passed");
+process.exit(problems.length ? 1 : 0);
