@@ -54,7 +54,8 @@ logins and waiting writes of an account that is different or gone end.
 first login is not offered. The rest of the engine runs.
 
 **A file that cannot be written** leaves the accounts of section 7 and of `OPENTAG_ADMIN_PASSWORD` in memory. They work, they are made
-again at each start, and a change is refused with the full path that could not be written.
+again at each start, and a change is refused with the full path that could not be written. The engine tries again once a second, so a
+disk that was full at the start needs no restart.
 
 ## 2. Signing in
 
@@ -201,8 +202,9 @@ deleted does not come back.
 - No admin among the tokens: the log says how to make one.
 
 `api.token_env` and `api.tokens` stay valid in `node.yaml` for this and do nothing else. Once `users.json` is on the disk, `check` and
-the log ask to remove them, and name the variables whose secrets are still set, but not those of a token without an account. While the accounts are only in memory they say instead
-that the tokens are still needed, and that `api.users_file` ends that. `init` does not write `token_env` any more.
+the log ask to remove them, and name the variables whose secrets are still set, but not those of a token without an account. While the
+accounts are only in memory they say instead that the tokens are still needed, and that `api.users_file` ends that. `init` does not
+write `token_env` any more.
 
 **Going back** to an older version: it knows the tokens only. Keep them until you are sure of the update. On a node without them set
 `OPENTAG_API_TOKEN` or `api.bind: 127.0.0.1`, and take what is new out of `node.yaml` (`api.users_file`, `api.manage_users`, and

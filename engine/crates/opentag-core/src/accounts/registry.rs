@@ -263,13 +263,14 @@ impl Accounts {
 
         let mut state = self.state();
         let is_written = outcome.is_ok() && users != file;
-        state.again = matches!(outcome, Err(Refused::Busy(_) | Refused::NotRecorded(_)));
+        // whatever it was: a disk gets room again, and somebody may let the engine write there
+        state.again = outcome.is_err();
         match outcome {
             Ok(()) => state.is_saved(),
             Err(why) => {
                 (state.recorded, state.taken) = (recorded, taken);
                 if start.is_some() {
-                    notes.push(in_memory(&why, state.again, !users.accounts.is_empty()));
+                    notes.push(in_memory(&why, !users.accounts.is_empty()));
                     state.not_saved = Some(why);
                 } else if matches!(why, Refused::NotRecorded(_)) {
                     notes.push(Note::warning(format!("what the command line did is not in the audit log yet: {why}")));

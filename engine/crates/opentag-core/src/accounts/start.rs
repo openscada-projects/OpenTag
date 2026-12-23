@@ -147,15 +147,17 @@ fn make_admin(users: &mut Users, password: &Hash) -> Deed {
     Deed::new("user.create", ADMIN, detail)
 }
 
-/// Why the file does not have what the engine made, for the log. It is in force all the same.
-pub(super) fn in_memory(why: &Refused, tries_again: bool, has_accounts: bool) -> Note {
+/// Why the file does not have what the engine made, for the log. It is in force all the same, and the engine goes on trying.
+pub(super) fn in_memory(why: &Refused, has_accounts: bool) -> Note {
     let elsewhere = "api.users_file in node.yaml puts the accounts where the engine can write";
-    Note::warning(match (tries_again, has_accounts) {
+    let passes = matches!(why, Refused::Busy(_) | Refused::NotRecorded(_));
+    Note::warning(match (passes, has_accounts) {
         (true, _) => format!("the accounts made at the start are in memory only until the engine can keep them: {why}"),
         (false, true) => format!(
-            "the accounts are in memory only: they are made again at each start, and nobody can change them. {why}. {elsewhere}"
+            "the accounts are in memory only: until the engine can write them they are made again at each start, and nobody can \
+             change them. {why}. {elsewhere}"
         ),
-        (false, false) => format!("nobody can make an account: {why}. {elsewhere}"),
+        (false, false) => format!("nobody can make an account until the engine can write it: {why}. {elsewhere}"),
     })
 }
 

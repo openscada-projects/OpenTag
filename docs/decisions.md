@@ -7548,7 +7548,8 @@ before.
   the current one. An admin cannot set their own over `PATCH`, which asks for no current password: 409 `own_account`.
 - **The first login is a change over the API.** With `api.manage_users: command_line` it is not offered.
 - **An account the engine makes at its start is in force also when the audit log cannot be written.** It stays in memory, and the engine
-  tries again every second to record and to write it. Otherwise a full disk would lock everybody out at the update.
+  tries again every second to record and to write it. Otherwise a full disk would lock everybody out at the update. It does so whatever
+  the reason is why `users.json` cannot be written: one look a second costs nothing, and what was in the way can go without a restart.
 - **A token without an account waits for its variable.** An engine that is started by hand to see whether the new version runs does not
   have the environment of the service. With one mark for all tokens, that start would have cost each of them its account, and the log
   would have asked to unset the only secret there was. So `users.json` names those that were left out, and only them.

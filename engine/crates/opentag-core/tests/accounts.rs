@@ -665,6 +665,26 @@ fn accounts_that_cannot_be_written_work_and_are_made_again_at_each_start() {
     assert!(engine.why_fixed().is_none() && node.text().contains(r#""tokens_converted": true"#));
 }
 
+/// The disk was full at the start, say, and has room again.
+#[test]
+fn accounts_that_could_not_be_written_at_the_start_are_written_as_soon_as_they_can() {
+    let node = Node::new("room-again");
+    let engine = node.open();
+    node.make_read_only();
+    node.start(&engine, &no_tokens(), &[("OPENTAG_API_TOKEN", "the old token")]);
+    let admin = engine.find("admin").unwrap();
+    for _ in 0..2 {
+        assert_eq!(engine.refresh(&|a, c| node.record(a, c)).notes, [], "it was said at the start");
+    }
+    assert!(matches!(engine.why_fixed(), Some(Refused::ReadOnly(_))) && !node.file().exists());
+
+    node.make_writable();
+    assert_eq!(node.refresh(&engine), [""; 0]);
+    assert_eq!((engine.why_fixed(), names(&node.open())), (None, vec!["admin".to_string()]));
+    assert!(engine.is_current(&admin), "whoever signed in meanwhile goes on");
+    assert_eq!(node.audited(), ["user.create admin by engine via engine"], "it is recorded once");
+}
+
 /// The lock is there from before, and the folder takes no new file.
 #[test]
 fn a_change_that_cannot_be_written_is_neither_recorded_nor_in_force() {
