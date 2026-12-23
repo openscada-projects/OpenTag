@@ -2,8 +2,8 @@
 //! to, one struct with its own rules for each kind. A stream names a connection and never a host, and a connection names the
 //! environment variables of its secrets and never holds one.
 //!
-//! A new kind is a struct with a `check`, its variant of [`ConnectionCfg`] and a line in `kind` and `check`; the engine makes
-//! its sender in `streams::sinks::sender_for`.
+//! A new kind is a struct with a `check`, its variant of [`ConnectionCfg`] and a line in `kind`, `secrets` and `check`; the
+//! engine makes its sender in `streams::sinks::sender_for`.
 
 use std::collections::BTreeMap;
 
@@ -38,6 +38,29 @@ impl ConnectionCfg {
             ConnectionCfg::Nats(_) => "nats",
             ConnectionCfg::File(_) => "file",
         }
+    }
+
+    /// The secrets that a connection of this kind can have, each with the variable that holds it. The field of a secret in the
+    /// file is its name here with `_env` behind it.
+    pub fn secrets(&self) -> Vec<(&'static str, Option<&str>)> {
+        let (user, password, token) = match self {
+            ConnectionCfg::Mqtt(c) => (None, Some(&c.password_env), None),
+            ConnectionCfg::Http(c) => (None, Some(&c.password_env), Some(&c.token_env)),
+            ConnectionCfg::Postgres(c) => (Some(Some(&c.user_env)), Some(&c.password_env), None),
+            ConnectionCfg::Mysql(c) => (Some(Some(&c.user_env)), Some(&c.password_env), None),
+            ConnectionCfg::Sqlserver(c) => (Some(Some(&c.user_env)), Some(&c.password_env), None),
+            ConnectionCfg::Kafka(c) => (Some(c.user_env.as_ref()), Some(&c.password_env), None),
+            ConnectionCfg::Nats(c) => (Some(c.user_env.as_ref()), Some(&c.password_env), Some(&c.token_env)),
+            ConnectionCfg::File(_) => (None, None, None),
+        };
+        let secrets =
+            [("user", user), ("password", password.map(Option::as_ref)), ("token", token.map(Option::as_ref))];
+        secrets.into_iter().filter_map(|(field, name)| Some((field, name?.map(String::as_str)))).collect()
+    }
+
+    /// The variables that hold its secrets.
+    pub fn variables(&self) -> Vec<&str> {
+        self.secrets().into_iter().filter_map(|(_, name)| name).collect()
     }
 
     /// `at` is `connections.<name>`.

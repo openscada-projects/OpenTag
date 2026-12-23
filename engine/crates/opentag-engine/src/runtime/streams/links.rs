@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use opentag_core::config::streams::{ConnectionCfg, MqttConnection, StreamSpec};
 use opentag_core::config::{MqttCfg, PollerConfig};
+use opentag_core::secrets;
 use opentag_core::sync::lock;
 use opentag_north::mqtt::{LinkOptions, MqttLink};
 use opentag_north::plugin::Outbox;
@@ -124,8 +125,10 @@ impl Links {
         let mut wanted = BTreeMap::new();
         for (name, needs) in Needs::of(specs) {
             let Some(connection) = node.connections.get(name) else { continue };
-            let from = json!({"connection": connection, "instance": node.instance, "dir": node.streams.outbox_dir,
-                              "needs": needs, "saf": node.saf});
+            // how often each secret has changed, not the secret
+            let secrets: Vec<u64> = connection.variables().into_iter().map(secrets::changes).collect();
+            let from = json!({"connection": connection, "secrets": secrets, "instance": node.instance,
+                              "dir": node.streams.outbox_dir, "needs": needs, "saf": node.saf});
             wanted.insert(name, (connection, needs, from));
         }
         self.close(|name, link| wanted.get(name).is_none_or(|(_, _, from)| *from != link.from)).await;

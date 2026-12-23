@@ -4,7 +4,8 @@ use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
-use opentag_core::config::{config_revision, load_config, Channel, LoadedConfig};
+use opentag_core::config::{config_revision, load_config, ui_env, Channel, LoadedConfig};
+use opentag_core::secrets;
 use opentag_core::sync::{lock, rlock};
 
 use super::Poller;
@@ -12,20 +13,24 @@ use super::Poller;
 /// The parts of `node.yaml` a reload does not apply, or not entirely: they need a restart.
 const NEED_A_RESTART: [&str; 5] = ["instance", "log_level", "mqtt", "saf", "api"];
 
-/// The last answer with the revisions, on disk and running, that it is for.
+/// The last answer with the revisions, on disk and running, that it is for, and whether a secret waited for a reload.
 #[derive(Default)]
-pub(super) struct Pending(Mutex<Option<([String; 2], Value)>>);
+pub(super) struct Pending(Mutex<Option<(State, Value)>>);
+
+type State = ([String; 2], bool);
 
 impl Poller {
     /// `{available, revision, disk_valid, error, channels: {added, removed, changed}, poller_changed, restart_needed,
     /// pending_reload}`. Files whose bytes changed but whose content did not (a comment) are not pending. Files that do not load
-    /// are: a reload would fail and keep the configuration that runs.
+    /// are: a reload would fail and keep the configuration that runs. A secret of a connection that was changed in the web UI is a
+    /// change of `connections`; the revision says nothing about it.
     pub(super) fn config_status_json(&self) -> Value {
         let revisions = [config_revision(&self.config_dir), self.loaded_revision()];
-        if let Some((_, answer)) = lock(&self.pending.0).as_ref().filter(|(for_, _)| *for_ == revisions) {
+        let state = (revisions, self.a_secret_waits());
+        if let Some((_, answer)) = lock(&self.pending.0).as_ref().filter(|(for_, _)| *for_ == state) {
             return answer.clone();
         }
-        let [disk, running] = &revisions;
+        let ([disk, running], secret_waits) = &state;
         let mut answer = json!({"available": true, "revision": disk, "disk_valid": true, "error": null,
             "channels": {"added": [], "removed": [], "changed": []}, "poller_changed": [], "restart_needed": [],
             "pending_reload": false});
@@ -39,8 +44,27 @@ impl Poller {
                 Ok(new) => compare(&rlock(&self.loaded), &new, &mut answer),
             }
         }
-        *lock(&self.pending.0) = Some((revisions, answer.clone()));
+        if *secret_waits {
+            answer["pending_reload"] = json!(true);
+            let changed = answer["poller_changed"].as_array_mut().expect("a list");
+            if !changed.contains(&json!("connections")) {
+                changed.push(json!("connections"));
+            }
+        }
+        *lock(&self.pending.0) = Some((state, answer.clone()));
         answer
+    }
+
+    /// Does a connection that is loaded have another secret after a reload?
+    fn a_secret_waits(&self) -> bool {
+        let Some(stored) = ui_env::stored(&self.config_dir) else { return false };
+        let waiting = secrets::waiting(&stored);
+        !waiting.is_empty()
+            && rlock(&self.loaded)
+                .poller
+                .connections
+                .values()
+                .any(|c| c.variables().iter().any(|v| waiting.contains(*v)))
     }
 }
 
