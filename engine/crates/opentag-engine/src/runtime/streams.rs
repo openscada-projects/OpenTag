@@ -2,6 +2,7 @@
 //! and what the API, the system tags and `/metrics` show of them.
 
 mod links;
+pub(super) mod trial;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;

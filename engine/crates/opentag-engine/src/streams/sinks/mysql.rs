@@ -20,9 +20,9 @@ use opentag_datalogger::sink::ca_file;
 use rustls::pki_types::CertificateDer;
 
 use super::sql::{Database, Failure};
-use super::{millis, variable};
+use super::{millis, Secrets};
 
-pub struct Mysql(pub MysqlConnection);
+pub struct Mysql(pub MysqlConnection, pub Secrets);
 
 impl Database for Mysql {
     const NAME: &'static str = "mysql";
@@ -42,11 +42,11 @@ impl Database for Mysql {
             .ip_or_hostname(cfg.host.clone())
             .tcp_port(cfg.port)
             .db_name(Some(cfg.database.clone()))
-            .user(Some(variable(&cfg.user_env)?))
+            .user(Some(self.1.get(&cfg.user_env)?))
             // the statement text and the parameters are ours; a prepared statement cache is not needed
             .stmt_cache_size(0);
         if let Some(name) = &cfg.password_env {
-            options = options.pass(Some(variable(name)?));
+            options = options.pass(Some(self.1.get(name)?));
         }
         if cfg.tls {
             let ssl = tls_options(cfg.ca_file.as_deref(), cfg.trust_server_certificate, os_roots);

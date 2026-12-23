@@ -25,6 +25,8 @@
 //! `mqtt_published_total` counts outbox messages acknowledged by the broker; the link's
 //! own `online`/`offline` messages are not counted.
 
+pub mod probe;
+
 use std::collections::VecDeque;
 use std::io::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -62,12 +64,17 @@ pub fn lwt_topic(instance: &str, prefix: &str) -> String {
 /// credentials (password from `password_env`) and TLS. Each agent adds its own Will and limits
 /// (the MQTT link here, the Sparkplug edge node in `engine/north/sparkplug`).
 pub fn client_options(cfg: &MqttCfg, client_id: &str) -> Result<MqttOptions, String> {
+    options_with(cfg, client_id, &secrets::value)
+}
+
+/// [`client_options`] with the password that `env` has.
+fn options_with(cfg: &MqttCfg, client_id: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<MqttOptions, String> {
     let port = u16::try_from(cfg.port).map_err(|_| format!("bad MQTT port {}", cfg.port))?;
     let mut mo = MqttOptions::new(client_id.to_string(), cfg.host.clone(), port);
     mo.set_keep_alive(Duration::from_secs(cfg.keepalive_s.max(1) as u64));
     mo.set_clean_session(true);
     if let Some(user) = &cfg.username {
-        let password = cfg.password_env.as_deref().and_then(secrets::value).unwrap_or_default();
+        let password = cfg.password_env.as_deref().and_then(env).unwrap_or_default();
         mo.set_credentials(user.clone(), password);
     }
     if cfg.tls {

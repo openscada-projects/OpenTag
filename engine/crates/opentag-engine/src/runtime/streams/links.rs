@@ -21,7 +21,7 @@ use opentag_north::saf::{SafOptions, SafStatus};
 
 use crate::runtime::outboxes;
 use crate::streams::out::StreamOut;
-use crate::streams::sinks::sender_for;
+use crate::streams::sinks::{sender_for, Secrets};
 
 /// The smallest outbox of a connection. One whose streams are all not durable keeps only test messages.
 const MIN_OUTBOX_BYTES: i64 = 1024 * 1024;
@@ -232,7 +232,7 @@ impl Link {
         } else {
             let pause = |ms: i64| Duration::from_millis(ms.max(10) as u64);
             let out = StreamOut::new(name, connection.kind(), outbox.clone(), &node.instance);
-            let sender = sender_for(connection)?;
+            let sender = sender_for(connection, &Secrets::default())?;
             let stop = CancellationToken::new();
             let task = tokio::spawn(out.clone().run(sender, (pause(first), pause(last)), stop.clone()));
             (Via::Out(out, stop), task)
@@ -242,7 +242,7 @@ impl Link {
 }
 
 /// The settings of an MQTT connection as a link takes them.
-fn mqtt_settings(name: &str, connection: &MqttConnection, instance: &str) -> MqttCfg {
+pub(super) fn mqtt_settings(name: &str, connection: &MqttConnection, instance: &str) -> MqttCfg {
     let MqttConnection { host, port, tls, username, password_env, client_id } = connection.clone();
     MqttCfg {
         host,

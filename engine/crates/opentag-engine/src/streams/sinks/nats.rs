@@ -28,7 +28,7 @@ use opentag_core::sync::lock;
 use opentag_datalogger::sink::ca_file;
 use tokio::runtime::Handle;
 
-use super::{millis, required, with_causes};
+use super::{millis, wait, with_causes, Secrets};
 use crate::streams::out::{Item, SendError, Sender};
 
 #[derive(Clone)]
@@ -40,6 +40,7 @@ struct Session {
 pub struct NatsSender {
     cfg: NatsConnection,
     timeout: Duration,
+    secrets: Secrets,
     session: Mutex<Option<Session>>,
     /// The last thing the server complained about (an authorization violation, a permissions violation): the reason a
     /// publish that gets no answer is given.
@@ -47,10 +48,11 @@ pub struct NatsSender {
 }
 
 impl NatsSender {
-    pub fn new(cfg: &NatsConnection) -> NatsSender {
+    pub fn new(cfg: &NatsConnection, secrets: Secrets) -> NatsSender {
         NatsSender {
             cfg: cfg.clone(),
             timeout: millis(cfg.timeout_ms),
+            secrets,
             session: Mutex::default(),
             server_said: Arc::default(),
         }
@@ -124,8 +126,12 @@ impl NatsSender {
         }
         options = match cfg.auth {
             NatsAuth::None => options,
-            NatsAuth::TokenEnv => options.token(required(&cfg.token_env)?),
-            NatsAuth::UserEnv => options.user_and_password(required(&cfg.user_env)?, required(&cfg.password_env)?),
+            NatsAuth::TokenEnv => options.token(self.secrets.required(&cfg.token_env)?),
+            NatsAuth::UserEnv => {
+                let (user, password) =
+                    (self.secrets.required(&cfg.user_env)?, self.secrets.required(&cfg.password_env)?);
+                options.user_and_password(user, password)
+            }
         };
         let connecting = options.connect(cfg.servers.clone());
         let client = tokio::time::timeout(self.timeout + Duration::from_secs(1), connecting)
@@ -164,6 +170,17 @@ impl Sender for NatsSender {
             *lock(&self.session) = None;
         }
         sent
+    }
+
+    /// Logs in, which the server answers, and leaves.
+    fn probe(&self, limit: Duration) -> Result<String, String> {
+        let work = async {
+            let client = self.connect().await?.client;
+            client.flush().await.map_err(|e| with_causes(&e))?;
+            client.drain().await.map_err(|e| with_causes(&e))
+        };
+        wait(limit, work).map_err(|why| self.with_what_the_server_said(why))?;
+        Ok("the server answers and lets the engine in".into())
     }
 }
 
@@ -323,7 +340,7 @@ mod tests {
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         let _guard = rt.enter();
         let cfg = read(json!({"servers": [format!("nats://127.0.0.1:{port}")], "timeout_ms": 500}));
-        let sender = NatsSender::new(&cfg);
+        let sender = NatsSender::new(&cfg, Secrets::default());
         let e = sender.send(&item(env()), &sink()).unwrap_err();
         assert!(matches!(&e, SendError::Retry(m) if m.contains("nats")), "{e:?}");
         for subject in ["a.*", "a.>", "$JS.API.STREAM.DELETE.X", "a..b", "a b", ".a", ""] {
@@ -338,7 +355,7 @@ mod tests {
         let _guard = rt.enter();
         let cfg = read(json!({"servers": ["tls://127.0.0.1:1"],
             "auth": "token_env", "token_env": "OPENTAG_TEST_NO_SUCH_NATS_TOKEN", "timeout_ms": 500}));
-        let e = NatsSender::new(&cfg).send(&item(env()), &sink()).unwrap_err();
+        let e = NatsSender::new(&cfg, Secrets::default()).send(&item(env()), &sink()).unwrap_err();
         assert!(matches!(&e, SendError::Retry(m) if m.contains("OPENTAG_TEST_NO_SUCH_NATS_TOKEN is not set")), "{e:?}");
     }
 }

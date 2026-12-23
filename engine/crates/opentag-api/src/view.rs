@@ -11,6 +11,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
+use opentag_core::config::connection_edit::Trial;
 use opentag_core::driver::{BrowseRequest, BrowseResult};
 use opentag_core::eventlog::EventQuery;
 
@@ -426,6 +427,11 @@ pub trait EngineView: Send + Sync + 'static {
     /// it once (never writes). `Err` carries the message of a refusal (400/422).
     async fn test_device(&self, _device: Value) -> Result<Value, String> {
         Err("testing a device is not offered by this engine".into())
+    }
+    /// `POST /api/v1/connections/_test`: is the service of a connection there, and does it take the login? Sends no data and
+    /// changes nothing. `{ok, message, elapsed_ms}`; `Err` carries the reason why it is not tried now (409).
+    async fn test_connection(&self, _trial: Trial) -> Result<Value, String> {
+        Err("trying a connection is not offered by this engine".into())
     }
     /// `POST /api/v1/devices/{id}/field-check`: the first-contact check of `opentag-engine field-check` (config, connect,
     /// identity, read cycles, expected values, reconnect, browse), run against the device and answered as its JSON report
