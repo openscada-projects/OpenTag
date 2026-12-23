@@ -264,6 +264,8 @@ impl NorthAgent for StreamsAgent {
         let mut started = Started::new(&specs, node.streams.enabled);
         if started.idle.is_some() {
             *lock(&self.started) = started;
+            // what is left in the outbox of a connection that nothing uses any more must not go on being sent
+            self.links.close_all().await;
             return;
         }
         let events = engine_events();
@@ -623,6 +625,30 @@ mod tests {
         eventually("the stream to be paused", 20, || state() == "paused").await;
         control(StreamOp::Resume).expect("the end of the pause");
         eventually("the stream to deliver again", 20, || state() == "ok").await;
+        rig.finish().await;
+    }
+
+    /// The deleted connection of the last stream is gone too: nothing sends what is left in its outbox any more.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_reload_that_leaves_no_stream_closes_the_connections() {
+        let mut project = json!({"version": 2, "revision": 1, "name": "rig", "channels": [],
+            "streams": [{"id": "to-erp", "select": {"include": ["Sim/**"]}, "trigger": {"kind": "on_change"},
+                "shape": {"kind": "template", "template": "{{value}}"},
+                "sink": {"type": "http", "connection": "erp", "path": "/v"}}]});
+        let node = |dir: &str| {
+            format!(
+                "streams: {{outbox_dir: \"{dir}/streams\"}}\n\
+                 connections: {{erp: {{type: http, base_url: \"http://127.0.0.1:1\"}}}}\n"
+            )
+        };
+        let rig = Rig::start("streams-last", &project, node).await;
+        let engine = &rig.poller;
+        let open = || engine.streams.links.connected().len();
+        assert_eq!(open(), 1);
+        project["streams"][0]["enabled"] = json!(false);
+        std::fs::write(engine.config_dir.join("project.json"), project.to_string()).unwrap();
+        engine.reload().await.expect("a reload");
+        assert_eq!(open(), 0);
         rig.finish().await;
     }
 
