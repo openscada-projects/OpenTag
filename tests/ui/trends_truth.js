@@ -6,7 +6,7 @@
 process.argv.splice(3, 0, "unused");
 const w = require("./live_world.js");
 const { P, startNode, trendPage, ranged } = require("./trend_page.js");
-const { check, shot, watch, problems } = w;
+const { check, shot, watch, waitFor, problems } = w;
 
 const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const CHANGE = { kind: "on_change" };
@@ -131,6 +131,43 @@ async function inPieces(page, t) {
   problems.push(...problems.splice(known).filter((p) => !/status of 503/.test(p)));
 }
 
+// the answers of the history wait for what the test does with them
+async function whileLoading(page, t, node) {
+  const said = async (tag) => (await t.svg(tag).textContent()) + " | " + (await t.label(tag));
+  const save = page.locator("#trend-csv"), HISTORY = "**/api/v1/history?*";
+  await t.open(t.query("BUSY") + "&" + ranged(node.now - 60 * HOUR, node.now - 50 * HOUR));
+  check((await said("BUSY")).includes("No values in this range") && (await save.isEnabled()), "a range without a value says so: " + (await said("BUSY")));
+  const waiting = [];
+  let hold = true;
+  await page.route(HISTORY, (route) => { if (hold) waiting.push(route); else return route.continue(); });
+  await page.evaluate((hash) => { location.hash = hash; }, "#/trends?" + t.query("BUSY") + "&" + ranged(node.now - 6 * HOUR, node.now - 5 * HOUR));
+  await waitFor(() => waiting.length === 1, "the read");
+  await t.painted();
+  check(/loading…/.test(await said("BUSY")) && !/no values/i.test(await said("BUSY")), "while another range is read nothing says that there are no values: " + (await said("BUSY")));
+  await waitFor(() => page.locator(".tr-wait").isVisible(), "the word that it is loading");
+  check(await save.isDisabled(), "and what is not there cannot be saved");
+  hold = false;
+  await waiting[0].continue();
+  await t.settled();
+  await page.unroute(HISTORY);
+  check(!!(await t.path("BUSY", "line")) && (await save.isEnabled()) && !(await page.locator(".tr-wait").isVisible()), "then the values are there");
+}
+
+async function whenItFails(page, t, node) {
+  const HISTORY = "**/api/v1/history?*", fail = (route) => route.fulfill({ status: 502, contentType: "application/json", body: '{"detail": "the engine is away"}' });
+  await t.open(t.query("BUSY") + "&range=8h");
+  const line = await t.path("BUSY", "line");
+  await page.route(HISTORY, fail);
+  await waitFor(async () => (await t.notes()).includes("the engine is away"), "the error", 15000);
+  check((await t.path("BUSY", "line")).length > 0.9 * line.length, "what was read stays on the screen when the next read fails");
+  await page.evaluate((hash) => { location.hash = hash; }, "#/trends?" + t.query("BUSY") + "&" + ranged(node.now - 60 * HOUR, node.now - 50 * HOUR));
+  await waitFor(async () => (await t.svg("BUSY").textContent()).includes("The history could not be read"), "the message that nothing was read");
+  check(!/no values/i.test(await t.label("BUSY")), "and nothing says that there are no values: " + (await t.label("BUSY")));
+  await page.unroute(HISTORY);
+  await waitFor(async () => (await t.svg("BUSY").textContent()).includes("No values in this range"), "the next try", 15000);
+  check(!(await t.notes()), "it is read as soon as it can be");
+}
+
 async function manyBuckets(page, t, node) {
   await page.setViewportSize({ width: 2600, height: 900 });
   await t.open(t.query("NAN") + "&" + ranged(node.now - 25 * DAY, node.now - 25 * DAY + 99 * HOUR));
@@ -159,6 +196,8 @@ async function main() {
     await switchedOff(page, t);
     await inPieces(page, t);
     await manyBuckets(page, t, node);
+    await whileLoading(page, t, node);
+    await whenItFails(page, t, node);
   } finally {
     await browser.close();
   }

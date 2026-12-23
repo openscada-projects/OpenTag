@@ -675,6 +675,9 @@ button.wz-drv.on { border-color: var(--accent); background: var(--info-bg); box-
 .tr-kind-one .tr-legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 0 32px; }
 .tr-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 .tr-tag { font-weight: 600; overflow-wrap: anywhere; }
+/* said when it takes a moment, not at each change */
+.tr-wait { animation: tr-wait 0.4s step-end; }
+@keyframes tr-wait { from { visibility: hidden; } }
 .tr-now { margin-left: auto; white-space: nowrap; }
 .tr-remove { font-size: 1.2em; line-height: 1; padding: 0 4px; }
 .tr-how, .tr-note { padding-left: 28px; }

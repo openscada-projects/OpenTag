@@ -2503,7 +2503,7 @@
   <div class="toolbar">
     <h1><span x-text="t('trends.title')"></span> <span id="trend-mode" :class="modeClass()" x-text="modeText()"></span></h1>
     <div class="actions">
-      <button type="button" class="small" id="trend-csv" :disabled="!hasCards()" @click="saveCsv()" x-text="t('trends.csv')"></button>
+      <button type="button" class="small" id="trend-csv" :disabled="!canSave()" @click="saveCsv()" x-text="t('trends.csv')"></button>
     </div>
   </div>
   <p class="error" role="alert" x-show="error" x-text="error"></p>
@@ -2570,6 +2570,7 @@
                   <span :class="m.key"></span>
                   <span class="tr-tag" x-text="m.tag"></span>
                   <span class="muted small tr-about" x-text="m.description"></span>
+                  <span class="small muted tr-wait" x-show="m.loading" x-text="t('trends.loading')"></span>
                   <span class="tr-now"><strong x-text="m.now"></strong> <span class="muted" x-text="m.unit"></span></span>
                   <span :class="qualityClass(m.quality)" x-show="m.quality" x-text="m.quality"></span>
                   <button type="button" class="link tr-remove" @click="remove(m)" :aria-label="t('trends.remove', {tag: m.tag})" :title="t('trends.remove', {tag: m.tag})">×</button>

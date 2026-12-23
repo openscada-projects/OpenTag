@@ -95,12 +95,12 @@
         var self = this, lo = Infinity, hi = -Infinity, isBool = card.kind === "bool", any = false;
         var tags = card.members.map(function (m) { return series().filter(function (s) { return s.tag === m.tag; })[0]; });
         var lines = tags.map(function (s) {
-          var how = self.how(s), points = self.points(s), until = self.known(s, points, w), out = math.draw(points, how, w.from, until);
-          var range = math.extent(points, w.from, w.to), end = null;
+          var how = self.how(s), points = self.points(s), known = self.known(s, points, w), out = math.draw(points, how, known.from, known.until);
+          var range = math.extent(points, known.from, known.until), end = null;
           if (range) { lo = Math.min(lo, range[0]); hi = Math.max(hi, range[1]); any = true; }
           var run = last(out.runs), at = run && run.line.length ? last(run.line) : null;
           if (self.live && at && w.to - at[0] < Math.max(math.DAY / 1440, (w.to - w.from) / 50)) end = at;
-          s.drawnLast = { how: how, until: until, range: range, gaps: out.gaps, points: points };
+          s.drawnLast = { how: how, from: known.from, until: known.until, range: range, gaps: out.gaps, points: points };
           return { slot: s.slot, runs: out.runs, held: out.held, dots: out.dots, gaps: out.gaps, end: end, name: math.shortName(s.tag) };
         });
         var y = isBool ? { lo: -0.15, hi: 1.15, ticks: [{ v: 0, text: tr("trends.off") }, { v: 1, text: tr("trends.on") }] } : null;
@@ -109,13 +109,19 @@
           y = { lo: axis.lo, hi: axis.hi, ticks: axis.ticks.map(function (v) { return { v: v, text: math.axisNumber(v, axis) }; }) };
         }
         if (!any) y = null;
-        var waiting = tags.some(function (s) { return s.loading; }), left = 0;
+        var left = 0;
         (y ? y.ticks : []).forEach(function (t) { left = Math.max(left, plots.textWidth(t.text) + 14); });
         return { left: left, tags: tags, scene: {
           height: card.kind === "one" ? ONE : isBool ? BOOL_STRIP : STRIP, from: w.from, to: w.to, y: y, series: lines, named: card.kind === "one" && card.members.length > 1 && card.members.length <= 4 && this.width().right > 24,
           gapText: function (g) { return g.why === "bad" ? self.faultText(g.q) : tr("trends.gap_none"); },
-          message: any || waiting || lines.some(function (l) { return l.gaps.some(function (g) { return g.why === "bad"; }); }) ? "" : tr(tags.some(function (s) { return self.notFound(s, w); }) ? "trends.no_rows" : "trends.no_values"), label: this.summary(tags),
+          message: any || lines.some(function (l) { return l.gaps.some(function (g) { return g.why === "bad"; }); }) ? "" : tr(this.emptyText(tags, w)), label: this.summary(tags),
         } };
+      },
+      // why there is nothing to see
+      emptyText: function (tags, w) {
+        var self = this, some = function (f) { return tags.some(f); };
+        return some(function (s) { return s.loading; }) ? "trends.loading" : some(function (s) { return s.error; }) ? "trends.not_read" :
+          some(function (s) { return self.notFound(s, w); }) ? "trends.no_rows" : "trends.no_values";
       },
       // what a screen reader says instead of the picture
       summary: function (tags) {
@@ -124,6 +130,7 @@
           var d = s.drawnLast, unit = s.info && s.info.unit ? " " + s.info.unit : "", count = function (why) { return d.gaps.filter(function (g) { return g.why === why; }); };
           // a bucket that is good in part, beside a stretch that is not good, belongs to it
           var bad = count("bad"), parts = count("part").filter(function (g) { return !bad.some(function (b) { return g.to >= b.from && g.from <= b.to; }); });
+          if (s.loading || (s.error && !d.range)) return tr(s.loading ? "trends.say_loading" : "trends.say_not_read", { tag: s.tag, span: self.span });
           if (!d.range) return tr("trends.say_none", { tag: s.tag, span: self.span });
           return tr("trends.say_chart", { tag: s.tag, span: self.span, lo: self.fmt(d.range[0]) + unit, hi: self.fmt(d.range[1]) + unit, bad: bad.length + parts.length, none: count("none").length });
         }).join(" ");
@@ -199,14 +206,14 @@
       // what each tag had at `t`
       valuesAt: function (t) {
         return series().filter(function (s) { return s.drawnLast && scenes.some(function (c) { return c.tags.indexOf(s) !== -1; }); }).map(function (s) {
-          var d = s.drawnLast, at = math.valueAt(d.points, d.how, t, d.until);
+          var d = s.drawnLast, at = t < d.from ? null : math.valueAt(d.points, d.how, t, d.until);
           return { s: s, at: at, v: at && at.p && at.v !== undefined ? at.v : null };
         });
       },
       faultText: function (q) { return q === math.NAN ? tr("trends.gap_nan") : q === math.BAD ? tr("trends.gap_bad") : q; },
       valueText: function (r) {
         var s = r.s, unit = s.info.unit ? " " + s.info.unit : "";
-        if (!r.at) return tr("trends.gap_none");
+        if (!r.at) return tr(s.loading ? "trends.loading" : "trends.gap_none");
         if (!r.at.p) return this.faultText(r.at.q);
         if (r.v === null) return "—";
         return s.kind === "bool" ? tr(r.v >= 0.5 ? "trends.on" : "trends.off") : this.fmt(r.v) + unit;
@@ -269,7 +276,7 @@
           return { key: from + i, time: math.fine(r.t), tag: r.tag, value: self.cell(bools[r.tag] && r.value !== null ? tr(r.value ? "trends.on" : "trends.off") : r.value), unit: r.value === null ? "" : units[r.tag], words: bools[r.tag] || typeof r.value === "string", lo: self.cell(r.lo), hi: self.cell(r.hi),
                    quality: r.q || tr("trends.gap_bad"), part: r.bad && r.q === "good" ? tr("trends.bad_n", { n: r.bad }) : "" };
         });
-        this.rowsNote = n ? tr("trends.rows_of", { from: from + 1, to: Math.min(n, from + PAGE), n: n }) : tr("trends.no_values");
+        this.rowsNote = this.waits() ? tr("trends.loading") : n ? tr("trends.rows_of", { from: from + 1, to: Math.min(n, from + PAGE), n: n }) : tr("trends.no_values");
       },
       pickRowsTag: function () { this.rowsFrom = 0; this.fillRows(); },
       newerRows: function () { this.rowsFrom = Math.max(0, this.rowsFrom - PAGE); this.fillRows(); },

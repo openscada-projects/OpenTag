@@ -355,7 +355,7 @@
           if (s.gen !== mine) return;
           // it took too long: less at a time, and never as much again
           if (e.status === 503 && to - l.to > (end - l.from) / 2000) { l.most = (to - l.to) / 2; l.size = l.most / 2; return self.read(s, mine); }
-          s.loading = false; s.error = e.message; s.stored = []; s.due = Date.now() + RETRY_MS;
+          s.loading = false; s.error = e.message; s.due = Date.now() + RETRY_MS;
           self.sync();
         });
       },
@@ -478,11 +478,14 @@
         var since = s.stored.length ? last(s.stored).t : 0, oldest = this.now() - Math.max(LIVE_TAIL_MS, 3 * (s.group.every_ms || 0));
         s.live = s.live.filter(function (p) { return p.t > since && p.t >= oldest; });
       },
-      // everything that is known of a tag, and up to when
+      // everything that is known of a tag, and from when to when
       points: function (s) { return !s.group ? s.live : s.plan && s.plan.mode === "rows" && this.live ? math.join(s.stored, s.live) : s.stored; },
       known: function (s, points, w) {
         var until = this.until(w);
-        return s.group && (!s.group.enabled || s.info.enabled === false) && points.length ? Math.min(until, last(points).e) : until;
+        if (!s.group) return { from: w.from, until: until };
+        if (s.loading || s.load) until = Math.min(until, s.asOf);
+        if ((!s.group.enabled || s.info.enabled === false) && points.length) until = Math.min(until, last(points).e);
+        return { from: Math.max(w.from, s.readFrom), until: until };
       },
 
       tick: function () {
@@ -522,7 +525,7 @@
       member: function (s, w) {
         var g = s.group, info = s.info || {}, value = s.now ? s.now.value : null;
         return {
-          tag: s.tag, slot: s.slot, key: "tr-key tr-s" + s.slot, drawn: this.drawn(s) && !!(g || s.live.length), unit: info.unit || "", description: info.description || "", loading: s.loading,
+          tag: s.tag, slot: s.slot, key: "tr-key tr-s" + s.slot, drawn: this.drawn(s) && !!(g || s.live.length), unit: info.unit || "", description: info.description || "", loading: s.loading, whole: !s.load && !(s.error && !s.info),
           now: !s.now ? "—" : s.kind === "bool" && typeof value === "boolean" ? tr(value ? "trends.on" : "trends.off") : this.fmt(value), quality: s.now && s.now.quality !== "good" ? s.now.quality : "",
           how: g ? this.howText(s) : "", group: g ? this.groupName(g) : "", notes: this.notes(s, w), log: g ? g.id : "", off: !!s.info && !info.unknown && !g,
           groups: ((s.info && s.info.groups) || []).map(function (id) { return { id: id, name: (groups[id] && groups[id].name) || id }; }),
@@ -565,6 +568,9 @@
       },
       cardClass: function (c) { return "tr-card tr-kind-" + c.kind + (c.members.some(function (m) { return m.loading; }) ? " tr-loading" : ""); },
       several: function (c) { return c.members.length > 1; },
+      waits: function () { return this.list.some(function (m) { return m.loading; }); },
+      // the values are saved when all of the range are here
+      canSave: function () { return this.hasCards() && !this.list.some(function (m) { return m.loading || !m.whole; }); },
       hasCards: function () { return this.cards.length > 0; },
       hasDrawn: function () { return this.cards.some(function (c) { return c.drawn; }); },
       emptyKind: function () { return !this.ready || this.cards.length ? "" : this.noGroups ? "groups" : "tags"; },

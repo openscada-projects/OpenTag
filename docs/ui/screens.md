@@ -1043,6 +1043,9 @@ node of the project tree. Every role may use it; it reads `GET /api/v1/history/t
 - **Reading values:** the pointer or the arrow keys (Shift: farther; Home, End, `+`, `-`, Escape) move the crosshair; one tooltip has the
   values of all tags, and a screen reader is told them. Each chart has a text with its range, lowest and highest value and its gaps.
   **Values as a table** has the same values, and **Save as CSV** writes them with ISO times.
+- **Loading and errors:** a chart says that it is loading, and only when everything is read that a stretch has no values; until then it
+  draws what it has, and nothing can be saved. When a read fails the error stands above the chart, what was read stays, and the page
+  tries again every ten seconds.
 - **Nothing there:** no log group writes to SQLite (what is needed; an admin gets the way to the Data Logger), no tag chosen, no values
   in this range, or no new value in this range while the one from before it was not found among the many rows of other tags.
 
