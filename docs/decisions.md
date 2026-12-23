@@ -7536,3 +7536,25 @@ way during the save made it longer, because the refresh after the save joined it
 shows. The two differ by that change alone, or the engine would have refused it. The settings it had loaded are asked for again. An
 answer to a GET that was begun before a change is not used, and nobody joins such a GET. A change by somebody else is refused as
 before.
+
+### D-739 The accounts in the core: what RFC 0005 leaves open
+
+**Finding.** The RFC says what accounts do. Some cases it does not name came up while the core of them was built.
+
+**Decision.**
+
+- **One's own password can always be changed,** also while there is no enabled admin and with `api.manage_users: command_line`. It takes
+  the current one. An admin cannot set their own over `PATCH`, which asks for no current password: 409 `own_account`.
+- **The first login is a change over the API.** With `api.manage_users: command_line` it is not offered.
+- **An account the engine makes at its start is in force also when the audit log cannot be written.** It stays in memory, and the engine
+  tries again every second to record and to write it. Otherwise a full disk would lock everybody out at the update.
+- **Where the file cannot be written,** what the command line did is recorded once by each run of the engine, with the time it was done.
+- **A line of `opentag.ui.env` goes only when its value was the password of that account.** Whoever changed the line by hand keeps it.
+- **A hash that asks for more than 1 GiB, 64 passes or 64 lanes is refused,** and the file with it. It would take the memory of the engine
+  at a sign-in.
+- **`user` wants a folder with a `node.yaml` or a `project.json`.** A mistyped `--config` would otherwise get accounts that no engine
+  reads. Without `--role` an account is a `viewer`.
+- **`check` fails when the accounts cannot be understood,** and only warns when the file is private to another user. What it says about
+  accounts and tokens is not in `GET /api/v1/project/validate`, which every viewer can ask.
+
+**Dependencies.** `argon2` (MIT OR Apache-2.0) hashes the passwords, `rpassword` (Apache-2.0) asks for one without showing it.
