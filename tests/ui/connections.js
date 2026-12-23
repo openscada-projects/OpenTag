@@ -208,6 +208,11 @@ async function main() {
     check((await row("erp").locator("a[href='#/stream/to-erp']").count()) === 1, "the list has the stream that uses it, as a link");
     await waitFor(async () => !(await page.locator("#pending").isVisible()), "the banner to go", 15000);
     await shot(page, "connections-list");
+    await page.route("**/api/v1/streams/_status", (route) => route.fulfill({ status: 502, json: { detail: "busy" } }));
+    await waitFor(async () => (await row("erp").innerText()).includes("State not known"), "the list without a status", 10000);
+    check(!(await row("erp").innerText()).includes("next reload"), "without a status the list does not say that a running connection starts at the next reload");
+    await page.unrouteAll({ behavior: "wait" });
+    await waitFor(async () => (await row("erp").innerText()).includes("Connected"), "the status again", 10000);
 
     // ---- edit: a secret says that it is set and is kept; at another address it is asked for again, at its field
     await row("erp").locator("button.cn-edit").click();

@@ -74,6 +74,7 @@
       if (!c.used_by.length) return ["unknown", "unused"];
       var on = page.list.filter(function (s) { return s.enabled !== false && c.used_by.indexOf(s.id) !== -1; });
       if (!on.length) return ["unknown", "off"];
+      if (!page.run) return ["unknown", "not_known"];             // no answer yet, or none any more
       var loaded = on.some(function (s) { var r = page.runById[s.id]; return r && r.state !== "disabled"; });
       return ["unknown", loaded && page.run.running === false ? "stopped" : "reload"];
     }
