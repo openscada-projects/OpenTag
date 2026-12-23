@@ -82,6 +82,7 @@ fn without(secrets: &BTreeMap<String, String>, text: &str) -> String {
 mod tests {
     use std::net::TcpListener;
 
+    use opentag_testkit::mqtt::FakeBroker;
     use opentag_testkit::wait::eventually;
 
     use super::*;
@@ -124,6 +125,15 @@ mod tests {
             assert!(!message.is_empty() && !message.contains("cannot be tried"), "{connection}: {message}");
             assert!(answer["elapsed_ms"].is_u64());
         }
+    }
+
+    #[tokio::test]
+    async fn a_broker_that_takes_the_login_gets_nothing_else() {
+        let broker = FakeBroker::start().await;
+        let mqtt = &servers(broker.port())[0];
+        let answer = within(LIMIT, semaphore(1), trial(mqtt.clone(), &SECRETS)).await.unwrap();
+        assert_eq!((&answer["ok"], &answer["message"]), (&json!(true), &json!("the broker takes the login")));
+        assert_eq!((broker.connects(), broker.count()), (1, 0));
     }
 
     #[tokio::test]
