@@ -22,14 +22,24 @@ pub(super) struct Draft {
     /// What `node.yaml` gets.
     pub settings: Map<String, Json>,
     pub connection: ConnectionCfg,
-    /// The secrets that came with the body. The variable of each is [`variable`].
-    pub typed: Vec<(&'static str, String)>,
+    /// The secrets that came with the body.
+    pub typed: Vec<Typed>,
 }
 
-/// The variable that holds the `secret` of the connection `name` when it was typed into the web UI. No two connections have
-/// one in common: a name has no `_`, and the secret is the last word.
+pub(super) struct Typed {
+    /// One of [`SECRETS`].
+    pub secret: &'static str,
+    pub variable: String,
+    pub value: String,
+}
+
+/// How the variable of every secret begins that was typed into the web UI for a connection.
+pub(super) const VARIABLES: &str = "OPENTAG_CONN_";
+
+/// The variable for the `secret` of the connection `name`. No two connections have one in common, one with a number behind it
+/// (`_2`) neither: a name has no `_`, and the secret is the last word.
 pub(super) fn variable(name: &str, secret: &str) -> String {
-    format!("OPENTAG_CONN_{}_{}", name.replace('-', "_").to_ascii_uppercase(), secret.to_ascii_uppercase())
+    format!("{VARIABLES}{}_{}", name.replace('-', "_").to_ascii_uppercase(), secret.to_ascii_uppercase())
 }
 
 /// The secrets a connection with these settings logs in with, and whether it cannot do without.
@@ -48,19 +58,21 @@ fn logins(settings: &Map<String, Json>) -> &'static [(&'static str, bool)] {
 
 impl Draft {
     /// The connection `name` as `body` has it. `saved` is the one of that name now, `file_dirs` the folders that the node
-    /// allows. A secret that the body leaves out (or has as an empty text) is kept, `null` takes it away.
+    /// allows. A secret that the body leaves out (or has as an empty text) is kept, `null` takes it away. One that it has gets
+    /// the variable that `variable` says.
     pub fn of(
         name: &str,
         body: &Map<String, Json>,
         saved: Option<&ConnectionCfg>,
         file_dirs: &[String],
+        variable: &dyn Fn(&str) -> String,
     ) -> Result<Self, WriteFailure> {
         let mut settings = body.clone();
         settings.shift_remove("name");
         let kind = settings.get("type").and_then(Json::as_str).unwrap_or_default();
         // the secrets of another kind of connection are of no use to this one
         let saved = saved.filter(|saved| saved.kind() == kind);
-        let mut typed = Vec::new();
+        let mut typed: Vec<Typed> = Vec::new();
         let mut kept = Vec::new();
         for secret in SECRETS {
             let now = saved.and_then(|c| c.secrets().into_iter().find(|(field, _)| *field == secret)?.1);
@@ -79,7 +91,9 @@ impl Draft {
                 None => kept.extend(now.map(|now| (secret, now))),
                 Some(Json::Null) => {}
                 Some(Json::String(value)) if value.is_empty() => kept.extend(now.map(|now| (secret, now))),
-                Some(Json::String(value)) if !value.chars().any(char::is_control) => typed.push((secret, value)),
+                Some(Json::String(value)) if !value.chars().any(char::is_control) => {
+                    typed.push(Typed { secret, variable: variable(secret), value });
+                }
                 Some(_) => {
                     let what = format!("{secret}: must be a text without control characters");
                     return Err(WriteFailure::invalid(what, &["body", secret]));
@@ -91,8 +105,8 @@ impl Draft {
         let logins = logins(&settings);
         kept.retain(|(secret, _)| logins.iter().any(|(login, _)| login == secret));
         for (secret, needed) in logins {
-            let env = if typed.iter().any(|(field, _)| field == secret) {
-                variable(name, secret)
+            let env = if let Some(typed) = typed.iter().find(|typed| typed.secret == *secret) {
+                typed.variable.clone()
             } else if let Some((_, now)) = kept.iter().find(|(field, _)| field == secret) {
                 now.to_string()
             } else if *needed {
@@ -104,7 +118,7 @@ impl Draft {
         }
 
         let connection = checked(name, &settings)?;
-        if let Some((secret, _)) = typed.iter().find(|(secret, _)| logins.iter().all(|(login, _)| login != secret)) {
+        if let Some(Typed { secret, .. }) = typed.iter().find(|t| logins.iter().all(|(login, _)| *login != t.secret)) {
             let what = format!("{secret}: with these settings the connection logs in without one");
             return Err(WriteFailure::invalid(what, &["body", secret]));
         }
@@ -194,7 +208,7 @@ mod tests {
     }
 
     fn draft(body: Json, saved: Option<&ConnectionCfg>) -> Result<Draft, WriteFailure> {
-        Draft::of("my-bus", &map(body), saved, &["data/exports".into()])
+        Draft::of("my-bus", &map(body), saved, &["data/exports".into()], &|secret| variable("my-bus", secret))
     }
 
     fn refused(body: Json, saved: Option<&ConnectionCfg>) -> (Json, String) {

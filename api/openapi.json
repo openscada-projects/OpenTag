@@ -10872,7 +10872,7 @@
             }
           },
           "409": {
-            "description": "a connection of this name exists, the environment of the engine sets the variable that the secret would get, or a file of the configuration must be repaired by hand first",
+            "description": "a connection of this name exists, or a file of the configuration must be repaired by hand first",
             "content": {
               "application/json": {
                 "schema": {
@@ -11025,7 +11025,7 @@
       "put": {
         "operationId": "put_connection_api_v1_connections__name__put",
         "summary": "Replace Connection",
-        "description": "Replace the settings of a connection (`name` in the body is optional and must equal the path). A secret that is left out is kept. Never creates: an unknown name is 404. Admin. Audited as `connection.update`. A new secret alone changes no revision; the connection is opened again at the next reload all the same.",
+        "description": "Replace the settings of a connection (`name` in the body is optional and must equal the path). A secret that is left out is kept. Never creates: an unknown name is 404. Admin. Audited as `connection.update`. A new secret alone is a change of the configuration too.",
         "parameters": [
           {
             "in": "path",
@@ -11108,7 +11108,7 @@
             }
           },
           "409": {
-            "description": "the environment of the engine sets the variable that the secret would get, or a file of the configuration must be repaired by hand first",
+            "description": "a file of the configuration must be repaired by hand first",
             "content": {
               "application/json": {
                 "schema": {

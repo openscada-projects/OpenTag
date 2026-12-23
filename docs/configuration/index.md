@@ -291,6 +291,6 @@ restart.
 | `OPENTAG_API_TOKEN` | admin API bearer token (the name is `api.token_env`); required when `api.bind` is not loopback |
 | any name in `api.tokens[].token_env` | one named API/UI token each (e.g. `OPENTAG_TOKEN_ALICE`) |
 | the names in a connection's `user_env`, `password_env` and `token_env` | logins of the [output streams](streams.md#configuration) |
-| `OPENTAG_CONN_<NAME>_<FIELD>` | the same for a connection made over the API: only in `opentag.ui.env`, do not set it yourself |
+| `OPENTAG_CONN_<NAME>_<FIELD>`, `…_2`, `…_3` | the same for a connection made over the API: only in `opentag.ui.env`, do not set it yourself; an edit of the connections takes out what none of them names |
 | the names in an OPC UA device's `params.username_env` / `password_env` | OPC UA client credentials |
 | `OPENTAG_HEALTH_URL` | Docker health check URL (default `http://127.0.0.1:8080/health/live`) |

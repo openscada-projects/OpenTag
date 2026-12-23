@@ -7563,7 +7563,10 @@ answer says so and `node.yaml.bak` has it. The result is loaded as the engine wo
 standby takes them.
 
 **Secrets.** They come in as they are, go to `opentag.ui.env` as `OPENTAG_CONN_<NAME>_<FIELD>` and are in no answer, log line or audit
-entry; those say *set* or *changed*. An admin of the API is not an admin of the machine, so:
+entry; those say *set* or *changed*. A secret that is typed in gets a name that nothing has, with a number behind it when the first is
+taken: by `opentag.ui.env`, by anything in `node.yaml`, by the environment or by the running engine. The two files cannot be written at
+once, and with the old name in both a reload or a power loss between them would send the new secret to the old server. What no connection
+names any more leaves the file when the change is complete. An admin of the API is not an admin of the machine, so:
 
 - the name of a variable is refused in a body unless the connection has it already. With `password_env: OTHER_SECRET` and a server of
   his own he could read any secret of the engine;

@@ -4,6 +4,10 @@
 //! A secret comes in a body as plain text and is never given back: it goes into `opentag.ui.env` under a name of the web
 //! UI's own, and `node.yaml` gets the name. What a body may ask for is in [`draft`]. The two files and the audit entry are
 //! one change: when one of them cannot be written, all of them stay as they were.
+//!
+//! A typed secret always gets a name that nothing has (D-744). The engine reads the two files at any reload and at a start
+//! after a power loss, so between the two writes too: the settings on disk are then the old ones, and under the old name the
+//! new secret would go to the old server.
 
 mod draft;
 
@@ -13,7 +17,7 @@ use std::path::Path;
 
 use serde_json::{json, Map, Value as Json};
 
-use self::draft::{variable, Draft, SECRETS};
+use self::draft::{variable, Draft, Typed, SECRETS, VARIABLES};
 use super::audit::{Actor, AuditLog};
 use super::change::{record, Asked};
 use super::config_revision;
@@ -98,10 +102,9 @@ pub fn read_trial(dir: &Path, body: &Json) -> Result<Trial, WriteFailure> {
     };
     let node = Node::read(dir)?.settings;
     let saved = node.connections.get(name).filter(|_| body.contains_key("name"));
-    let draft = Draft::of(name, body, saved, &node.streams.file_dirs)?;
+    let draft = Draft::of(name, body, saved, &node.streams.file_dirs, &|secret| variable(name, secret))?;
     let stored = ui_env::stored(dir).unwrap_or_default();
-    let typed: BTreeMap<String, String> =
-        draft.typed.into_iter().map(|(secret, value)| (variable(name, secret), value)).collect();
+    let typed: BTreeMap<String, String> = draft.typed.into_iter().map(|typed| (typed.variable, typed.value)).collect();
     let value = |name: &str| {
         let kept = || secrets::of_environment(name).or_else(|| stored.get(name).cloned());
         Some((name.to_string(), typed.get(name).cloned().or_else(kept)?))
@@ -233,8 +236,13 @@ impl ConfigWriter {
         let Node { text: old_text, settings: node } = Node::read(&self.dir)?;
         allowed(&node)?;
         let before = node.connections.get(name);
+        let mut env =
+            UiEnv::read(&self.dir).map_err(|e| WriteFailure::new(500, format!("cannot read {UI_ENV_FILE}: {e}")))?;
+        let in_use = InUse { stored: env.all(), node: json!(node) };
         let draft = match to {
-            To::Body(body) => Some(Draft::of(name, body, before, &node.streams.file_dirs)?),
+            To::Body(body) => {
+                Some(Draft::of(name, body, before, &node.streams.file_dirs, &|secret| in_use.free(name, secret))?)
+            }
             To::Nothing => None,
         };
         let after = draft.as_ref().map(|draft| &draft.connection);
@@ -261,7 +269,10 @@ impl ConfigWriter {
         })?;
 
         let typed = draft.as_ref().map_or(&[][..], |draft| &draft.typed);
-        let env = self.with_secrets(name, typed, &loaded.poller)?;
+        for Typed { secret, variable, value } in typed {
+            let refused = |why: String| WriteFailure::invalid(format!("{secret}: {why}"), &["body", secret]);
+            env.set(variable, value).map_err(refused)?;
+        }
         let mut done = Outcome {
             action: asked.action.into(),
             target: name.into(),
@@ -274,71 +285,69 @@ impl ConfigWriter {
             references_updated: Vec::new(),
         };
         done.data = after.map_or(Json::Null, |after| described(name, after, &env.all()));
-        let new_env = !typed.is_empty() || env.is_changed();
-        let new_node = new_text != old_text;
-        if !new_env && !new_node {
-            return Ok(done);
+        if new_text == old_text {
+            return Ok(done); // a typed secret has a new name, so there is none
         }
-        if new_env {
+        let node = json!(loaded.poller);
+        let unused: Vec<String> =
+            env.all().into_keys().filter(|name| name.starts_with(VARIABLES) && !names(&node, name)).collect();
+        if !typed.is_empty() {
             env.write().map_err(|e| WriteFailure::new(500, format!("cannot write {UI_ENV_FILE}: {e}")))?;
+        }
+        if !typed.is_empty() || !unused.is_empty() {
             done.files.push(UI_ENV_FILE.into());
         }
-        if new_node {
-            if let Err(e) = write_files(&self.dir, &[(NODE_FILE, &new_text)]) {
-                if new_env {
-                    env.undo();
-                }
-                return Err(e.into());
+        let undo_env = || {
+            if !typed.is_empty() {
+                env.undo();
             }
-            done.files.push(NODE_FILE.into());
-            if node_text::has_comments_in(&old_text, KEY) {
-                done.comments_lost.push(NODE_FILE.into());
-            }
+        };
+        if let Err(e) = write_files(&self.dir, &[(NODE_FILE, &new_text)]) {
+            undo_env();
+            return Err(e.into());
+        }
+        done.files.push(NODE_FILE.into());
+        if node_text::has_comments_in(&old_text, KEY) {
+            done.comments_lost.push(NODE_FILE.into());
         }
         done.revision = config_revision(&self.dir);
         done.warnings.push("applies at the next reload (POST /api/v1/reload)".into());
         let detail = (!done.comments_lost.is_empty()).then(|| json!({"comments_lost": done.comments_lost}));
         record(asked.audit, asked.actor, &done.audit_entry(detail), || {
-            if new_node {
-                let _ = write_files(&self.dir, &[(NODE_FILE, &old_text)]);
-            }
-            if new_env {
-                env.undo();
-            }
+            let _ = write_files(&self.dir, &[(NODE_FILE, &old_text)]);
+            undo_env();
         })?;
-        Ok(done)
-    }
-
-    /// `opentag.ui.env` with the secrets that were typed in for the connection `name`, and without those of it that nothing
-    /// in the new `node` names any more.
-    fn with_secrets(
-        &self,
-        name: &str,
-        typed: &[(&'static str, String)],
-        node: &PollerConfig,
-    ) -> Result<UiEnv<'_>, WriteFailure> {
-        let mut env =
-            UiEnv::read(&self.dir).map_err(|e| WriteFailure::new(500, format!("cannot read {UI_ENV_FILE}: {e}")))?;
-        let node = json!(node);
-        for secret in SECRETS {
-            let variable = variable(name, secret);
-            match typed.iter().find(|(field, _)| *field == secret) {
-                Some(_) if secrets::of_environment(&variable).is_some() => {
-                    let what = format!(
-                        "{secret}: the environment of the engine sets {variable}, which wins over what is typed in here: \
-                         change it there, or take it out and restart the engine"
-                    );
-                    return Err(WriteFailure::new(409, what));
-                }
-                Some((_, value)) => {
-                    let refused = |why: String| WriteFailure::invalid(format!("{secret}: {why}"), &["body", secret]);
-                    env.set(&variable, value).map_err(refused)?;
-                }
-                None if !names(&node, &variable) => env.remove(&variable),
-                None => {}
+        // last, when nothing can bring the old settings back any more
+        if !unused.is_empty() {
+            unused.iter().for_each(|name| env.remove(name));
+            if let Err(e) = env.write() {
+                done.warnings
+                    .push(format!("the secrets that no connection uses any more are still in {UI_ENV_FILE}: {e}"));
             }
         }
-        Ok(env)
+        Ok(done)
+    }
+}
+
+/// Where the name of a variable can be taken: in `opentag.ui.env` and in `node.yaml`, both as they are.
+struct InUse {
+    stored: BTreeMap<String, String>,
+    node: Json,
+}
+
+impl InUse {
+    /// A name for the `secret` of the connection `name` that nothing has, neither the environment nor the running engine.
+    fn free(&self, name: &str, secret: &str) -> String {
+        let first = variable(name, secret);
+        let taken =
+            |name: &str| self.stored.contains_key(name) || names(&self.node, name) || secrets::value(name).is_some();
+        let mut free = first.clone();
+        let mut number = 1;
+        while taken(&free) {
+            number += 1;
+            free = format!("{first}_{number}");
+        }
+        free
     }
 }
 
@@ -364,12 +373,7 @@ fn names(value: &Json, text: &str) -> bool {
 }
 
 /// The change for the answer and the audit log. Of a secret they say only that it is another one.
-fn changes(
-    name: &str,
-    before: Option<&ConnectionCfg>,
-    after: Option<&ConnectionCfg>,
-    typed: &[(&'static str, String)],
-) -> Vec<Json> {
+fn changes(name: &str, before: Option<&ConnectionCfg>, after: Option<&ConnectionCfg>, typed: &[Typed]) -> Vec<Json> {
     let mut changes = Vec::new();
     let settings = |connection: Option<&ConnectionCfg>| connection.map_or(Json::Null, open_settings);
     let (old, new) = (settings(before), settings(after));
@@ -380,7 +384,7 @@ fn changes(
         connection.is_some_and(|c| c.secrets().into_iter().any(|(field, name)| field == secret && name.is_some()))
     };
     for secret in SECRETS {
-        let is_typed = typed.iter().any(|(field, _)| *field == secret);
+        let is_typed = typed.iter().any(|typed| typed.secret == secret);
         let (had, has) = (has(before, secret), has(after, secret));
         if is_typed || had != has {
             let word = |set: bool, word: &str| if set { json!(word) } else { Json::Null };

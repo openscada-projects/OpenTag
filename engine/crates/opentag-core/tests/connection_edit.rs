@@ -123,12 +123,14 @@ fn a_connection_is_made_changed_and_deleted_and_the_rest_of_the_file_stays() {
     assert_eq!(node.connections.keys().collect::<Vec<_>>(), ["erp", "historian", "mes-db"]);
     refused(p.create(json!({"name": "mes-db", "type": "file", "directory": "data/exports"})), 409);
 
-    // a new password alone is no change of node.yaml
+    // a new password alone: under a new name, so node.yaml changes too
     let same = json!({"type": "postgres", "host": "db.example", "database": "mes", "password": "another"});
     let changed = p.replace("mes-db", same.clone()).unwrap();
-    assert_eq!(changed.files, ["opentag.ui.env"]);
+    assert_eq!(changed.files, ["opentag.ui.env", "node.yaml"]);
     assert_eq!(changed.changes, [json!({"path": "connections.mes-db.password", "old": "set", "new": "changed"})]);
-    assert_eq!((p.text("node.yaml"), p.kept()[1].as_str()), (text, "OPENTAG_CONN_MES_DB_PASSWORD=another"));
+    assert_eq!(p.kept(), ["OPENTAG_CONN_MES_DB_USER=opentag", "OPENTAG_CONN_MES_DB_PASSWORD_2=another"]);
+    let named = text.replace("OPENTAG_CONN_MES_DB_PASSWORD", "OPENTAG_CONN_MES_DB_PASSWORD_2");
+    assert_eq!(p.text("node.yaml"), named);
     // and nothing at all is no change
     let mut nothing = same;
     nothing.as_object_mut().unwrap().shift_remove("password");
@@ -199,14 +201,48 @@ fn a_connection_of_the_environment_keeps_its_variable_until_a_secret_is_typed_in
 }
 
 #[test]
-fn a_secret_that_the_environment_would_win_over_is_refused() {
+fn a_new_secret_is_never_under_a_name_that_the_old_settings_have() {
+    // a reload or a power loss between the two files leaves the engine the old settings and the new secrets
+    let p = Place::new("two-files");
+    let body = |host: &str| json!({"name": "a", "type": "mqtt", "host": host, "username": "u", "password": host});
+    p.create(body("first.example")).unwrap();
+    for host in ["second.example", "third.example", "fourth.example"] {
+        let old = p.text("node.yaml");
+        p.replace("a", body(host)).unwrap();
+        let [line] = &p.kept()[..] else { panic!("one secret: {:?}", p.kept()) };
+        let (variable, value) = line.split_once('=').unwrap();
+        assert_eq!(value, host);
+        assert!(!old.lines().any(|line| line.ends_with(variable)), "{variable}\n{old}");
+        assert!(p.text("node.yaml").lines().any(|line| line.ends_with(variable)));
+    }
+}
+
+#[test]
+fn a_connection_that_was_renamed_by_hand_keeps_its_secret_for_itself() {
+    let p = Place::new("renamed");
+    let http = |url: &str, token: &str| json!({"type": "http", "base_url": url, "auth": "bearer_env", "token": token});
+    let named = |mut body: Value, name: &str| {
+        body["name"] = json!(name);
+        body
+    };
+    p.create(named(http("https://a.example", "old"), "mes")).unwrap();
+    let renamed = p.text("node.yaml").replace("  mes:", "  mes-old:");
+    fs::write(p.dir.join("node.yaml"), renamed).unwrap();
+    p.create(named(http("https://b.example", "new"), "mes")).unwrap();
+    assert_eq!(p.kept(), ["OPENTAG_CONN_MES_TOKEN=old", "OPENTAG_CONN_MES_TOKEN_2=new"]);
+    p.delete("mes-old").unwrap();
+    assert_eq!(p.kept(), ["OPENTAG_CONN_MES_TOKEN_2=new"]);
+}
+
+#[test]
+fn a_secret_that_is_typed_in_counts_also_where_the_environment_has_its_first_name() {
     let p = Place::new("wins");
     std::env::set_var("OPENTAG_CONN_WINS_TOKEN", "of the service");
     let body =
         json!({"name": "wins", "type": "http", "base_url": "https://a.example", "auth": "bearer_env", "token": SECRET});
-    let e = refused(p.create(body), 409);
-    assert!(e.message.contains("OPENTAG_CONN_WINS_TOKEN") && !e.message.contains(SECRET), "{}", e.message);
-    assert_eq!((p.text("node.yaml").as_str(), p.kept().len()), (NODE, 0));
+    let made = p.create(body).unwrap();
+    assert_eq!(made.data["secrets"]["token"]["kept_by"], "ui");
+    assert_eq!(p.kept(), [format!("OPENTAG_CONN_WINS_TOKEN_2={SECRET}")]);
 }
 
 #[test]
@@ -219,11 +255,18 @@ fn what_nothing_names_any_more_leaves_the_file_of_the_secrets() {
     let mut first = kafka.clone();
     first["name"] = json!("a");
     p.create(first).unwrap();
-    assert_eq!(p.kept().len(), 3);
-    // another kind of connection has no use for them; somebody wrote the name of the password into another one
+    // somebody wrote the name of its password into another one
+    let password = "OPENTAG_CONN_A_PASSWORD_2=p";
+    assert_eq!(p.kept(), ["OPENTAG_API_TOKEN=x", "OPENTAG_CONN_A_USER=u", password]);
+    let shared = p
+        .text("node.yaml")
+        .replace("password_env: OPENTAG_CONN_A_PASSWORD\n", "password_env: OPENTAG_CONN_A_PASSWORD_2\n");
+    fs::write(p.dir.join("node.yaml"), shared).unwrap();
+    // another kind of connection has no use for them
     p.replace("a", json!({"type": "http", "base_url": "https://a.example"})).unwrap();
-    assert_eq!(p.kept(), ["OPENTAG_API_TOKEN=x", "OPENTAG_CONN_A_PASSWORD=p"]);
-    p.delete("twin").unwrap();
+    assert_eq!(p.kept(), ["OPENTAG_API_TOKEN=x", password]);
+    let gone = p.delete("twin").unwrap();
+    assert_eq!(gone.files, ["opentag.ui.env", "node.yaml"]);
     p.delete("a").unwrap();
     assert_eq!(p.kept(), ["OPENTAG_API_TOKEN=x"]);
 }

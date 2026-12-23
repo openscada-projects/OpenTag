@@ -134,7 +134,8 @@ block are lost: the answer says so (`comments_lost`), and `node.yaml.bak` still 
 connections, so change them on both. A change counts from the next reload.
 
 - **Secrets go in and never come out.** A body has `user`, `password` or `token` as they are. The node keeps them in `opentag.ui.env`
-  (mode 0600) under `OPENTAG_CONN_<NAME>_<FIELD>`, for example `OPENTAG_CONN_ERP_TOKEN`, and `node.yaml` gets that name. An answer says only
+  (mode 0600) under `OPENTAG_CONN_<NAME>_<FIELD>`, for example `OPENTAG_CONN_ERP_TOKEN`, and `node.yaml` gets that name. A new secret gets a
+  new name (`OPENTAG_CONN_ERP_TOKEN_2`), so that a reload at the wrong moment cannot send it to the old server. An answer says only
   whether a secret is set and who keeps it: `ui`, or `environment` when a variable of the engine's own environment has it. A field that is
   left out keeps the secret, `null` takes it away. A connection that names a variable of the environment keeps it until somebody types a
   new secret. Deleting a connection deletes what the node kept for it.

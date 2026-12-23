@@ -108,10 +108,6 @@ impl<'a> UiEnv<'a> {
         }
     }
 
-    pub fn is_changed(&self) -> bool {
-        self.old.as_deref().unwrap_or_default() != self.new
-    }
-
     pub fn write(&self) -> io::Result<()> {
         replace_private(&self.dir.join(UI_ENV_FILE), &self.new)
     }
@@ -191,10 +187,10 @@ mod tests {
         let text = || fs::read_to_string(d.join(UI_ENV_FILE)).unwrap();
         let mut env = UiEnv::read(&d).unwrap();
         env.remove("A");
-        assert!(!env.is_changed());
+        assert_eq!(env.new, env.old.clone().unwrap_or_default());
         env.set("A", "p w#d").unwrap();
         env.set("B", " x ").unwrap();
-        assert!(env.is_changed() && env.set("C", "two\nlines").is_err());
+        assert!(env.set("C", "two\nlines").is_err());
         env.write().unwrap();
         #[cfg(unix)]
         {
