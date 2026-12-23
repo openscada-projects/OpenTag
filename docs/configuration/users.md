@@ -65,7 +65,7 @@ What holds in both places:
 - **Names** have 1 to 64 characters out of `A-Z a-z 0-9 . _ - @` and begin with a letter or a digit. `Anna` and `anna` are the same
   account. A name cannot be changed, because the audit log tells who did something by it. `anonymous`, `default`, `desktop`, `engine`,
   `setup`, `system` and `unknown` are taken.
-- **Passwords** have 10 to 256 characters.
+- **Passwords** have 10 to 256 characters. The user name is no password, and a new one has to be different from the old one.
 - **A password that somebody else chose** is good for one sign-in: the person has to choose their own before anything else works.
   For an account that a script uses, say so: `--keep-password`, or the same choice in the web UI.
 - **One admin has to be left.** The last one that is enabled cannot be deleted, disabled or given another role, and in the web UI nobody

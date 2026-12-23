@@ -8,6 +8,8 @@ code and [D-190](../decisions.md) win; the main differences: the routes are `/ap
 instead of the per-tag routes of §7, and the audit actions are `write.request`, `write.sending`, `write.done`, `write.refused`,
 `write.cancelled`, `write.killswitch`, `write.maintenance_open|close`. [RFC 0002](../rfc/0002-write-safety.md) (accepted,
 D-115) is the authority: every §14 prohibition stays, and where this note and the RFC differ, the RFC wins.
+Since 2026-12-23 the principals are [user accounts](../rfc/0005-user-accounts.md), not tokens: where this note says token name, read the
+name of the account (the confirmation token is another thing).
 Phase 1 = REST (and the UI through REST), `single` and `two_person` confirmation, Modbus TCP and Logix, the
 audit log, the kill switch. Everything is off by default.
 
