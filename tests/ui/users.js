@@ -197,17 +197,20 @@ async function usersPage(browser, pseudo, n) {
   const olga = await visitor(browser, pseudo, "olga");
   await olga.goto(n.base + "/ui/#/users");
   await w.signIn(olga, person("olga"));
-  await visible(olga, "tr[data-user=vera] button");
+  await olga.locator("tr[data-user=vera]").getByRole("button", { name: words("users.title_password", { name: "vera" }) }).click();
+  await fill(olga, "#users-dlg", { "new-password": NEW_PASSWORD });
   check((await http(n.port, "PATCH", "/api/v1/users/olga", ADMIN, { role: "operator" })).status === 200, "and then an operator");
   await visible(olga, "#again");
   await fill(olga, "#again", { password: PASSWORD });
   await olga.keyboard.press("Enter");
   await hidden(olga, "#again");
   await shows(olga, "#users-not-admin", "users.for_admins");
+  await hidden(olga, "#users-dlg");
+  check(true, "the dialog she had open is closed");
   const seen = () => olga.locator("#view-users table:visible, #view-users button:visible, #view-users .error:visible").count();
   check((await seen()) === 0, "the page has no account and no button for her any more");
   await waitFor(async () => (await olga.locator("tr[data-user]").count()) === 0, "the page to forget the accounts", 30000);
-  check((await seen()) === 0, "and forgets those it had");
+  check((await seen()) === 0 && (await olga.inputValue("#users-dlg input[name=new-password]")) === "", "and forgets those it had, and the password she typed for one");
   for (const p of [page, vera, olga]) await p.context().close();
 }
 

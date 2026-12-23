@@ -38,7 +38,7 @@
 
       load: function () {
         var self = this;
-        if (!ui.isAdmin()) { this.list = null; this.loadError = ""; return Promise.resolve(); }
+        if (!ui.isAdmin()) { this.list = null; this.loadError = ""; this.close(); return Promise.resolve(); }
         return call("GET", "/api/v1/users").then(function (r) {
           self.list = r.users; self.writable = r.writable; self.why = r.reason || ""; self.whyText = r.writable_reason || ""; self.loadError = "";
         }).catch(function (e) { self.loadError = ui.isAdmin() ? e.message : ""; });
@@ -63,8 +63,9 @@
       },
       rows: function () { return this.found().slice(0, ROWS); },
       moreRows: function () { return Math.max(0, this.found().length - ROWS); },
-      // An admin may become something else while the page is open: the accounts are not for them any more.
+      // An admin may become something else while the page is open: the accounts, and a dialog about one, are not for them any more.
       isLoaded: function () { return ui.isAdmin() && this.list !== null; },
+      isAsking: function () { return ui.isAdmin() && this.dlg.open; },
       nobody: function () { return this.isLoaded() && !this.list.length; },
       isOwn: function (u) { return u.name === Alpine.store("app").name; },
       // the desktop app is an admin without an account: there may be none among the accounts, and then the first change makes one

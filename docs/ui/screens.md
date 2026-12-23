@@ -721,7 +721,8 @@ shown in the dialog, which stays. On a node of a pair a notice says that the oth
 
 **API.** `GET /api/v1/auth-info`, `/setup`, `/login`, `/logout`, `/whoami`, `/account/password`, `/users`.
 
-**Roles.** The page is for an admin; everybody else is told so. The rest is for everybody.
+**Roles.** The page is for an admin; everybody else is told so. Somebody who is no admin any more sees neither the
+accounts nor the dialog that was open, and the page forgets both. The rest is for everybody.
 
 ![The page Users](../assets/ui/users-list.png)
 ![Adding a user](screenshots/users-add.png)
