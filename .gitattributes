@@ -3,5 +3,9 @@
 # tests/unit/test_sparkplug_conformance.py.
 proto/third_party/** -text
 
+# The web UI is compiled into the binary, and a test of opentag-api limits how much of it a browser loads to open it:
+# the same bytes wherever the engine is built (git on Windows would write CRLF).
+engine/ui/** text=auto eol=lf
+
 # The decisions log is append-only: when two branches both append, keep both sides instead of a conflict.
 docs/decisions.md merge=union
