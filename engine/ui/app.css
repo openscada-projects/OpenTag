@@ -753,6 +753,7 @@ table.cn-table td.wrap { white-space: normal; overflow-wrap: anywhere; min-width
 #cn-more-toggle[aria-expanded=true]::before { content: "\25BE\00A0"; }
 .cn-dlg .error-box { margin-bottom: 10px; }
 .cn-dlg .ws-dlg-foot { align-items: center; }
+.cn-dlg button[aria-disabled=true] { opacity: 0.6; cursor: progress; }
 .cn-try { display: flex; align-items: center; gap: 10px; min-width: 0; text-align: left; }
 .cn-try button, .cn-dlg .ws-dlg-foot > button { flex: 0 0 auto; }
 .cn-try span { overflow-wrap: anywhere; }

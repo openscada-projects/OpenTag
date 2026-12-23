@@ -57,6 +57,15 @@
   function valuesOf(d) { var v = {}; rowsOf(d).forEach(function (r) { v[r.key] = r.value; }); return v; }
   function split(value) { return String(value).split(/[\n,]/).map(function (l) { return l.trim(); }).filter(Boolean); }
 
+  // the keyboard to the first of `selector` that is shown, as soon as there is one: Alpine draws a moment later
+  function focusOn(selector) {
+    var tries = 0;
+    (function again() {
+      var found = Array.prototype.filter.call(document.querySelectorAll(selector), function (e) { return e.getClientRects().length > 0; })[0];
+      if (found) found.focus(); else if ((tries += 1) < 50) setTimeout(again, 20);
+    })();
+  }
+
   window.opentagMixins = window.opentagMixins || {};
 
   // ------------------------------------------------------------------------------------------------ the list
@@ -80,7 +89,7 @@
     }
 
     return {
-      cn: { list: [], loaded: false, revision: "", loadError: "", error: "", ask: "", busy: false, q: "" },
+      cn: { list: [], loaded: false, revision: "", loadError: "", error: "", ask: "", busy: false, q: "" }, _cnAsked: null,
 
       // the tab of the page is in its address: #/streams/connections
       cnTab: function () { return Alpine.store("app").route.arg === "connections"; },
@@ -121,12 +130,20 @@
       cnEdit: function (name) {
         var self = this;
         this.cn.error = ""; this.cn.ask = "";
-        ui.openConnection({ name: name, done: function () { self.cnLoad(); } });
+        ui.openConnection({ name: name, done: function () {
+          self.cnLoad().then(function () {                       // the button of the empty list goes with the first connection
+            if (document.activeElement === document.body || document.activeElement.id === "connections-first") focusOn("#connections-new");
+          });
+        } });
       },
 
       // ---- delete, with a question; one that a stream sends over is not deleted, and the page says so before the engine does
-      cnAskDelete: function (name) { this.cn.error = ""; this.cn.ask = name; ui.focusDialog("connections-confirm"); },
-      cnKeep: function () { this.cn.ask = ""; },
+      cnAskDelete: function (name) { this._cnAsked = document.activeElement; this.cn.error = ""; this.cn.ask = name; ui.focusDialog("connections-confirm"); },
+      cnKeep: function () { this.cn.ask = ""; this.cnBack(); },
+      // the keyboard goes back to the button that asked, or to the one for a new connection when that one went with its row
+      cnBack: function () {
+        if (this._cnAsked && this._cnAsked.isConnected) this._cnAsked.focus(); else focusOn("#connections-new, #connections-first");
+      },
       cnAsked: function () { var ask = this.cn.ask; return this.cn.list.filter(function (c) { return c.name === ask; })[0] || { used_by: [] }; },
       cnInUse: function () { return this.cnAsked().used_by.length > 0; },
       cnAskText: function () {
@@ -139,7 +156,7 @@
           ui.shellFlash(tr("connections.deleted", { name: name }), "ok"); ui.changed();
         }).catch(function (e) {
           self.cn.error = e.status === 412 || e.status === 428 ? tr("connections.changed_meanwhile") : e.message;
-        }).then(function () { self.cn.busy = false; self.cn.ask = ""; return self.cnLoad(); });
+        }).then(function () { self.cn.busy = false; self.cn.ask = ""; return self.cnLoad(); }).then(function () { self.$nextTick(function () { self.cnBack(); }); });
       },
     };
   };
@@ -182,7 +199,7 @@
         var self = this, d = blank(), mine = ++this._opened;      // an answer that comes after the dialog was closed is not used
         d.open = true; d.isNew = !what.name; d.name = what.name || ""; d.types = what.types || Object.keys(KINDS); d.done = what.done || null;
         this._asked = document.activeElement; this._tests += 1;
-        this.cd = d;
+        this.cd = d; ui.focusDialog("cn-dlg");
         var asked = [call("GET", "/api/v1/connections")];
         if (what.name) asked.push(call("GET", "/api/v1/connections/" + enc(what.name)));
         Promise.all(asked).then(function (r) {
@@ -193,7 +210,10 @@
           if (one) { self.cd.revision = one.revision || ""; self.cdFill(one.type, one.settings || {}, one.secrets || {}); }
           else if (d.types.length === 1) self.cdFillNew(d.types[0]);
         }).catch(function (e) { if (mine === self._opened) self.cd.general = [e.message]; }).then(function () {
-          if (mine === self._opened) { self.cd.ready = true; ui.focusDialog("cn-dlg"); }
+          if (mine !== self._opened) return;
+          self.cd.ready = true;
+          var box = document.getElementById("cn-dlg");
+          if (self.cd.kind && (document.activeElement === box || !box.contains(document.activeElement))) focusOn("#cn-form input, #cn-form textarea");
         });
       },
       // the keyboard goes back to the button that opened the dialog
@@ -298,6 +318,7 @@
 
       // ---- try it: what is in the form, saved or not
       cdTest: function () {
+        if (this.cd.test.busy) return;
         var self = this, body = this.cdBody(), mine = ++this._tests;
         var say = function (css, text) { self.cd.test = { busy: false, css: css, text: text }; };
         if (!body) { say("wz-test error", tr("connections.fix_fields")); this.cdShowErrors(); return; }

@@ -1079,7 +1079,8 @@ without knowing `node.yaml`.
 - **Delete** asks first. A connection in use is not deleted: the page names its streams.
 - **In the form of a stream** the same dialog opens over the page, with the kinds that fit the sink (three for a database, otherwise straight to the
   form), so nothing typed is lost; the new connection is chosen in the stream.
-- **Keyboard and phone:** Escape closes the dialog and goes back to the button that opened it; at 390 px the list is a card for each
+- **Keyboard and phone:** the dialog opens at its first field and keeps the place through a test and a refused save; Escape closes it and goes
+  back to the button that opened it, and so does a question before a delete; at 390 px the list is a card for each
   connection and the form has one column with its buttons in sight.
 
 Screenshots from `tests/ui/connections.js`: [the list](screenshots/connections-list.png), [the kinds](screenshots/connections-kinds.png),

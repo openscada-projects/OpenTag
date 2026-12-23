@@ -62,9 +62,12 @@ function kinds(broker, nobody) {
 // the dialog, as a person uses it
 function dialog(page) {
   const box = page.locator("#cn-dlg");
+  const at = () => page.evaluate(() => document.activeElement.id || document.activeElement.name || document.activeElement.className || document.activeElement.tagName);
   const field = (key) => box.locator(`[name=cn-${key}]`);
   return {
     box, field,
+    // where the keyboard is: an id, a name or a class
+    async keyboard(where, what) { await waitFor(async () => (await at()) === where, `the keyboard ${what}`, 5000).catch(async (e) => { throw new Error(`${e.message}: it is at ${await at()}`); }); check(true, `the keyboard is ${what}`); },
     async set(values) {
       for (const [key, value] of Object.entries(values)) {
         if (typeof value === "boolean") await field(key).setChecked(value);
@@ -159,6 +162,7 @@ async function main() {
     await waitFor(async () => (await page.innerText("#pending")).includes("connections"), "the banner of a change that waits for a reload", 10000);
     check(await page.locator("#pending button").isVisible(), "the banner has the button that applies it");
     check((await page.innerText("#flash")).includes("after the next reload"), "and the page says so");
+    await d.keyboard("connections-new", "at the button for another one, after the first connection");
 
     // ---- a node that allows other folders, and one that allows none
     for (const [dirs, value, says] of [[["/srv/exports", "/mnt/csv"], "/srv/exports", "all folders below: /srv/exports, /mnt/csv"], [[], "", "This node allows no folder"]]) {
@@ -245,7 +249,9 @@ async function main() {
     await d.field("token").waitFor();
     check((await d.field("token").inputValue()) === "" && (await d.field("token").getAttribute("placeholder")) === "is set" && (await d.field("token").getAttribute("type")) === "password", "the token is not shown, only that it is set");
     check(!(await d.field("name").isVisible()), "a name cannot be changed");
+    await d.keyboard("cn-base_url", "in the first field of a form that was opened");
     check((await d.test("a test with the kept token")).startsWith("It works"), "a test uses the token that is kept");
+    await d.keyboard("cn-test", "still at the test when its answer is there");
     await d.more();
     await d.set({ timeout_ms: "fast" });
     await page.click("#cn-save");
@@ -311,6 +317,7 @@ async function main() {
     check((await page.innerText("#cn-errors")).includes("changed this too: User name."), "a field that both changed is named");
     check((await d.field("client_id").inputValue()) === "theirs" && (await d.field("client_id").isVisible()), "their value is in the form, where it can be seen");
     check((await d.field("username").inputValue()) === "line" && (await d.field("port").inputValue()) === "1884", "what was typed stays");
+    await d.keyboard("cn-save", "still at the refused save");
     await shot(page, "connections-changed-by-both");
     await d.set({ port: String(broker.port) });
     await d.save();
@@ -343,6 +350,7 @@ async function main() {
     check((await page.innerText("#connections-confirm")).includes("to-erp") && !(await page.locator("#connections-confirm-yes").isVisible()), "a connection in use is not deleted, and the page names the stream");
     await shot(page, "connections-in-use");
     await page.click("#connections-confirm-no");
+    await d.keyboard("danger cn-delete", "back at the button that asked");
     await page.route("**/api/v1/connections", async (route) => {           // the list as it was before the stream
       const answer = await route.fetch(), body = await answer.json();
       for (const c of body.connections) c.used_by = [];
@@ -358,6 +366,7 @@ async function main() {
     await page.click("#connections-confirm-yes");
     await row("shop").waitFor({ state: "detached" });
     check(!(await names()).includes("shop") && !node().includes("shop:"), "and then it is gone");
+    await d.keyboard("connections-new", "at the button for a new one when the row is gone");
 
     // ---- the dialog of a stream is closed before the answer to its Save: the connection is made, and the stream keeps the one it has
     await page.goto(base + "/ui/#/stream/to-erp");

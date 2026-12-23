@@ -1670,9 +1670,9 @@
         </form>
       </div>
       <div class="ws-dlg-foot">
-        <div class="left cn-try" x-show="cdEditing()"><button type="button" id="cn-test" :disabled="cd.test.busy" @click="cdTest()" x-text="t('ws.test_connection')"></button> <span id="cn-test-answer" role="status" :class="cd.test.css" x-text="cd.test.text"></span></div>
+        <div class="left cn-try" x-show="cdEditing()"><button type="button" id="cn-test" :aria-disabled="cd.test.busy" @click="cdTest()" x-text="t('ws.test_connection')"></button> <span id="cn-test-answer" role="status" :class="cd.test.css" x-text="cd.test.text"></span></div>
         <button type="button" @click="cdClose()" x-text="t('ws.cancel')"></button>
-        <button type="submit" form="cn-form" class="primary" id="cn-save" x-show="cdEditing()" :disabled="cd.busy" x-text="cdSaveText()"></button>
+        <button type="submit" form="cn-form" class="primary" id="cn-save" x-show="cdEditing()" :aria-disabled="cd.busy" x-text="cdSaveText()"></button>
       </div>
     </div>
   </div>
