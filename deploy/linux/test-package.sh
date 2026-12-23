@@ -12,6 +12,8 @@ esac
 fail() { echo "FAIL: $*" >&2; exit 1; }
 check() { local what=$1; shift; "$@" || fail "$what"; echo "ok: $what"; }
 mode() { stat -c '%a %U:%G' "$1"; }
+as_opentag() { setpriv --reuid opentag --regid opentag --clear-groups "$@"; }
+export -f as_opentag
 
 install_cmd
 check "binary installed"          test -x /usr/bin/opentag-engine
@@ -26,6 +28,12 @@ check "config owned by opentag"   test "$(stat -c %U /etc/opentag/project.json)"
 check "outbox directory"          test "$(mode /var/lib/opentag)" = "750 opentag:opentag"
 check "example config shipped"    test -s /usr/share/opentag/example-config/project.json
 check "binary runs"               /usr/bin/opentag-engine --version
+# root makes the first account of the node, and the service has to be able to read the file (RFC 0005 section 8)
+check "root adds an account"      bash -c "printf 'a test password' | /usr/bin/opentag-engine user add tester --role admin --password-stdin --config /etc/opentag"
+check "accounts belong to opentag" test "$(mode /etc/opentag/users.json)" = "600 opentag:opentag"
+check "their lock does too"       test "$(mode /etc/opentag/users.json.lock)" = "600 opentag:opentag"
+check "the service reads them"    bash -c "as_opentag /usr/bin/opentag-engine user list --config /etc/opentag | grep -q '^tester .*admin'"
+check "the service changes them"  bash -c "printf 'another password' | as_opentag /usr/bin/opentag-engine user password tester --password-stdin --config /etc/opentag"
 if [ -d /run/systemd/system ]; then
     check "not started by install" bash -c '! systemctl is-active --quiet opentagd.service'
     check "unit verifies" systemd-analyze verify /usr/lib/systemd/system/opentagd.service
@@ -33,16 +41,18 @@ fi
 
 # an upgrade (same file again) keeps the operator's edits and secrets
 # (write a new file and move it over: fs.protected_regular refuses O_CREAT on files of other users in a sticky directory)
-echo "OPENTAG_API_TOKEN=keep-me" > /root/env.new && mv -f /root/env.new /etc/opentag/opentag.env
+echo "OPENTAG_MQTT_PASSWORD=keep-me" > /root/env.new && mv -f /root/env.new /etc/opentag/opentag.env
 echo '{"marker": true}' > /root/project.new && mv -f /root/project.new /etc/opentag/project.json
 install_cmd
 check "upgrade keeps project.json" grep -q marker /etc/opentag/project.json
 check "upgrade keeps opentag.env"  grep -q keep-me /etc/opentag/opentag.env
+check "upgrade keeps the accounts" grep -q tester /etc/opentag/users.json
 
 # remove keeps the data and the user; a reinstall finds them
 remove_cmd
 check "remove deletes the binary"  test ! -e /usr/bin/opentag-engine
 check "remove keeps the config"    grep -q marker /etc/opentag/project.json
+check "remove keeps the accounts"  grep -q tester /etc/opentag/users.json
 check "remove keeps the user"      bash -c "getent passwd opentag >/dev/null"
 install_cmd
 check "reinstall keeps the config" grep -q marker /etc/opentag/project.json
