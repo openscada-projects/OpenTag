@@ -18,6 +18,12 @@ Pre-releases (`1.1.0-rc.1`) are marked as such and are not `:latest`.
 - **A node whose API listens on the network starts without an account too,** and reads its PLCs. It answers `/health` and `/metrics` until there is
   one. A token whose variable is not set stops it no more.
 - **Output streams, your own rows without a template or SQL:** a [Fields tab](configuration/streams.md#step-by-step-readings-into-a-database-table) names the fields of a message, with type, unit conversion and decimals, a row per reading or one of all tags; the database sink takes a table name and writes the INSERT itself, each row once with a key column; the preview shows the exact row and finds a misspelt field before the stream is saved.
+- **Output streams, connections in the web UI:** an admin makes, changes, tries and deletes the brokers, web services, databases and folders that the
+  streams send to under [Streams > Connections](web-ui.md#connections), or over the API. Their passwords are kept outside of `node.yaml`
+  and are never shown. A file connection made there writes only below the folders of `streams.file_dirs` in `node.yaml`
+  (`data/exports` when it is not set); those written by hand go on as they are.
+- **Trends:** the new tab [Trends](web-ui.md#trends) draws up to eight tags from the last minutes to 30 days, from a SQLite database of
+  the data logger, and goes on with the live values. It marks what is not known and saves the values as CSV.
 - **Web UI fixes:** the Project tab, the wizard, alarm saving, a second save right after the first one that was refused as somebody else's change, and several display bugs.
 - **Documentation:** a [Features](features.md) page, a [Build from source](build.md) page, and the docs no longer talk about a "project v2": there is one project format, `project.json` plus `node.yaml`.
 
