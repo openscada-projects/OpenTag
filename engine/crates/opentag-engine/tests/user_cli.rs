@@ -217,7 +217,9 @@ fn check_says_what_is_left_of_the_tokens_and_fails_when_the_accounts_cannot_be_r
     let converted = json!({"version": 1, "tokens_converted": true, "users": []}).to_string();
     fs::write(node.0.join("cfg/users.json"), converted).unwrap();
     let (code, out, _) = check();
-    let line = format!("and take the line of ADMIN_TOKEN out of {}", node.0.join("cfg/opentag.ui.env").display());
+    // one part at a time: Windows shows a path with the separator that was typed
+    let file = node.0.join("cfg").join("opentag.ui.env");
+    let line = format!("and take the line of ADMIN_TOKEN out of {}", file.display());
     assert!(code == 0 && out.contains("take api.token_env out of node.yaml, ") && out.contains(&line), "{out}");
     assert!(!out.contains("a secret token") && !out.contains("unset"), "no environment has it: {out}");
     let (code, out, _) = check_with(&[("ADMIN_TOKEN", "a secret token")]);
