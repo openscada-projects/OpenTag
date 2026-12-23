@@ -278,14 +278,15 @@
 
       // ------------------------------------------------------------ the history
       plotWidth: function () { var w = this.width(); return Math.max(50, w.width - w.left - w.right); },
+      how: function (s) { return math.manner(s.group, s.kind === "bool"); },
       ask: function (s, plan, from, to, whole) {
-        var path = "/api/v1/history?tag=" + enc(s.tag) + "&logger=" + enc(s.group.id) + "&to=" + enc(new Date(to).toISOString());
+        var self = this, path = "/api/v1/history?tag=" + enc(s.tag) + "&logger=" + enc(s.group.id) + "&to=" + enc(new Date(to).toISOString());
         if (plan.mode === "buckets") from = Math.floor(from / 1000 / plan.interval_s) * 1000 * plan.interval_s;
         path += "&from=" + enc(new Date(from).toISOString());
         path += plan.mode === "buckets" ? "&interval=" + plan.interval_s + "s&agg=min,max,avg,last,end,count,quality" : "&limit=" + plan.limit;
         if (whole) path += "&before=true";
         return call("GET", path).then(function (d) {
-          var points = plan.mode === "buckets" ? math.fromBuckets(d.buckets, plan.interval_s, s.kind === "bool") : math.fromRows(d.rows);
+          var points = plan.mode === "buckets" ? math.fromBuckets(d.buckets, plan.interval_s, self.how(s).step) : math.fromRows(d.rows);
           return { points: (d.before ? math.fromRows([d.before]) : []).concat(points), more: !!d.next_cursor };
         });
       },
@@ -306,7 +307,7 @@
           return self.ask(s, plan, w.from, end, true);
         }).then(function (d) {
           if (s.gen !== mine) return;
-          s.plan = plan; s.stored = d.points; s.loading = false; s.error = ""; s.live = s.group ? [] : s.live;
+          s.plan = plan; s.stored = self.widened(s, d.points); s.loading = false; s.error = ""; s.live = s.group ? [] : s.live;
           self.later(s);
           self.sync();
         }).catch(function (e) {
@@ -315,6 +316,7 @@
           self.sync();
         });
       },
+      widened: function (s, points) { return this.how(s).holds ? math.widen(points) : points; },
       later: function (s) {
         var every = s.plan.mode === "buckets" ? Math.max(REFRESH_MS, Math.min(SLOW_REFRESH_MS, s.plan.interval_s * 500)) : REFRESH_MS;
         s.due = Date.now() + every;
@@ -327,7 +329,7 @@
         return this.ask(s, s.plan, from, this.now() + 5000, false).then(function (d) {
           if (s.gen !== mine) return;
           if (self.paused) { s.due = 0; return; }        // the chart stands still
-          s.stored = math.trim(math.renew(s.stored, d.points), self.window().from);
+          s.stored = self.widened(s, math.trim(math.renew(s.stored, d.points), self.window().from));
           if (d.more || s.stored.length > 2 * math.MAX_ROWS) return self.fetch(s);
           self.tail(s);
           self.later(s);
@@ -478,7 +480,7 @@
       groupName: function (g) { return g.name || g.id; },
       howText: function (s) {
         var g = s.group, text = tr("trends.writes_" + (g.writes === "condition" && g.every_ms ? "while" : g.writes), { every: g.every_ms ? period(g.every_ms) : "" });
-        return s.plan && s.plan.mode === "buckets" ? text + " · " + tr(s.kind === "bool" ? "trends.bucket_bool" : "trends.bucket", { every: period(s.plan.interval_s * 1000) }) : text;
+        return s.plan && s.plan.mode === "buckets" ? text + " · " + tr(this.how(s).step ? "trends.bucket_last" : "trends.bucket", { every: period(s.plan.interval_s * 1000) }) : text;
       },
       // what must be known to read this chart rightly
       notes: function (s, w) {

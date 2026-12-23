@@ -42,6 +42,8 @@ Rows come in time order (ties in the order they were written) with the stored `v
 `value: null`, a text tag has `text`. Buckets (`"buckets"` instead of `"rows"`): `start` (aligned to the Unix epoch, so the first bucket
 may begin before `from`), the aggregates asked for, and `not_good`, how many rows of the bucket have a quality other than `good`.
 `count` and the other aggregates use the rows that have a numeric value, so a bucket with only bad rows has `count: 0` and nulls.
+`avg` is the average of the rows and not over time (D-693): of a group that writes on change, where a row stands for a second or for a
+day, use `last`, and remember that `min` and `max` do not have the value that held when the bucket began.
 `first` and `last` are by time. Buckets with no rows are left out (no gap filling). `quality` is the quality of the last row of the bucket,
 with a value or without: `last` alone would let a value hold through the hours in which a device did not answer. `end` is the value of that
 row: `null` when it has none, also when its quality is good and the value was not a finite number (data-logger.md section 3).

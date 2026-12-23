@@ -15,6 +15,8 @@ const CHANGE = { kind: "on_change" };
 const cases = {
   // 5 or 6, and from 20 days ago on not a number: the logger writes that as an empty value of good quality
   NAN: { trigger: CHANGE, rows: () => [...Array(3000).keys()].map((i) => [25 * DAY - i * 2 * MIN, 5 + i % 2]).concat([[20 * DAY, null]]) },
+  // 0, and once in half an hour 100 for a second
+  PULSE: { trigger: CHANGE, rows: () => [...Array(1440).keys()].flatMap((i) => [[30 * DAY - i * 30 * MIN, 100], [30 * DAY - i * 30 * MIN - SEC, 0]]) },
 };
 
 function world() {
@@ -32,6 +34,7 @@ function world() {
   return { tags, groups, tables };
 }
 
+const crossValues = (page) => page.locator("#trend-tip strong").allInnerTexts();
 const gapTexts = (t, tag) => t.svg(tag).locator(".tr-gap-text text").allTextContents();
 
 async function noNumber(page, t, node) {
@@ -44,6 +47,14 @@ async function noNumber(page, t, node) {
   check((await gapTexts(t, "NAN")).join() === "not a number", "nor in the rows themselves");
 }
 
+async function lastValue(page, t) {
+  await t.open(t.query("PULSE") + "&range=30d");
+  check((await t.card("PULSE").textContent()).includes("line: last value of 2 h"), "a long range of a group that writes on change shows the last values");
+  await t.point("PULSE", 0.5);
+  check((await crossValues(page)).join() === "0", "and not 50, the average of 0 for half an hour and 100 for a second: " + (await crossValues(page)));
+  check((await t.tip()).includes("0 to 100"), "the lowest and the highest value are there");
+}
+
 async function main() {
   w.makeTmp();
   const node = await startNode("truth", world()), browser = await w.launch();
@@ -54,6 +65,7 @@ async function main() {
     await w.login(page, node.base);
     await page.setViewportSize({ width: 1280, height: 900 });
     await noNumber(page, t, node);
+    await lastValue(page, t);
   } finally {
     await browser.close();
   }

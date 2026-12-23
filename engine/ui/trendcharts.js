@@ -94,7 +94,7 @@
         var self = this, lo = Infinity, hi = -Infinity, isBool = card.kind === "bool", any = false;
         var tags = card.members.map(function (m) { return series().filter(function (s) { return s.tag === m.tag; })[0]; });
         var lines = tags.map(function (s) {
-          var how = math.manner(s.group, s.kind === "bool"), points = self.points(s), until = self.known(s, points, w), out = math.draw(points, how, w.from, until);
+          var how = self.how(s), points = self.points(s), until = self.known(s, points, w), out = math.draw(points, how, w.from, until);
           var range = math.extent(points, w.from, w.to), end = null;
           if (range) { lo = Math.min(lo, range[0]); hi = Math.max(hi, range[1]); any = true; }
           var run = last(out.runs);

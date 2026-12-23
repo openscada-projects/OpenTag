@@ -161,7 +161,8 @@
     });
   }
 
-  // `last`: the value that is drawn is the last one and not the average, which says nothing of a bool.
+  // `last`: the value that is drawn is the last one and not the average (manner().step). The average of a bool says nothing, and the
+  // average of the rows of a group that writes on change is none: a row stands for as long as its value held.
   function fromBuckets(buckets, interval_s, last) {
     return buckets.map(function (b) {
       var t = Date.parse(b.start), some = typeof b.avg === "number", end = typeof b.end === "number" ? b.end : null, q = b.quality || (b.not_good ? "" : "good");
@@ -197,6 +198,16 @@
     return points.filter(function (p) { return p.t < from; }).concat(fresh);
   }
 
+  // What held when a bucket began, of a group that writes on change, is in none of its rows, though it may have held for most of it.
+  function widen(points) {
+    points.forEach(function (p, i) {
+      var held = i ? points[i - 1].end : null;
+      if (held === null || p.e === p.t || p.v === null) return;
+      p.lo = Math.min(p.lo, held); p.hi = Math.max(p.hi, held);
+    });
+    return points;
+  }
+
   // Without the points before `from`, but for the last of them: it holds when the range begins, or a line comes from it.
   function trim(points, from) {
     var i = 0;
@@ -227,10 +238,10 @@
   //   every   a point follows within this time, else there is a gap; `quiet`: which is as it should be and is not said
   //   holds   the last value holds; `heart`: but a row comes at least this often
   //   alone   nothing is known between two points
-  //   step    the value of a bool goes from one to the other at once
+  //   step    a value goes from one to the other at once: that of a bool, and one that is written when it changes
   function manner(group, isBool) {
     var how = { every: 0, quiet: false, holds: false, heart: 0, alone: false, step: !!isBool };
-    if (!group || group.writes === "on_change") { how.holds = true; how.heart = (group && group.heartbeat_ms) || 0; }
+    if (!group || group.writes === "on_change") { how.holds = how.step = true; how.heart = (group && group.heartbeat_ms) || 0; }
     else if (group.writes === "interval") { how.every = group.every_ms; how.quiet = !!group.run_window; }
     else if (group.every_ms) { how.every = group.every_ms; how.quiet = true; }
     else how.alone = true;
@@ -281,13 +292,11 @@
     function hold(a, t) {
       if (a.end === null || t <= a.t) return;
       if (!run) begin();
-      if (a.e > a.t && !how.step) run.line.push([a.e, a.end]);
       run.line.push([t, a.end]);
-      if (run.band.length) run.band.push([a.e, a.end, a.end], [t, a.end, a.end]);
+      if (run.band.length && t > a.e) run.band.push([a.e, a.end, a.end], [t, a.end, a.end]);
     }
     // from `a` to the time `t`, at which point `i`, `b`, comes (or nothing yet)
     function between(a, t, i) {
-      var b = points[i];
       if (a.lost) { gap(a.t, t, "none", ""); close(); return; }
       if (fault(a)) {
         if (a.v !== null && t <= a.e) return;         // the next bucket goes on with good values
@@ -302,8 +311,7 @@
       if (how.holds) {
         var ends = how.heart ? a.e + LATE * how.heart : Infinity;
         if (t > ends) { hold(a, a.e + how.heart); gap(a.e + how.heart, t, "none", ""); close(); return; }
-        // two buckets side by side, or two rows at one instant, need nothing between them
-        if (t > a.e || (b && b.e === b.t) || how.step) hold(a, t);
+        hold(a, t);
         return;
       }
       if (silent(points, how, a, t, i)) { if (how.step) hold(a, Math.min(t, a.e + how.every)); gap(how.step ? a.e + how.every : a.e, t, "none", ""); close(); return; }
@@ -426,7 +434,7 @@
   var api = {
     RANGES: RANGES, NAN: NAN, BAD: BAD, MAX_TAGS: MAX_TAGS, MAX_RANGE: MAX_RANGE, MIN_RANGE: MIN_RANGE, MAX_ROWS: MAX_ROWS, DAY: D, CSV_COLUMNS: CSV_COLUMNS,
     rangeMs: rangeMs, parseQuery: parseQuery, formatQuery: formatQuery, valueTicks: valueTicks, axisNumber: axisNumber, timeTicks: timeTicks,
-    finest: finest, plan: plan, fromRows: fromRows, fromBuckets: fromBuckets, fromLive: fromLive, lostAt: lostAt, join: join, renew: renew, trim: trim, thin: thin,
+    finest: finest, plan: plan, fromRows: fromRows, fromBuckets: fromBuckets, fromLive: fromLive, lostAt: lostAt, join: join, renew: renew, widen: widen, trim: trim, thin: thin,
     manner: manner, draw: draw, extent: extent, snap: snap, valueAt: valueAt, middle: middle, rowsOf: rowsOf, csv: csv,
     dateOf: dateOf, timeOf: timeOf, stamp: stamp, fine: fine, forInput: forInput, zone: zone, splitTag: splitTag, shortName: shortName,
   };

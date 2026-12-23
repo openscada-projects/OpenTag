@@ -7573,7 +7573,8 @@ names any more leaves the file when the change is complete. An admin of the API 
 - a kept secret, that of the environment too, is not sent to another server and not with less protection than before: when the
   address changes, TLS is switched off, the certificate is no longer verified or `ca_file` changes, it has to be typed again;
 - a `file` connection made here writes only below `streams.file_dirs` (default `data/exports`), decided after `..` and symbolic links are
-  followed. One written by hand into `node.yaml` is not limited, and is kept while its folder stays.
+  followed. One written by hand into `node.yaml` is not limited, and is kept while its folder stays. Each folder is looked at on a thread of
+  its own and refused when it does not answer within 2 seconds: a share whose server is away would hold up every other edit for minutes.
 
 **Not covered.** A device or a log destination can still name any variable in its own `password_env`. A symbolic link that somebody with
 access to the machine makes after the check is not looked at again.
@@ -7620,8 +7621,7 @@ project's files, so a search over 100,000 tags goes over a list in memory: with 
 optimised it took 1.6 s to make once, and a search then 20 to 150 ms. `GET /api/v1/history` has two additions that nobody gets
 unasked: `before=true` answers with the last row before the range, and `end` and `quality` in `agg` with the value and the quality of
 the last row of each bucket, for `last` alone, the last number there was, lets a value hold through the hours in which a device did not
-answer or gave no number. A tag that is selected by device or by
-group is found now.
+answer or gave no number. A tag that is selected by device or by group is found now.
 
 **What it does not do.** The table has no index on the tag, so `before` looks at the 200,000 rows before the range and no further. An
 index would make every write dearer for a question that is asked when somebody opens a page.
@@ -7636,6 +7636,9 @@ draws one plot, `trendcharts.js` has the crosshair, the zoom and the table, `tre
   distance of two axes makes up.
 - **A long range shows the average and a band from the lowest to the highest value.** The average alone hides a peak that is shorter
   than a bucket, and a peak is what an operator looks for.
+- **On change the line is the last value of each bucket.** The average of the API is that of the rows (D-693): 0 for half an hour and 100
+  for a second make 50. What held when a bucket began is in none of its rows and may have held for most of it: the page adds it to the
+  lowest and highest value.
 - **A gap is what the group says it is** (D-747). A stretch with another quality than good is never drawn as a value, nor
   one whose value was not a number.
 - **The address holds the choice,** nothing is stored on the node or in the browser: a trend is shared by sending its address.

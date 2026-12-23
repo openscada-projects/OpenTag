@@ -219,8 +219,21 @@ test("buckets without rows are a gap for a group that writes by time and the las
   const points = math.fromBuckets([bucket(0, 10, { last: 14 }), bucket(300, 20, { last: 25 })], 60);
   const time = drawn(points, EVERY, 0, 360);
   assert.deepStrictEqual([time.runs.map(line), gaps(time)], [[[[30, 10]], [[330, 20]]], [[60, 300, "none", ""]]]);
-  const change = drawn(points, CHANGE, 0, 400);
-  assert.deepStrictEqual([change.runs.map(line), change.gaps], [[[[30, 10], [60, 14], [300, 14], [330, 20], [360, 25], [400, 25]]], []]);
+  const change = drawn(math.fromBuckets([bucket(0, 10, { last: 14 }), bucket(300, 20, { last: 25 })], 60, true), CHANGE, 0, 400);
+  assert.deepStrictEqual([change.runs.map(line), change.gaps], [[[[0, 14], [300, 14], [300, 25], [400, 25]]], []]);
+});
+
+test("a bucket of a group that writes on change is its last value, and has in its band what held when it began", () => {
+  // 0, and once in half an hour 100 for a second: the average of the rows is 50
+  const pulse = math.widen(rows(row(-60, 0)).concat(math.fromBuckets([bucket(0, 50, { min: 0, max: 100, last: 0 }), bucket(7200, 50, { min: 0, max: 100, last: 0 })], 7200, true)));
+  assert.deepStrictEqual(pulse.slice(1).map((p) => [p.v, p.lo, p.hi]), [[0, 0, 100], [0, 0, 100]]);
+  // 100 for days, and 10 since the middle of the second bucket: its only row says 10
+  const fell = math.widen(rows(row(-60, 100)).concat(math.fromBuckets([bucket(7200, 10), bucket(14400, 12)], 7200, true)));
+  assert.deepStrictEqual(fell.map((p) => [p.v, p.lo, p.hi]), [[100, 100, 100], [10, 10, 100], [12, 10, 12]]);
+  assert.deepStrictEqual(math.widen(fell).map((p) => p.hi), [100, 100, 12], "what is widened again stays as it is");
+  assert.deepStrictEqual(math.rowsOf([{ tag: "a", points: fell }], at(0), at(20000)).map((r) => [r.value, r.lo, r.hi]), [[10, 10, 100], [12, 10, 12]]);
+  // nothing held when it began: bad before, or not a number
+  assert.strictEqual(math.widen(rows(row(0, null, "stale")).concat(math.fromBuckets([bucket(60, 5)], 60, true)))[1].hi, 5);
 });
 
 test("a bucket that ended bad does not hold, and one that was bad in part says so", () => {
