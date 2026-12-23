@@ -22,15 +22,20 @@ if ! (exec 3<>/dev/tcp/127.0.0.1/1883) 2>/dev/null; then
   echo "started a local MQTT broker on 127.0.0.1:1883"
 fi
 
-export OPENTAG_API_TOKEN="${OPENTAG_API_TOKEN:-demo-token}"
+# the engine makes the account `admin` with this password, unless demo/config/users.json has one from an earlier run
+export OPENTAG_ADMIN_PASSWORD="${OPENTAG_ADMIN_PASSWORD:-demo-password}"
+again=""
+[ -e config/users.json ] && again="
+(demo/config/users.json is there from an earlier run: its passwords are in force. Delete it to begin again.)"
 mkdir -p data
 cat <<MSG
 
 opentag demo is starting. In other terminals:
   mosquitto_sub -h 127.0.0.1 -t 'opentag/#' -v                 # every message, one SubDevice JSON per device
   curl -s localhost:8080/health                                # status, MQTT link, queue depth
-  curl -s -H "Authorization: Bearer $OPENTAG_API_TOKEN" localhost:8080/api/v1/devices
-  open http://127.0.0.1:8080/ui/                               # the web UI (token: $OPENTAG_API_TOKEN)
+  curl -s -u 'admin:$OPENTAG_ADMIN_PASSWORD' localhost:8080/api/v1/devices
+  open http://127.0.0.1:8080/ui/                               # the web UI
+Sign in with the user name admin and the password $OPENTAG_ADMIN_PASSWORD$again
 Try it: stop the broker for a minute (pkill mosquitto), watch saf_queue climb in /health, restart it,
 and see the whole backlog arrive in order. Ctrl+C here to stop.
 
