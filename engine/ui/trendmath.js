@@ -235,6 +235,14 @@
     return Math.max(late, 1.5 * (a.e - a.t));
   }
 
+  // Whether the stretch from point `a` to the time `t`, where point `i` comes (or none yet), is longer than the group lets pass. A
+  // group whose interval was changed wrote its older rows farther apart: a stretch as long as the two before it, or after it, lacks nothing.
+  function silent(points, how, a, t, i) {
+    if (t - a.t <= patience(how, a, points[i])) return false;
+    function step(k) { return k > 0 && k < points.length ? points[k].t - points[k - 1].t : 0; }
+    return how.quiet || t - a.t > LATE * Math.max(Math.min(step(i - 1), step(i - 2)), Math.min(step(i + 1), step(i + 2)));
+  }
+
   function shownValue(p, how) { return how.step ? p.end : p.v; }
   function middle(p) { return (p.t + p.e) / 2; }
 
@@ -268,12 +276,13 @@
       run.line.push([t, a.end]);
       if (run.band.length) run.band.push([a.e, a.end, a.end], [t, a.end, a.end]);
     }
-    // from `a` to the time `t`, at which `b` comes (or nothing yet)
-    function between(a, t, b) {
+    // from `a` to the time `t`, at which point `i`, `b`, comes (or nothing yet)
+    function between(a, t, i) {
+      var b = points[i];
       if (a.lost) { gap(a.t, t, "none", ""); close(); return; }
       if (!good(a.q)) {
         if (a.v !== null && t <= a.e) return;         // the next bucket goes on with good values
-        var began = a.v === null ? a.t : a.e, lost = how.every && t - a.t > patience(how, a, b);
+        var began = a.v === null ? a.t : a.e, lost = how.every && silent(points, how, a, t, i);
         gap(began, lost ? a.e + how.every : t, "bad", a.q);
         if (lost) gap(a.e + how.every, t, "none", "");
         close();
@@ -288,17 +297,18 @@
         if (t > a.e || (b && b.e === b.t) || how.step) hold(a, t);
         return;
       }
-      if (t - a.t > patience(how, a, b)) { if (how.step) hold(a, Math.min(t, a.e + how.every)); gap(how.step ? a.e + how.every : a.e, t, "none", ""); close(); return; }
+      if (silent(points, how, a, t, i)) { if (how.step) hold(a, Math.min(t, a.e + how.every)); gap(how.step ? a.e + how.every : a.e, t, "none", ""); close(); return; }
       if (how.step) hold(a, t);
     }
-    points.forEach(function (p) {
+    var n = 0;                                         // of the points, those up to `until`
+    points.forEach(function (p, i) {
       if (p.t > until) return;
-      if (prev) between(prev, p.t, p);
-      else if (how.every && p.t - from > patience(how, p, null)) gap(from, p.t, "none", "");
+      if (prev) between(prev, p.t, i);
+      else if (how.every && silent(points, how, { t: from, e: from }, p.t, 0)) gap(from, p.t, "none", "");
       if (p.v !== null) put(p); else close();
-      prev = p;
+      prev = p; n = i + 1;
     });
-    if (prev && until > prev.e) between(prev, until, null);
+    if (prev && until > prev.e) between(prev, until, n);
     // a run of one point has no length: it is a dot
     if (!how.alone) runs.forEach(function (r) { if (r.line.length === 1) dots.push(r.line[0]); });
     return { runs: runs, dots: dots, gaps: gaps };
@@ -339,20 +349,21 @@
   // What the points say about `t`: { p, v, held } with the point, or { q } when the quality was not good, or null: nothing is known.
   function valueAt(points, how, t, until) {
     if (t > until) return null;
-    var i = indexAt(points, t), p = points[i];
+    var i = indexAt(points, t), p = points[i], next = points[i + 1];
+    function nothing() { return !p || how.alone || silent(points, how, p, next && next.t <= until ? next.t : until, i + 1); }
     if (how.holds || how.step) {
       if (!p || p.lost) return null;
       if (t > p.e && !good(p.q)) return { q: p.q };
       if (p.v === null) return good(p.q) ? { p: p, v: null } : { q: p.q };
       if (how.holds && how.heart && t > p.e + LATE * how.heart) return null;
-      if (!how.holds && t - p.t > patience(how, p, points[i + 1])) return null;
+      if (!how.holds && t > p.e + how.every && nothing()) return null;
       return { p: p, v: t > p.e ? p.end : shownValue(p, how), held: t > p.e };
     }
-    var next = points[i + 1];
+    var unknown = nothing();
     if (!p || (next && Math.abs(middle(next) - t) < Math.abs(middle(p) - t))) p = next || p;
     if (!p) return null;
     var far = how.alone ? 0 : patience(how, p, null) / 2;
-    if ((t < p.t || t > p.e) && Math.abs(middle(p) - t) > far) return null;
+    if ((t < p.t || t > p.e) && Math.abs(middle(p) - t) > far && unknown) return null;
     if (p.v === null) return good(p.q) ? { p: p, v: null } : { q: p.q };
     return { p: p, v: p.v, held: false };
   }

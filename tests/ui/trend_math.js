@@ -142,6 +142,19 @@ test("a group that writes by time has a gap where rows are missing, not where on
   assert.deepStrictEqual(gaps(drawn(points, { ...EVERY, run_window: true }, 0, 12)), []);
 });
 
+test("rows from before the interval of the group was made shorter are no gaps", () => {
+  // a row a minute with one missing, then a row a second
+  const points = rows(...[0, 60, 120, 240, 300, 360].map((s) => row(s, 1)), ...[361, 362, 363].map((s) => row(s, 2)));
+  const d = drawn(points, EVERY, 0, 363);
+  assert.deepStrictEqual([d.runs.length, d.dots.length, gaps(d)], [1, 0, []], "nor is one that is missing among them");
+  const late = drawn(rows(...[0, 60, 120, 420, 480, 540].map((s) => row(s, 1))), EVERY, 0, 540);
+  assert.deepStrictEqual([late.runs.length, gaps(late)], [2, [[120, 420, "none", ""]]], "a long silence among them is");
+  const said = (s, bool) => { const r = math.valueAt(points, math.manner(EVERY, bool), at(s), at(363)); return r && r.v; };
+  assert.deepStrictEqual([said(30), said(45, true), said(362.4)], [1, 1, 2]);
+  // among rows that come every second each hole is one, at the end as well
+  assert.deepStrictEqual(gaps(drawn(rows(...[0, 1, 2, 9, 16, 17, 18].map((s) => row(s, 1))), EVERY, 0, 30)), [[2, 9, "none", ""], [9, 16, "none", ""], [18, 30, "none", ""]]);
+});
+
 test("the last value of a group that writes on change holds, up to now", () => {
   const points = rows(row(-3600, 7), row(10, 1), row(50, 2));
   const d = drawn(points, CHANGE, 0, 100);
