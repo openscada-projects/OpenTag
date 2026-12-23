@@ -424,7 +424,7 @@
           var m;
           try { m = JSON.parse(ev.data); } catch (e) { return; }
           heardAt = self.now();
-          if (m.type === "snapshot" || m.type === "changes") self.receive(m.device, m.changes, m.type === "snapshot");
+          if (m.type === "snapshot" || m.type === "changes") self.receive(m.device, m.changes);
           else if (m.type === "unavailable") self.lose(m.device);
         };
         sock.onclose = function () {
@@ -452,14 +452,14 @@
           return Promise.all(Object.keys(devices).map(function (id) {
             return call("GET", "/api/v1/devices/" + ui.encId(id) + "/values").then(function (v) {
               heardAt = self.now();
-              self.receive(id, Object.keys(v).map(function (k) { return { tag: k, value: v[k].value, quality: v[k].quality, source_ts: v[k].source_ts }; }), false);
+              self.receive(id, Object.keys(v).map(function (k) { return { tag: k, value: v[k].value, quality: v[k].quality }; }));
             }).catch(function () { self.lose(id); });
           }));
         }
         ask();
         stopPoll = ui.poll(ask, 2000);
       },
-      receive: function (device, changes, whole) {
+      receive: function (device, changes) {
         var self = this, byTag = {};
         changes.forEach(function (c) { byTag[c.tag] = c; });
         series.forEach(function (s) {
@@ -467,7 +467,8 @@
           if (!c) return;
           s.now = { value: c.value, quality: c.quality };
           if (s.group && (s.group.writes !== "on_change" || !self.live || self.paused || s.loading)) return;
-          var end = last(s.live) || (s.group ? last(s.stored) : null), at = Date.parse(c.source_ts), t = whole || isNaN(at) ? self.now() : at;
+          // at the time of the engine, as the logger writes it: the clock of a source may be wrong
+          var end = last(s.live) || (s.group ? last(s.stored) : null), t = self.now();
           var point = math.fromLive(end ? Math.max(t, end.t + 1) : t, c.value, c.quality);
           if (end && !end.lost && end.q === point.q && end.v === point.v && end.text === point.text) return;
           s.live = math.thin(s.live.concat([point]), LIVE_POINTS);

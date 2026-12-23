@@ -33,6 +33,8 @@ const cases = {
   // a counter of energy, and a whole number that a float64 has no room for
   ENERGY: { trigger: CHANGE, rows: () => [[5 * HOUR, 1234567.11], [4 * HOUR, 1234569.42]] },
   SERIAL: { trigger: CHANGE, dtype: "uint64", rows: () => [[5 * HOUR, 18446744073709551000, "18446744073709551557"]] },
+  // no log group writes it
+  LOOSE: { address: "RAMP(10000, 0, 100)", loose: true },
 };
 
 function world() {
@@ -40,6 +42,7 @@ function world() {
   for (const [name, c] of Object.entries(cases)) {
     const table = c.table || name.toLowerCase();
     tags.push({ name, address: c.address || "CONST(0)", dtype: c.dtype || "float64", enabled: c.enabled });
+    if (c.loose) continue;
     if (!tables[table]) {
       tables[table] = [];
       groups.push({ id: table, select: { include: [], quality: c.quality }, trigger: c.trigger, run: c.run, destination: "db", table });
@@ -206,6 +209,28 @@ async function cutOff(ctx, base) {
   await page.close();
 }
 
+// a source whose clock is an hour behind that of the engine
+async function wrongClock(ctx, base) {
+  const page = await ctx.newPage(), t = trendPage(page, base);
+  watch(page, "wrong clock");
+  await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+    const engine = ws.connectToServer();
+    engine.onMessage((text) => {
+      const m = JSON.parse(text);
+      for (const c of m.changes || []) c.source_ts = new Date(Date.parse(c.source_ts) - HOUR).toISOString();
+      ws.send(JSON.stringify(m));
+    });
+  });
+  await w.login(page, base);
+  await t.open(t.query("LOOSE") + "&range=5m");
+  const from = Date.now();
+  await waitFor(() => Date.now() - from > 5000, "five seconds");
+  const xs = ((await t.path("LOOSE", "line")) || "").match(/[ML][\d.]+/g).map((x) => Number(x.slice(1))), plot = await t.plot("LOOSE");
+  const right = plot.left - (await t.svg("LOOSE").boundingBox()).x + plot.width;
+  check(right - xs[xs.length - 1] < 6 && xs[xs.length - 1] - xs[0] > 10, "live values are drawn when they came, whatever the clock of the source says: " + [xs[0], xs[xs.length - 1], right]);
+  await page.close();
+}
+
 async function exactNumbers(page, t, node) {
   await t.open(t.query("ENERGY", "SERIAL") + "&" + ranged(node.now - 6 * HOUR, node.now - HOUR));
   await t.point("ENERGY", 0.3);
@@ -251,6 +276,7 @@ async function main() {
     await untilLater(page, t);
     await exactNumbers(page, t, node);
     await cutOff(ctx, node.base);
+    await wrongClock(ctx, node.base);
   } finally {
     await browser.close();
   }
