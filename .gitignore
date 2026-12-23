@@ -38,3 +38,7 @@ engine/drivers/ads/tests/peer_node/node_modules/
 
 # secrets written by the web UI first-login setup
 opentag.ui.env
+
+# the user accounts of a node (RFC 0005)
+users.json
+users.json.lock

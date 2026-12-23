@@ -8,13 +8,15 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
+use opentag_shared::files::{prepare_private, replace_private, Prepared};
+use opentag_shared::owner::Owner;
 use serde_json::{json, Value as Json};
 
 use super::loader::{load_node, NODE_FILE};
 use super::models::MqttCfg;
-use crate::files::replace_private;
 
 /// The env file the setup writes (and the engine reads at start), in the config directory.
 pub const UI_ENV_FILE: &str = "opentag.ui.env";
@@ -82,6 +84,25 @@ pub fn load_ui_env(dir: &Path) -> usize {
         }
     }
     set
+}
+
+/// Take the line of `variable` out of `<dir>/opentag.ui.env`, if there is one and it holds what `is_it` knows. Its owner keeps the
+/// file, also when root does this. Returns whether there was one.
+pub fn forget_env(dir: &Path, variable: &str, is_it: &dyn Fn(&str) -> bool) -> io::Result<bool> {
+    let path = dir.join(UI_ENV_FILE);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(io::Error::new(e.kind(), format!("cannot read {}: {e}", path.display()))),
+    };
+    let is_other = |line: &&str| !parse_env(line).iter().any(|(key, value)| key == variable && is_it(value));
+    let kept: String = text.lines().filter(is_other).flat_map(|line| [line, "\n"]).collect();
+    if kept.lines().count() == text.lines().count() {
+        return Ok(false);
+    }
+    let written = prepare_private(&path, kept, Owner::of(&path)).and_then(Prepared::put);
+    written.map_err(|e| io::Error::new(e.kind(), format!("cannot write {}: {e}", path.display())))?;
+    Ok(true)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

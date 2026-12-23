@@ -1,0 +1,479 @@
+//! The accounts of one node, shared by everything that asks who somebody is. What is in force is in memory; the file is where it
+//! comes from and goes to.
+//!
+//! Whoever writes the file holds its lock from reading it to having what was written in memory, so the engine and the command line
+//! do not undo what the other did. A change is made in this order: lock, read, change, write beside the file, audit log, rename.
+
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
+use super::edit::{still_there, By, Deed, NewAccount, Patch};
+use super::file::{Account, Done, Users};
+use super::name;
+use super::note::Note;
+use super::password::{self, Cost, Hash};
+use super::place::{Place, Seen};
+use super::refused::Refused;
+use super::start::{in_memory, Start};
+use super::tokens_left;
+use crate::config::audit::{Actor, Change};
+use crate::config::setup::forget_env;
+use crate::config::{ApiCfg, ManageUsers, Role};
+use crate::sync::lock;
+
+/// Writes one line to the audit log. `Err` stops the change.
+pub type Record<'a> = &'a dyn Fn(&Actor, &Change) -> Result<(), String>;
+
+/// It can be shared between threads. Nothing here waits for a thread of the pollers, but a call that says it takes long does.
+pub struct Accounts {
+    place: Place,
+    manage: ManageUsers,
+    cost: Cost,
+    /// What the password for a name nobody has is compared with, so that it takes as long.
+    nobody: Hash,
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    /// What is in force. Nobody at all while the file cannot be read.
+    users: Users,
+    problem: Option<String>,
+    /// The file as it was when it was read.
+    seen: Seen,
+    /// Counts what was put into `users`, so that somebody who read the file before does not put an older content there.
+    generation: u64,
+    /// The accounts the engine made at its start, as long as they are not in the file, and why they are not.
+    start: Option<Start>,
+    not_saved: Option<Refused>,
+    /// What of the start, and what of the command line, is in the audit log already although the file does not show it.
+    recorded: Vec<Deed>,
+    taken: Vec<Done>,
+    /// There is something in the file for the audit log, or for the file, that did not work the last time.
+    again: bool,
+    /// The accounts as [`Accounts::refresh`] last told about them.
+    told: Vec<Account>,
+    said: Vec<Note>,
+}
+
+/// What there is, for a page that asks somebody to sign in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Overview {
+    pub accounts: usize,
+    pub has_admin: bool,
+    /// Why the file cannot be read. Nobody can sign in, and this is not the same as "no accounts".
+    pub problem: Option<String>,
+    /// Some account has the token it was made of as its password still.
+    pub tokens_are_passwords: bool,
+}
+
+/// What a change did.
+#[derive(Debug, Clone)]
+pub struct Edited {
+    /// The account as it is now, `None` when it was deleted.
+    pub account: Option<Account>,
+    /// `false`: it was that way already, and nothing was written or recorded.
+    pub is_changed: bool,
+    pub notes: Vec<Note>,
+}
+
+/// What [`Accounts::refresh`] found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Refreshed {
+    /// The names of the accounts that are different or gone, by a change this object did not make. Somebody who is let in as one of
+    /// them is asked for again with [`Accounts::is_current`].
+    pub changed: Vec<String>,
+    pub notes: Vec<Note>,
+}
+
+impl Accounts {
+    /// Reads the file. That it cannot be read is no error here: [`Self::overview`] tells.
+    pub fn open(place: Place, manage: ManageUsers, cost: Cost) -> Self {
+        let accounts = Self { place, manage, cost, nobody: Hash::of_nobody(cost), state: Mutex::default() };
+        let (seen, read) = (accounts.place.seen(), accounts.place.read());
+        let mut state = accounts.state();
+        state.put(read, seen);
+        state.told = state.users.accounts.clone();
+        drop(state);
+        accounts
+    }
+
+    pub fn place(&self) -> &Place {
+        &self.place
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        lock(&self.state)
+    }
+
+    /// A copy, so that nothing else is asked while the state is locked.
+    fn users(&self) -> Users {
+        self.state().users.clone()
+    }
+
+    /// The account of this name, in whatever case it is typed.
+    pub fn find(&self, name: &str) -> Option<Account> {
+        self.state().users.find(name).cloned()
+    }
+
+    /// All of them, by name.
+    pub fn list(&self) -> Vec<Account> {
+        let mut all = self.users().accounts;
+        all.sort_by_key(|a| a.name.to_ascii_lowercase());
+        all
+    }
+
+    pub fn overview(&self) -> Overview {
+        let state = self.state();
+        Overview {
+            accounts: state.users.accounts.len(),
+            has_admin: state.users.has_admin(),
+            problem: state.problem.clone(),
+            tokens_are_passwords: state.users.accounts.iter().any(Account::password_was_token),
+        }
+    }
+
+    /// May the first login of the web UI make an account? Who asks and from where is for the caller to know.
+    pub fn offers_first_login(&self) -> bool {
+        let state = self.state();
+        state.problem.is_none() && state.users.accounts.is_empty() && self.manage == ManageUsers::Api
+    }
+
+    /// Why the API can change no account, `None` when it can. It opens the lock file to find out.
+    pub fn why_fixed(&self) -> Option<Refused> {
+        if self.manage == ManageUsers::CommandLine {
+            return Some(Refused::CommandLineOnly);
+        }
+        let known = {
+            let state = self.state();
+            state.problem.clone().map(Refused::Unreadable).or_else(|| state.not_saved.clone())
+        };
+        known.or_else(|| self.place.lock(Duration::ZERO).err().filter(|e| !matches!(e, Refused::Busy(_))))
+    }
+
+    /// The account with this name and password, if it is enabled. It takes as long when there is none, and that is long: a thread
+    /// that also does something else has no time for it.
+    pub fn check(&self, name: &str, password: &str) -> Option<Account> {
+        let found = self.find(name);
+        let is_right = found.as_ref().map_or(&self.nobody, |a| &a.password).is_of(password);
+        found.filter(|a| is_right && a.enabled)
+    }
+
+    /// May somebody who was let in as `who` go on? Not when the account is gone, disabled, or has another role or password.
+    pub fn is_current(&self, who: &Account) -> bool {
+        self.state().users.find(&who.name).is_some_and(|now| who.is_unchanged(now) && now.enabled)
+    }
+
+    /// At the start of the engine: makes the accounts of the API tokens and of `OPENTAG_ADMIN_PASSWORD`, and puts into the audit
+    /// log what the command line did. An engine of the desktop app calls [`Self::refresh`] only. It hashes, so it takes long.
+    pub fn start(&self, api: &ApiCfg, env: &dyn Fn(&str) -> Option<String>, record: Record<'_>) -> Vec<Note> {
+        let plan = Start::plan(api, env, self.users().tokens_converted, self.cost);
+        self.state().start = Some(plan);
+        let mut notes = self.settle(self.place.lock_wait(), record);
+        let state = self.state();
+        if state.problem.is_none() {
+            let (dir, saved) = (self.place.config_dir(), state.start.is_none());
+            notes.extend(tokens_left::sentence(dir, api, env, saved, self.place.file()).map(Note::warning));
+        }
+        notes
+    }
+
+    /// Once a second: is there something new in the file? It costs one look at the file's date when there is not.
+    pub fn refresh(&self, record: Record<'_>) -> Refreshed {
+        let seen = self.place.seen();
+        let is_same = {
+            let state = self.state();
+            seen.is_some() && seen == state.seen && !state.again
+        };
+        // no time to wait for a lock: the next look is in a second
+        let notes = if is_same { Vec::new() } else { self.settle(Duration::ZERO, record) };
+        let mut state = self.state();
+        let is_other = |a: &&Account| state.users.find(&a.name).is_none_or(|now| !a.is_unchanged(now));
+        let changed = state.told.iter().filter(is_other).map(|a| a.name.clone()).collect();
+        state.told = state.users.accounts.clone();
+        Refreshed { changed, notes }
+    }
+
+    /// Takes over what is in the file, and puts there and into the audit log what is not yet.
+    fn settle(&self, wait: Duration, record: Record<'_>) -> Vec<Note> {
+        let generation = self.state().generation;
+        let (seen, file) = (self.place.seen(), self.place.read());
+        let has_work = |file: &Users| !file.done.is_empty() || self.state().start.is_some();
+        if !file.as_ref().is_ok_and(has_work) {
+            let mut state = self.state();
+            if state.generation == generation {
+                state.put(file, seen);
+            }
+            return state.say(Vec::new());
+        }
+
+        // kept until what was written is in memory
+        let held = self.place.lock(wait);
+        let (seen, file) = (self.place.seen(), self.place.read());
+        let file = match file {
+            Ok(file) => file,
+            Err(why) => {
+                let mut state = self.state();
+                state.put(Err(why), seen);
+                return state.say(Vec::new());
+            }
+        };
+        let mut users = file.clone();
+        let (start, mut recorded, mut taken) = {
+            let state = self.state();
+            (state.start.clone(), state.recorded.clone(), state.taken.clone())
+        };
+        let (deeds, mut notes) = match &start {
+            Some(start) => start.apply(&mut users, self.place.config_dir()),
+            None => Default::default(),
+        };
+        let outcome = match held.as_ref().err() {
+            Some(busy @ Refused::Busy(_)) => Err(busy.clone()),
+            // a folder that cannot be written has no lock, and nobody to keep out
+            cannot_write => {
+                record_all(&mut users.done, &deeds, &mut taken, &mut recorded, record).and_then(|()| match cannot_write
+                {
+                    _ if users == file => Ok(()),
+                    Some(why) => Err(why.clone()),
+                    None => self.write(&users),
+                })
+            }
+        };
+
+        let mut state = self.state();
+        let is_written = outcome.is_ok() && users != file;
+        state.again = matches!(outcome, Err(Refused::Busy(_) | Refused::NotRecorded(_)));
+        match outcome {
+            Ok(()) => state.is_saved(),
+            Err(why) => {
+                (state.recorded, state.taken) = (recorded, taken);
+                if start.is_some() {
+                    notes.push(in_memory(&why, state.again, !users.accounts.is_empty()));
+                    state.not_saved = Some(why);
+                } else if matches!(why, Refused::NotRecorded(_)) {
+                    notes.push(Note::warning(format!("what the command line did is not in the audit log yet: {why}")));
+                }
+            }
+        }
+        let is_seen = !is_written && !state.again;
+        state.put(Ok(users), if is_seen { seen } else { None });
+        state.say(notes)
+    }
+
+    fn write(&self, users: &Users) -> Result<(), Refused> {
+        self.place.prepare(users)?.put().map_err(|e| self.place.not_written(&e))
+    }
+
+    /// Makes an account. It hashes, so it takes long.
+    pub fn create(&self, by: &By<'_>, new: &NewAccount, record: Record<'_>) -> Result<Edited, Refused> {
+        // before the work; it is asked again under the lock
+        by.may_manage(&self.users(), self.manage)?;
+        name::check(&new.name).map_err(Refused::BadName)?;
+        password::check(&new.password, &new.name).map_err(Refused::BadPassword)?;
+        let hash = Hash::of(&new.password, self.cost);
+        self.edit(by, &new.name, record, |users| {
+            by.may_manage(users, self.manage)?;
+            users.create(new, hash).map(Some)
+        })
+    }
+
+    /// The first account of the node, made in the web UI on the same computer: an admin. `record` can also write what belongs to it.
+    pub fn first_login(&self, name: &str, password: &str, via: &str, record: Record<'_>) -> Result<Edited, Refused> {
+        let is_first = |users: &Users| if users.accounts.is_empty() { Ok(()) } else { Err(Refused::NotTheFirst) };
+        is_first(&self.users())?;
+        let by = By::FirstLogin { via };
+        name::check(name).map_err(Refused::BadName)?;
+        password::check(password, name).map_err(Refused::BadPassword)?;
+        by.may_manage(&Users::default(), self.manage)?;
+        let hash = Hash::of(password, self.cost);
+        let new = NewAccount { name: name.into(), role: Role::Admin, password: String::new(), change_password: None };
+        self.edit(&by, name, record, |users| {
+            is_first(users)?;
+            users.create(&new, hash).map(Some)
+        })
+    }
+
+    /// Changes the role, the state or the password of an account. With a password it hashes, so it takes long.
+    pub fn change(&self, by: &By<'_>, name: &str, patch: &Patch, record: Record<'_>) -> Result<Edited, Refused> {
+        let users = self.users();
+        by.may_manage(&users, self.manage)?;
+        // the file may know more than what is in force, so what is found out here is only good for the same account there
+        let there = users.find(name);
+        let mut is_same = None;
+        let mut password = None;
+        if let Some(new) = &patch.password {
+            password::check(new, there.map_or(name, |a| &a.name)).map_err(Refused::BadPassword)?;
+            is_same = there.map(|a| (&a.password, a.password.is_of(new)));
+            password = Some(Hash::of(new, self.cost));
+        }
+        self.edit(by, name, record, |users| {
+            by.may_manage(users, self.manage)?;
+            if let (Some(new), Some(now)) = (&patch.password, users.find(name)) {
+                let known = is_same.filter(|(hash, _)| **hash == now.password).map(|(_, is_same)| is_same);
+                if known.unwrap_or_else(|| now.password.is_of(new)) {
+                    return Err(same_password());
+                }
+            }
+            users.change(name, patch, password, by)
+        })
+    }
+
+    /// Somebody gives themselves another password. The account is another one after it: whoever asked goes on as
+    /// [`Edited::account`], and everybody else who is let in as it ends. It hashes, so it takes long.
+    pub fn change_own_password(
+        &self,
+        by: &By<'_>,
+        current: &str,
+        new: &str,
+        record: Record<'_>,
+    ) -> Result<Edited, Refused> {
+        let By::Account { who, signed_in, .. } = by else { return Err(Refused::OwnAccount) };
+        still_there(&self.users(), who, signed_in)?;
+        if !who.password.is_of(current) {
+            return Err(Refused::WrongCurrent);
+        }
+        password::check(new, &who.name).map_err(Refused::BadPassword)?;
+        if new == current {
+            return Err(same_password());
+        }
+        let hash = Hash::of(new, self.cost);
+        self.edit(by, &who.name, record, |users| {
+            still_there(users, who, signed_in)?;
+            users.choose_password(who, hash).map(Some)
+        })
+    }
+
+    pub fn delete(&self, by: &By<'_>, name: &str, record: Record<'_>) -> Result<Edited, Refused> {
+        self.edit(by, name, record, |users| {
+            by.may_manage(users, self.manage)?;
+            users.delete(name, by).map(Some)
+        })
+    }
+
+    /// Reads the file, changes the account `name` with `work` and writes it, while nobody else can. `work` gives `None` when there is
+    /// nothing to do.
+    fn edit(
+        &self,
+        by: &By<'_>,
+        name: &str,
+        record: Record<'_>,
+        work: impl FnOnce(&mut Users) -> Result<Option<Deed>, Refused>,
+    ) -> Result<Edited, Refused> {
+        // a user who cannot read the file must not leave a lock file behind that the engine cannot open
+        self.place.read().map_err(Refused::Unreadable)?;
+        let _held = self.place.lock(self.place.lock_wait())?;
+        let seen = self.place.seen();
+        let mut users = self.place.read().map_err(Refused::Unreadable)?;
+        let (start, recorded, taken) = {
+            let state = self.state();
+            (state.start.clone(), state.recorded.clone(), state.taken.clone())
+        };
+        let mut deeds = Vec::new();
+        if let Some(start) = start {
+            deeds = start.apply(&mut users, self.place.config_dir()).0;
+            deeds.retain(|deed| !recorded.contains(deed));
+        }
+        let was = users.find(name).cloned();
+        let Some(deed) = work(&mut users)? else {
+            self.state().put(Ok(users), seen);
+            return Ok(Edited { account: was, is_changed: false, notes: Vec::new() });
+        };
+
+        users.done.retain(|done| !taken.contains(done));
+        if let By::CommandLine { user, now } = by {
+            users.done.push(Done::new(deed.clone(), user, *now));
+        }
+        let prepared = self.place.prepare(&users)?;
+        for made in deeds {
+            record(&engine(), &made.entry()).map_err(Refused::NotRecorded)?;
+            self.state().recorded.push(made);
+        }
+        if !matches!(by, By::CommandLine { .. }) {
+            record(&by.actor(), &deed.entry()).map_err(Refused::NotRecorded)?;
+        }
+        prepared.put().map_err(|e| self.place.not_written(&e))?;
+
+        let account = users.find(name).cloned();
+        let notes = self.forget_token(was.as_ref(), account.as_ref()).into_iter().collect();
+        let mut state = self.state();
+        state.is_saved();
+        state.again = !users.done.is_empty();
+        state.put(Ok(users), None);
+        // whoever changed it knows; what else was new in the file is still to be told
+        state.told.retain(|a| !name::is_same(&a.name, name));
+        state.told.extend(account.clone());
+        Ok(Edited { account, is_changed: true, notes })
+    }
+
+    /// The token an account was made of is not its password any more: takes it out of the engine's own `opentag.ui.env`, if it is
+    /// there.
+    fn forget_token(&self, was: Option<&Account>, now: Option<&Account>) -> Option<Note> {
+        let was = was.filter(|_| now.is_none_or(|now| !now.password_was_token()))?;
+        let variable = was.token_env.as_deref()?;
+        let gone = forget_env(self.place.config_dir(), variable, &|value| was.password.is_of(value));
+        let why = gone.err()?;
+        Some(Note::warning(format!("the old password of {} is still in the clear as {variable}: {why}", was.name)))
+    }
+}
+
+/// Whoever does what the engine does by itself.
+fn engine() -> Actor {
+    Actor { who: "engine".into(), role: Role::Admin.as_str().into(), via: "engine".into() }
+}
+
+fn same_password() -> Refused {
+    Refused::BadPassword("the account has this password already: choose another one".into())
+}
+
+/// Writes to the audit log what is not there yet: first what the command line did (taking it out of `done`), then the `deeds` of the
+/// engine.
+fn record_all(
+    done: &mut Vec<Done>,
+    deeds: &[Deed],
+    taken: &mut Vec<Done>,
+    recorded: &mut Vec<Deed>,
+    record: Record<'_>,
+) -> Result<(), Refused> {
+    let earlier = taken.clone();
+    while let Some(first) = done.first() {
+        if !earlier.contains(first) {
+            let (actor, change) = first.entry();
+            record(&actor, &change).map_err(Refused::NotRecorded)?;
+            taken.push(first.clone());
+        }
+        done.remove(0);
+    }
+    for deed in deeds {
+        if !recorded.contains(deed) {
+            record(&engine(), &deed.entry()).map_err(Refused::NotRecorded)?;
+            recorded.push(deed.clone());
+        }
+    }
+    Ok(())
+}
+
+impl State {
+    fn put(&mut self, read: Result<Users, String>, seen: Seen) {
+        (self.users, self.problem) = match read {
+            Ok(users) => (users, None),
+            Err(why) => (Users::default(), Some(why)),
+        };
+        self.seen = seen;
+        self.generation += 1;
+    }
+
+    /// The file has everything that is in force.
+    fn is_saved(&mut self) {
+        (self.start, self.not_saved, self.again) = (None, None, false);
+        self.recorded.clear();
+        self.taken.clear();
+    }
+
+    /// What of these notes, and of the problem there is, was not said the last time.
+    fn say(&mut self, mut notes: Vec<Note>) -> Vec<Note> {
+        notes.extend(self.problem.iter().map(|why| Note::warning(format!("nobody can sign in: {why}"))));
+        let new = notes.iter().filter(|note| !self.said.contains(note)).cloned().collect();
+        self.said = notes;
+        new
+    }
+}
