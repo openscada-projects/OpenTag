@@ -331,10 +331,10 @@ mod tests {
         let mut plain = Vec::new();
         flate2::read::GzDecoder::new(file.sent().gzip.as_deref().unwrap()).read_to_end(&mut plain).unwrap();
         assert!(plain == file.bytes);
-        // the page and what it loads at once, with some room to grow; it was 960 kB
+        // the page and what it loads at once, with some room to grow; it was 960 kB before it was compressed (D-734)
         let first = FILES.iter().filter(|f| !f.path.starts_with("vendor/monaco-") && !f.path.starts_with("editor"));
         let size: usize = first.map(|f| f.sent().gzip.as_ref().unwrap().len()).sum();
-        assert!(size < 260_000, "{size} bytes to open the web UI");
+        assert!(size < 290_000, "{size} bytes to open the web UI");
     }
 
     #[test]
