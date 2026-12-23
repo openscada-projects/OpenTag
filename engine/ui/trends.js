@@ -523,7 +523,7 @@
         // the axis has moved by half a pixel, or a value that is not recorded goes on
         if (running && Math.abs(w.from - this.drawnFrom()) >= px / 2) this.touch();
         this.setSpan(w);
-        if (Date.now() - groupsAt > PROJECT_MS) this.askGroups();
+        if (Date.now() - groupsAt > (this.error ? RETRY_MS : PROJECT_MS)) this.askGroups();
       },
       setSpan: function (w) { this.span = tr("trends.span", { from: stamp(w.from), to: stamp(w.to), zone: math.zone(w.to) }); },
 

@@ -191,8 +191,13 @@ async function cutOff(ctx, base) {
   let away = false;
   await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => { if (away) ws.close(); else { ws.connectToServer(); feeds.push(ws); } });
   await w.login(page, base);
+  await page.route("**/api/v1/history/tags?limit=1", fail);
   await t.open(t.query("STEADY") + "&range=5m");
   await t.mode("live");
+  check(await page.locator("#view-trends > .error").innerText() === "the engine is away", "an error is at the top");
+  await page.unroute("**/api/v1/history/tags?limit=1");
+  await waitFor(async () => !(await page.locator("#view-trends > .error").isVisible()), "the error to go", 14000);
+  check(true, "and gone soon after the engine answers again");
   const ends = async () => { const p = await t.plot("STEADY"); return p.left - (await t.svg("STEADY").boundingBox()).x + p.width - Number((await t.path("STEADY", "line")).match(/([\d.]+) [\d.]+$/)[1]); };
   check(await ends() < 6, "the last value holds up to now: " + (await ends()));
   away = true;
