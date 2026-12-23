@@ -52,7 +52,8 @@
 
     // what belongs to the page but not to what it shows
     var state = null, series = [], groups = {}, revision = "", groupsAt = 0, skew = 0, heldAt = 0, stack = [], behind = false;
-    var sock = null, retry = null, failures = 0, everOpen = false, closed = false, stopPoll = null;
+    // `heardAt`: when the live feed last said something
+    var heardAt = 0, sock = null, retry = null, failures = 0, everOpen = false, closed = false, stopPoll = null;
     var typing = null, asked = 0, resizing = null;
     // the reads of the history that wait for their turn, and by the id of a log group how much time is read in one piece
     var waiting = [], reading = 0, paces = {};
@@ -66,7 +67,7 @@
     }
 
     return Object.assign(window.opentagMixins.trendCharts(ui, function () { return series; }), {
-      ready: false, error: "", noGroups: false, list: [], cards: [], range: "1h", from: "", to: "", custom: false, customError: "", one: false, live: true, paused: false,
+      ready: false, error: "", noGroups: false, list: [], cards: [], range: "1h", from: "", to: "", custom: false, customError: "", one: false, live: true, paused: false, feed: "connecting",
       span: "",
       q: "", options: [], open: false, active: -1, optionsNote: "",
 
@@ -190,8 +191,8 @@
         series.forEach(function (s) { if (s.group) s.due = 0; });
         this.tick();
       },
-      modeText: function () { return tr(!this.live ? "trends.mode_fixed" : this.paused ? "trends.mode_paused" : "trends.mode_live"); },
-      modeClass: function () { return "badge " + (this.live && !this.paused ? "mode-live" : "mode-connecting"); },
+      modeText: function () { return tr(!this.live ? "trends.mode_fixed" : this.paused ? "trends.mode_paused" : this.feed === "live" ? "trends.mode_live" : "quick.mode_" + this.feed); },
+      modeClass: function () { return "badge mode-" + (this.live && !this.paused ? this.feed : "connecting"); },
       pressed: function (on) { return on ? "true" : "false"; },
       isRange: function (id) { return this.pressed(this.range === id); },
       setOne: function (on) { if (on !== state.one) this.go({ one: on }); },
@@ -373,7 +374,8 @@
       },
       // what is new since the last stored value
       renew: function (s) {
-        if (s.error || !s.plan || s.long || s.load) return s.info ? this.fetch(s) : this.describe(s);
+        if (!s.info) return this.describe(s);
+        if (!s.plan || s.long || s.load) return this.fetch(s);
         // The last value of a tag may be old. What takes longer to read than a piece begins ten minutes before the last read: a row that
         // comes later than that is seen when the range is read again.
         var self = this, mine = s.gen, w = this.window(), back = s.asOf - Math.max(600000, paces[s.group.id] || 0);
@@ -384,13 +386,18 @@
           if (!d) return;
           if (self.paused) { s.due = 0; return; }        // the chart stands still
           s.silent = math.renewSilences(s.silent, d.silent, from);
-          s.asOf = now;
+          s.asOf = now; s.error = "";
           s.stored = self.widened(s, math.trim(math.renew(s.stored, d.points), self.window().from));
           if (d.more || s.stored.length > 2 * math.MAX_ROWS) return self.fetch(s);
           self.tail(s);
           self.later(s, d.took);
           self.sync();
-        }).catch(function (e) { if (s.gen === mine) { s.error = e.message; s.due = Date.now() + RETRY_MS; self.sync(); } });
+        }).catch(function (e) {
+          if (s.gen !== mine) return;
+          if (e.status === 503) paces[s.group.id] = (to - from) / 4;
+          s.error = e.message; s.due = Date.now() + RETRY_MS;
+          self.sync();
+        });
       },
       // Another width may need other buckets.
       replan: function () {
@@ -407,10 +414,16 @@
         var self = this;
         if (closed) return;
         try { sock = ui.openLive(); } catch (e) { this.fallback(); return; }
-        sock.onopen = function () { everOpen = true; failures = 0; self.subscribe(); };
+        sock.onopen = function () {
+          everOpen = true; failures = 0; self.feed = "live";
+          self.subscribe();
+          // the rows of the time without it
+          series.forEach(function (s) { if (s.due !== Infinity) s.due = 0; });
+        };
         sock.onmessage = function (ev) {
           var m;
           try { m = JSON.parse(ev.data); } catch (e) { return; }
+          heardAt = self.now();
           if (m.type === "snapshot" || m.type === "changes") self.receive(m.device, m.changes, m.type === "snapshot");
           else if (m.type === "unavailable") self.lose(m.device);
         };
@@ -418,6 +431,7 @@
           sock = null;
           if (closed) return;
           failures += 1;
+          self.feed = "connecting";
           self.lose(null);
           // it never opened: the values are asked for instead, as in the Quick Client
           if (!everOpen && failures >= 3) { self.fallback(); return; }
@@ -431,11 +445,13 @@
       fallback: function () {
         var self = this;
         if (stopPoll) return;
+        this.feed = "polling";
         function ask() {
           var devices = {};
           series.forEach(function (s) { devices[splitTag(s.tag)[0]] = true; });
           return Promise.all(Object.keys(devices).map(function (id) {
             return call("GET", "/api/v1/devices/" + ui.encId(id) + "/values").then(function (v) {
+              heardAt = self.now();
               self.receive(id, Object.keys(v).map(function (k) { return { tag: k, value: v[k].value, quality: v[k].quality, source_ts: v[k].source_ts }; }), false);
             }).catch(function () { self.lose(id); });
           }));
@@ -490,6 +506,7 @@
         if (!s.group) return { from: w.from, until: until };
         // the live values go on from there, in a range that ends now
         if (!this.live || s.loading || s.load) until = Math.min(until, s.asOf);
+        else if (this.feed !== "live" || s.error) until = Math.min(until, Math.max(s.asOf, heardAt));
         if ((!s.group.enabled || s.info.enabled === false) && points.length) until = Math.min(until, last(points).e);
         return { from: Math.max(w.from, s.readFrom), until: until };
       },

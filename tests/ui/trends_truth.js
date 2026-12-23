@@ -178,6 +178,31 @@ async function untilLater(page, t) {
   check(!(await page.locator(".tr-gap-text text").count()), "a range that ends after now goes on as the time does, with nothing said about what is to come");
 }
 
+async function cutOff(ctx, base) {
+  const page = await ctx.newPage(), t = trendPage(page, base);
+  watch(page, "cut off");
+  const feeds = [], HISTORY = "**/api/v1/history*", fail = (route) => route.fulfill({ status: 502, contentType: "application/json", body: '{"detail": "the engine is away"}' });
+  let away = false;
+  await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => { if (away) ws.close(); else { ws.connectToServer(); feeds.push(ws); } });
+  await w.login(page, base);
+  await t.open(t.query("STEADY") + "&range=5m");
+  await t.mode("live");
+  const ends = async () => { const p = await t.plot("STEADY"); return p.left - (await t.svg("STEADY").boundingBox()).x + p.width - Number((await t.path("STEADY", "line")).match(/([\d.]+) [\d.]+$/)[1]); };
+  check(await ends() < 6, "the last value holds up to now: " + (await ends()));
+  away = true;
+  await page.route(HISTORY, fail);
+  await feeds[feeds.length - 1].close();
+  await t.mode("connecting…");
+  await waitFor(async () => (await ends()) > 20, "the line that stays behind", 20000);
+  check(true, "but not while nothing is heard from the engine, and the page does not say that it is live");
+  away = false;
+  await page.unroute(HISTORY);
+  await t.mode("live");
+  await waitFor(async () => (await ends()) < 6, "the line up to now", 15000);
+  check(true, "and it goes on when the engine is back");
+  await page.close();
+}
+
 async function manyBuckets(page, t, node) {
   await page.setViewportSize({ width: 2600, height: 900 });
   await t.open(t.query("NAN") + "&" + ranged(node.now - 25 * DAY, node.now - 25 * DAY + 99 * HOUR));
@@ -209,6 +234,7 @@ async function main() {
     await whileLoading(page, t, node);
     await whenItFails(page, t, node);
     await untilLater(page, t);
+    await cutOff(ctx, node.base);
   } finally {
     await browser.close();
   }

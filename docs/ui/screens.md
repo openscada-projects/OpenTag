@@ -1039,7 +1039,8 @@ node of the project tree. Every role may use it; it reads `GET /api/v1/history/t
   name of a tag says how its group writes; a note says when the range begins before what the group keeps.
 - **Live:** while the range ends now the axis moves along, new rows are asked for every 5 s (buckets less often), and live values fill
   the time until they are in the database. **Pause** holds the charts. A **From–to** range that ends after now fills as the
-  time goes on. A tag that no group writes has a line from the moment it was
+  time goes on. The badge beside the title says whether the live feed is there, in the words of the Quick Client; while nothing is
+  heard from the engine every line ends with what is known. A tag that no group writes has a line from the moment it was
   added. A hidden window draws nothing.
 - **Reading values:** the pointer or the arrow keys (Shift: farther; Home, End, `+`, `-`, Escape) move the crosshair; one tooltip has the
   values of all tags, and a screen reader is told them. Each chart has a text with its range, lowest and highest value and its gaps.
