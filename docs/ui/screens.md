@@ -1060,8 +1060,8 @@ Screenshots from `tests/ui/trends.js`: [30 days in strips](screenshots/trends-30
 without knowing `node.yaml`.
 
 - **The list:** name, kind in plain words, where it goes, the streams that use it (links), and the state: *Connected*, *Not connected* with
-  the last error, *Nothing sent yet*, *Starts at the next reload*, *Its streams are disabled*, *Not in use*, *No stream runs on this node*. A
-  filter from the eleventh on; 100 are drawn. **New connection**, **Edit** and **Delete** need an admin; the list is
+  the last error, *Nothing sent yet*, *Starts at the next reload*, *Runs with the old settings until the next reload*, *Its streams are
+  disabled*, *Not in use*, *No stream runs on this node*. A filter from the eleventh on; 100 are drawn. **New connection**, **Edit** and **Delete** need an admin; the list is
   the same for every role.
 - **Nothing there yet:** the tab says what a connection is for and has the button; the Streams tab has a line with a link to it.
 - **The form** (a dialog): the kind first, as eight buttons, then the fields of that kind with good defaults; the rarely used ones behind

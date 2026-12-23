@@ -63,9 +63,13 @@
   window.opentagMixins.connections = function (ui) {
     var tr = ui.tr, call = ui.call, enc = ui.enc;
 
+    // Does it run with other settings than the list shows, until a reload?
+    function waits(name) { return ((Alpine.store("app").pending || {}).connections_changed || []).indexOf(name) !== -1; }
+
     // the running link of a connection as a colour and a word. Only MQTT has a session: the other kinds are known to work once
     // something went through. `page` is the Streams page: its `list`, and in `run` and `runById` what the engine has loaded
     function stateOf(c, link, page) {
+      if (link && waits(c.name)) return ["unknown", "changed"];
       if (link) return link.connected === false ? ["no", "down"] : link.delivered === 0 ? ["unknown", "ready"] : ["yes", "up"];
       if (!c.used_by.length) return ["unknown", "unused"];
       var on = page.list.filter(function (s) { return s.enabled !== false && c.used_by.indexOf(s.id) !== -1; });
@@ -85,6 +89,8 @@
         var self = this;
         return call("GET", "/api/v1/connections").then(function (r) {
           self.cn.list = r.connections || []; self.cn.revision = r.revision || ""; self.cn.loaded = true; self.cn.loadError = "";
+          var pending = Alpine.store("app").pending;             // somebody else changed something: what waits for a reload is another
+          if (pending && pending.revision !== self.cn.revision) ui.changed();
         }).catch(function (e) { self.cn.loaded = true; self.cn.loadError = e.message; });
       },
 
@@ -101,7 +107,7 @@
           var link = links[c.name], state = stateOf(c, link, self);
           return { name: c.name, kind: tr("connections.kind_" + c.type), place: c.address, unused: !c.used_by.length,
                    users: c.used_by.map(function (id) { return { id: id, href: ui.href("stream", id) }; }),
-                   dot: "dl-dot dl-dot-" + state[0], state: tr("connections.state_" + state[1]), error: (link && link.last_error) || "" };
+                   dot: "dl-dot dl-dot-" + state[0], state: tr("connections.state_" + state[1]), error: (state[1] !== "changed" && link && link.last_error) || "" };
         });
       },
       cnMore: function () { var n = this.cnFound().length - ROWS; return n > 0 ? tr("connections.more_rows", { n: n }) : ""; },

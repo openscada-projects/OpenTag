@@ -681,11 +681,19 @@ mod tests {
         type_in("one");
         let status = engine.config_status_json();
         assert_eq!((&status["pending_reload"], &status["poller_changed"]), (&json!(true), &json!(["connections"])));
+        assert_eq!(status["connections_changed"], json!(["erp"]));
         assert!(Arc::ptr_eq(&first, &link()), "it waits for the reload");
         engine.reload().await.expect("a reload");
         let second = link();
         assert!(!Arc::ptr_eq(&first, &second), "the connection logs in with the new secret");
         assert_eq!(engine.config_status_json()["pending_reload"], false);
+
+        let yaml = engine.config_dir.join("node.yaml");
+        let as_it_was = std::fs::read_to_string(&yaml).unwrap();
+        std::fs::write(&yaml, as_it_was.replace("127.0.0.1:1", "127.0.0.1:2")).unwrap();
+        let status = engine.config_status_json();
+        assert_eq!(status["connections_changed"], json!(["erp"]), "it runs with the address of before: {status}");
+        std::fs::write(&yaml, as_it_was).unwrap();
 
         type_in("one");
         engine.reload().await.expect("a reload");

@@ -332,6 +332,7 @@
  "connections.saved": "Connection {name} saved. The change counts from the next reload.",
  "connections.saving": "Saving…",
  "connections.set_up": "Set up a connection",
+ "connections.state_changed": "Runs with the old settings until the next reload",
  "connections.state_down": "Not connected",
  "connections.state_off": "Its streams are disabled",
  "connections.state_ready": "Nothing sent yet",

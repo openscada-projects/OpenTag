@@ -222,6 +222,8 @@ async function main() {
     await d.set({ timeout_ms: "2500" });
     await d.save();
     check((await saved("erp")).settings.timeout_ms === 2500 && (await saved("erp")).secrets.token.set, "a change without the token keeps it");
+    await waitFor(async () => (await row("erp").innerText()).includes("old settings until the next reload"), "the state of a changed connection", 10000);
+    check(!(await row("erp").innerText()).includes("Connected"), "what runs with the settings of before is not called connected beside the new ones");
     await row("erp").locator("button.cn-edit").click();
     await d.field("base_url").waitFor();
     check(await d.field("timeout_ms").isVisible(), "a setting that is not the usual one is not hidden");

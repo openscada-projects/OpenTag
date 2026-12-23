@@ -222,7 +222,8 @@ now, with its last error. A connection that no enabled stream uses is not opened
 - **Delete** asks first. While a stream uses the connection the page names the stream and does not delete.
 - In the form of a stream, **New connection…** beside the choice (or **Set up a connection**, when there is none of the kind) opens the same
   form over the stream. What you typed stays, and the new connection is chosen.
-- A change waits for a reload like every other: the bar at the top says so and has **Reload now**.
+- A change waits for a reload like every other: the bar at the top says so and has **Reload now**. Until then the list says that the
+  connection runs with the old settings.
 - **Roles:** only admins change connections. Operators and viewers see the list, the addresses too, and no password or token. So do not put a
   key into an address (URL).
 

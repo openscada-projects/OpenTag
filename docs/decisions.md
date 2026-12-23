@@ -7614,7 +7614,9 @@ takes the new revision only when the connection is all that changed.
 - **Not possible here:** to take the password of a database or a broker away again without another one. The API does it with `null`.
 
 **Found on the way.** `GET /api/v1/project/pending` compared only the sections the running `node.yaml` has. `connections` is left out while it is
-empty, so the first connection of a node waited for a reload without a word. The sections of both are compared now.
+empty, so the first connection of a node waited for a reload without a word. The sections of both are compared now. It also names the
+connections that run with other settings, or another secret, than the files have (`connections_changed`), because the list showed
+*Connected* beside an address that no message went to yet.
 
 ### D-747 The history lists its tags and says what held before a range
 

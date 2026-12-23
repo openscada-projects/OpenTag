@@ -2895,6 +2895,13 @@
             ],
             "title": "Poller Changed"
           },
+          "connections_changed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the connections that run with other settings, or another secret, than a reload would give them (since 2.2.0)"
+          },
           "restart_needed": {
             "anyOf": [
               {

@@ -352,6 +352,7 @@ async fn config_status_tells_what_a_reload_would_change() {
     std::fs::write(dir.join("node.yaml"), format!("instance: t\nlog_level: WARNING\n{connection}\n")).unwrap();
     let s = poller.config_status();
     assert_eq!(s["poller_changed"], json!(["connections"]), "the first of a section that was not there: {s}");
+    assert_eq!(s["connections_changed"], json!([]), "a new one runs with nothing else yet: {s}");
     std::fs::write(dir.join("project.json"), "{not json").unwrap();
     let s = poller.config_status();
     assert_eq!((s["pending_reload"].clone(), s["disk_valid"].clone()), (json!(true), json!(false)), "{s}");
