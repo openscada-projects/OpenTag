@@ -18,7 +18,7 @@ destination is SQLite, and (unless `logger` names it) it is enabled.
 
 ## 2. Request
 
-`GET /api/v1/history?tag=<ref>&from=<RFC3339>&to=<RFC3339>[&logger=<id>][&interval=<n>[smhd]][&agg=...][&limit=][&cursor=][&before=true]`
+`GET /api/v1/history?tag=<ref>&from=<RFC3339>&to=<RFC3339>[&logger=<id>][&interval=<n>[smhd]][&agg=...][&limit=][&cursor=][&before=true][&silent=<n>[smhd]]`
 
 - `tag`: `Channel/Device/Tag`, required. `from` (inclusive) and `to` (exclusive): RFC 3339 with any offset, required, `from < to`.
 - `logger`: the **id of the log group**. Without it the route takes the one enabled narrow SQLite group whose `select` matches the
@@ -29,6 +29,9 @@ destination is SQLite, and (unless `logger` names it) it is enabled.
   of the last answer, with the other parameters unchanged.
 - `before=true`: also `before`, the last row before `from` (D-747). A group that writes on change may have written the value that held
   when the range began long before it.
+- `silent=5m` (a duration as of `interval`): also `silent`, the stretches of more than five minutes in which the table got no row **of
+  any tag**. The heartbeat of an on-change group is a row of the group and not of each tag (section 8), so the rows of one tag cannot
+  say that the logger was stopped.
 
 ## 3. Answer
 
@@ -51,6 +54,10 @@ row: `null` when it has none, also when its quality is good and the value was no
 `before` (with `before=true`) is a row, or `null` when there is none. The table has no index on the tag, so the 200 000 rows before the
 range are looked at, of all tags, and no more: a row further back is not found.
 
+`silent` (with `silent=`) is a list of `{"from": <time of the last row before the stretch>, "to": <time of the next row>}` for the whole
+range, whichever page is asked for. The first may begin before `from`; the last has `"to": null` when no row came up to the end of the
+range. Only the index of the time is looked at, two steps in it for each `silent`.
+
 ## 4. Bounds
 
 Every limit is checked before anything is read; a request over one is a **400** whose message names the limit and what to change.
@@ -61,6 +68,7 @@ Every limit is checked before anything is read; a request over one is a **400** 
 | buckets in the range (`range / interval`) | 100 000 |
 | rows a page | 10 000 |
 | buckets a page | 5 000 |
+| stretches of the length `silent` in the range | 5 000 |
 | one statement | 5 s, then it is interrupted (503) |
 | concurrent reads | the API's heavy-handler pool (D-656), at most half the cores |
 
@@ -117,11 +125,12 @@ who may *see* the data is the same decision as who may see the live values. Noth
   | `writes` | A row for each tag | No row for a longer time |
   |---|---|---|
   | `interval` | every `every_ms` | a gap: the node did not run, or the group was off |
-  | `on_change` | when the value changes by more than `deadband`; every `heartbeat_ms`, if set | the last value holds; with a heartbeat a gap |
+  | `on_change` | when the value changes by more than `deadband`; with `heartbeat_ms` all tags when none had a row for that long | the last value holds; with a heartbeat only while some tag of the group has rows (`silent=`) |
   | `condition` | when a condition turns true; with `every_ms` then every so often while it holds | nothing is known in between |
 
   With `run_window` the group writes only while its window is open. With a `quality` other than `any` rows that are not good are not
-  written, so a stretch of bad quality is only a stretch without rows.
+  written, so a stretch of bad quality is only a stretch without rows. When several groups write one table, the rows of one hide the
+  silence of another.
 - `now` is the clock of the node. The rows have its times, and the clock of the computer of a person may be another.
 
 The list is worked out once for a state of the project's files: which patterns reach a device is asked once per device, and only their last

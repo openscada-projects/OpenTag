@@ -28,6 +28,8 @@ const BUCKETS: (usize, usize) = (1_000, 5_000);
 const MAX_RANGE_DAYS: i64 = 366;
 /// The most buckets of all pages of a request.
 const MAX_BUCKETS_IN_RANGE: i64 = 100_000;
+/// The most stretches of the length `silent` in the range.
+const MAX_SILENT: i64 = 5_000;
 /// The longest bucket, in seconds: a year.
 const MAX_INTERVAL_S: i64 = 366 * 86_400;
 const MAX_TAG_CHARS: usize = 500;
@@ -93,11 +95,13 @@ struct Asked {
     cursor: Option<String>,
     /// Also the last row before the range.
     before: bool,
+    /// Also the stretches of more than this many seconds without a row of any tag.
+    silent_s: Option<i64>,
     /// The id of the log group.
     logger: Option<String>,
 }
 
-/// `?tag=&from=&to=&interval=&agg=&limit=&cursor=&before=&logger=`.
+/// `?tag=&from=&to=&interval=&agg=&limit=&cursor=&before=&silent=&logger=`.
 async fn history(State(app): State<App>, params: Params) -> Answer {
     let asked = asked(&params)?;
     let engine = app.view.clone();
@@ -120,6 +124,7 @@ async fn history(State(app): State<App>, params: Params) -> Answer {
             limit: asked.limit,
             cursor: asked.cursor,
             before: asked.before,
+            silent_s: asked.silent_s,
         };
         let mut page = engine.logger_history(&request)?;
         for (name, value) in [
@@ -154,7 +159,7 @@ fn asked(params: &Params) -> Result<Asked, Problem> {
     if to - from > Duration::days(MAX_RANGE_DAYS) {
         return Err(bad(format!("the range from..to is at most {MAX_RANGE_DAYS} days; ask for a shorter range")));
     }
-    let interval_s = params.text("interval").map(interval).transpose()?;
+    let interval_s = params.text("interval").map(|text| duration("interval", text)).transpose()?;
     let aggs = match (params.text("agg"), interval_s) {
         (Some(_), None) => {
             return Err(bad("agg is for downsampling: give interval too (without it rows come back raw)"))
@@ -171,6 +176,12 @@ fn asked(params: &Params) -> Result<Asked, Problem> {
             )));
         }
     }
+    let silent_s = params.text("silent").map(|text| duration("silent", text)).transpose()?;
+    if silent_s.is_some_and(|silent_s| (to - from).num_seconds() / silent_s > MAX_SILENT) {
+        return Err(bad(format!(
+            "silent: from..to may hold at most {MAX_SILENT} stretches of this length: use a longer one or a shorter range"
+        )));
+    }
     Ok(Asked {
         tag: tag.to_string(),
         from,
@@ -180,6 +191,7 @@ fn asked(params: &Params) -> Result<Asked, Problem> {
         limit: limit(params, if interval_s.is_some() { BUCKETS } else { ROWS })?,
         cursor: params.text("cursor").map(str::to_string),
         before: params.flag("before"),
+        silent_s,
         logger: params.text("logger").map(str::to_string),
     })
 }
@@ -194,7 +206,7 @@ fn time(params: &Params, name: &str) -> Result<DateTime<Utc>, Problem> {
 }
 
 /// `30s`, `5m`, `1h`, `1d`: in whole seconds, from one second to a year.
-fn interval(text: &str) -> Result<i64, Problem> {
+fn duration(name: &str, text: &str) -> Result<i64, Problem> {
     let (count, unit) = text.split_at(text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len()));
     let unit_s = match unit {
         "s" => Some(1),
@@ -205,10 +217,10 @@ fn interval(text: &str) -> Result<i64, Problem> {
     };
     let seconds = count.parse::<i64>().ok().zip(unit_s).and_then(|(count, unit_s)| count.checked_mul(unit_s));
     match seconds {
-        Some(seconds) if seconds > MAX_INTERVAL_S => Err(bad("interval: at most 366d")),
+        Some(seconds) if seconds > MAX_INTERVAL_S => Err(bad(format!("{name}: at most 366d"))),
         Some(seconds) if seconds >= 1 => Ok(seconds),
         _ => Err(bad(format!(
-            "interval: {text:?} is not a duration such as 30s, 5m, 1h or 1d (whole seconds, at least 1s)"
+            "{name}: {text:?} is not a duration such as 30s, 5m, 1h or 1d (whole seconds, at least 1s)"
         ))),
     }
 }

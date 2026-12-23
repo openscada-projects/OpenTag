@@ -120,6 +120,7 @@ pub(super) fn history_json(req: &HistoryRequest) -> Result<Value, HistoryFailure
         limit: req.limit,
         cursor: req.cursor.clone(),
         before: req.before,
+        silent_s: req.silent_s,
     };
     history::read(&query).map_err(|e| match e {
         history::Error::BadCursor => HistoryFailure::BadCursor,

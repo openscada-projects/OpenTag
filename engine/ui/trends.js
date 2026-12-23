@@ -109,7 +109,7 @@
         series = [];
         next.tags.forEach(function (t) {
           var s = known.filter(function (k) { return k.tag === t.tag; })[0];
-          series.push(s || { tag: t.tag, slot: 0, wanted: t.log, info: null, group: null, kind: "", stored: [], live: [], now: null, plan: null, gen: 0, due: 0, loading: true, error: "", fresh: true });
+          series.push(s || { tag: t.tag, slot: 0, wanted: t.log, info: null, group: null, kind: "", stored: [], silent: [], live: [], now: null, plan: null, gen: 0, due: 0, loading: true, error: "", fresh: true });
           if (s && s.wanted !== t.log) { s.wanted = t.log; self.chooseGroup(s); s.fresh = true; }
         });
         // a tag keeps its colour as long as it is on the page
@@ -278,16 +278,17 @@
 
       // ------------------------------------------------------------ the history
       plotWidth: function () { var w = this.width(); return Math.max(50, w.width - w.left - w.right); },
-      how: function (s) { return math.manner(s.group, s.kind === "bool"); },
+      how: function (s) { return math.manner(s.group, s.kind === "bool", s.silent); },
       ask: function (s, plan, from, to, whole) {
-        var self = this, path = "/api/v1/history?tag=" + enc(s.tag) + "&logger=" + enc(s.group.id) + "&to=" + enc(new Date(to).toISOString());
+        var self = this, w = this.window(), beat = math.beat(s.group, plan, w.to - w.from), path = "/api/v1/history?tag=" + enc(s.tag) + "&logger=" + enc(s.group.id) + "&to=" + enc(new Date(to).toISOString());
         if (plan.mode === "buckets") from = Math.floor(from / 1000 / plan.interval_s) * 1000 * plan.interval_s;
         path += "&from=" + enc(new Date(from).toISOString());
         path += plan.mode === "buckets" ? "&interval=" + plan.interval_s + "s&agg=min,max,avg,last,end,count,quality" : "&limit=" + plan.limit;
         if (whole) path += "&before=true";
+        if (beat) path += "&silent=" + beat + "s";
         return call("GET", path).then(function (d) {
           var points = plan.mode === "buckets" ? math.fromBuckets(d.buckets, plan.interval_s, self.how(s).step) : math.fromRows(d.rows);
-          return { points: (d.before ? math.fromRows([d.before]) : []).concat(points), more: !!d.next_cursor };
+          return { points: (d.before ? math.fromRows([d.before]) : []).concat(points), more: !!d.next_cursor, silent: math.silences(d.silent) };
         });
       },
       // everything of the range; what was there stays on the screen until the answer is here
@@ -302,12 +303,12 @@
         if (plan.mode === "buckets" && s.kind !== "number" && s.kind !== "bool") plan = { mode: "rows", interval_s: 0, limit: math.MAX_ROWS, else_s: plan.interval_s };
         return this.ask(s, plan, w.from, end, true).then(function (d) {
           if (!d.more || s.gen !== mine) return d;
-          if (s.kind !== "number" && s.kind !== "bool") { s.long = true; return { points: [] }; }
+          if (s.kind !== "number" && s.kind !== "bool") { s.long = true; return { points: [], silent: [] }; }
           plan = { mode: "buckets", interval_s: plan.else_s };
           return self.ask(s, plan, w.from, end, true);
         }).then(function (d) {
           if (s.gen !== mine) return;
-          s.plan = plan; s.stored = self.widened(s, d.points); s.loading = false; s.error = ""; s.live = s.group ? [] : s.live;
+          s.plan = plan; s.silent = d.silent; s.stored = self.widened(s, d.points); s.loading = false; s.error = ""; s.live = s.group ? [] : s.live;
           self.later(s);
           self.sync();
         }).catch(function (e) {
@@ -316,7 +317,7 @@
           self.sync();
         });
       },
-      widened: function (s, points) { return this.how(s).holds ? math.widen(points) : points; },
+      widened: function (s, points) { var how = this.how(s); return how.holds ? math.widen(points, how) : points; },
       later: function (s) {
         var every = s.plan.mode === "buckets" ? Math.max(REFRESH_MS, Math.min(SLOW_REFRESH_MS, s.plan.interval_s * 500)) : REFRESH_MS;
         s.due = Date.now() + every;
@@ -329,6 +330,7 @@
         return this.ask(s, s.plan, from, this.now() + 5000, false).then(function (d) {
           if (s.gen !== mine) return;
           if (self.paused) { s.due = 0; return; }        // the chart stands still
+          s.silent = math.renewSilences(s.silent, d.silent, from);
           s.stored = self.widened(s, math.trim(math.renew(s.stored, d.points), self.window().from));
           if (d.more || s.stored.length > 2 * math.MAX_ROWS) return self.fetch(s);
           self.tail(s);

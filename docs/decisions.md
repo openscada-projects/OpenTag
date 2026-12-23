@@ -7622,10 +7622,12 @@ history of a tag was not found when its group selects it with `device:` or `grou
 **Decision.** `GET /api/v1/history/tags` (any token) lists the tags with their groups, and of each group how it writes, how long it keeps
 its rows and what it leaves out. All tags, those without a group too, come with `all=true`. The list is made once for a state of the
 project's files, so a search over 100,000 tags goes over a list in memory: with 100 devices of 1,000 tags and a build that is not
-optimised it took 1.6 s to make once, and a search then 20 to 150 ms. `GET /api/v1/history` has two additions that nobody gets
+optimised it took 1.6 s to make once, and a search then 20 to 150 ms. `GET /api/v1/history` has additions that nobody gets
 unasked: `before=true` answers with the last row before the range, and `end` and `quality` in `agg` with the value and the quality of
 the last row of each bucket, for `last` alone, the last number there was, lets a value hold through the hours in which a device did not
-answer or gave no number. A tag that is selected by device or by group is found now.
+answer or gave no number. And `silent=<duration>` answers with the stretches in which the table got no row of any tag: the heartbeat of
+an on-change group is a row after that long without one, whichever tag it was, so a tag that stays as it is has no rows for hours
+though the logger runs. A tag that is selected by device or by group is found now.
 
 **What it does not do.** The table has no index on the tag, so `before` looks at the 200,000 rows before the range and no further. An
 index would make every write dearer for a question that is asked when somebody opens a page.
@@ -7652,5 +7654,8 @@ draws one plot, `trendcharts.js` has the crosshair, the zoom and the table, `tre
   a colour vision deficiency too. On the light panel four of them have less contrast than 3:1 to the ground, which is why each line
   also has its name and its value in text and the page has the table.
 
-**What stays open.** An on-change group without a heartbeat shows its last value through the hours in which the engine was stopped: the
+- **On change with a heartbeat** the last value holds until the table got no row of any tag for 2.5 heartbeats, and after such a stretch
+  the value is unknown up to the next row of the tag: a group that starts writes every tag once.
+
+**What stays open.** Groups that write one table hide each other's silence. An on-change group without a heartbeat shows its last value through the hours in which the engine was stopped: the
 database does not say that it was. Somebody who opens a bookmark and is not signed in lands on the Project page after signing in.

@@ -93,6 +93,7 @@ fn query(db: &Path, from: DateTime<Utc>, to: DateTime<Utc>) -> Query {
         limit: 1000,
         cursor: None,
         before: false,
+        silent_s: None,
     }
 }
 
@@ -419,4 +420,36 @@ async fn logging_continues_while_history_is_read() {
     })
     .unwrap();
     assert_eq!(total["rows"].as_array().unwrap().len() as i64, 2000 + written);
+}
+
+/// The heartbeat of an on-change group is one of the group: a tag that stays as it is has no row while others have some.
+#[tokio::test]
+async fn a_stretch_is_silent_when_no_tag_of_the_table_has_a_row() {
+    let d = Dir::new("silent");
+    let db = d.0.join("h.sqlite");
+    let mut rows = data(); // every 10 s from 10:00:00 to 10:01:50
+    rows.retain(|r| r.1 != "P/D/LEVEL" || r.0 <= at(10, 0, 20));
+    rows.push((at(10, 10, 0), "P/D/OTHER", Some(1.0), None, "good"));
+    rows.push((at(10, 10, 30), "P/D/OTHER", Some(2.0), None, "good"));
+    fill(&db, &rows).await;
+    let mut q = query(&db, at(10, 0, 30), at(10, 20, 0));
+    q.silent_s = Some(40);
+    let stretch = |from: DateTime<Utc>, to: Option<DateTime<Utc>>| json!({"from": stamp(from), "to": to.map(stamp)});
+    let (stop, end) = (stretch(at(10, 1, 50), Some(at(10, 10, 0))), stretch(at(10, 10, 30), None));
+    let out = history::read(&q).unwrap();
+    assert_eq!((&out["rows"], &out["silent"]), (&json!([]), &json!([stop, end])));
+    // what began before the range counts from its last row there; what is no longer than was asked is none
+    q.from = at(10, 5, 0);
+    assert_eq!(history::read(&q).unwrap()["silent"], json!([stop, end]));
+    q.to = at(10, 11, 0);
+    assert_eq!(history::read(&q).unwrap()["silent"], json!([stop]));
+    q.silent_s = Some(490);
+    assert_eq!(history::read(&q).unwrap()["silent"], json!([]));
+    // buckets too, and nothing was silent before anything was logged
+    q = Query { interval_s: Some(60), silent_s: Some(40), ..query(&db, at(9, 0, 0), at(10, 2, 0)) };
+    assert_eq!(history::read(&q).unwrap()["silent"], json!([]));
+    q.table = "none".into();
+    assert_eq!(history::read(&q).unwrap()["silent"], json!([]));
+    q.silent_s = None;
+    assert_eq!(history::read(&q).unwrap().get("silent"), None);
 }

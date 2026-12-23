@@ -28,6 +28,7 @@ impl EngineView for Reader {
             limit: r.limit,
             cursor: r.cursor.clone(),
             before: r.before,
+            silent_s: r.silent_s,
         };
         history::read(&q).map_err(|e| match e {
             Error::BadCursor => HistoryFailure::BadCursor,
@@ -245,6 +246,8 @@ async fn unbounded_or_malformed_requests_are_a_400_that_says_what_to_change() {
         (range("&interval=5"), "not a duration"),
         (range("&interval=400d"), "at most 366d"),
         (range("&agg=min"), "give interval too"),
+        (range("&silent=soon"), "silent: \"soon\" is not a duration"),
+        (format!("{base}&from=2026-01-01T00:00:00Z&to=2026-01-31T00:00:00Z&silent=8m"), "at most 5000 stretches"),
         (range("&interval=1m&agg=median"), "not one of"),
         (range("&limit=0"), "between 1 and 10000"),
         (range("&limit=10001"), "between 1 and 10000"),
@@ -302,6 +305,15 @@ async fn a_group_that_selects_by_device_or_by_group_of_tags_is_found() {
     assert_eq!((&level["logger"], &level["before"]), (&json!("plc"), &Value::Null));
     let ended: Vec<&Value> = level["buckets"].as_array().unwrap().iter().map(|b| &b["quality"]).collect();
     assert_eq!(ended, ["good", "good", "bad_comm"]);
+}
+
+#[tokio::test]
+async fn the_stretches_without_a_row_of_any_tag_are_there_when_they_are_asked_for() {
+    let (_d, a) = setup();
+    // the last row of the file is one of 10:02:10
+    let silent = a.read(&range("&silent=5m")).await["silent"].clone();
+    assert_eq!(silent, json!([{"from": "2026-03-01T10:02:10.000000Z", "to": null}]));
+    assert_eq!(a.read(&range("")).await.get("silent"), None);
 }
 
 #[tokio::test]

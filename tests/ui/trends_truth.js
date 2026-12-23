@@ -17,6 +17,9 @@ const cases = {
   NAN: { trigger: CHANGE, rows: () => [...Array(3000).keys()].map((i) => [25 * DAY - i * 2 * MIN, 5 + i % 2]).concat([[20 * DAY, null]]) },
   // 0, and once in half an hour 100 for a second
   PULSE: { trigger: CHANGE, rows: () => [...Array(1440).keys()].flatMap((i) => [[30 * DAY - i * 30 * MIN, 100], [30 * DAY - i * 30 * MIN - SEC, 0]]) },
+  // one group with a heartbeat of a minute, stopped from 3 to 2 hours ago: BUSY moved all the time, STEADY did not
+  STEADY: { table: "beat", trigger: { kind: "on_change", heartbeat_ms: 60000 }, rows: () => [[6 * HOUR, 5], [2 * HOUR, 5]] },
+  BUSY: { table: "beat", rows: () => [...Array(360).keys()].map((i) => [6 * HOUR - i * MIN, i % 7]).filter(([ago]) => ago >= 3 * HOUR || ago <= 2 * HOUR) },
 };
 
 function world() {
@@ -55,6 +58,16 @@ async function lastValue(page, t) {
   check((await t.tip()).includes("0 to 100"), "the lowest and the highest value are there");
 }
 
+async function heartbeat(page, t, node) {
+  await t.open(t.query("STEADY", "BUSY") + "&" + ranged(node.now - 6 * HOUR, node.now - HOUR));
+  check((await gapTexts(t, "STEADY")).join() === "no values", "a tag that did not change for hours has a gap only where the log group was stopped: " + (await gapTexts(t, "STEADY")));
+  await t.point("STEADY", 0.3);
+  check((await crossValues(page))[0] === "5", "and its value while another tag of the group moved: " + (await crossValues(page)));
+  await t.point("STEADY", 0.7);
+  check((await crossValues(page)).join() === "no values,no values", "but none in the hour without a row of any tag: " + (await crossValues(page)));
+  await shot(page, "trends-heartbeat");
+}
+
 async function main() {
   w.makeTmp();
   const node = await startNode("truth", world()), browser = await w.launch();
@@ -66,6 +79,7 @@ async function main() {
     await page.setViewportSize({ width: 1280, height: 900 });
     await noNumber(page, t, node);
     await lastValue(page, t);
+    await heartbeat(page, t, node);
   } finally {
     await browser.close();
   }

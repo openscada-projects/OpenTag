@@ -7815,6 +7815,26 @@
               }
             }
           },
+          "silent": {
+            "type": "array",
+            "description": "only with `silent`: the stretches of the range, longer than was asked, in which the table got no row of any tag; the first may begin before `from`",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "description": "the last row before it"
+                },
+                "to": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "the next row; null when none came up to the end of the range"
+                }
+              }
+            }
+          },
           "next_cursor": {
             "type": [
               "string",
@@ -20659,6 +20679,16 @@
               "title": "Before"
             },
             "description": "`true`: also `before`, the last row before `from`, whatever its age (looked for in the 200 000 rows of the table before the range)"
+          },
+          {
+            "in": "query",
+            "name": "silent",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Silent"
+            },
+            "description": "a duration as of `interval`: also `silent`, the stretches longer than this in which the table got no row of any tag; at most 5000 of them may fit in the range"
           }
         ],
         "responses": {

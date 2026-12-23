@@ -26,6 +26,8 @@
   var LATE = 2.5;
   // and a live value follows the last stored one after at most this
   var LIVE_LATE = 6 * S;
+  // what the tables of a group had no row in for less than this is not asked about: the newest rows are on their way
+  var MIN_SILENCE = 15 * S;
 
   function rangeMs(name) {
     var found = RANGES.filter(function (r) { return r[0] === name; })[0];
@@ -145,6 +147,16 @@
     return { mode: "buckets", interval_s: bucket };
   }
 
+  // The heartbeat of a group is a row after this long without one, of all its tags: that a tag has none for hours says nothing when
+  // others have some. So the history is asked for the stretches of more than these seconds in which no tag had a row; 0: it is not.
+  function beat(group, plan, ms) {
+    if (!group || !group.heartbeat_ms) return 0;
+    return Math.ceil(Math.max(LATE * group.heartbeat_ms, 1500 * plan.interval_s, ms / MAX_ROWS, MIN_SILENCE) / S);
+  }
+  function silences(list) { return (list || []).map(function (s) { return { from: Date.parse(s.from), to: s.to === null ? Infinity : Date.parse(s.to) }; }); }
+  // `old` with those of an answer that began at `from`
+  function renewSilences(old, fresh, from) { return old.filter(function (s) { return s.to < from; }).concat(fresh); }
+
   function good(q) { return q === "good"; }
   // Why there is no value after `p`: its quality (BAD when that is not known), NAN, or "" when it ended with a value or a text.
   var NAN = "nan", BAD = "bad";
@@ -199,10 +211,10 @@
   }
 
   // What held when a bucket began, of a group that writes on change, is in none of its rows, though it may have held for most of it.
-  function widen(points) {
+  function widen(points, how) {
     points.forEach(function (p, i) {
       var held = i ? points[i - 1].end : null;
-      if (held === null || p.e === p.t || p.v === null) return;
+      if (held === null || p.e === p.t || p.v === null || silence(how, points[i - 1], p.t)) return;
       p.lo = Math.min(p.lo, held); p.hi = Math.max(p.hi, held);
     });
     return points;
@@ -236,13 +248,13 @@
   // ---------------------------------------------------------------- lines and gaps
   // What it means that there is no row, by how the group writes (docs/spec/history-api.md section 8):
   //   every   a point follows within this time, else there is a gap; `quiet`: which is as it should be and is not said
-  //   holds   the last value holds; `heart`: but a row comes at least this often
+  //   holds   the last value holds, up to one of the `silent` stretches, in which the group wrote nothing though it has a heartbeat
   //   alone   nothing is known between two points
   //   step    a value goes from one to the other at once: that of a bool, and one that is written when it changes
-  function manner(group, isBool) {
-    var how = { every: 0, quiet: false, holds: false, heart: 0, alone: false, step: !!isBool };
-    if (!group || group.writes === "on_change") { how.holds = how.step = true; how.heart = (group && group.heartbeat_ms) || 0; }
-    else if (group.writes === "interval") { how.every = group.every_ms; how.quiet = !!group.run_window; }
+  function manner(group, isBool, silent) {
+    var how = { every: 0, quiet: !!(group && group.run_window), holds: false, silent: silent || [], alone: false, step: !!isBool };
+    if (!group || group.writes === "on_change") how.holds = how.step = true;
+    else if (group.writes === "interval") how.every = group.every_ms;
     else if (group.every_ms) { how.every = group.every_ms; how.quiet = true; }
     else how.alone = true;
     return how;
@@ -261,6 +273,13 @@
     if (t - a.t <= patience(how, a, points[i])) return false;
     function step(k) { return k > 0 && k < points.length ? points[k].t - points[k - 1].t : 0; }
     return how.quiet || t - a.t > LATE * Math.max(Math.min(step(i - 1), step(i - 2)), Math.min(step(i + 1), step(i + 2)));
+  }
+
+  // The first silent stretch after point `p` that began before `t`, or null.
+  function silence(how, p, t) {
+    var a = 0, b = how.silent.length;
+    while (a < b) { var m = (a + b) >> 1; if (how.silent[m].from < p.t) a = m + 1; else b = m; }
+    return a < how.silent.length && how.silent[a].from < t ? how.silent[a] : null;
   }
 
   function middle(p) { return (p.t + p.e) / 2; }
@@ -298,20 +317,21 @@
     // from `a` to the time `t`, at which point `i`, `b`, comes (or nothing yet)
     function between(a, t, i) {
       if (a.lost) { gap(a.t, t, "none", ""); close(); return; }
+      // when a group that was silent goes on it writes every tag, so up to the next row of this one nothing is known
+      var stopped = how.holds && silence(how, a, t), ends = stopped ? Math.max(a.e, stopped.from) : 0;
       if (fault(a)) {
         if (a.v !== null && t <= a.e) return;         // the next bucket goes on with good values
-        var began = a.v === null ? a.t : a.e, lost = how.every && silent(points, how, a, t, i);
-        gap(began, lost ? a.e + how.every : t, "bad", fault(a));
-        if (lost) gap(a.e + how.every, t, "none", "");
+        var stop = how.every ? silent(points, how, a, t, i) && a.e + how.every : ends;
+        gap(a.v === null ? a.t : a.e, stop || t, "bad", fault(a));
+        if (stop) gap(stop, t, "none", "");
         close();
         return;
       }
       if (a.v === null) { close(); return; }           // a text among numbers
       if (how.alone) { close(); return; }
       if (how.holds) {
-        var ends = how.heart ? a.e + LATE * how.heart : Infinity;
-        if (t > ends) { hold(a, a.e + how.heart); gap(a.e + how.heart, t, "none", ""); close(); return; }
-        hold(a, t);
+        hold(a, ends || t);
+        if (ends) { gap(ends, t, "none", ""); close(); }
         return;
       }
       if (silent(points, how, a, t, i)) { if (how.step) hold(a, Math.min(t, a.e + how.every)); gap(how.step ? a.e + how.every : a.e, t, "none", ""); close(); return; }
@@ -369,10 +389,9 @@
     var i = indexAt(points, t), p = points[i], next = points[i + 1];
     function nothing() { return !p || how.alone || silent(points, how, p, next && next.t <= until ? next.t : until, i + 1); }
     if (how.holds || how.step) {
-      if (!p || p.lost) return null;
+      if (!p || p.lost || (how.holds && t > p.e && silence(how, p, t))) return null;
       if (fault(p) && (t > p.e || p.v === null)) return { q: fault(p) };
       if (p.v === null) return { p: p, v: null };
-      if (how.holds && how.heart && t > p.e + LATE * how.heart) return null;
       if (!how.holds && t > p.e + how.every && nothing()) return null;
       return { p: p, v: t > p.e ? p.end : p.v, held: t > p.e };
     }
@@ -434,7 +453,7 @@
   var api = {
     RANGES: RANGES, NAN: NAN, BAD: BAD, MAX_TAGS: MAX_TAGS, MAX_RANGE: MAX_RANGE, MIN_RANGE: MIN_RANGE, MAX_ROWS: MAX_ROWS, DAY: D, CSV_COLUMNS: CSV_COLUMNS,
     rangeMs: rangeMs, parseQuery: parseQuery, formatQuery: formatQuery, valueTicks: valueTicks, axisNumber: axisNumber, timeTicks: timeTicks,
-    finest: finest, plan: plan, fromRows: fromRows, fromBuckets: fromBuckets, fromLive: fromLive, lostAt: lostAt, join: join, renew: renew, widen: widen, trim: trim, thin: thin,
+    finest: finest, plan: plan, fromRows: fromRows, fromBuckets: fromBuckets, fromLive: fromLive, lostAt: lostAt, join: join, renew: renew, widen: widen, beat: beat, silences: silences, renewSilences: renewSilences, trim: trim, thin: thin,
     manner: manner, draw: draw, extent: extent, snap: snap, valueAt: valueAt, middle: middle, rowsOf: rowsOf, csv: csv,
     dateOf: dateOf, timeOf: timeOf, stamp: stamp, fine: fine, forInput: forInput, zone: zone, splitTag: splitTag, shortName: shortName,
   };

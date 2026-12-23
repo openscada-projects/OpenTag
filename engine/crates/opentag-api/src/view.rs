@@ -42,6 +42,8 @@ pub struct HistoryRequest {
     pub cursor: Option<String>,
     /// Also the last row before `from`.
     pub before: bool,
+    /// Some: also the stretches of more than this many seconds in which the table got no row of any tag.
+    pub silent_s: Option<i64>,
 }
 
 #[derive(Debug)]

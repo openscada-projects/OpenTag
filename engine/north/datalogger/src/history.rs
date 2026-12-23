@@ -84,6 +84,8 @@ pub struct Query {
     pub cursor: Option<String>,
     /// Also the last row before `from`: what held when the range began.
     pub before: bool,
+    /// Some: also the stretches of more than this many seconds in which the table got no row of any tag.
+    pub silent_s: Option<i64>,
 }
 
 #[derive(Debug)]
@@ -140,12 +142,15 @@ fn txt(v: ValueRef<'_>) -> Option<String> {
 }
 
 /// Read one page. The answer: `{"rows": [...]}` or `{"buckets": [...]}`, and `"next_cursor"` (null on the last page); with
-/// `before` also `"before"`, a row or null.
+/// `before` also `"before"`, a row or null, and with `silent_s` also `"silent"`, a list of `{from, to}`.
 pub fn read(q: &Query) -> Result<Value, Error> {
     let empty = |key: &str| {
         let mut page = json!({ key: [], "next_cursor": Value::Null });
         if q.before {
             page["before"] = Value::Null;
+        }
+        if q.silent_s.is_some() {
+            page["silent"] = json!([]);
         }
         Ok(page)
     };
@@ -173,6 +178,9 @@ pub fn read(q: &Query) -> Result<Value, Error> {
     let result = page.and_then(|mut page| {
         if q.before {
             page["before"] = before(&db, q)?;
+        }
+        if let Some(longest_s) = q.silent_s {
+            page["silent"] = silent(&db, q, longest_s)?;
         }
         Ok(page)
     });
@@ -243,6 +251,36 @@ fn before(db: &Connection, q: &Query) -> Result<Value, Error> {
         }
     }
     Ok(Value::Null)
+}
+
+/// The stretches of more than `longest_s` in which the table got no row of any tag. The first may begin before the range, with
+/// the last row there; the last has no end when no row came up to the end of the range. Of the rows only the index of the time
+/// is looked at, at most twice in each `longest_s`.
+fn silent(db: &Connection, q: &Query, longest_s: i64) -> Result<Value, Error> {
+    let (t, table) = (quoted(&q.columns[0]), quoted_table(&q.table));
+    let time = |sql: String, from: &str, to: &str| -> Result<Option<String>, Error> {
+        let mut stmt = db.prepare_cached(&sql).map_err(failed)?;
+        stmt.query_row([from, to], |r| Ok(txt(r.get_ref(0)?))).map_err(failed)
+    };
+    let (from, to) = (text(q.from), text(q.to));
+    let mut at = time(format!("SELECT max({t}) FROM {table} WHERE {t} < ?1 AND {t} < ?2"), &from, &to)?;
+    if at.is_none() {
+        at = time(format!("SELECT min({t}) FROM {table} WHERE {t} >= ?1 AND {t} < ?2"), &from, &to)?;
+    }
+    let mut out = Vec::new();
+    while let Some(row) = at.take() {
+        let Ok(began) = DateTime::parse_from_rfc3339(&row) else { break };
+        let reach = text(began.with_timezone(&Utc) + chrono::Duration::seconds(longest_s));
+        if reach >= to {
+            break;
+        }
+        at = time(format!("SELECT max({t}) FROM {table} WHERE {t} > ?1 AND {t} <= ?2"), &row, &reach)?;
+        if at.is_none() {
+            at = time(format!("SELECT min({t}) FROM {table} WHERE {t} > ?1 AND {t} < ?2"), &reach, &to)?;
+            out.push(json!({"from": row, "to": at}));
+        }
+    }
+    Ok(json!(out))
 }
 
 fn encode_row_cursor(time: &str, id: i64) -> String {
