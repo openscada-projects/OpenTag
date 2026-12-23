@@ -7558,3 +7558,30 @@ before.
   accounts and tokens is not in `GET /api/v1/project/validate`, which every viewer can ask.
 
 **Dependencies.** `argon2` (MIT OR Apache-2.0) hashes the passwords, `rpassword` (Apache-2.0) asks for one without showing it.
+
+### D-740 The accounts in the API and the engine: what RFC 0005 leaves open
+
+**Finding.** Building sections 2 to 6 and the engine's part of 9 of the RFC, some cases came up that it does not name.
+
+**Decision.**
+
+- **A 401 carries `WWW-Authenticate: OpenTag`.** HTTP wants a challenge with it. No browser knows that scheme, so none asks.
+- **A body that does not arrive in time is a 408.** The connection ends with it.
+- **A wrong current password is a wrong try.** Somebody at a page that was left open could otherwise guess it without a limit.
+- **Requests with the same Basic pair that arrive together cost one hash and one try.** A script that starts ten requests at once would
+  otherwise wait for itself.
+- **The second look at the people of a PLC write is stricter than the RFC.** They must be enabled, have the role they had **and** a
+  password of their own, since an account without one can neither ask nor approve. It is done twice: before the line `write.sending`, so
+  that the log does not name a write that is not sent, and once more right before the frame, since that line may take a while on a
+  slow disk. A write that is stopped has the reason `write.account`, which is new.
+- **The feed of nobody ends when the first account is made, whoever makes it,** also with the command line.
+- **`POST /api/v1/logout` with Basic is a 200 that does nothing.** There is no session to end.
+- **The first login keeps the header `X-OpenTag-Client: ui`** it had, so that a page of another site cannot send it: 403 `origin` without it.
+- **`GET /api/v1/users` says `writable`, and `writable_reason` with `reason` when not,** as `whoami` does for the project.
+- **An engine that cannot read its accounts answers 503 `accounts_unreadable`** wherever somebody has to be signed in, and offers no
+  first login: a damaged file must not make the next caller the admin.
+- **`--child` without `OPENTAG_APP_SECRET` does not start.** `run` takes the variable out of its environment before anything else, so
+  that no setting that names a variable (a stream, the secret of a pair) can send it away.
+
+**Dependencies.** `base64` (MIT OR Apache-2.0) reads HTTP Basic and `ring` (Apache-2.0 AND ISC) hashes the sessions. Both were in the
+build already.
