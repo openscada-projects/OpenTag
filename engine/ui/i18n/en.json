@@ -327,6 +327,7 @@
  "connections.no_users": "no stream",
  "connections.none_found": "No connection has this text in it.",
  "connections.other_kind": "Choose another kind",
+ "connections.nth_server": "Server {n}",
  "connections.pick_kind": "Where should the data go?",
  "connections.sasl_none": "No login",
  "connections.sasl_plain": "User name and password (PLAIN)",

@@ -279,6 +279,8 @@
           var key = x.loc && x.loc[0] === "body" ? String(x.loc[1] || "") : "", msg = String(x.msg || "");
           var row = rows.filter(function (r) { return r.key === key && applies(key, v); })[0];
           if (key && msg.indexOf(key + ": ") === 0) msg = msg.slice(key.length + 2);
+          // "brokers[1]: must be host or host:port": people count from one, and the field has a name here
+          msg = msg.replace(/^(brokers|servers)\[(\d+)\]: /, function (_, of, i) { return tr("connections.nth_server", { n: Number(i) + 1 }) + ": "; });
           // "type the token again: base_url has changed": the field by the name it has here
           msg = msg.replace(/^(type the .*? again: )(\w+)/, function (_, asks, field) { return asks + (ui.hasText("connections.f_" + field) ? tr("connections.f_" + field) : field); });
           if (row) row.error = msg; else if (key === "name") d.nameError = msg; else d.general.push(msg);

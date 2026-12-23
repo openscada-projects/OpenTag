@@ -197,6 +197,12 @@ async function main() {
       await d.set(Object.assign({ name: k.name }, k.type));
       if (k.more) { await d.more(); await d.set(k.more); }
       if (["mqtt", "postgres", "kafka"].includes(k.kind)) await shot(page, "connections-form-" + k.kind);
+      if (k.kind === "kafka") {
+        await d.set({ brokers: "k1.example\nhttp://k2.example" });
+        await page.click("#cn-save");
+        await waitFor(async () => (await d.error("brokers").innerText()).startsWith("Server 2: must be host"), "the refusal of the second server", 10000);
+        await d.set({ brokers: k.type.brokers });
+      }
       await d.save();
       await row(k.name).waitFor();
       const has = await saved(k.name), set = Object.keys(has.secrets).filter((s) => has.secrets[s].set).sort().join();
