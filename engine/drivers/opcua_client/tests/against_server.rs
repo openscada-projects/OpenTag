@@ -220,6 +220,7 @@ async fn users_come_from_environment_variables_and_a_wrong_password_is_refused()
     let mut dev = client_device(s.port, t.clone());
     dev.params.insert("username_env".into(), json!("CLI_U"));
     dev.params.insert("password_env".into(), json!("CLI_P"));
+    dev.params.insert("allow_insecure_password".into(), json!(true));
     let good: opentag_driver_opcua_client::EnvFn = Arc::new(|n| match n {
         "CLI_U" => Some("operator".into()),
         "CLI_P" => Some("s3cret".into()),
@@ -246,6 +247,31 @@ async fn users_come_from_environment_variables_and_a_wrong_password_is_refused()
     let e = d.connect().await.unwrap_err();
     assert!(e.to_string().contains("CLI_U"), "{e}");
     s.stop().await;
+}
+
+/// Over security policy None everybody on the network can read a password (D-737).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_password_is_not_sent_unencrypted_unless_that_is_allowed() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let mut dev = client_device(listener.local_addr().unwrap().port(), tags());
+    dev.timeout_ms = 300;
+    dev.params.insert("username_env".into(), json!("CLI_U"));
+    dev.params.insert("password_env".into(), json!("CLI_P"));
+    let env: opentag_driver_opcua_client::EnvFn = Arc::new(|_| Some("s3cret".into()));
+    for forbidden in [None, Some(false)] {
+        if let Some(value) = forbidden {
+            dev.params.insert("allow_insecure_password".into(), json!(value));
+        }
+        let why = OpcUaClientDriver::with_env(&dev, env.clone()).unwrap().connect().await.unwrap_err().to_string();
+        assert!(why.contains("unencrypted") && why.contains("allow_insecure_password"), "{why}");
+        assert!(!why.contains("s3cret"), "{why}");
+        assert!(listener.accept().is_err(), "nothing was sent, not even a connection opened");
+    }
+    dev.params.insert("allow_insecure_password".into(), json!(true));
+    let why = OpcUaClientDriver::with_env(&dev, env).unwrap().connect().await.unwrap_err().to_string();
+    assert!(!why.contains("unencrypted"), "{why}");
+    assert!(listener.accept().is_ok(), "allowed: it tries");
 }
 
 #[tokio::test(flavor = "multi_thread")]

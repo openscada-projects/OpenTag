@@ -24,6 +24,7 @@
 | `server_certificate` | str \| null | null | — (**not implemented yet**: the driver ignores it and takes the server's certificate from GetEndpoints; trust it with `pki_dir/trusted`) |
 | `pki_dir` | str \| null | null | — (the client's certificate store: `trusted/`, `rejected/`; null = `opentag/opcua-client-pki` in the user's state directory: `$XDG_STATE_HOME` or `~/.local/state` on Linux, `%LOCALAPPDATA%` on Windows, kept across restarts; it must belong to the user running the engine and not be writable by others, or the connection is refused (D-658). Give a folder of your own in production) |
 | `trust_server_certs` | bool | false | — (accept a server certificate that is not in `trusted/`; off = fail closed, see **Secure sessions**) |
+| `allow_insecure_password` | bool | false | — (send the user name and password over security policy None, where everybody on the network can read them; off = the device does not connect and its last error says why, D-737) |
 | `application_uri` | str | "urn:OpenTag:client" | — (must match the client certificate's URI) |
 | `max_items` | int | 100 | — (monitored items per CreateMonitoredItems, nodes per Read, tags per block) |
 | `session_timeout_ms` | int | 60000 | — (requested session timeout; a dropped session is cleaned up on the server after it) |
@@ -121,7 +122,8 @@ for example `connect failed: BadSecurityChecksFailed (a certificate was refused:
 certificate in .../rejected, move it to .../trusted to trust it, or set trust_server_certs; ...)`. **Move** the file from
 `rejected/` to `trusted/` (a certificate that is still in `rejected/` stays refused); the driver's next attempt uses it, no
 restart. The server has a list of its own: the client's certificate must be trusted there, and OpenTag's own server shows
-a refused one under `rejected` in its trust list (northbound OPC UA server page). A wrong user name or password is
+a refused one under `rejected` in its trust list (northbound OPC UA server page). A user name and password need a
+policy other than `None`, or `allow_insecure_password: true`. A wrong user name or password is
 refused as `BadUserAccessDenied` or `BadIdentityTokenRejected` (the password is never in the message) and the driver
 tries again at the scan rate until it is corrected. `channel_lifetime_ms` sets the requested lifetime of the secure
 channel's token; the channel renews it in place after three quarters of it, with the subscription kept.

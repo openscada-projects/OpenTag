@@ -24,6 +24,8 @@ pub struct OpcUaParams {
     pub mode: MessageSecurityMode,
     pub username_env: Option<String>,
     pub password_env: Option<String>,
+    /// send the user name and password over security policy None, where everybody on the network can read them (D-737)
+    pub allow_insecure_password: bool,
     pub certificate: Option<String>,
     pub private_key: Option<String>,
     /// client certificate store (own/, trusted/, rejected/); defaults to a folder of the user's own state directory
@@ -144,6 +146,7 @@ impl OpcUaParams {
             mode,
             username_env: string(&p, "username_env")?,
             password_env: string(&p, "password_env")?,
+            allow_insecure_password: p.flag("allow_insecure_password", false)?,
             certificate,
             private_key,
             pki_dir: string(&p, "pki_dir")?,

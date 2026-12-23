@@ -15,7 +15,7 @@
     "properties": {
       "allow_insecure_password": {
         "default": false,
-        "description": "send a user name and password over security policy None",
+        "description": "send the user name and password over security policy None, unencrypted; off: the connection is refused",
         "type": "boolean"
       },
       "application_uri": {

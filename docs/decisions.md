@@ -7513,3 +7513,15 @@ delivered has it. The tests that need more than such steps stay programs beside 
   button that had opened it.
 - On a narrow window parts of the Project page lay over each other, and at 1280 pixels the name of the person broke in two.
 - The desktop app opened an engine that does not answer as an empty window. It asks first now, and the launcher says why not.
+
+### D-737 The OPC UA client sends no password over security policy None
+
+**Finding.** D-045 promises it and the import of KEPServerEX projects says it, but the driver never read `allow_insecure_password` and
+sent the user name and password over policy None, where everybody on the network can read them.
+
+**Decision.** With `username_env` and `password_env` set and `security_policy` None the device does not connect. No socket is opened,
+the tags are `bad_comm`, and the last error says what to set: a policy, or `allow_insecure_password: true`.
+
+**What changes for a project.** A device that was read this way stops after the update until one of the two is set. That holds as
+well for a server that would encrypt the password alone over policy None: its offer to do so arrives unprotected, so it proves
+nothing. With a policy and mode Sign the stack already refuses a server that wants the password in the clear.
