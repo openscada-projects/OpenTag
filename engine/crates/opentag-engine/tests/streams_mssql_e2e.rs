@@ -137,13 +137,9 @@ fn a_stream_writes_every_message_once_through_an_outage_a_kill_and_a_refused_row
             .is_ok_and(|r| r[0].parse::<i64>().unwrap_or(0) >= 5)
     });
 
-    // the first life's backlog alone satisfies the wait above on a slow server: wait for the second life's own rows (its counter
-    // starts again at 1, so its values are lower than the last of the first life) before the engine is stopped and judged
     until("the restarted engine to write its own rows", 90, || {
-        let seen: Vec<i64> = query_in(&var("DB"), &format!("SELECT value FROM {TABLE} ORDER BY seq"))
-            .map(|r| r.iter().filter_map(|v| v.parse().ok()).collect())
-            .unwrap_or_default();
-        seen.windows(2).any(|w| w[1] <= w[0])
+        query_in(&var("DB"), &format!("SELECT value FROM {TABLE} ORDER BY seq"))
+            .is_ok_and(|values| stream_tables::restarted(&values))
     });
 
     let dead = node.http("GET", "/api/v1/streams/to-db/dead", "vera", None).1;

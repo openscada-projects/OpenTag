@@ -97,6 +97,9 @@ fn a_stream_writes_every_message_once_through_outages_crashes_and_a_refused_row(
         std::thread::sleep(Duration::from_millis(1500));
         number(&server, &format!("SELECT max(seq) FROM {TABLE}")) > n
     });
+    until("the restarted engine to write its own rows", 90, || {
+        stream_tables::restarted(&server.query(&format!("SELECT value FROM {TABLE} ORDER BY seq")))
+    });
     // the stream's own account of it: the refused messages are dead letters, with the database's reason
     let dead = node.http("GET", "/api/v1/streams/to-db/dead", "vera", None).1;
     assert!(dead.to_string().contains("23514"), "a CHECK violation (SQLSTATE 23514) is the reason: {dead}");

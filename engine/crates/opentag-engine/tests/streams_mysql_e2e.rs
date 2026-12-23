@@ -226,6 +226,9 @@ fn a_stream_writes_every_message_once_through_an_outage_a_kill_and_a_refused_row
     sh(&var("START"));
     until("the server to answer", 90, answers);
     until("the backlog to be written", 90, || number(&format!("SELECT count(*) FROM {TABLE} WHERE value > 12")) >= 5);
+    until("the restarted engine to write its own rows", 90, || {
+        stream_tables::restarted(&query(&format!("SELECT value FROM {TABLE} ORDER BY seq")))
+    });
 
     let dead = node.http("GET", "/api/v1/streams/to-db/dead", "vera", None).1;
     assert!(

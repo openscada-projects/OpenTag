@@ -71,6 +71,13 @@ pub fn all_written(node: &Node, id: &str, rows: impl Fn() -> i64) {
     });
 }
 
+/// Has the engine written since it was started again? Its counter starts at 1 then. The backlog of its first life can be any
+/// size, so a number of rows does not say it.
+pub fn restarted(values: &[String]) -> bool {
+    let values: Vec<i64> = values.iter().filter_map(|v| v.parse().ok()).collect();
+    values.windows(2).any(|w| w[1] <= w[0])
+}
+
 /// The outbox files of a stopped node are deleted (an operator does this to drop a backlog): its rows count from 1 again.
 pub fn delete_outboxes(node: &Node) {
     let dir = node.dir.join("data/outbox");
