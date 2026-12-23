@@ -133,6 +133,12 @@ impl Accounts {
         }
     }
 
+    /// Are the accounts made of the API tokens in the file? Only then can the tokens be taken away.
+    pub fn has_converted_tokens(&self) -> bool {
+        let state = self.state();
+        state.problem.is_none() && state.start.is_none() && state.users.tokens_converted
+    }
+
     /// May the first login of the web UI make an account? Who asks and from where is for the caller to know.
     pub fn offers_first_login(&self) -> bool {
         let state = self.state();
@@ -170,9 +176,8 @@ impl Accounts {
         let plan = Start::plan(api, env, self.users().tokens_converted, self.cost);
         self.state().start = Some(plan);
         let mut notes = self.settle(self.place.lock_wait(), record);
-        let state = self.state();
-        if state.problem.is_none() {
-            let (dir, saved) = (self.place.config_dir(), state.start.is_none());
+        if self.overview().problem.is_none() {
+            let (dir, saved) = (self.place.config_dir(), self.has_converted_tokens());
             notes.extend(tokens_left::sentence(dir, api, env, saved, self.place.file()).map(Note::warning));
         }
         notes
