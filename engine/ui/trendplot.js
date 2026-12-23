@@ -29,7 +29,7 @@
   //   from, to                     the time, in ms
   //   y                            { lo, hi, ticks: [{ v, text }] }, or null: nothing to draw a scale for
   //   times                        the ticks of the time
-  //   series                       [{ slot, runs, dots, gaps, end: [t, v] | null, name }]
+  //   series                       [{ slot, runs, held, dots, gaps, end: [t, v] | null, name }]
   //   gapText(gap)                 what is written into a gap when it is wide enough
   //   message                      a sentence in the middle, when there is nothing to see
   //   label                        what a screen reader says
@@ -46,7 +46,7 @@
     var grid = el("path", { "class": "tr-grid" }, svg), base = el("path", { "class": "tr-base" }, svg);
     var gapTexts = el("g", { "class": "tr-gap-text" }, svg);
     var inside = el("g", { "clip-path": "url(#" + id + "-clip)" }, svg);
-    var bands = el("g", {}, inside), lines = el("g", {}, inside), dots = el("g", {}, inside), parts = el("g", {}, inside);
+    var bands = el("g", {}, inside), lines = el("g", {}, inside), helds = el("g", {}, inside), dots = el("g", {}, inside), parts = el("g", {}, inside);
     var ends = el("g", {}, svg), names = el("g", { "class": "tr-name" }, svg), ticks = el("g", { "class": "tr-tick" }, svg);
     var message = el("text", { "class": "tr-message", "text-anchor": "middle" }, svg);
     var over = el("g", { "class": "tr-over" }, svg);
@@ -105,6 +105,10 @@
       });
       Array.prototype.forEach.call(some(lines, "path", series.length), function (node, i) {
         set(node, { "class": "tr-line tr-s" + series[i].slot, d: series[i].runs.map(function (r) { return path(r.line); }).join("") });
+      });
+      // each one a path of its own begins with a dash, however short it is; one that began before the plot begins at its side
+      Array.prototype.forEach.call(some(helds, "path", series.length), function (node, i) {
+        set(node, { "class": "tr-held tr-s" + series[i].slot, d: series[i].held.map(function (s) { return "M" + r1(xIn(s.from)) + " " + r1(y(s.v)) + "H" + r1(xIn(s.to)); }).join("") });
       });
       Array.prototype.forEach.call(some(dots, "path", series.length), function (node, i) {
         set(node, { "class": "tr-dots tr-s" + series[i].slot, d: points(series[i].dots) });

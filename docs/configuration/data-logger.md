@@ -215,7 +215,8 @@ The **[Trends](../web-ui.md#trends)** page of the web UI draws them. What it can
 - **by time:** a stretch without rows is a gap in the line, so the interval is also how soon a gap is seen;
 - **on change:** the last value holds until the next row. Set `heartbeat_ms` if a stop of the engine should show as a gap: then the group
   has a row at least that often, of one tag or another, and a stretch without any is a gap. Give such a group a table of its own;
-- **`quality`** other than `any` leaves rows out, so a stretch of bad quality looks like one without values;
+- **`quality`** other than `any` leaves rows out, so a stretch of bad quality looks like one without values. In an on-change group the
+  last value then stands for hours of bad quality too: the page draws it dashed, as it does for a group with `run` and no heartbeat;
 - **`retain_days`** is how far back a trend goes. For a trend over weeks a second, slower group that keeps more is cheaper than one
   fast group: the page takes the finest group that keeps the whole range, and lets the user choose another.
 

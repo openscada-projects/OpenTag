@@ -20,6 +20,9 @@ const cases = {
   // one group with a heartbeat of a minute, stopped from 3 to 2 hours ago: BUSY moved all the time, STEADY did not
   STEADY: { table: "beat", trigger: { kind: "on_change", heartbeat_ms: 60000 }, rows: () => [[6 * HOUR, 5], [2 * HOUR, 5]] },
   BUSY: { table: "beat", rows: () => [...Array(360).keys()].map((i) => [6 * HOUR - i * MIN, i % 7]).filter(([ago]) => ago >= 3 * HOUR || ago <= 2 * HOUR) },
+  // rows that are not good are left out, and rows while a run window is closed
+  FILTERED: { trigger: CHANGE, quality: "good", rows: () => [[5 * HOUR, 7], [2 * HOUR, 8]] },
+  WINDOW: { trigger: CHANGE, run: { start: { tag: P + "WINDOW", op: "==", value: 1 } }, rows: () => [[5 * HOUR, 7], [2 * HOUR, 8]] },
 };
 
 function world() {
@@ -68,6 +71,18 @@ async function heartbeat(page, t, node) {
   await shot(page, "trends-heartbeat");
 }
 
+async function nobodyKnows(page, t, node) {
+  await t.open(t.query("STEADY", "FILTERED", "WINDOW") + "&" + ranged(node.now - 6 * HOUR, node.now - HOUR));
+  for (const [tag, dashed] of [["STEADY", false], ["FILTERED", true], ["WINDOW", true]]) {
+    check(!!(await t.path(tag, "held")) === dashed, tag + ": the last value is " + (dashed ? "dashed where nobody knows whether it held" : "a line where it held"));
+  }
+  await t.point("FILTERED", 0.5);
+  const spreads = await page.locator("#trend-tip .tr-tip-spread").allInnerTexts();
+  check(spreads.join() === ",last value written,last value written", "the crosshair says that it is the last value written: " + spreads);
+  check(await page.locator(".tr-swatch-held").isVisible(), "and the line below the charts what the dashes are");
+  await shot(page, "trends-held");
+}
+
 async function main() {
   w.makeTmp();
   const node = await startNode("truth", world()), browser = await w.launch();
@@ -80,6 +95,7 @@ async function main() {
     await noNumber(page, t, node);
     await lastValue(page, t);
     await heartbeat(page, t, node);
+    await nobodyKnows(page, t, node);
   } finally {
     await browser.close();
   }

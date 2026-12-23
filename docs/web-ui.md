@@ -269,6 +269,8 @@ The **Trends** tab shows how up to eight tags went over the last minutes, hours 
 - **Gaps are shown as gaps.** Hatched: the quality was not good, for example `bad_comm`, or the value was not a number. Grey: no
   values, because the engine or the log group did not run. For a log group that writes on change the last value holds until the next
   one, also while the engine was stopped: give the group a heartbeat if you need to see that.
+- **Dashed** is a last value of which the database does not say whether it held: the log group writes only good values, or only in its
+  run window.
 - **Live:** while the range ends now, new values come in and the axis moves along. **Pause** holds it.
 - **Values as a table** lists the values, and **Save as CSV** saves those of the chosen range: the rows, or the averages (on change
   the last values) with their lowest and highest value when the range is long.

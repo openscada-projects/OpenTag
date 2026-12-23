@@ -249,11 +249,16 @@
   // What it means that there is no row, by how the group writes (docs/spec/history-api.md section 8):
   //   every   a point follows within this time, else there is a gap; `quiet`: which is as it should be and is not said
   //   holds   the last value holds, up to one of the `silent` stretches, in which the group wrote nothing though it has a heartbeat
+  //   unsure  but whether it held is not known: the group does not write while its run window is closed, or rows that are not good
   //   alone   nothing is known between two points
   //   step    a value goes from one to the other at once: that of a bool, and one that is written when it changes
   function manner(group, isBool, silent) {
-    var how = { every: 0, quiet: !!(group && group.run_window), holds: false, silent: silent || [], alone: false, step: !!isBool };
-    if (!group || group.writes === "on_change") how.holds = how.step = true;
+    var how = { every: 0, quiet: !!(group && group.run_window), holds: false, silent: silent || [], unsure: false, alone: false, step: !!isBool };
+    if (!group || group.writes === "on_change") {
+      how.holds = how.step = true;
+      // with a heartbeat a closed window is a silent stretch
+      how.unsure = !!group && (group.quality !== "any" || (group.run_window && !group.heartbeat_ms));
+    }
     else if (group.writes === "interval") how.every = group.every_ms;
     else if (group.every_ms) { how.every = group.every_ms; how.quiet = true; }
     else how.alone = true;
@@ -285,10 +290,10 @@
   function middle(p) { return (p.t + p.e) / 2; }
 
   // The points as lines, bands and gaps. `until`: up to when something is known (now, or the end of the range).
-  // { runs: [{ line: [[t, v], ...], band: [[t, lo, hi], ...] }], dots: [[t, v]], gaps: [{ from, to, why: "bad" | "none" | "part", q }] }
-  // "bad" is what fault() says, which is `q`.
+  // { runs: [{ line: [[t, v], ...], band: [[t, lo, hi], ...] }], held: [{ from, to, v }], dots: [[t, v]], gaps: [{ from, to, why: "bad" | "none" | "part", q }] }
+  // "bad" is what fault() says, which is `q`. `held` are the stretches of a last value of which it is not known whether it held.
   function draw(points, how, from, until) {
-    var runs = [], dots = [], gaps = [], run = null, prev = null;
+    var runs = [], held = [], dots = [], gaps = [], run = null, prev = null;
     function gap(a, b, why, q) {
       a = Math.max(a, from); b = Math.min(b, until);
       if (b <= a || (why === "none" && how.quiet)) return;
@@ -304,12 +309,19 @@
       if (!run) begin();
       run.line.push([how.step ? p.t : centre(p), p.v]);
       if (p.e > p.t) run.band.push([p.t, p.lo, p.hi], [p.e, p.lo, p.hi]);
+      if (p.e > p.t && how.unsure) run.line.push([Math.min(p.e, until), p.v]);
       if (p.bad) gap(p.t, p.e, "part", "");
       if (how.alone) dots.push([centre(p), p.v]);
     }
     // the last value goes on from the end of `a` to `t`
     function hold(a, t) {
       if (a.end === null || t <= a.t) return;
+      if (how.unsure) {
+        if (t > a.e) held.push({ from: a.e, to: t, v: a.end });
+        begin();
+        run.line.push([t, a.end]);
+        return;
+      }
       if (!run) begin();
       run.line.push([t, a.end]);
       if (run.band.length && t > a.e) run.band.push([a.e, a.end, a.end], [t, a.end, a.end]);
@@ -347,8 +359,8 @@
     });
     if (prev && until > prev.e) between(prev, until, n);
     // a run of one point has no length: it is a dot
-    if (!how.alone) runs.forEach(function (r) { if (r.line.length === 1) dots.push(r.line[0]); });
-    return { runs: runs, dots: dots, gaps: gaps };
+    if (!how.alone) runs.forEach(function (r) { if (r.line.length === 1 && !held.some(function (h) { return h.from === r.line[0][0] || h.to === r.line[0][0]; })) dots.push(r.line[0]); });
+    return { runs: runs, held: held, dots: dots, gaps: gaps };
   }
 
   // The least and the greatest value from `from` to `to`, null when there is none. What held when the range began counts.

@@ -698,6 +698,7 @@ button.wz-drv.on { border-color: var(--accent); background: var(--info-bg); box-
 .tr-swatch-band { background: var(--trend-1); opacity: 0.25; }
 .tr-swatch-bad { background: repeating-linear-gradient(135deg, var(--chart-hatch) 0 1px, var(--chart-gap) 1px 5px); }
 .tr-swatch-none { background: var(--chart-gap); border: 1px solid var(--chart-base); }
+.tr-swatch-held { height: 0; border-top: 2px dashed var(--muted); }
 .tr-swatch-part { height: 3px; background: var(--warn); }
 .tr-swatch-foot { height: 3px; background: var(--muted); }
 
@@ -709,7 +710,8 @@ button.wz-drv.on { border-color: var(--accent); background: var(--info-bg); box-
 .tr-tick text.strong { fill: var(--text); font-weight: 600; }
 .tr-name text { fill: var(--text); }
 .tr-message { font-size: 13px; fill: var(--muted); }
-.tr-line { fill: none; stroke: var(--trend); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.tr-line, .tr-held { fill: none; stroke: var(--trend); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.tr-held { stroke-dasharray: 5 5; stroke-linecap: butt; }
 /* the thin edge keeps a peak of one bucket visible, which is two pixels wide */
 .tr-band { fill: var(--trend); fill-opacity: 0.18; stroke: var(--trend); stroke-opacity: 0.28; stroke-width: 1; }
 .tr-dots { fill: none; stroke: var(--trend); stroke-width: 8; stroke-linecap: round; }

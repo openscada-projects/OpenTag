@@ -25,7 +25,7 @@ const bucket = (s, avg, more = {}) => {
   return { end: b.quality === "good" ? b.last : null, ...b };
 };
 const EVERY = { writes: "interval", every_ms: 1000 };
-const CHANGE = { writes: "on_change", heartbeat_ms: null };
+const CHANGE = { writes: "on_change", heartbeat_ms: null, quality: "any" };
 const drawn = (points, group, from, until, bool) => math.draw(points, math.manner(group, bool), at(from), at(until));
 // a line with its times in seconds after T0
 const widen = (points) => math.widen(points, math.manner(CHANGE));
@@ -168,7 +168,7 @@ test("the last value of a group that writes on change holds, up to now", () => {
 
 test("with a heartbeat the last value holds until no tag of the group has a row", () => {
   // the heartbeat is a row of the group: a tag that stays as it is has none while another one moves
-  const HEART = { writes: "on_change", heartbeat_ms: 10000 }, points = rows(row(0, 1), row(100, 2));
+  const HEART = { ...CHANGE, heartbeat_ms: 10000 }, points = rows(row(0, 1), row(100, 2));
   const how = (group, ...list) => math.manner(group, false, math.silences(list.map(([from, to]) => ({ from: iso(from), to: to === null ? null : iso(to) }))));
   const draw = (h, from, until, of = points) => math.draw(of, h, at(from), at(until));
   assert.deepStrictEqual([draw(how(HEART), 0, 105).runs.map(line), draw(how(HEART), 0, 105).gaps], [[[[0, 1], [100, 1], [100, 2], [105, 2]]], []]);
@@ -183,6 +183,22 @@ test("with a heartbeat the last value holds until no tag of the group has a row"
   // what held before a silence is not in the band after it
   const buckets = math.fromBuckets([bucket(0, 1), bucket(300, 5)], 60, true);
   assert.deepStrictEqual([math.widen(buckets, how(HEART, [59, 301]))[1].lo, math.widen(buckets, how(HEART))[1].lo], [5, 1]);
+});
+
+test("a last value of which nobody knows whether it held is told apart from one that did", () => {
+  const held = (d) => d.held.map((h) => [(h.from - T0) / 1000, (h.to - T0) / 1000, h.v]);
+  const points = rows(row(0, 1), row(40, 2), row(50, 2));
+  assert.deepStrictEqual(held(drawn(points, { ...CHANGE, quality: "any", run_window: false }, 0, 60)), []);
+  // rows that are not good are not written, or none is while the run window is closed
+  for (const group of [{ ...CHANGE, quality: "good" }, { ...CHANGE, quality: "any", run_window: true }]) {
+    const d = drawn(points, group, 0, 60);
+    assert.deepStrictEqual([d.runs.map(line), held(d), d.dots.length, d.gaps], [[[[0, 1]], [[40, 1], [40, 2]], [[50, 2], [50, 2]], [[60, 2]]], [[0, 40, 1], [40, 50, 2], [50, 60, 2]], 0, []]);
+  }
+  // with a heartbeat a closed window has no rows of any tag, and between two rows it was open
+  assert.deepStrictEqual(held(drawn(points, { ...CHANGE, quality: "any", run_window: true, heartbeat_ms: 1000 }, 0, 60)), []);
+  // a bucket has rows, what is between two of them has none
+  const d = drawn(math.fromBuckets([bucket(0, 1), bucket(60, 2), bucket(300, 3)], 60, true), { ...CHANGE, quality: "good" }, 0, 360);
+  assert.deepStrictEqual([held(d), d.runs.map(line)], [[[120, 300, 2]], [[[0, 1], [60, 1]], [[60, 1], [60, 2], [120, 2]], [[300, 2], [300, 3], [360, 3]]]]);
 });
 
 test("the silent stretches are asked for as long as they can be seen, and renewed at their end", () => {

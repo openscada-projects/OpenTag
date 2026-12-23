@@ -1033,7 +1033,8 @@ node of the project tree. Every role may use it; it reads `GET /api/v1/history/t
   when a bucket began is in its band.
 - **What is not known** is not drawn as a line. A stretch whose quality was not good is hatched and has its quality as text, one whose
   value was not a finite number says so; a bucket that was good only in part has a mark at the foot. A stretch without rows is a gap when
-  the group writes by time; when it writes on change the last value holds. In a chart with several tags the marks are bars at the foot in the colour of the tag. The line below the
+  the group writes by time; when it writes on change the last value holds, and is dashed when the group does not write while its run
+  window is closed (without a heartbeat) or leaves out rows that are not good: whether it held is not in the database. In a chart with several tags the marks are bars at the foot in the colour of the tag. The line below the
   name of a tag says how its group writes; a note says when the range begins before what the group keeps.
 - **Live:** while the range ends now the axis moves along, new rows are asked for every 5 s (buckets less often), and live values fill
   the time until they are in the database. **Pause** holds the charts. A tag that no group writes has a line from the moment it was

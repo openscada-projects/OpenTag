@@ -7660,5 +7660,9 @@ draws one plot, `trendcharts.js` has the crosshair, the zoom and the table, `tre
 - **On change with a heartbeat** the last value holds until the table got no row of any tag for 2.5 heartbeats, and after such a stretch
   the value is unknown up to the next row of the tag: a group that starts writes every tag once.
 
+- **A last value of which nobody knows whether it held is dashed,** and the crosshair calls it the last value written: that of an
+  on-change group that leaves out rows that are not good, or that has a run window and no heartbeat. Not drawn at all, a tag that
+  changes twice a day would be two dots; as a line, an old value would go through hours of bad quality.
+
 **What stays open.** Groups that write one table hide each other's silence. An on-change group without a heartbeat shows its last value through the hours in which the engine was stopped: the
 database does not say that it was. Somebody who opens a bookmark and is not signed in lands on the Project page after signing in.

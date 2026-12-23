@@ -129,7 +129,8 @@ who may *see* the data is the same decision as who may see the live values. Noth
   | `condition` | when a condition turns true; with `every_ms` then every so often while it holds | nothing is known in between |
 
   With `run_window` the group writes only while its window is open. With a `quality` other than `any` rows that are not good are not
-  written, so a stretch of bad quality is only a stretch without rows. When several groups write one table, the rows of one hide the
+  written, so a stretch of bad quality is only a stretch without rows. Of an `on_change` group that means in both cases that the last
+  value may not have held; in the first a heartbeat says when the window was closed. When several groups write one table, the rows of one hide the
   silence of another.
 - `now` is the clock of the node. The rows have its times, and the clock of the computer of a person may be another.
 

@@ -20,7 +20,7 @@
     var hosts = new WeakMap(), axisDrawn = null, scenes = [], cursor = null, drag = null, dirty = true, shownFrom = 0, frame = 0, closed = false;
 
     return {
-      keys: { band: false, bad: false, none: false, part: false, foot: false }, say: "",
+      keys: { band: false, held: false, bad: false, none: false, part: false, foot: false }, say: "",
       tableOpen: false, rows: [], rowsNote: "", rowsTag: "", rowsFrom: 0, rowsTotal: 0, wide: false,
 
       // ------------------------------------------------------------ the drawing
@@ -53,7 +53,7 @@
       },
       paint: function () {
         if (closed) return;
-        var self = this, w = this.window(), keys = { band: false, bad: false, none: false, part: false, foot: false };
+        var self = this, w = this.window(), keys = { band: false, held: false, bad: false, none: false, part: false, foot: false };
         var made = this.cards.filter(function (c) { return c.drawn; }).map(function (c) { return self.scene(c, w); });
         scenes = [];
         var size = this.width();
@@ -72,6 +72,7 @@
           c.scene.series.forEach(function (s) {
             s.gaps.forEach(function (g) { if (c.tags.length === 1) keys[g.why] = true; else if (g.why !== "none") keys.foot = true; });
             if (s.runs.some(function (r) { return r.band.length; })) keys.band = true;
+            if (s.held.length) keys.held = true;
           });
         });
         var axis = document.getElementById("trend-axis");
@@ -97,10 +98,10 @@
           var how = self.how(s), points = self.points(s), until = self.known(s, points, w), out = math.draw(points, how, w.from, until);
           var range = math.extent(points, w.from, w.to), end = null;
           if (range) { lo = Math.min(lo, range[0]); hi = Math.max(hi, range[1]); any = true; }
-          var run = last(out.runs);
-          if (self.live && run && run.line.length && w.to - last(run.line)[0] < Math.max(math.DAY / 1440, (w.to - w.from) / 50)) end = last(run.line);
+          var run = last(out.runs), at = run && run.line.length ? last(run.line) : null;
+          if (self.live && at && w.to - at[0] < Math.max(math.DAY / 1440, (w.to - w.from) / 50)) end = at;
           s.drawnLast = { how: how, until: until, range: range, gaps: out.gaps, points: points };
-          return { slot: s.slot, runs: out.runs, dots: out.dots, gaps: out.gaps, end: end, name: math.shortName(s.tag) };
+          return { slot: s.slot, runs: out.runs, held: out.held, dots: out.dots, gaps: out.gaps, end: end, name: math.shortName(s.tag) };
         });
         var y = isBool ? { lo: -0.15, hi: 1.15, ticks: [{ v: 0, text: tr("trends.off") }, { v: 1, text: tr("trends.on") }] } : null;
         if (!isBool && any) {
@@ -212,6 +213,7 @@
       },
       spreadText: function (r) {
         var p = r.at && r.at.p;
+        if (p && r.at.held && r.s.drawnLast.how.unsure && r.v !== null) return tr("trends.last_written");
         return p && p.e > p.t && !r.at.held && r.s.kind === "number" ? tr("trends.spread", { lo: this.fmt(p.lo), hi: this.fmt(p.hi) }) : "";
       },
       sayCross: function () {
