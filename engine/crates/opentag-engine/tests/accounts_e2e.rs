@@ -171,7 +171,13 @@ fn what_the_command_line_does_ends_sessions_and_is_audited_by_the_engine() {
     let mut node = Node::prepare_channels("cli", json!([]));
     node.start();
     let ends = |commands: &[&[&str]], who: &str, input: &str| {
-        let session = login(&node, who, input).1["session"].as_str().expect("signed in").to_string();
+        // the engine may have seen the account disabled, and not yet that it is enabled again
+        let mut session = None;
+        until("the login", 10, || {
+            session = login(&node, who, input).1["session"].as_str().map(str::to_string);
+            session.is_some()
+        });
+        let session = session.unwrap();
         assert_eq!(get_in(&node, &session, "/api/v1/channels").0, 200);
         let other = node.session("ada").unwrap();
         commands.iter().for_each(|args| user(&node, args, "a new password"));
