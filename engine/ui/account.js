@@ -97,7 +97,8 @@
           var detail = ev.detail || {};
           if (!self.open) { self.show(detail); return; }
           // The session ended under this dialog, and somebody else had chosen a password meanwhile: it begins again as part of the sign-in.
-          if (detail.done) { self.open = false; ui.uncover("own-password"); self.$nextTick(function () { self.show(detail); }); }
+          // The keyboard may be in the field for the current password, which goes away with that.
+          if (detail.done) { self.show(detail); self.$root.querySelector("input[name=new-password]").focus(); }
         });
       },
       show: function (detail) {
