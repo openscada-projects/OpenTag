@@ -251,10 +251,10 @@ async function launch() {
   if (process.env.PW_CHANNEL) opts.channel = process.env.PW_CHANNEL;
   return chromium.launch(opts);
 }
-async function login(page, base) {
+async function login(page, base, token = ADMIN) {
   await page.goto(base + "/ui/");
   await page.waitForSelector("#view-login");
-  await page.fill("#view-login input[name=token]", ADMIN);
+  await page.fill("#view-login input[name=token]", token);
   await page.click("#view-login button[type=submit]");
   await waitFor(async () => !page.url().includes("login"), "the login to finish", 15000);
   await page.waitForSelector("#view-dashboard, #view-tree", { state: "attached" });

@@ -646,3 +646,32 @@ button.wz-drv.on { border-color: var(--accent); background: var(--info-bg); box-
 .north-card .error-box { margin: 0 0 8px; }
 .north-card table.n-facts { margin: 4px 0 8px; }
 .north-card .al-bar { margin: 6px 0; }
+
+/* connections (connections.js): the list on the Streams page and its dialog */
+.cn-table .cn-place code { white-space: normal; overflow-wrap: anywhere; }
+.cn-users a + a { margin-left: 8px; }
+.cn-last-error { display: block; overflow-wrap: anywhere; }
+.cn-dlg { width: min(760px, 96vw); }
+.cn-dlg .grid-form, .cn-dlg .grid-form fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.cn-dlg .grid-form .field { justify-content: flex-start; min-height: 0; }
+.cn-dlg .grid-form .field.check { flex-wrap: wrap; padding-top: 18px; }
+.cn-dlg .field.check input { order: -1; }
+.cn-dlg .field.check .cn-hint, .cn-dlg .field.check .field-error { flex: 1 0 100%; }
+.cn-dlg .field[data-field=base_url], .cn-dlg .field[data-field=brokers], .cn-dlg .field[data-field=servers], .cn-dlg .field[data-field=directory] { grid-column: 1 / -1; }
+.cn-dlg .field[data-field=username], .cn-dlg .field[data-field=user] { grid-column-start: 1; }
+.cn-dlg input[type=password] { width: 100%; }
+#cn-more-toggle::before { content: "\25B8\00A0"; }
+#cn-more-toggle[aria-expanded=true]::before { content: "\25BE\00A0"; }
+.cn-dlg .error-box { margin-bottom: 10px; }
+.cn-dlg .ws-dlg-foot { align-items: center; }
+.cn-try { display: flex; align-items: center; gap: 10px; min-width: 0; text-align: left; }
+.cn-try button, .cn-dlg .ws-dlg-foot > button { flex: 0 0 auto; }
+.cn-try span { overflow-wrap: anywhere; }
+.cn-choose { gap: 4px; align-items: flex-start; }
+.cn-choose label { width: 100%; }
+@media (max-width: 640px) {
+  .cn-dlg .grid-form, .cn-dlg .grid-form fieldset { grid-template-columns: 1fr; }
+  .cn-dlg .grid-form .field.check { padding-top: 0; }
+  .cn-dlg .ws-dlg-foot { flex-wrap: wrap; }
+  .cn-try { flex: 1 0 100%; flex-wrap: wrap; }
+}

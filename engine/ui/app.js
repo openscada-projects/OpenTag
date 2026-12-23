@@ -261,6 +261,8 @@
   function href(name, arg) { return "#/" + name + (arg ? "/" + encId(arg) : ""); }
   function go(name, arg) { location.hash = href(name, arg); }
   function changed() { window.dispatchEvent(new Event("opentag:changed")); }
+  // the dialog of connections.js: `{name, types, done}`
+  function openConnection(what) { window.dispatchEvent(new CustomEvent("opentag:connection", { detail: what })); }
 
   // ---------------------------------------------------------------- shared helpers (mixed into views)
   var helpers = {
@@ -3509,6 +3511,11 @@
       }, mixin("browse"), mixin("fieldcheck"), mixin("publish"), mixin("wizard"), mixin("derived", { shellFlash: shellFlash }), mixin("alarmsTree"));
     });
 
+    // ------------------------------------------------------------ the dialog of a connection (connections.js)
+    Alpine.data("connectionDialog", function () {
+      return Object.assign({}, helpers, mixin("connectionDialog", { routed: routed, unrouted: unrouted, shellFlash: shellFlash }));
+    });
+
     // ------------------------------------------------------------ alarms and events (alarms.js)
     Alpine.data("alarmsView", function () {
       return Object.assign({}, helpers, mixin("alarms", { routed: routed, unrouted: unrouted, shellFlash: shellFlash }));
@@ -3812,17 +3819,17 @@
     // ---- the Streams page (RFC 0006): the list, and one form per stream. The write permission is the admin role, as
     // `streams_writable` of /api/v1/whoami says.
     Alpine.data("streamsView", function () {
-      return Object.assign({}, helpers, {
+      return Object.assign({}, helpers, mixin("connections", { shellFlash: shellFlash, href: href, openConnection: openConnection }), {
         list: [], revision: "", loaded: false, error: "", askDelete: "", busy: false,
         run: null, runById: {}, builtin: [], _stopPoll: null, _onVisible: null,
         init: function () {
           var self = this;
           this.load();
           // what the streams are doing, every few seconds while the page is open and visible; at once when it becomes visible again
-          this.loadStatus();
-          // the list too: a change made elsewhere (another admin, the files) shows without a reload of the page
-          this._stopPoll = poll(function () { return Promise.all([self.loadStatus(), self.load(true)]); }, 4000);
-          this._onVisible = function () { if (!document.hidden) { self.loadStatus(); self.load(true); } };
+          this.loadStatus(); this.cnLoad();
+          // the lists too: a change made elsewhere (another admin, the files) shows without a reload of the page
+          this._stopPoll = poll(function () { return Promise.all([self.loadStatus(), self.load(true), self.cnLoad()]); }, 4000);
+          this._onVisible = function () { if (!document.hidden) { self.loadStatus(); self.load(true); self.cnLoad(); } };
           document.addEventListener("visibilitychange", this._onVisible);
         },
         destroy: function () {
@@ -3953,8 +3960,12 @@
           // the live preview follows the form (debounced); the form is replaced on a load, so this sees that too
           this.$watch("form", function () { self.schedulePreview(); });
           this.$watch("pv.frameText", function () { self.schedulePreview(); });
-          call("GET", "/api/v1/connections").then(function (c) { self.connections = c.connections || []; }).catch(function () { self.connections = null; });
+          this.loadConnections();
           this.load();
+        },
+        loadConnections: function () {
+          var self = this;
+          return call("GET", "/api/v1/connections").then(function (c) { self.connections = c.connections || []; }).catch(function () { self.connections = null; });
         },
         load: function () {
           var self = this, r = Alpine.store("app").route;
@@ -4153,7 +4164,17 @@
           });
         },
         pickSink: function (t) { this.form.stype = t; if (this.form.connection && this.connectionList().indexOf(this.form.connection) === -1) this.form.connection = ""; this.columnTypes(); },
-        connectionList: function () { var t = this.form.stype; return (this.connections || []).filter(function (c) { return t === "sql" ? (c.type === "postgres" || c.type === "mysql" || c.type === "sqlserver") : c.type === t; }).map(function (c) { return c.name; }); },
+        connectionTypes: function () { var t = this.form.stype; return t === "sql" ? ["postgres", "mysql", "sqlserver"] : [t]; },
+        connectionList: function () { var types = this.connectionTypes(); return (this.connections || []).filter(function (c) { return types.indexOf(c.type) !== -1; }).map(function (c) { return c.name; }); },
+        // the dialog opens over this page, so nothing that was typed here is lost, and the connection it made is chosen
+        newConnection: function () {
+          var self = this;
+          openConnection({ types: this.connectionTypes(), done: function (saved) {
+            // the page stays up to date when the connection is all that changed since it was loaded
+            if (self.revision === saved.over) self.revision = saved.revision;
+            self.loadConnections().then(function () { self.$nextTick(function () { self.form.connection = saved.name; }); });
+          } });
+        },
         targetLabel: function () { var t = this.form.stype; return tr(t === "mqtt" || t === "kafka" ? "streams.topic" : t === "nats" ? "streams.subject" : "streams.path"); },
         pickTab: function (name) {
           if (this.keep.shape || this.tabDisabled(name)) return;
