@@ -7590,7 +7590,9 @@ asks for the metadata; NATS logs in and flushes; a file connection writes a file
 - **200 also when it does not work**, with a text a person can act on. An error status is for a body that cannot be tried (422) and for a third
   test while two are running (409).
 - **Limits.** 5 seconds, on a thread of its own. A test that hangs longer keeps its place among the two until it ends.
-- **Texts** never have a secret in them: the secrets of the test are taken out of whatever a library says. What is wrong with a `ca_file` is
+- **Texts** never have a secret in them, those of a running connection (the status, the log, the dead letters) neither: its user name, its
+  password and its token are taken out of whatever a library or a server says. One of less than 8 characters only where it is no part of a
+  word: a password `a` would show itself by what is missing. What is wrong with a `ca_file` is
   said in fixed words, because the libraries quote its lines, and the path may be that of any file of the machine.
 
 ### D-746 The connections are a tab of the Streams page, and their form opens over a stream

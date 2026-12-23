@@ -4,7 +4,8 @@
 //! (`opentag_streams::shape`), a file here with a [`Sender`], and its line in [`sender_for`]. A sender takes one message at a
 //! time and says what the answer of the service means for it ([`SendError`]); the order, the pauses, the outbox and the dead
 //! letters are the drain's. It also has a [`probe`](Sender::probe) for a connection that somebody tries before it is used. A
-//! database is a [`sql::Database`], and [`sql::SqlSender`] is its sender.
+//! database is a [`sql::Database`], and [`sql::SqlSender`] is its sender. What a sender says of an error may have the user name
+//! or the password in it, which is taken out for all of them in one place ([`Discreet`]).
 
 mod file;
 mod http;
@@ -20,11 +21,11 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use opentag_core::config::streams::ConnectionCfg;
+use opentag_core::config::streams::{ConnectionCfg, SinkSpec};
 use opentag_core::secrets;
 use tokio::runtime::Handle;
 
-use super::out::Sender;
+use super::out::{Item, SendError, Sender};
 use sql::SqlSender;
 
 /// The user name, the password and the token of a connection, by the name of their variable. A sender keeps what it was made
@@ -54,11 +55,85 @@ impl Secrets {
     fn required(&self, name: &Option<String>) -> Result<String, String> {
         self.get(name.as_deref().unwrap_or_default())
     }
+
+    /// `text` with none of the secrets in it: servers and libraries repeat what they were given. A short one counts only where
+    /// it is not a part of a word, or the letters that are missing would tell it.
+    pub fn out_of(&self, text: &str) -> String {
+        let mut words: Vec<String> =
+            self.0.values().filter(|s| !s.is_empty()).flat_map(|s| [s.clone(), s.escape_debug().to_string()]).collect();
+        // the longest first: one may be a part of another
+        words.sort_by_key(|word| std::cmp::Reverse(word.len()));
+        words.iter().fold(text.to_string(), |text, word| without(word, &text))
+    }
+}
+
+/// How many characters a secret has that is taken out of the middle of a word too.
+const LONG_SECRET: usize = 8;
+
+fn without(secret: &str, text: &str) -> String {
+    let long = secret.chars().count() >= LONG_SECRET;
+    let mut clean = String::with_capacity(text.len());
+    let mut done = 0;
+    for (at, _) in text.match_indices(secret) {
+        let end = at + secret.len();
+        let in_a_word = |next: Option<char>, edge: Option<char>| {
+            next.is_some_and(char::is_alphanumeric) && edge.is_some_and(char::is_alphanumeric)
+        };
+        if long
+            || !in_a_word(text[..at].chars().next_back(), secret.chars().next())
+                && !in_a_word(text[end..].chars().next(), secret.chars().next_back())
+        {
+            clean += &text[done..at];
+            clean += "***";
+            done = end;
+        }
+    }
+    clean + &text[done..]
+}
+
+/// A sender that keeps the secrets of its connection to itself. Its texts go into the log, into the dead letters and to
+/// everybody who may read the status.
+struct Discreet {
+    sender: Arc<dyn Sender>,
+    secrets: Secrets,
+    kind: &'static str,
+}
+
+impl Discreet {
+    fn clean(&self, text: String) -> String {
+        // the kind in front is the engine's own word, and a user is often called like his database
+        match text.strip_prefix(self.kind).filter(|rest| rest.starts_with(": ")) {
+            Some(rest) => format!("{}{}", self.kind, self.secrets.out_of(rest)),
+            None => self.secrets.out_of(&text),
+        }
+    }
+}
+
+impl Sender for Discreet {
+    fn send(&self, item: &Item, sink: &SinkSpec) -> Result<(), SendError> {
+        self.sender.send(item, sink).map_err(|e| match e {
+            SendError::Retry(why) => SendError::Retry(self.clean(why)),
+            SendError::Reject(why) => SendError::Reject(self.clean(why)),
+            SendError::Declined(why) => SendError::Declined(self.clean(why)),
+        })
+    }
+
+    fn flush(&self) -> Result<(), String> {
+        self.sender.flush().map_err(|why| self.clean(why))
+    }
+
+    fn probe(&self, limit: Duration) -> Result<String, String> {
+        self.sender.probe(limit).map(|found| self.clean(found)).map_err(|why| self.clean(why))
+    }
 }
 
 /// The sender of a connection; `None` for MQTT.
 pub fn sender_for(connection: &ConnectionCfg, secrets: &Secrets) -> Option<Arc<dyn Sender>> {
-    let secrets = secrets.clone();
+    let sender = plain_sender_for(connection, secrets.clone())?;
+    Some(Arc::new(Discreet { sender, secrets: secrets.clone(), kind: connection.kind() }))
+}
+
+fn plain_sender_for(connection: &ConnectionCfg, secrets: Secrets) -> Option<Arc<dyn Sender>> {
     // the TLS of the whole node; the MQTT link installs it too, and the first one counts
     let _ = rustls::crypto::ring::default_provider().install_default();
     Some(match connection {
@@ -109,7 +184,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::streams::out::{Item, SendError};
 
     /// A connection of each kind that has a sender, to nowhere.
     fn connections() -> Vec<ConnectionCfg> {
@@ -153,6 +227,48 @@ mod tests {
         let missing = |name: &str| format!("the environment variable {name} is not set");
         assert_eq!(node.get("OPENTAG_TEST_EMPTY_VAR"), Err(missing("OPENTAG_TEST_EMPTY_VAR")));
         assert_eq!(node.get("PATH"), Err(missing("PATH")), "a variable that the connection does not name");
+    }
+
+    #[test]
+    fn no_secret_is_in_the_text() {
+        let text = r#"login of "the-user" with "s3cret-and-more" and "a\"b" failed, too: xs3cret-and-morex"#;
+        let secrets = |values: &[&str]| Secrets::of(values.iter().map(|v| (v.to_string(), v.to_string())).collect());
+        let clean = secrets(&["s3cret", "s3cret-and-more", "the-user", "a\"b", ""]).out_of(text);
+        assert_eq!(clean, r#"login of "***" with "***" and "***" failed, too: x***x"#);
+        // a short one is no part of another word, whatever it is made of
+        let clean = secrets(&["a", "in"]).out_of("cannot log in as \"a\": again a timeout inside of 5 s, a");
+        assert_eq!(clean, "cannot log *** as \"***\": again *** timeout inside of 5 s, ***");
+        assert_eq!(secrets(&["-x-"]).out_of("a-x-b"), "a***b");
+    }
+
+    #[test]
+    fn a_server_that_repeats_the_user_name_does_not_tell_it_to_everybody() {
+        use std::io::{Read, Write};
+        // a PostgreSQL that refuses every login in its usual words
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for client in listener.incoming() {
+                let mut client = client.unwrap();
+                let _ = client.read(&mut [0; 1024]);
+                let says = b"SFATAL\0C28P01\0Mpassword authentication failed for user \"postgres\"\0\0";
+                let mut answer = vec![b'E'];
+                answer.extend((says.len() as u32 + 4).to_be_bytes());
+                answer.extend(says);
+                let _ = client.write_all(&answer);
+            }
+        });
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let connection = json!({"type": "postgres", "host": "127.0.0.1", "port": port, "database": "d", "tls": false,
+                                "user_env": "U", "password_env": "P"});
+        let secrets = Secrets::of([("U".into(), "postgres".into()), ("P".into(), "s3cret".into())].into());
+        let sender = sender_for(&serde_json::from_value(connection).unwrap(), &secrets).unwrap();
+        let sink = json!({"type": "sql", "connection": "c", "statement": "INSERT INTO t VALUES (1)"});
+        let sent = sender.send(&Item::sample("t", b"{}"), &serde_json::from_value(sink).unwrap()).unwrap_err();
+        for text in [sent.into_text(), sender.probe(Duration::from_secs(5)).unwrap_err()] {
+            assert!(text.starts_with("postgres: ") && text.contains("failed for user \"***\""), "{text}");
+        }
     }
 
     #[test]

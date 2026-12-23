@@ -1,7 +1,6 @@
 //! Trying a connection that may not be saved yet (`POST /api/v1/connections/_test`): is the service there, and does it take
 //! the login? Nothing is sent and nothing is changed. The clients block, so each trial has a thread of its own.
 
-use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -31,13 +30,14 @@ async fn within(limit: Duration, at_once: &'static Semaphore, trial: Trial) -> R
     let Ok(permit) = at_once.try_acquire() else {
         return Err("other connections are being tried right now; try again in a few seconds".into());
     };
-    let Trial { connection, secrets } = trial;
+    let connection = trial.connection;
+    let secrets = Secrets::of(trial.secrets);
     let (kind, started) = (connection.kind(), Instant::now());
     let known = secrets.clone();
     let work = tokio::task::spawn_blocking(move || {
         // until the thread is done, which can be later than the answer
         let _permit = permit;
-        ask(&connection, secrets, limit)
+        ask(&connection, &secrets, limit)
     });
     // a folder of a server that is away blocks for as long as the system likes
     let found = match tokio::time::timeout(limit + Duration::from_secs(1), work).await {
@@ -54,28 +54,19 @@ async fn within(limit: Duration, at_once: &'static Semaphore, trial: Trial) -> R
     };
     let text = text.strip_prefix(&format!("{kind}: ")).unwrap_or(&text);
     let elapsed_ms = started.elapsed().as_millis() as u64;
-    Ok(json!({"ok": ok, "message": without(&known, text), "elapsed_ms": elapsed_ms}))
+    Ok(json!({"ok": ok, "message": known.out_of(text), "elapsed_ms": elapsed_ms}))
 }
 
-fn ask(connection: &ConnectionCfg, secrets: BTreeMap<String, String>, limit: Duration) -> Result<String, String> {
+fn ask(connection: &ConnectionCfg, secrets: &Secrets, limit: Duration) -> Result<String, String> {
     if let ConnectionCfg::Mqtt(broker) = connection {
         // short enough for a broker that takes 23 characters
         let client_id = format!("opentag-test-{:010x}", rand::random::<u64>() >> 24);
-        let env = |name: &str| secrets.get(name).cloned();
+        let env = |name: &str| secrets.get(name).ok();
         wait(limit, probe::log_in(&mqtt_settings("", broker, ""), &client_id, &env))?;
         let logs_in = broker.username.as_ref().is_some_and(|user| !user.is_empty());
         return Ok(if logs_in { "the broker takes the login" } else { "the broker answers" }.into());
     }
-    sender_for(connection, &Secrets::of(secrets)).ok_or("a connection of this kind cannot be tried")?.probe(limit)
-}
-
-/// `text` with none of the secrets in it: servers and libraries like to repeat what they were given.
-fn without(secrets: &BTreeMap<String, String>, text: &str) -> String {
-    let mut words: Vec<String> =
-        secrets.values().filter(|s| !s.is_empty()).flat_map(|s| [s.clone(), s.escape_debug().to_string()]).collect();
-    // the longest first: one may be a part of another
-    words.sort_by_key(|word| std::cmp::Reverse(word.len()));
-    words.iter().fold(text.to_string(), |text, word| text.replace(word, "***"))
+    sender_for(connection, secrets).ok_or("a connection of this kind cannot be tried")?.probe(limit)
 }
 
 #[cfg(test)]
@@ -162,13 +153,5 @@ mod tests {
             assert_eq!(one.await.unwrap().unwrap()["ok"], false);
         }
         assert_eq!(within(LIMIT, two, trial(folder, &[])).await.unwrap()["ok"], true);
-    }
-
-    #[test]
-    fn no_secret_is_in_the_text() {
-        let secrets = |values: &[&str]| values.iter().map(|v| (v.to_string(), v.to_string())).collect();
-        let text = r#"login of "the-user" with "s3cret-and-more" and "a\"b" failed"#;
-        let clean = without(&secrets(&["s3cret", "s3cret-and-more", "the-user", "a\"b", ""]), text);
-        assert_eq!(clean, r#"login of "***" with "***" and "***" failed"#);
     }
 }
