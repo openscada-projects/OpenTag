@@ -283,6 +283,25 @@ async fn the_group_is_found_or_named_and_only_sqlite_narrow_groups_can_be_read()
 }
 
 #[tokio::test]
+async fn a_group_that_selects_by_device_or_by_group_of_tags_is_found() {
+    let mut project = project();
+    let tags = project["channels"][0]["devices"][0]["tags"].as_array_mut().unwrap();
+    tags.push(json!({"name": "Pump.Speed", "address": "5", "dtype": "float32"}));
+    project["log_groups"] = json!([
+        {"id": "pumps", "select": {"include": ["group:Plant A/*/Pump"]}, "table": "plant",
+         "trigger": {"kind": "on_change"}, "destination": "lite"},
+        {"id": "plc", "select": {"include": ["device:Plant A/PLC1"], "exclude": ["**/Pump.*"]}, "table": "plant",
+         "trigger": {"kind": "on_change"}, "destination": "lite"},
+    ]);
+    let d = logged();
+    std::fs::write(d.join("project.json"), project.to_string()).unwrap();
+    let a = Api::of(Arc::new(Reader), &d);
+    assert_eq!(a.read(&range("").replace("LEVEL", "Pump.Speed")).await["logger"], "pumps");
+    let level = a.read(&range("")).await;
+    assert_eq!(level["logger"], "plc");
+}
+
+#[tokio::test]
 async fn an_engine_without_history_says_so() {
     let d = logged();
     let a = Api::of(Arc::new(Engine::default()), &d);

@@ -22,7 +22,7 @@ destination is SQLite, and (unless `logger` names it) it is enabled.
 
 - `tag`: `Channel/Device/Tag`, required. `from` (inclusive) and `to` (exclusive): RFC 3339 with any offset, required, `from < to`.
 - `logger`: the **id of the log group**. Without it the route takes the one enabled narrow SQLite group whose `select` matches the
-  tag (the patterns of the streams, `exclude` applied); none is a 404, several a 400 that lists them.
+  tag (the patterns of the streams, also `group:` and `device:`, `exclude` applied); none is a 404, several a 400 that lists them.
 - No `interval`: raw rows. `interval` (`30s`, `5m`, `1h`, `1d`; whole seconds, 1 s to 366 d): buckets, computed by SQLite. `agg` is
   a comma list of `min,max,avg,first,last,count` (default `min,max,avg,count`) and needs `interval`.
 - `limit`: rows a page (default 1000, at most 10 000) or buckets a page (default 1000, at most 5 000). `cursor`: the `next_cursor`

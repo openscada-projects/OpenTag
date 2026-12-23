@@ -12,7 +12,6 @@ use serde_json::json;
 
 use opentag_core::config::logger::Layout;
 use opentag_core::config::logger_edit::{history_sources, HistorySource};
-use opentag_core::config::streams::path_pattern_matches;
 
 use crate::answer::{self, Answer, Problem};
 use crate::params::Params;
@@ -229,15 +228,7 @@ fn pick(mut sources: Vec<HistorySource>, logger: Option<&str>, tag: &str) -> Res
         }
         return Ok(source);
     }
-    sources.retain(|source| {
-        let group = &source.group;
-        let named = |patterns: &[String]| patterns.iter().any(|pattern| path_pattern_matches(pattern, tag));
-        source.kind == "sqlite"
-            && group.enabled
-            && group.layout == Layout::Narrow
-            && named(&group.select.include)
-            && !named(&group.select.exclude)
-    });
+    sources.retain(|source| source.can_be_read() && source.group.enabled && source.group.select.takes(tag));
     if sources.len() > 1 {
         let ids: Vec<&str> = sources.iter().map(|source| source.group.id.as_str()).collect();
         return Err(bad(format!(
