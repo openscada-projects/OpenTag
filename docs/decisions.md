@@ -7551,6 +7551,8 @@ before.
   tries again every second to record and to write it. Otherwise a full disk would lock everybody out at the update.
 - **Where the file cannot be written,** what the command line did is recorded once by each run of the engine, with the time it was done.
 - **A line of `opentag.ui.env` goes only when its value was the password of that account.** Whoever changed the line by hand keeps it.
+  The command line and the engine both write that file as a whole, so a change of it takes a lock on `opentag.ui.env.lock`, for up to 5 s:
+  the secret of a connection that is saved while a password is changed on the command line would be lost otherwise.
 - **A hash that asks for more than 1 GiB, 64 passes or 64 lanes is refused,** and the file with it. It would take the memory of the engine
   at a sign-in.
 - **`user` wants a folder with a `node.yaml` or a `project.json`.** A mistyped `--config` would otherwise get accounts that no engine

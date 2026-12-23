@@ -11,8 +11,10 @@ use std::fs;
 use std::io;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 use opentag_shared::files::{prepare_private, replace_private, Prepared};
+use opentag_shared::lock::FileLock;
 use opentag_shared::owner::Owner;
 
 use crate::secrets;
@@ -20,6 +22,10 @@ use crate::sync::lock;
 
 /// The file, in the config directory.
 pub const UI_ENV_FILE: &str = "opentag.ui.env";
+/// Held by the program that changes it: the engine, or `opentag-engine user` beside it.
+const LOCK_FILE: &str = "opentag.ui.env.lock";
+/// How long a change waits for that of another program.
+const LOCK_WAIT: Duration = Duration::from_secs(5);
 
 /// The `KEY=VALUE` lines of an environment file, this one and the one the Windows service reads: `#` comments, blank lines,
 /// an optional `export `, and one pair of single or double quotes. Malformed lines are skipped.
@@ -66,8 +72,13 @@ pub fn forget_env(dir: &Path, variable: &str, is_it: &dyn Fn(&str) -> bool) -> i
     let failed = |what: &str, e: io::Error| {
         io::Error::new(e.kind(), format!("cannot {what} {}: {e}", dir.join(UI_ENV_FILE).display()))
     };
+    let has_it = |text: &str| parse_env(text).into_iter().any(|(name, value)| name == variable && is_it(&value));
+    // most often it does not, and then there is nothing to wait for
+    if !text(dir).map_err(|e| failed("read", e))?.is_some_and(|text| has_it(&text)) {
+        return Ok(false);
+    }
     let mut env = UiEnv::read(dir).map_err(|e| failed("read", e))?;
-    if !env.all().get(variable).is_some_and(|value| is_it(value)) {
+    if !has_it(&env.new) {
         return Ok(false);
     }
     env.remove(variable);
@@ -80,9 +91,19 @@ pub(super) fn check(name: &str, value: &str) -> Result<(), String> {
     env_line(name, value).map(drop)
 }
 
+/// `None`: there is no file.
+fn text(dir: &Path) -> io::Result<Option<String>> {
+    match fs::read_to_string(dir.join(UI_ENV_FILE)) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// The file as an edit of the configuration changes it: read, changed, written as a whole, and put back when a later step of
-/// the edit fails. There is one such edit at a time, whoever makes it.
+/// the edit fails. There is one such edit at a time, whoever makes it, and whichever program does.
 pub(super) struct UiEnv<'a> {
+    _no_other_program: FileLock,
     _one: MutexGuard<'static, ()>,
     dir: &'a Path,
     /// `None`: there is no file.
@@ -92,14 +113,25 @@ pub(super) struct UiEnv<'a> {
 
 impl<'a> UiEnv<'a> {
     pub fn read(dir: &'a Path) -> io::Result<Self> {
+        Self::read_within(dir, LOCK_WAIT)
+    }
+
+    fn read_within(dir: &'a Path, limit: Duration) -> io::Result<Self> {
         static ONE: Mutex<()> = Mutex::new(());
         let one = lock(&ONE);
-        let old = match fs::read_to_string(dir.join(UI_ENV_FILE)) {
-            Ok(text) => Some(text),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e),
+        let lock_file = dir.join(LOCK_FILE);
+        // root on the command line makes it for the engine
+        let owner = Owner::of(&dir.join(UI_ENV_FILE)).or_else(|| Owner::of(dir));
+        let no_other_program = match FileLock::wait_private(&lock_file, owner, limit) {
+            Ok(Some(held)) => held,
+            Ok(None) => {
+                let why = format!("another program is changing it ({})", lock_file.display());
+                return Err(io::Error::new(io::ErrorKind::TimedOut, why));
+            }
+            Err(e) => return Err(io::Error::new(e.kind(), format!("cannot write {}: {e}", lock_file.display()))),
         };
-        Ok(Self { _one: one, dir, new: old.clone().unwrap_or_default(), old })
+        let old = text(dir)?;
+        Ok(Self { _no_other_program: no_other_program, _one: one, dir, new: old.clone().unwrap_or_default(), old })
     }
 
     /// The variables after the edit.
@@ -237,11 +269,40 @@ mod tests {
         fs::remove_dir_all(&d).unwrap();
     }
 
+    /// The engine and the command line each write the whole file.
+    #[test]
+    fn two_programs_do_not_change_the_file_at_the_same_time() {
+        let d = dir("two");
+        fs::write(d.join(UI_ENV_FILE), "A=1\n").unwrap();
+        // the other program, which has read the file and not written it yet
+        let another = || FileLock::wait_private(&d.join(LOCK_FILE), None, Duration::ZERO).unwrap();
+        let held = another().unwrap();
+        let busy = UiEnv::read_within(&d, Duration::ZERO).err().unwrap();
+        assert_eq!(busy.kind(), io::ErrorKind::TimedOut);
+        assert!(busy.to_string().contains("opentag.ui.env.lock"), "{busy}");
+        assert!(!forget_env(&d, "B", &|_| true).unwrap(), "what is not there needs no waiting");
+        std::thread::scope(|s| {
+            let waits = s.spawn(|| forget_env(&d, "A", &|value| value == "1").unwrap());
+            replace_private(&d.join(UI_ENV_FILE), "A=1\nB=2\n").unwrap();
+            drop(held);
+            assert!(waits.join().unwrap());
+        });
+        assert_eq!(fs::read_to_string(d.join(UI_ENV_FILE)).unwrap(), "B=2\n");
+        // it is held until what was written cannot be undone any more
+        let mut env = UiEnv::read(&d).unwrap();
+        env.set("C", "3").unwrap();
+        env.write().unwrap();
+        assert!(another().is_none());
+        drop(env);
+        assert!(another().is_some());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
     #[test]
     fn one_line_of_the_env_file_is_forgotten_when_it_holds_what_is_meant() {
         let d = dir("forget");
         assert!(!forget_env(&d, "A", &|_| true).unwrap(), "no file, nothing to forget");
-        assert!(!d.join(UI_ENV_FILE).exists());
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 0, "and none is made");
         let text = "# a comment\nexport A=\"1 \"\nB=2\n\nA_LONGER=1\n";
         fs::write(d.join(UI_ENV_FILE), text).unwrap();
         assert!(!forget_env(&d, "A", &|value| value == "1").unwrap());
