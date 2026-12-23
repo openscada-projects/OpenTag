@@ -154,18 +154,22 @@
       },
       onMove: function (ev) { if (!drag && this.hasDrawn()) this.setCross(this.snapped(this.timeAt(ev))); },
       onDown: function (ev) {
-        if (ev.button || !this.hasDrawn() || ev.target.closest("a, button, select")) return;
+        // with a second finger no range is chosen
+        if (drag) { drag(); return; }
+        if (!ev.isPrimary || ev.button || !this.hasDrawn() || ev.target.closest("a, button, select")) return;
         if (!ev.target.closest(".tr-plot, .tr-axis")) return;
         var self = this, start = ev.clientX, from = this.timeAt(ev), chosen = false;
         this.setCross(this.snapped(from));
         // until the button is let go the whole window counts, not only the charts
         function move(e) {
+          if (e.pointerId !== ev.pointerId) return;
           chosen = chosen || Math.abs(e.clientX - start) > 4;
           if (!chosen) return;
           self.hideCross();
           scenes.forEach(function (c) { c.plot.choose(from, self.timeAt(e)); });
         }
         function end(e) {
+          if (e.pointerId !== ev.pointerId) return;
           drag();
           if (chosen && e.type === "pointerup") { var to = self.timeAt(e); self.zoom(Math.min(from, to), Math.max(from, to)); }
         }

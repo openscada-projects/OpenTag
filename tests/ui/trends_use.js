@@ -1,0 +1,64 @@
+// Browser test: the Trends page in the hand of its user (docs/ui/screens.md): fingers, the keyboard, the search, the ways through the
+// ranges, and what each role is told. What the charts say of the history is in trends.js and trends_truth.js.
+//   PW_CHANNEL=chrome NODE_PATH=<dir with playwright-core> node tests/ui/trends_use.js <opentag-engine binary> [screenshot-dir]
+"use strict";
+// live_world.js reads <engine> <simulator> [shots]; this test needs no simulator
+process.argv.splice(3, 0, "unused");
+const w = require("./live_world.js");
+const { P, startNode, trendPage, ranged } = require("./trend_page.js");
+const { check, watch, waitFor, problems } = w;
+
+const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN;
+// LEVEL and LEVEL_HIGH begin the same; nine tags are one more than the page takes
+const NAMES = ["LEVEL", "LEVEL_HIGH", "T1", "T2", "T3", "T4", "T5", "T6", "T7"];
+
+function world() {
+  const rows = [];
+  for (let ago = 2 * HOUR; ago > 0; ago -= MIN) for (const name of NAMES) rows.push([ago, P + name, 20 + (ago / MIN) % 10, null, "good"]);
+  return {
+    tags: NAMES.map((name) => ({ name, address: "CONST(5)", dtype: "float32", description: "Value " + name })),
+    groups: [{ id: "all", name: "All values", select: { include: ["**"] }, trigger: { kind: "interval", every_ms: 60000 }, destination: "db", table: "all" }],
+    tables: { all: rows },
+  };
+}
+const crossed = async (page) => !(await page.locator("#trend-tip").isHidden());
+
+// two fingers on a chart, the second one after the first
+async function fingers(page, t, node) {
+  await t.open(t.query("LEVEL") + "&" + ranged(node.now - HOUR, node.now - 10 * MIN));
+  const cdp = await page.context().newCDPSession(page), plot = await t.plot("LEVEL"), at = (part, id) => ({ x: Math.round(plot.left + plot.width * part), y: Math.round(plot.top + plot.height / 2), id });
+  const touch = async (type, ...touchPoints) => { await cdp.send("Input.dispatchTouchEvent", { type, touchPoints }); await t.painted(); };
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
+  const url = page.url();
+  await touch("touchStart", at(0.3, 0));
+  await touch("touchStart", at(0.3, 0), at(0.7, 1));
+  await touch("touchMove", at(0.3, 0), at(0.9, 1));
+  await touch("touchEnd");
+  for (const part of [0.2, 0.8]) { await touch("touchStart", at(part, 0)); await touch("touchEnd"); }
+  check(page.url() === url && !problems.length, "a second finger chooses no range, and the taps after it only move the crosshair: " + problems.join());
+  await touch("touchStart", at(0.3, 0));
+  for (const part of [0.4, 0.5, 0.6]) await touch("touchMove", at(part, 0));
+  await touch("touchEnd");
+  await waitFor(() => page.url() !== url, "the zoom");
+  check(true, "one finger that is drawn along the chart does");
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await cdp.detach();
+}
+
+async function main() {
+  w.makeTmp();
+  const node = await startNode("use", world()), browser = await w.launch();
+  try {
+    w.setShooting(true);
+    const ctx = await w.newContext(browser), page = await ctx.newPage(), t = trendPage(page, node.base);
+    watch(page, "use");
+    await w.login(page, node.base);
+    await fingers(page, t, node);
+  } finally {
+    await browser.close();
+  }
+  if (problems.length) { console.error(problems.join("\n")); throw new Error(problems.length + " problem(s)"); }
+  console.log("all checks passed");
+}
+
+main().then(() => w.cleanup(0)).catch((e) => { console.error(e); w.dump(); w.cleanup(1); });
