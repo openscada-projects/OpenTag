@@ -92,6 +92,13 @@ async function main() {
   await waitFor(async () => (await http(port, "GET", "/health/ready")).status === 200, "the engine");
   const base = `http://127.0.0.1:${port}`, node = () => fs.readFileSync(path.join(dir, "node.yaml"), "utf8");
   const saved = async (name) => (await http(port, "GET", "/api/v1/connections/" + name, ADMIN)).json;
+  // what another admin does at the same time
+  const somebodyElse = async (method, name, body) => {
+    const revision = (await http(port, "GET", "/api/v1/connections", ADMIN)).json.revision;
+    const headers = { Authorization: "Bearer " + ADMIN, "Content-Type": "application/json", "If-Match": `"${revision}"` };
+    const answer = await fetch(`${base}/api/v1/connections${name ? "/" + name : ""}`, { method, headers, body: body && JSON.stringify(body) });
+    if (!answer.ok) throw new Error(`${method} ${name}: ${answer.status} ${await answer.text()}`);
+  };
   const names = async () => (await http(port, "GET", "/api/v1/connections", ADMIN)).json.connections.map((c) => c.name).sort().join();
 
   const browser = await w.launch();
@@ -271,14 +278,38 @@ async function main() {
     await d.set({ port: "1999", tls: false });
     check((await d.field("port").inputValue()) === "1999", "a port of your own stays");
 
-    // ---- somebody else changes the configuration while the form is open: what was typed stays, and the second save works
+    // ---- somebody else changes the configuration while the form is open: something else, this connection, and it goes away
     await d.set({ port: String(broker.port), password: PASSWORD, username: "press" });
     fs.appendFileSync(path.join(dir, "project.json"), "\n");
-    await page.click("#cn-save");
-    await waitFor(async () => (await page.innerText("#cn-errors")).includes("changed since"), "the change of somebody else", 10000);
-    check((await d.field("username").inputValue()) === "press", "what was typed stays");
     await d.save();
-    check((await saved("plant-broker")).settings.username === "press", "and is saved the second time");
+    check((await saved("plant-broker")).settings.username === "press", "a change of something else does not stop a save");
+    await row("plant-broker").locator("button.cn-edit").click();
+    await d.field("host").waitFor();
+    await d.set({ username: "line", port: "1884" });
+    await somebodyElse("PUT", "plant-broker", { type: "mqtt", host: "127.0.0.1", port: broker.port, username: "night", client_id: "theirs" });
+    await page.click("#cn-save");
+    await waitFor(async () => (await page.innerText("#cn-errors")).includes("changed this connection: Client id."), "the change of somebody else", 10000);
+    check((await page.innerText("#cn-errors")).includes("changed this too: User name."), "a field that both changed is named");
+    check((await d.field("client_id").inputValue()) === "theirs" && (await d.field("client_id").isVisible()), "their value is in the form, where it can be seen");
+    check((await d.field("username").inputValue()) === "line" && (await d.field("port").inputValue()) === "1884", "what was typed stays");
+    await shot(page, "connections-changed-by-both");
+    await d.set({ port: String(broker.port) });
+    await d.save();
+    const merged = (await saved("plant-broker")).settings;
+    check(merged.client_id === "theirs" && merged.username === "line", "and the second save undoes nothing of theirs: " + JSON.stringify(merged));
+    await row("mes").locator("button.cn-edit").click();
+    await d.field("host").waitFor();
+    await somebodyElse("DELETE", "mes");
+    await page.click("#cn-save");
+    await waitFor(async () => (await page.innerText("#cn-errors")).includes("deleted the connection mes"), "the connection that is gone", 10000);
+    await page.keyboard.press("Escape");
+    await page.click("#connections-new");
+    await d.pick("sqlserver");
+    await d.set({ name: "mes", host: "db.example", database: "plant", user: "opentag" });
+    await somebodyElse("POST", "", { name: "mes", type: "sqlserver", host: "other.example", database: "plant", user: "opentag" });
+    await page.click("#cn-save");
+    await waitFor(async () => (await d.error("name").innerText()).includes("There is a connection mes already"), "the name that somebody else took", 10000);
+    await page.keyboard.press("Escape");
 
     // ---- delete: refused while a stream uses it, also when the page did not know yet
     await row("erp").locator("button.cn-delete").click();

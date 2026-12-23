@@ -7611,6 +7611,9 @@ takes the new revision only when the connection is all that changed.
 - **The addresses** are in the list for every role (D-744).
 - **A user name** that the API keeps as a secret (the databases, Kafka, NATS) is a text field that says *is set*. A person who types it wants
   to see it.
+- **A change by somebody else** while the form is open does not go lost under the next save. When it was something else, the page saves over what
+  there is now. When it was this connection, their values come into the fields where nothing was typed, the page names them and those that
+  both changed, and a person looks before it is saved. A password that they typed cannot be seen, and stays when none was typed here.
 - **Not possible here:** to take the password of a database or a broker away again without another one. The API does it with `null`.
 
 **Found on the way.** `GET /api/v1/project/pending` compared only the sections the running `node.yaml` has. `connections` is left out while it is

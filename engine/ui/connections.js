@@ -152,7 +152,7 @@
       return { open: false, ready: false, isNew: true, name: "", nameError: "", names: [], types: [], kind: "", revision: "", dirs: [], more: false,
                parts: [{ id: "main", rows: [] }, { id: "more", rows: [] }], general: [], busy: false, test: { busy: false, css: "", text: "" }, done: null };
     }
-    // the rows of the form for `kind`, filled with the settings `s` and with what is known of the secrets
+    // the rows of the form for `kind`, `was` being the value the engine has, filled with the settings `s` and with what is known of the secrets
     function partsOf(kind, s, secrets) {
       var rows = KINDS[kind].map(function (field) {
         var value = s[field.key], first = field.value === undefined ? "" : field.value;
@@ -160,7 +160,7 @@
         else if (field.control === "lines") value = value.join("\n");
         else if (field.control !== "check") value = String(value);
         var secret = (field.secret && secrets[field.key]) || {};
-        return Object.assign({}, field, { value: value, first: first, isSet: !!secret.set, keptBy: secret.kept_by || "", error: "", css: field.control === "check" ? "field check" : "field" });
+        return Object.assign({}, field, { value: value, was: value, first: first, isSet: !!secret.set, keptBy: secret.kept_by || "", error: "", css: field.control === "check" ? "field check" : "field" });
       });
       return [{ id: "main", rows: rows.filter(function (r) { return !r.more; }) }, { id: "more", rows: rows.filter(function (r) { return r.more; }) }];
     }
@@ -314,9 +314,10 @@
         return d.names.indexOf(d.name) !== -1 ? tr("connections.name_taken", { name: d.name }) : "";
       },
       cdSaveText: function () { return tr(this.cd.busy ? "connections.saving" : "ws.save"); },
-      cdSave: function () {
+      cdSave: function () { if (!this.cd.busy) this.cdSend(true); },
+      // `first`: when something else of the configuration changed meanwhile, and not this connection, it is sent once more
+      cdSend: function (first) {
         var self = this, d = this.cd, mine = this._opened;
-        if (d.busy) return;
         var body = this.cdBody();
         d.nameError = this.cdNameProblem();
         if (!body || d.nameError) { this.cdShowErrors(); return; }
@@ -331,17 +332,43 @@
         }).catch(function (e) {
           if (mine !== self._opened) { ui.shellFlash(e.message, "error"); return; }
           self.cd.busy = false;
-          if (e.status === 412 || e.status === 428) return self.cdReread();
+          if (e.status === 412 || e.status === 428) return self.cdReread(first);
           self.cdTakeErrors(e); self.cdShowErrors();
         });
       },
-      // somebody else changed the configuration: what was typed stays, and the next save is over what there is now
-      cdReread: function () {
-        var self = this;
-        return call("GET", "/api/v1/connections").then(function (r) {
-          self.cd.revision = r.revision || ""; self.cd.names = (r.connections || []).map(function (c) { return c.name; });
-          self.cd.general = [tr("connections.changed_meanwhile")];
-        }).catch(function (e) { self.cd.general = [e.message]; });
+      // Somebody else changed the configuration. What they changed of this connection comes into the form beside what was typed, and
+      // the person looks at it before the next save, which would undo it otherwise.
+      cdReread: function (first) {
+        var self = this, d = this.cd, mine = this._opened, asked = [call("GET", "/api/v1/connections")];
+        if (!d.isNew) asked.push(call("GET", "/api/v1/connections/" + enc(d.name)));
+        return Promise.all(asked).then(function (r) {
+          if (mine !== self._opened) return;
+          var all = r[0], one = r[1];
+          d.names = (all.connections || []).map(function (c) { return c.name; });
+          d.nameError = self.cdNameProblem();
+          if (d.nameError) { self.cdShowErrors(); return; }
+          d.general = one ? self.cdMerge(one) : [];
+          d.revision = (one || all).revision || "";
+          if (d.general.length) return;
+          if (first) self.cdSend(false); else d.general = [tr("connections.changed_meanwhile")];
+        }).catch(function (e) {
+          if (mine === self._opened) d.general = [e.status === 404 ? tr("connections.gone", { name: d.name }) : e.message];
+        });
+      },
+      // Takes over what somebody else saved, but not where something else was typed; says which fields those are.
+      cdMerge: function (one) {
+        var d = this.cd, self = this, theirs = [], both = [], now = {};
+        if (one.type !== d.kind) { this.cdFill(one.type, one.settings || {}, one.secrets || {}); return [tr("connections.changed_by_other", { fields: tr("connections.col_kind") })]; }
+        partsOf(one.type, one.settings || {}, one.secrets || {}).forEach(function (part) { part.rows.forEach(function (r) { now[r.key] = r; }); });
+        rowsOf(d).forEach(function (r) {
+          var n = now[r.key], typed = r.value !== r.was, changed = n.was !== r.was || n.isSet !== r.isSet;
+          if (changed && !(typed && r.value === n.value)) (typed ? both : theirs).push(self.cdLabel(r));
+          if (changed && r.more) d.more = true;
+          if (!typed) r.value = n.value;
+          r.was = n.was; r.isSet = n.isSet; r.keptBy = n.keptBy;
+        });
+        var said = theirs.length ? [tr("connections.changed_by_other", { fields: theirs.join(", ") })] : [];
+        return both.length ? said.concat(tr("connections.changed_by_both", { fields: both.join(", ") })) : said;
       },
     };
   };
