@@ -1058,6 +1058,7 @@
  "trends.bucket_last": "line: last value of {every}",
  "trends.off_note": "This tag is not recorded: its line begins when you added it here, and is gone when you leave the page.",
  "trends.off_link": "Let a log group of the Data Logger write it",
+ "trends.off_ask": "An administrator can let a log group of the Data Logger write it.",
  "trends.unknown_tag": "The project has no tag with this name.",
  "trends.not_drawn_text": "The values of this tag are texts, which cannot be drawn. They are in the table below.",
  "trends.not_drawn_text_live": "The values of this tag are texts, which cannot be drawn.",

@@ -16,8 +16,8 @@ function world() {
   const rows = [];
   for (let ago = 2 * HOUR; ago > 0; ago -= MIN) for (const name of NAMES) rows.push([ago, P + name, 20 + (ago / MIN) % 10, null, "good"]);
   return {
-    tags: NAMES.map((name) => ({ name, address: "CONST(5)", dtype: "float32", description: "Value " + name })),
-    groups: [{ id: "all", name: "All values", select: { include: ["**"] }, trigger: { kind: "interval", every_ms: 60000 }, destination: "db", table: "all" }],
+    tags: [...NAMES, "FREE"].map((name) => ({ name, address: "CONST(5)", dtype: "float32", description: "Value " + name })),
+    groups: [{ id: "all", name: "All values", select: { include: ["**"], exclude: [P + "FREE"] }, trigger: { kind: "interval", every_ms: 60000 }, destination: "db", table: "all" }],
     tables: { all: rows },
   };
 }
@@ -153,6 +153,19 @@ async function back(page, t, base) {
   check(true, "Back leaves the page after its first tag was added");
 }
 
+// a tag that no log group writes, for each role
+async function roles(browser, page, t, base) {
+  const link = (q) => q.locator('.tr-note a[href="#/logger"]');
+  await t.open(t.query("FREE"));
+  check(await link(page).isVisible(), "an administrator is sent to the Data Logger");
+  const ctx = await w.newContext(browser), viewer = await ctx.newPage(), v = trendPage(viewer, base);
+  watch(viewer, "viewer");
+  await w.login(viewer, base, w.VIEWER);
+  await v.open(v.query("FREE"));
+  check(!(await link(viewer).isVisible()) && (await v.notes()).includes("An administrator can let a log group"), "a viewer is told who can do it: " + (await v.notes()));
+  await ctx.close();
+}
+
 async function main() {
   w.makeTmp();
   const node = await startNode("use", world()), browser = await w.launch();
@@ -168,6 +181,7 @@ async function main() {
     await eight(page, t);
     await ranges(page, t, node);
     await back(page, t, node.base);
+    await roles(browser, page, t, node.base);
   } finally {
     await browser.close();
   }

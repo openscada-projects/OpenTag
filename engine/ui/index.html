@@ -2583,7 +2583,7 @@
                   </template>
                   <span x-show="count(m.groups) === 1" x-text="m.group"></span> · <span x-text="m.how"></span>
                 </div>
-                <p class="small tr-note" x-show="m.off"><span x-text="t('trends.off_note')"></span> <a href="#/logger" x-text="t('trends.off_link')"></a></p>
+                <p class="small tr-note" x-show="m.off"><span x-text="t('trends.off_note')"></span> <a href="#/logger" x-show="isAdmin()" x-text="t('trends.off_link')"></a><span x-show="!isAdmin()" x-text="t('trends.off_ask')"></span></p>
                 <template x-for="n in m.notes" :key="n"><p class="small tr-note" x-text="n"></p></template>
               </li>
             </template>
