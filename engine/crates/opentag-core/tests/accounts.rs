@@ -1044,7 +1044,8 @@ fn a_look_at_the_file_during_a_change_does_not_take_it_for_one_of_somebody_else(
         let changes = s.spawn(|| {
             engine.change_own_password(&signed_in(&admin), "the old token", "a new password", &nothing).unwrap()
         });
-        while node.text() == before {
+        // a change that failed has ended too, and says why below
+        while node.text() == before && !changes.is_finished() {
             std::thread::yield_now();
         }
         assert_eq!(engine.refresh(&nothing).changed, [""; 0]);
