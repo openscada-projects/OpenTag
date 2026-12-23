@@ -71,6 +71,7 @@ removes a key).
 | `GET /api/v1/system/tags` | all [system tags](../system-tags.md) |
 | `GET /api/v1/project[?download=true]`, `/project/status`, `/project/pending`, `/project/revisions` | the whole config; summary and warnings; pending-reload status; revisions |
 | `GET /api/v1/history?tag=&from=&to=` | what the data logger wrote to a SQLite destination for one tag: its rows, or with `interval` buckets with `min`, `max`, `avg`, `first`, `last`, `count` and `quality`; `before=true` adds the last row before the range (any token; [data logger](../configuration/data-logger.md#reading-the-values-back-get-apiv1history)) |
+| `GET /api/v1/history/tags` | the tags that can be read back so, with `q`, `limit` and `offset` as on the other lists, `tag` for one tag and `all=true` for the tags nothing writes as well; each with its dtype, unit, description and log groups, and what each group does (`writes`, `every_ms`, `retain_days`) (any token) |
 | `GET /api/v1/audit` | the audit log (who, when, what) |
 | `POST /api/v1/reload` | apply the config; only changed channels restart |
 | `GET /api/v1/support` | a support summary that hides addresses (open) |

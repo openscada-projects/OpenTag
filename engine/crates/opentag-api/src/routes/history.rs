@@ -1,5 +1,5 @@
 //! `/api/v1/history` (docs/spec/history-api.md): what a log group wrote to a SQLite destination, read back for one tag and
-//! a range of time, as it was written or in buckets. Every answer is bounded: the range, the number of buckets and
+//! a range of time, as it was written or in buckets; and `/tags`, the tags that can be read back. Every answer is bounded: the range, the number of buckets and
 //! the size of a page are checked before anything is read, and a refusal is a 400 that says which limit it was and what
 //! to change.
 
@@ -10,6 +10,7 @@ use axum::Router;
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde_json::{json, Value};
 
+use opentag_core::config::history_tags::HistoryTagQuery;
 use opentag_core::config::logger::Layout;
 use opentag_core::config::logger_edit::{history_sources, HistorySource};
 
@@ -34,7 +35,26 @@ const DEFAULT_AGGS: [&str; 4] = ["min", "max", "avg", "count"];
 const AGGS: [&str; 7] = ["min", "max", "avg", "first", "last", "count", "quality"];
 
 pub(crate) fn routes() -> Router<App> {
-    Router::new().route("/api/v1/history", get(history))
+    Router::new().route("/api/v1/history", get(history)).route("/api/v1/history/tags", get(tags))
+}
+
+/// `?q=&tag=&all=&limit=&offset=`: the tags whose history can be read back, with the groups that have them. `now` is the
+/// clock of this computer, which the times of the rows are from.
+async fn tags(State(app): State<App>, params: Params) -> Answer {
+    let list = params.collection()?;
+    let query = HistoryTagQuery {
+        q: list.q,
+        tag: params.text("tag").map(str::to_string),
+        all: params.flag("all"),
+        limit: list.limit,
+        offset: list.offset,
+    };
+    off_runtime(move || {
+        let mut page = app.reader()?.history_tags()?.page(&query);
+        page["now"] = time_shown(Utc::now());
+        answer::revised(page)
+    })
+    .await
 }
 
 /// A time as the logger writes it.

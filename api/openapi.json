@@ -7581,6 +7581,160 @@
           "next_cursor"
         ]
       },
+      "HistoryTags": {
+        "type": "object",
+        "title": "HistoryTags",
+        "description": "The tags whose history can be read back, with the log groups that have it.",
+        "properties": {
+          "tags": {
+            "type": "array",
+            "description": "in the order of the project, the derived tags last",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tag": {
+                  "type": "string",
+                  "description": "the tag path `Channel/Device/Tag`"
+                },
+                "dtype": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string",
+                  "description": "the units of the tag's scale"
+                },
+                "array": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "the shape of an array tag; its history is text"
+                },
+                "groups": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "the ids of the log groups that have it; empty only with `all=true`"
+                }
+              },
+              "required": [
+                "tag",
+                "dtype",
+                "groups"
+              ]
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "how many tags match, on all pages"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "groups": {
+            "type": "array",
+            "description": "every log group that can be read back (narrow, on a SQLite destination), whatever is searched for",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "`false`: it writes nothing, what it wrote can still be read"
+                },
+                "retain_days": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "rows older than this are deleted; null: nothing is"
+                },
+                "writes": {
+                  "type": "string",
+                  "enum": [
+                    "interval",
+                    "on_change",
+                    "condition"
+                  ],
+                  "description": "`interval`: a row for each tag every `every_ms`, so a longer stretch without one is a gap; `on_change`: a row when the value changes, which holds until the next; `condition`: rows when a condition turns true and, with `every_ms`, while it stays true"
+                },
+                "every_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "heartbeat_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "an `on_change` group writes at least this often"
+                },
+                "deadband": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "how far a value has to move for an `on_change` group to write it"
+                },
+                "run_window": {
+                  "type": "boolean",
+                  "description": "the group writes only while its run window is open"
+                },
+                "quality": {
+                  "type": "string",
+                  "enum": [
+                    "any",
+                    "good",
+                    "not_bad"
+                  ],
+                  "description": "which rows it writes; with another than `any` a stretch of bad quality is only a stretch without rows"
+                }
+              },
+              "required": [
+                "id",
+                "enabled",
+                "writes",
+                "run_window",
+                "quality"
+              ]
+            }
+          },
+          "now": {
+            "type": "string",
+            "format": "date-time",
+            "description": "the clock of the node, which the times of the rows are from"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tags",
+          "total",
+          "limit",
+          "offset",
+          "groups",
+          "now",
+          "revision"
+        ]
+      },
       "Outbox": {
         "type": "object",
         "title": "Outbox",
@@ -19714,6 +19868,124 @@
           },
           "503": {
             "description": "the SQLite file cannot be read now, the read took too long and was stopped, or the engine offers no history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/history/tags": {
+      "get": {
+        "operationId": "history_tags_api_v1_history_tags_get",
+        "summary": "History Tags",
+        "description": "The tags whose history `GET /api/v1/history` can read back (docs/spec/history-api.md section 8), a page of them, with the log groups that have each and what each group does: when it writes a row, how long it keeps it. Any token.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "title": "Q"
+            },
+            "description": "case-insensitive substring of path and description"
+          },
+          {
+            "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Tag"
+            },
+            "description": "one tag, by its path"
+          },
+          {
+            "in": "query",
+            "name": "all",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "All"
+            },
+            "description": "`true`: also the tags that no such group writes, with empty `groups`"
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 1000,
+              "title": "Limit"
+            },
+            "description": "page size"
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            },
+            "description": "items to skip, after filtering"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryTags"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing or wrong token (`WWW-Authenticate: Bearer`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "the project or node.yaml does not load",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "the API runs without a config directory",
             "content": {
               "application/json": {
                 "schema": {

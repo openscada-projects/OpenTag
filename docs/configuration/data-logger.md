@@ -230,6 +230,7 @@ The first returns the rows (`time`, `value`, `text`, `quality`), oldest first; t
   bucket with no rows is left out. `agg` is any of `min,max,avg,first,last,count,quality`; `quality` is that of the last row of the
   bucket.
 - `before=true` adds `before`, the last row before the range: with an on-change group it is the value that held when the range began.
+- `GET /api/v1/history/tags` lists the tags that can be read back, with the groups that write each and how (`q=` searches).
 - Every answer is bounded: a range of at most 366 days, at most 100 000 buckets in the range, and a page of at most 10 000 rows
   (default 1000) or 5000 buckets. When there is more, `next_cursor` is not `null`: repeat the request with `&cursor=<it>`. A request
   over a limit is a `400` that says which one.

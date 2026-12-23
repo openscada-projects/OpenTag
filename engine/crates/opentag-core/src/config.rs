@@ -17,6 +17,7 @@ pub mod generate;
 pub mod grants;
 pub mod group_edit;
 pub mod groups;
+pub mod history_tags;
 pub mod iec104_server;
 pub mod import_merge;
 pub mod import_project;

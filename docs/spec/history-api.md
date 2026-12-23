@@ -90,3 +90,36 @@ the answer is an empty page.
 
 Any token (viewer, operator, admin), as every `GET` of `/api/v1/logger`. A viewer can read every logged tag of every SQLite group, so
 who may *see* the data is the same decision as who may see the live values. Nothing is written, so nothing is audited.
+
+## 8. Which tags have a history
+
+`GET /api/v1/history/tags[?q=][&tag=][&all=true][&limit=][&offset=]` (any token) lists the tags that `/history` can read back (D-746):
+
+```json
+{"tags": [{"tag": "Plant A/PLC1/LEVEL", "dtype": "float32", "description": "Level of the tank", "unit": "%", "groups": ["tanks"]}],
+ "total": 1, "limit": 1000, "offset": 0,
+ "groups": [{"id": "tanks", "name": "Tanks", "enabled": true, "retain_days": 30, "writes": "interval", "every_ms": 5000,
+             "heartbeat_ms": null, "deadband": null, "run_window": false, "quality": "any"}],
+ "now": "2026-03-01T10:00:00.000000Z", "revision": "..."}
+```
+
+- `tags`: the tags of the project that a narrow group on a SQLite destination selects, in the order of the project, the derived tags
+  last. `description`, `unit` and `array` (the shape of an array tag, whose history is text) are there when the tag has them. A tag that
+  only a disabled group selects is listed: what the group wrote can still be read, with `logger=<id>`.
+- `q` is a case-insensitive part of the path or the description, `limit` (default 1000, at most 10 000) and `offset` page the list as in
+  the other lists. `tag` asks for one tag by its path. `all=true` lists the tags without such a group as well, with empty `groups`.
+- `groups` are **all** groups that can be read back, whatever is searched for; an empty list means that nothing writes to SQLite. What a
+  group does says what it means that there is no row:
+
+  | `writes` | A row for each tag | No row for a longer time |
+  |---|---|---|
+  | `interval` | every `every_ms` | a gap: the node did not run, or the group was off |
+  | `on_change` | when the value changes by more than `deadband`; every `heartbeat_ms`, if set | the last value holds; with a heartbeat a gap |
+  | `condition` | when a condition turns true; with `every_ms` then every so often while it holds | nothing is known in between |
+
+  With `run_window` the group writes only while its window is open. With a `quality` other than `any` rows that are not good are not
+  written, so a stretch of bad quality is only a stretch without rows.
+- `now` is the clock of the node. The rows have its times, and the clock of the computer of a person may be another.
+
+The list is worked out once for a state of the project's files: which patterns reach a device is asked once per device, and only their last
+level is compared with the names of the tags. A search then goes over the list in memory.

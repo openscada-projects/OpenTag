@@ -305,6 +305,58 @@ async fn a_group_that_selects_by_device_or_by_group_of_tags_is_found() {
 }
 
 #[tokio::test]
+async fn the_tags_that_can_be_read_back_are_listed_with_what_their_groups_do() {
+    let (_d, a) = setup();
+    a.get("/api/v1/history/tags").await.expect(401);
+    for token in [VIEWER, OPERATOR, ADMIN] {
+        a.get("/api/v1/history/tags").by(token).await.expect(200);
+    }
+    let list = a.read("/api/v1/history/tags").await;
+    // TEMP only by the group that is switched off (its rows are still there), PRESS by none that can be read
+    let tags: Vec<_> = list["tags"].as_array().unwrap().iter().map(|t| (&t["tag"], &t["groups"])).collect();
+    assert_eq!(
+        tags,
+        [
+            (&json!("Plant A/PLC1/LEVEL"), &json!(["tanks"])),
+            (&json!("Plant A/PLC1/FLOW"), &json!(["tanks", "flow-copy"])),
+            (&json!("Plant A/PLC1/TEMP"), &json!(["off"])),
+        ]
+    );
+    let groups = list["groups"].as_array().unwrap();
+    assert_eq!(
+        groups[0],
+        json!({"id": "tanks", "name": null, "enabled": true, "retain_days": 30, "writes": "interval", "every_ms": 1000,
+               "heartbeat_ms": null, "deadband": null, "run_window": false, "quality": "any"})
+    );
+    let enabled: Vec<_> = groups.iter().map(|g| (g["id"].as_str().unwrap(), g["enabled"] == true)).collect();
+    assert_eq!(enabled, [("tanks", true), ("flow-copy", true), ("off", false)]);
+    assert!(list["now"].as_str().unwrap() > "2026-01-01T00:00:00.000000Z");
+}
+
+#[tokio::test]
+async fn the_list_of_the_tags_is_searched_and_paged_as_the_others() {
+    let (_d, a) = setup();
+    let paths = |list: &Value| -> Vec<String> {
+        list["tags"].as_array().unwrap().iter().map(|t| t["tag"].as_str().unwrap()[13..].to_string()).collect()
+    };
+    let list = a.read("/api/v1/history/tags?limit=1&offset=1").await;
+    assert_eq!(
+        (paths(&list), &list["total"], &list["limit"], &list["offset"]),
+        (vec!["FLOW".into()], &json!(3), &json!(1), &json!(1))
+    );
+    let found = a.read("/api/v1/history/tags?q=plc1/l").await;
+    assert_eq!((paths(&found), &found["total"], &found["limit"]), (vec!["LEVEL".into()], &json!(1), &json!(1000)));
+    // also those that nothing writes, and one tag by its path
+    let all = a.read("/api/v1/history/tags?all=true").await;
+    assert_eq!(paths(&all), ["LEVEL", "FLOW", "TEMP", "PRESS"]);
+    let one = a.read(&format!("/api/v1/history/tags?all=true&tag={}", TAG.replace("LEVEL", "PRESS"))).await;
+    assert_eq!((paths(&one), &one["tags"][0]["groups"]), (vec!["PRESS".into()], &json!([])));
+    for wrong in ["limit=0", "limit=10001", "limit=x", "offset=-1"] {
+        a.get(&format!("/api/v1/history/tags?{wrong}")).by(VIEWER).await.expect(422);
+    }
+}
+
+#[tokio::test]
 async fn an_engine_without_history_says_so() {
     let d = logged();
     let a = Api::of(Arc::new(Engine::default()), &d);
