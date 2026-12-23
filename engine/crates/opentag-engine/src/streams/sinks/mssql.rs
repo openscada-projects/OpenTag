@@ -7,6 +7,7 @@
 use std::time::Duration;
 
 use opentag_core::config::streams::SqlserverConnection;
+use opentag_datalogger::sink::ca_file;
 use tiberius::{error::Error as TdsError, AuthMethod, Client, Config, EncryptionLevel, ToSql};
 use tokio::net::TcpStream;
 use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
@@ -45,6 +46,7 @@ impl Database for SqlServer {
             if cfg.trust_server_certificate {
                 config.trust_cert();
             } else if let Some(ca) = &cfg.ca_file {
+                ca_file::certificates(ca).map_err(|why| format!("sqlserver: {why}"))?; // the client would say what is in the file
                 config.trust_cert_ca(ca);
             }
         } else {

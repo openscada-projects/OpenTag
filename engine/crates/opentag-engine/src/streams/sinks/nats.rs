@@ -25,6 +25,7 @@ use async_nats::jetstream::{self, context::PublishErrorKind, ErrorCode};
 use async_nats::{ConnectOptions, Event, HeaderMap};
 use opentag_core::config::streams::{nats_subject_ok, NatsAuth, NatsConnection, SinkSpec};
 use opentag_core::sync::lock;
+use opentag_datalogger::sink::ca_file;
 use tokio::runtime::Handle;
 
 use super::{millis, required, with_causes};
@@ -117,6 +118,7 @@ impl NatsSender {
         if cfg.encrypted() {
             options = options.require_tls(true);
             if let Some(ca) = &cfg.ca_file {
+                ca_file::certificates(ca).map_err(|why| format!("nats: {why}"))?; // the client would say what is in the file
                 options = options.add_root_certificates(PathBuf::from(ca));
             }
         }

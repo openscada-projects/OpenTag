@@ -7,8 +7,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::CertificateDer;
 use tokio_postgres::config::SslMode;
 use tokio_postgres::types::ToSql;
 use tokio_postgres::{Client, Config, NoTls};
@@ -96,21 +94,7 @@ fn insert_failed(e: tokio_postgres::Error) -> SinkError {
 /// streams' SQL sink).
 pub fn tls_connector(ca_file: Option<&str>) -> Result<MakeRustlsConnect, SinkError> {
     let bad = |m: String| SinkError::Unavailable(m);
-    let mut roots = rustls::RootCertStore::empty();
-    match ca_file {
-        Some(path) => {
-            for cert in CertificateDer::pem_file_iter(path).map_err(|e| bad(format!("ca_file {path}: {e}")))? {
-                let cert = cert.map_err(|e| bad(format!("ca_file {path}: {e}")))?;
-                roots.add(cert).map_err(|e| bad(format!("ca_file {path}: {e}")))?;
-            }
-        }
-        None => {
-            roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-        }
-    }
-    if roots.is_empty() {
-        return Err(bad("no certificate authority to verify the server with".into()));
-    }
+    let roots = super::ca_file::roots(ca_file).map_err(bad)?;
     let config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .with_safe_default_protocol_versions()
         .map_err(|e| bad(e.to_string()))?

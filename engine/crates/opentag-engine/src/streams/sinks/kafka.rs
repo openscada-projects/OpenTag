@@ -29,13 +29,12 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use opentag_core::config::streams::{kafka_topic_ok, KafkaConnection, KafkaSasl, SinkSpec};
 use opentag_core::sync::lock;
+use opentag_datalogger::sink::ca_file;
 use rskafka::client::error::{Error as KafkaError, ProtocolError};
 use rskafka::client::partition::{Compression, PartitionClient, UnknownTopicHandling};
 use rskafka::client::{Client, ClientBuilder, Credentials, SaslConfig};
 use rskafka::record::Record;
 use rskafka::BackoffConfig;
-use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::CertificateDer;
 use tokio::runtime::Handle;
 
 use super::{millis, required, with_causes};
@@ -210,21 +209,7 @@ fn with_port(b: &str) -> String {
 
 /// rustls with the CA file's authorities, or the system's.
 fn tls_config(ca_file: Option<&str>) -> Result<Arc<rustls::ClientConfig>, String> {
-    let mut roots = rustls::RootCertStore::empty();
-    match ca_file {
-        Some(path) => {
-            for cert in CertificateDer::pem_file_iter(path).map_err(|e| format!("ca_file {path}: {e}"))? {
-                let cert = cert.map_err(|e| format!("ca_file {path}: {e}"))?;
-                roots.add(cert).map_err(|e| format!("ca_file {path}: {e}"))?;
-            }
-        }
-        None => {
-            roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-        }
-    }
-    if roots.is_empty() {
-        return Err("kafka: no certificate authority to verify the brokers with".into());
-    }
+    let roots = ca_file::roots(ca_file).map_err(|why| format!("kafka: {why}"))?;
     let config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .with_safe_default_protocol_versions()
         .map_err(|e| e.to_string())?
