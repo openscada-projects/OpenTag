@@ -132,17 +132,22 @@ async function main() {
       if (!pseudo) {
         // The page asks for the list of the devices every few seconds. From here on no answer to that arrives, as with a slow
         // engine: neither the one that is on its way when the device is saved nor the one the save asks for (D-738).
-        let release, held = 0;
-        const released = new Promise((ok) => { release = ok; });
+        let release, open = false, answered = 0;
+        const released = new Promise((ok) => { release = () => { open = true; ok(); }; });
+        const held = [];
         const deviceList = (url) => url.pathname === "/api/v1/devices";
-        await page.route(deviceList, async (route) => {
-          if (route.request().method() !== "GET") return route.fallback();
+        const hold = async (route) => {
           const answer = await route.fetch();
-          held += 1;
+          answered += 1;
           await released;
           await route.fulfill({ response: answer });
+        };
+        await page.route(deviceList, (route) => {
+          if (open || route.request().method() !== "GET") return route.fallback();
+          held.push(hold(route));
+          return held[held.length - 1];
         });
-        await waitFor(async () => held > 0, "a list of the devices on its way", 30000);
+        await waitFor(async () => answered > 0, "a list of the devices on its way", 30000);
 
         // ---- unticked: switched off, the numbers stay in the file for the next time
         await page.uncheck("#ws-ddlg input[name=device-dynamic]");
@@ -156,9 +161,8 @@ async function main() {
         await waitFor(async () => onDisk()[0].dynamic_tags.enabled === true, "the setting on again", 15000);
         check(true, "a second save goes through before the page has the list the first one changed");
         // the lists arrive now, the first of them from before both saves: the page does not go back to it
-        const newer = page.waitForResponse((r) => deviceList(new URL(r.url())) && r.request().method() === "GET" && r.ok());
         release();
-        await newer;
+        await Promise.all(held);
         await page.unroute(deviceList);
         await edit("Sim/S1");
         check(await page.locator("#ws-ddlg input[name=device-dynamic]").isChecked(), "the dialog shows the last save, not the late answer");

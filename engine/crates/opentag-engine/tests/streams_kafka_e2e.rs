@@ -79,6 +79,15 @@ fn records(rt: &tokio::runtime::Runtime, broker: &str, topic: &str) -> Vec<Rec> 
     })
 }
 
+/// The counter values without the repeats. At least once: a produce whose answer was lost with the broker may be sent again, and
+/// each message is sent before the next one is taken, so a repeat is a record right after its twin. With it `runs` would take
+/// the repeat for a new life of the engine.
+fn once(records: &[Rec]) -> Vec<i64> {
+    let mut values: Vec<i64> = records.iter().filter_map(Rec::n).collect();
+    values.dedup();
+    values
+}
+
 fn create_topic(rt: &tokio::runtime::Runtime, broker: &str, topic: &str, partitions: i32) {
     rt.block_on(async {
         let client = ClientBuilder::new(vec![broker.to_string()]).build().await.expect("connect");
@@ -141,7 +150,7 @@ fn a_stream_produces_every_message_in_order_through_an_outage_a_kill_and_a_refus
     std::thread::sleep(Duration::from_secs(3));
     kafka.start();
     until("the backlog and new messages", 120, || {
-        let r = runs(&records(&rt, &kafka.broker, "opentag-e2e").iter().filter_map(Rec::n).collect::<Vec<_>>());
+        let r = runs(&once(&records(&rt, &kafka.broker, "opentag-e2e")));
         r.len() >= 2 && r.last().unwrap().iter().any(|v| *v >= 8)
     });
     let dead = node.http("GET", "/api/v1/streams/to-kafka/dead", "vera", None).1;
@@ -151,11 +160,8 @@ fn a_stream_produces_every_message_in_order_through_an_outage_a_kill_and_a_refus
     let recs = records(&rt, &kafka.broker, "opentag-e2e");
     let values: Vec<i64> = recs.iter().filter_map(Rec::n).collect();
     assert_eq!(values.len(), recs.len(), "every record is a counter value: {recs:?}");
-    // at least once: a produce whose answer was lost with the broker may be sent again, and each message is sent before the
-    // next one is taken, so a repeat is a record right after its twin. Nothing may be missing, and what is there is in order
-    // once the repeats are taken out.
-    let mut distinct = values.clone();
-    distinct.dedup();
+    // nothing may be missing, and what is there is in order once the repeats are taken out
+    let distinct = once(&recs);
     let repeats = values.len() - distinct.len();
     eprintln!("kafka outage test: {} records, {repeats} repeats", values.len());
     let r = runs(&distinct);
@@ -343,11 +349,7 @@ fn sasl_over_tls_logs_in_from_the_environment_and_a_wrong_password_waits() {
         // the password is put right: the first life's messages come first, in order, then the second life's own
         node.set_env("E2E_KAFKA_PASSWORD", "alice-secret");
         node.start();
-        let values = || {
-            let mut values: Vec<i64> = records(&rt, &kafka.broker, &topic).iter().filter_map(Rec::n).collect();
-            values.dedup();
-            values
-        };
+        let values = || once(&records(&rt, &kafka.broker, &topic));
         // the backlog of the first life can be any size: a number of messages does not say that the second has sent its own
         until("messages of the second life", 90, || runs(&values()).len() == 2);
         node.stop();
