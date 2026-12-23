@@ -1,8 +1,8 @@
 # Output streams
 
 An **output stream** (RFC 0006) selects tags, says when to send, shapes the data into a message and names where it goes.
-Each stream is an entry of `streams` in `project.json`; where the messages go is a **connection** in
-`node.yaml`. A node with no stream behaves exactly as without the feature: the MQTT agent, Sparkplug B and the data logger
+Where the messages go is a **connection**: a broker, a web service, a database or a folder, with its address and its login. Both are
+made in the web UI, under **Streams**. A stream is stored in `streams` of `project.json`, a connection in `connections` of `node.yaml`. A node with no stream behaves exactly as without the feature: the MQTT agent, Sparkplug B and the data logger
 are separate and unchanged.
 
 A stream shapes with a list of **fields**, a **template**, a **jq program** or **JavaScript** and sends to an **MQTT broker**, a
@@ -32,17 +32,14 @@ Every value of a few tags as a row of a PostgreSQL table, made in the web UI. My
     GRANT INSERT, SELECT (uid) ON readings TO opentag;
     ```
 
-2. **Name the database in `node.yaml`**, with the names of two environment variables that hold the user and the password (never the values):
+2. **Streams > Connections > New connection.** Choose *PostgreSQL*, give the connection a name (`reports`), and fill in the server, the
+   database, the user and the password of step 1. **Test connection** says at once whether the login works. **Save.**
 
-    ```yaml
-    connections:
-      reports: {type: postgres, host: 192.0.2.20, database: plant, user_env: PG_USER, password_env: PG_PASSWORD}
-    ```
+    ![The form of a new connection to a PostgreSQL database](../assets/guide/37-connection-form.png)
 
-    The connection uses TLS and checks the server's certificate; give `ca_file` for a certificate authority of your own, or `tls: false` for a
-    database on the same machine or a closed network. Set the variables where the node gets its environment and restart it: a reload reads `node.yaml` again, but a running program does not
-    see new environment variables. A connection that is made [over the API](#connections-over-the-api) needs neither: the node keeps its
-    password itself and a reload is enough.
+    The connection uses TLS and checks the server's certificate. When an authority of your own has signed it, give its file under *More
+    settings*; take *Encrypted (TLS)* off only for a database on the same machine or in a closed network. The node keeps the password
+    itself and shows it nowhere again. The same without the web UI is in [Connections in node.yaml](#connections-in-nodeyaml).
 
 3. **Streams > New stream.** Give it an id (`plant-to-db`) and, under Select, the tags to send: `Plant A/**` is everything in the channel `Plant A`.
 4. **Trigger.** *A value changes* writes a row when a tag changes; *Every interval* writes one of every tag each time.
@@ -81,8 +78,30 @@ For a CSV file instead of a database, choose *File* as the sink and `CSV` as the
 }]
 ```
 
-`node.yaml` holds the **connections** (MQTT, HTTP, PostgreSQL, MySQL, SQL Server, Kafka, NATS and file) and the limits. A stream names a connection, never a host: a project that is copied or
-imported cannot make the node send data to an address of its own choosing.
+A stream names a **connection**, never a host: a project that is copied or imported cannot make the node send data to an address of its
+own choosing. The kinds are MQTT, HTTP, PostgreSQL, MySQL, SQL Server, Kafka, NATS and file.
+
+### Connections in the web UI
+
+**Streams > Connections** lists the connections of this node: the kind, where it goes, the streams that use it, and whether it is connected
+now, with its last error. An admin makes, changes, tries and deletes them there; the other roles see the list without the addresses.
+
+![The connections of a node](../assets/guide/36-connections.png)
+
+- The form asks for the kind first and then only for what that kind needs. **More settings** has the rest, such as the file of your own
+  certificate authority and the time to wait for an answer.
+- **Test connection** tries what is in the form, saved or not, and says what happened and how long it took. No data is sent.
+- A password or token that is set is never shown. Leave the field empty to keep it. After a change of the address, or with less protection
+  than before, it has to be typed again, so that it goes only where it was meant to.
+- A connection that a stream uses cannot be deleted; the page names the streams.
+- In the form of a stream, **New connection…** beside the choice opens the same form over it: nothing that was typed is lost, and the
+  new connection is chosen.
+- A change counts from the next reload: the bar at the top has **Reload now**.
+
+### Connections in node.yaml
+
+The connections are the block `connections` of `node.yaml`, and the limits of the streams are beside it. Write it by hand for a node that is
+set up from files. A secret is not in the file: the connection names the environment variable that holds it.
 
 ```yaml
 connections:
@@ -99,6 +118,9 @@ streams:
   file_dirs: [data/exports]  # where the API may make a file connection write (see below)
 ```
 
+Set the variables where the node gets its environment and restart it: a reload reads `node.yaml` again, but a running program does not see new
+environment variables. A connection made in the web UI needs no variable and no restart.
+
 - A stream id is a slug (`[a-z0-9-]`, up to 40); ids starting with `_` are reserved for the built-in presets.
 - No secret in a project: a stream has no host, user or password field (an unknown key is an error); a connection names the **environment variable** that holds its password. `GET /api/v1/connections` lists the names and types of the connections and which streams use each.
 - The link of a connection belongs to somebody else's broker: it publishes no `online`/`offline` status and leaves no will on the node's status topic.
@@ -106,7 +128,7 @@ streams:
 
 ### Connections over the API
 
-An admin can make, change, delete and try the connections with `/api/v1/connections` ([contract](https://github.com/openscada-projects/OpenTag/blob/main/api/openapi.json)).
+The web UI uses these routes, and a program can too: an admin makes, changes, deletes and tries the connections with `/api/v1/connections` ([contract](https://github.com/openscada-projects/OpenTag/blob/main/api/openapi.json)).
 The node writes them into the block `connections` of its own `node.yaml`; every other line of the file stays as it is. Comments **inside** the
 block are lost: the answer says so (`comments_lost`), and `node.yaml.bak` still has them. Each node of a redundant pair has its own
 connections, so change them on both. A change counts from the next reload.
@@ -477,7 +499,8 @@ The **Event Log** has `stream.faulted` (a stream cannot reach its broker, or can
 ## In the web UI
 
 **Streams** in the top bar lists the streams with their state, what they did, and buttons to pause, resume, send a test
-message, disable and delete; the editor has one form per stream with a live preview. See [Web UI](../web-ui.md#streams).
+message, disable and delete; the editor has one form per stream with a live preview. The tab **Connections** has
+[where they send to](#connections-in-the-web-ui). See [Web UI](../web-ui.md#streams).
 
 ## The built-in outputs
 

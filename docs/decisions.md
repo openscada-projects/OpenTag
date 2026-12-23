@@ -7583,3 +7583,21 @@ asks for the metadata; NATS logs in and flushes; a file connection writes a file
 - **Limits.** 5 seconds, on a thread of its own. A test that hangs longer keeps its place among the two until it ends.
 - **Texts** never have a secret in them: the secrets of the test are taken out of whatever a library says. What is wrong with a `ca_file` is
   said in fixed words, because the libraries quote its lines, and the path may be that of any file of the machine.
+
+### D-746 The connections are a tab of the Streams page, and their form opens over a stream
+
+**Decision.** `#/streams/connections` in `engine/ui/connections.js` lists, makes, changes, tries and deletes the connections of D-744. A tab and
+not a section below the streams, because a node with many streams would hide it, and because it has an address of its own to link to.
+The form is a component beside the pages that an event opens. So the form of a stream opens it over itself, keeps what was typed, and
+takes the new revision only when the connection is all that changed.
+
+- **The kinds and their fields are a table in the page** (`KINDS`), with the defaults and the ranges of the engine. The engine checks
+  everything again; its answer goes to the field it names.
+- **The addresses** are asked for one by one, by admins only and only after a change of the configuration, because the list of the API is for
+  every role and has none.
+- **A user name** that the API keeps as a secret (the databases, Kafka, NATS) is a text field that says *is set*. A person who types it wants
+  to see it.
+- **Not possible here:** to take the password of a database or a broker away again without another one. The API does it with `null`.
+
+**Found on the way.** `GET /api/v1/project/pending` compared only the sections the running `node.yaml` has. `connections` is left out while it is
+empty, so the first connection of a node waited for a reload without a word. The sections of both are compared now.

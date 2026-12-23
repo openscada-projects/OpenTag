@@ -186,7 +186,7 @@ says so (Tools, Writes…: "this build of the engine has no write support") and 
 **Streams** in the top bar lists the output streams of the project (RFC 0006) and opens one form per stream: general (id,
 name, enabled), select (tag patterns, exceptions, quality, system tags), trigger (on change, interval, quality change,
 device event, batch), shape (**Fields**, **Template**, **jq** or **JavaScript**),
-sink (the sink type, **MQTT**, **HTTP**, **File**, **Database**, **Apache Kafka** or **NATS JetStream**, a connection of `node.yaml` of that type, and that sink's fields: topic, QoS and retain; or method, path and headers; or a table and its key column, or an SQL statement and its parameters (Database); or path, rotation and header line; or topic and record key (Kafka); or subject (NATS)) and delivery (outbox, retry, rate limit). Admins (when the node reports `streams_writable`) create, edit,
+sink (the sink type, **MQTT**, **HTTP**, **File**, **Database**, **Apache Kafka** or **NATS JetStream**, one of the [connections](#connections) of that type, and that sink's fields: topic, QoS and retain; or method, path and headers; or a table and its key column, or an SQL statement and its parameters (Database); or path, rotation and header line; or topic and record key (Kafka); or subject (NATS)) and delivery (outbox, retry, rate limit). Admins (when the node reports `streams_writable`) create, edit,
 enable, disable and delete; everyone else sees the list and the forms read-only. The page uses the stream routes of the
 engine with `If-Match`, so a change made by someone else since the page loaded is refused and the page says so. A trigger
 of kind `any_of`, a preset shape or a script kept in a file is shown but not editable here: it is saved unchanged.
@@ -205,6 +205,29 @@ Below the form a **live preview** asks the engine what the stream would do with 
 The **Running** column shows what each stream is doing (running, waiting for data, **paused**, disabled, or an error with the engine's reason) and its numbers since the last reload: frames, messages made, messages **queued for the broker**, skipped, filtered and errors, and, when there is something to say, how many were dropped (rate limit, full queue or paused) and how many are dead letters. A line above the table says when no stream runs on the node. The page refreshes every few seconds while it is open.
 
 Admins also see, for a running stream, **Pause** (it becomes **Resume**) and **Send a test message**. A paused stream drops what it makes and counts it; a test message goes through the stream's own connection, topic, QoS and retain flag even while paused. Both are audited. The delivery section of the editor has the outbox size, what to drop when it is full, the retry times, the rate limit, **Keep messages across restarts** (MQTT sinks only; off keeps them in memory only) and **Dead letters kept**. More in [Output streams](configuration/streams.md).
+
+### Connections
+
+![The Connections tab](assets/guide/36-connections.png)
+
+The tab **Connections** (`#/streams/connections`) has the places the streams send to: a broker, a web service, a database or a folder, each
+with its address and its login. The list says for each one what kind it is, where it goes, which streams use it, and whether it is connected
+now, with its last error. A connection that no enabled stream uses is not opened, so it says *Not in use* or *Its streams are disabled*.
+
+- **New connection** asks for the kind first, then only for the fields of that kind; the ones that are rarely needed are behind **More
+  settings**. An error of the engine stands at its field.
+- **Test connection** tries what is in the form without saving it and says beside the button what happened and how long it took.
+- **Passwords and tokens** are never shown. A field says *is set*, and is kept when you leave it empty. When the address changes or the
+  protection gets weaker, the engine asks for the password again, and the message is at that field.
+- **Delete** asks first. While a stream uses the connection the page names the stream and does not delete.
+- In the form of a stream, **New connection…** beside the choice (or **Set up a connection**, when there is none of the kind) opens the same
+  form over the stream. What you typed stays, and the new connection is chosen.
+- A change waits for a reload like every other: the bar at the top says so and has **Reload now**.
+- **Roles:** admins only. Operators and viewers see the names, the kinds, the streams and the state, not the addresses.
+
+![The form of a new connection](assets/guide/37-connection-form.png)
+
+More, and the same in `node.yaml`: [Output streams](configuration/streams.md#connections-in-the-web-ui).
 
 ## Script editor (preview)
 
