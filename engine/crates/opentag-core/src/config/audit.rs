@@ -11,14 +11,17 @@
 //! `prev` is the hash of the last of them. The chain cannot show that the *last* line was removed or
 //! altered (nothing follows it): [`AuditLog::head`] gives `(seq, hash)` to keep elsewhere.
 //!
+//! **Whole lines only.** A full disk or a loss of power can leave the beginning of a line. It belongs to an entry that was never
+//! reported as written, and the next line would run on from it: it is cut off at once, or else before the next entry.
+//!
 //! **Rotation without loss.** At [`MAX_BYTES`] the file is renamed to `<name>.<UTC time>` and a new one
 //! starts; an existing file is never overwritten. A rotated file is deleted only by [`AuditLog::prune`],
 //! and only when its newest line is older than `retention_days` (default [`DEFAULT_RETENTION_DAYS`]).
 //! Reads cover the current file and every rotated one, newest first. (RFC 0002 §11 also wants the
 //! rotated files compressed; that needs a compression crate and its licence review, not done here.)
 
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -26,6 +29,7 @@ use crate::sync::lock;
 use crate::text::hex;
 use chrono::{DateTime, Utc};
 use serde_json::{json, Map, Value};
+use tracing::warn;
 
 pub const MAX_BYTES: u64 = 16 * 1024 * 1024;
 /// RFC 0002 §11: at least one year.
@@ -106,12 +110,25 @@ struct Head {
 
 struct State {
     head: Option<Option<Head>>, // None: not read yet; Some(None): the log is empty
+    end: End,
+}
+
+/// How the current file ends.
+#[derive(Clone, Copy)]
+enum End {
+    /// Nobody has looked yet.
+    Unknown,
+    WholeLine,
+    /// Behind this length is what is left of an entry that failed.
+    Rest(u64),
 }
 
 pub struct AuditLog {
     path: Option<PathBuf>,
     max_bytes: u64,
     retention_days: u64,
+    /// Puts a line into the file. A test has one that a full disk stops.
+    write: fn(&mut File, &[u8]) -> io::Result<()>,
     state: Mutex<State>,
 }
 
@@ -127,7 +144,8 @@ impl AuditLog {
 
     /// `max_bytes` is when the file rotates; `retention_days` is how long a rotated file is kept.
     pub fn with_limits(path: Option<PathBuf>, max_bytes: u64, retention_days: u64) -> Self {
-        Self { path, max_bytes, retention_days, state: Mutex::new(State { head: None }) }
+        let state = Mutex::new(State { head: None, end: End::Unknown });
+        Self { path, max_bytes, retention_days, write: |file, line| file.write_all(line), state }
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -188,7 +206,7 @@ impl AuditLog {
 
     /// Append one line and return it. An error means the line is not on disk: the caller must
     /// not report the change as done.
-    pub fn record(&self, actor: &Actor, c: &Change) -> std::io::Result<Value> {
+    pub fn record(&self, actor: &Actor, c: &Change) -> io::Result<Value> {
         let mut e = Map::new();
         e.insert("ts".into(), Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string().into());
         e.insert("who".into(), actor.who.clone().into());
@@ -210,6 +228,12 @@ impl AuditLog {
         }
         let Some(path) = &self.path else { return Ok(Value::Object(e)) };
         let mut st = lock(&self.state);
+        match st.end {
+            End::WholeLine => {}
+            End::Unknown => cut_what_is_unfinished(path)?,
+            End::Rest(length) => cut(path, length)?,
+        }
+        st.end = End::WholeLine;
         let head = st.head.get_or_insert_with(|| self.head_from_disk()).clone();
         let (seq, prev) = match &head {
             Some(h) => (h.seq + 1, h.hash.clone()),
@@ -225,15 +249,20 @@ impl AuditLog {
         if fs::metadata(path).is_ok_and(|m| m.len() + text.len() as u64 + 1 > self.max_bytes) {
             self.rotate(path)?;
         }
-        let mut f = OpenOptions::new().create(true).append(true).open(path)?;
-        f.write_all(format!("{text}\n").as_bytes())?;
-        f.sync_all()?;
+        let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+        let length = file.metadata()?.len();
+        if let Err(e) = (self.write)(&mut file, format!("{text}\n").as_bytes()).and_then(|()| file.sync_all()) {
+            if cut(path, length).is_err() {
+                st.end = End::Rest(length);
+            }
+            return Err(e);
+        }
         st.head = Some(Some(Head { seq, hash: sha256_hex(text.as_bytes()) }));
         Ok(entry)
     }
 
     /// Move the current file aside under a name that does not exist yet, then prune.
-    fn rotate(&self, path: &Path) -> std::io::Result<()> {
+    fn rotate(&self, path: &Path) -> io::Result<()> {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("audit.jsonl");
         let stamp = Utc::now().format("%Y%m%dT%H%M%S%.3fZ").to_string();
         let mut target = path.with_file_name(format!("{name}.{stamp}"));
@@ -350,9 +379,48 @@ impl AuditLog {
     }
 }
 
-/// The file's non-empty lines, last first.
+/// Where the last line begins, if it is not a whole one. A whole one may lack its newline.
+fn unfinished(text: &[u8]) -> Option<usize> {
+    let start = text.iter().rposition(|b| *b == b'\n').map_or(0, |at| at + 1);
+    let last = &text[start..];
+    (!last.is_empty() && serde_json::from_slice::<Map<String, Value>>(last).is_err()).then_some(start)
+}
+
+/// Makes the file end with a whole line and its newline.
+fn cut_what_is_unfinished(path: &Path) -> io::Result<()> {
+    let text = match fs::read(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        text => text?,
+    };
+    if let Some(start) = unfinished(&text) {
+        cut(path, start as u64)?;
+        let rest = String::from_utf8_lossy(&text[start..]);
+        warn!(file = %path.display(), rest = %rest, "audit.unfinished_line_removed");
+    } else if !text.is_empty() && !text.ends_with(b"\n") {
+        let mut file = OpenOptions::new().append(true).open(path)?;
+        file.write_all(b"\n")?;
+        file.sync_all()?;
+    }
+    Ok(())
+}
+
+/// Takes away what is behind `length`. It opens the file again, since Windows cuts none that is open to append only.
+fn cut(path: &Path, length: u64) -> io::Result<()> {
+    let file = match OpenOptions::new().write(true).open(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        file => file?,
+    };
+    if file.metadata()?.len() > length {
+        file.set_len(length)?;
+        file.sync_all()?;
+    }
+    Ok(())
+}
+
+/// The file's non-empty lines, last first. One that is not finished is none.
 fn lines_reversed(path: &Path) -> Vec<String> {
-    let Ok(buf) = fs::read(path) else { return Vec::new() };
+    let Ok(mut buf) = fs::read(path) else { return Vec::new() };
+    buf.truncate(unfinished(&buf).unwrap_or(buf.len()));
     buf.split(|b| *b == b'\n')
         .rev()
         .filter(|l| !l.iter().all(u8::is_ascii_whitespace))
@@ -453,6 +521,83 @@ mod tests {
         fs::write(&p, &text).unwrap();
         let (seq, hash) = AuditLog::new(Some(p.clone())).head().unwrap();
         assert_eq!((seq, hash.len()), (6, 64));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// As a disk that has room for half of the line.
+    fn half(file: &mut File, line: &[u8]) -> io::Result<()> {
+        file.write_all(&line[..line.len() / 2])?;
+        Err(io::ErrorKind::StorageFull.into())
+    }
+
+    /// As one that says only at the end that it could not keep it.
+    fn whole_and_failed(file: &mut File, line: &[u8]) -> io::Result<()> {
+        file.write_all(line)?;
+        Err(io::ErrorKind::StorageFull.into())
+    }
+
+    #[test]
+    fn an_entry_that_could_not_be_written_leaves_nothing_behind_that_spoils_the_next() {
+        let d = dir("full");
+        let p = d.join("audit.jsonl");
+        let mut log = AuditLog::new(Some(p.clone()));
+        let write = log.write;
+        for (n, fails) in [half as fn(&mut File, &[u8]) -> io::Result<()>, whole_and_failed].into_iter().enumerate() {
+            log.record(&actor("a"), &change("before", "t")).unwrap();
+            let before = fs::read(&p).unwrap();
+            log.write = fails;
+            for _ in 0..2 {
+                let refused = log.record(&actor("a"), &change("refused", "t")).unwrap_err();
+                assert_eq!(refused.kind(), io::ErrorKind::StorageFull);
+                assert_eq!(fs::read(&p).unwrap(), before);
+            }
+            log.write = write;
+            assert_eq!(log.record(&actor("a"), &change("after", "t")).unwrap()["seq"], 2 * n + 2);
+        }
+        let refused = AuditFilter { action: Some("refused".into()), ..Default::default() };
+        assert_eq!((log.tail(9, 0, &refused).len(), log.tail(9, 0, &AuditFilter::default()).len()), (0, 4));
+
+        // what could not be cut off then is cut off now, also a line that looks whole
+        let length = fs::metadata(&p).unwrap().len();
+        whole_and_failed(&mut OpenOptions::new().append(true).open(&p).unwrap(), b"{\"seq\":5}\n").unwrap_err();
+        lock(&log.state).end = End::Rest(length);
+        assert_eq!(log.record(&actor("a"), &change("last", "t")).unwrap()["seq"], 5);
+        let r = log.verify();
+        assert_eq!((r.ok(), r.lines), (true, 5), "{r:?}");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The computer lost its power in the middle of an entry.
+    #[test]
+    fn half_a_line_of_before_the_start_is_no_entry_and_the_chain_goes_on() {
+        let d = dir("torn");
+        let p = d.join("audit.jsonl");
+        let first = AuditLog::new(Some(p.clone()));
+        first.record(&actor("a"), &change("one", "t")).unwrap();
+        first.record(&actor("a"), &change("two", "t")).unwrap();
+        let text = fs::read_to_string(&p).unwrap();
+        let begins = |n: usize| text.lines().nth(1).unwrap()[..n].to_string();
+        for rest in [begins(40), "{".into(), " ".into(), String::new()] {
+            fs::write(&p, format!("{text}{rest}")).unwrap();
+            let log = AuditLog::new(Some(p.clone()));
+            assert_eq!((log.head(), log.tail(9, 0, &AuditFilter::default()).len()), (first.head(), 2), "{rest:?}");
+            assert_eq!(log.record(&actor("a"), &change("next", "t")).unwrap()["seq"], 3, "{rest:?}");
+            let r = log.verify();
+            assert_eq!((r.ok(), r.lines), (true, 3), "{rest:?}: {r:?}");
+        }
+        // only the newline is missing: the entry is there
+        fs::write(&p, text.trim_end()).unwrap();
+        let log = AuditLog::new(Some(p.clone()));
+        assert_eq!(log.record(&actor("a"), &change("next", "t")).unwrap()["seq"], 3);
+        assert!(log.verify().ok());
+        // nothing but half a line: the log begins anew
+        fs::write(&p, begins(40)).unwrap();
+        let log = AuditLog::new(Some(p.clone()));
+        assert_eq!(
+            (log.head(), log.record(&actor("a"), &change("next", "t")).unwrap()["seq"].clone()),
+            (None, json!(1))
+        );
+        assert!(log.verify().ok());
         fs::remove_dir_all(&d).unwrap();
     }
 

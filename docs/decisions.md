@@ -7790,3 +7790,14 @@ draws one plot, `trendcharts.js` has the crosshair, the zoom and the table, `tre
 
 **What stays open.** Groups that write one table hide each other's silence. An on-change group without a heartbeat shows its last value through the hours in which the engine was stopped: the
 database does not say that it was.
+
+### D-751 An entry of the audit log is there as a whole or not at all
+
+**Finding.** On a full disk the first half of a line still fitted. The change was refused, as it should be, but the half line stayed. When there
+was room again, the next entry was written behind it, in the same line: its change was made, its entry could not be read, and
+`audit-verify` called the chain broken from then on. A computer that loses its power in the middle of an entry leaves the same.
+
+**Decision.** What a failed entry left is cut off at once, or before the next entry when that fails too. Before its first entry the engine looks
+how the file ends: a last line that is no whole entry goes, and what it said is in the engine's log (`audit.unfinished_line_removed`); one
+that lacks only its newline stays. Nobody was told that such an entry was written, so nothing is lost that somebody relied on.
+`audit-verify` changes nothing, since it runs beside the engine.
