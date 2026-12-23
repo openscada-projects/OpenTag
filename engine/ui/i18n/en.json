@@ -1074,7 +1074,7 @@
  "quick.updates": "Updates",
  "quick.waiting_for_the_first": "waiting for the first values…",
  "reload.done": "Reloaded: {what}",
- "reload.nothing": "nothing changed",
+ "reload.nothing": "no channel had to start again",
  "reload.restarted": "restarted {names}",
  "reload.started": "started {names}",
  "reload.stopped": "stopped {names}",
