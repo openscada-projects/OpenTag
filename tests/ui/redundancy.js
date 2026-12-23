@@ -73,7 +73,9 @@ async function main() {
     await waitFor(async () => (await role(apiB)) === "active" && (await role(apiA)) === "standby", "the duty to move to b", 30000);
     await waitFor(async () => (await page.locator("#pair-text").innerText()).includes("standby of its pair"), "a's banner to follow", 15000);
     await waitFor(async () => (await page2.locator("#pair-text").innerText()).includes("active node of its pair"), "b's banner to follow", 15000);
-    check(!(await page.locator("#pair-switch").isVisible()) && (await page2.locator("#pair-switch").isVisible()), "the button moved to the new active node");
+    await page.waitForSelector("#pair-switch", { state: "hidden" });
+    await page2.waitForSelector("#pair-switch");
+    check(true, "the button moved to the new active node");
 
     // ---- a viewer sees the banner and no button
     const vctx = await w.newContext(browser, false);

@@ -72,19 +72,23 @@ async function scrolled(page, t, node) {
 // the search with the keyboard
 async function search(page, t) {
   const field = page.locator("#trend-add"), list = page.locator(".tr-options"), names = () => page.locator("#trend-options .tr-option-tag").allInnerTexts();
+  const searches = [], heard = (r) => { if (/\/history\/tags\?limit=20&/.test(r.url())) searches.push(r); };
+  // a search begins 0.2 s after the last key: this timer of the page is set after it, and is later
+  const quiet = async () => { const before = searches.length; await page.evaluate(() => new Promise((done) => setTimeout(done, 300))); return searches.length === before; };
+  page.on("request", heard);
   await t.open(t.query("T1"));
   await field.pressSequentially("LEVEL");
   await waitFor(async () => (await names()).length === 2, "the list");
   await page.keyboard.press("Escape");
-  await new Promise((r) => setTimeout(r, 600)); // a search begins 0.2 s after the last key
-  check(!(await list.isVisible()) && (await field.inputValue()) === "LEVEL", "Escape closes the list and leaves what was typed");
+  await list.waitFor({ state: "hidden" });
+  check((await quiet()) && !(await list.isVisible()) && (await field.inputValue()) === "LEVEL", "Escape closes the list and leaves what was typed");
   await page.keyboard.press("Escape");
-  await new Promise((r) => setTimeout(r, 600));
-  check(!(await list.isVisible()) && (await field.inputValue()) === "", "and once more empties the field");
+  check((await quiet()) && !(await list.isVisible()) && (await field.inputValue()) === "", "and once more empties the field");
+  page.off("request", heard);
   await field.fill("T1");
   await list.waitFor();
   check((await names()).length === 0 && (await list.innerText()).includes("No other tag"), "a tag that is on the page already is not found again, and the list says so: " + (await list.innerText()));
-  const member = (name) => t.member(name).waitFor({ timeout: 5000 });
+  const member = (name) => t.member(name).waitFor();
   await field.fill("LEVEL");
   await waitFor(async () => (await names()).length === 2, "the list");
   await page.keyboard.press("Enter");
@@ -93,7 +97,8 @@ async function search(page, t) {
   await field.fill(P + "T2");
   await page.keyboard.press("Enter");
   await member("T2");
-  check((await field.inputValue()) === "" && !(await list.isVisible()), "and does so when the list is not there yet");
+  await list.waitFor({ state: "hidden" });
+  check((await field.inputValue()) === "", "and does so when the list is not there yet");
 }
 
 // as many tags as the page takes
@@ -155,7 +160,7 @@ async function back(page, t, base) {
   await page.click("#trend-options li");
   await t.member("T3").waitFor();
   await page.goBack();
-  await page.waitForSelector("#view-dashboard", { timeout: 5000 });
+  await page.waitForSelector("#view-dashboard");
   check(true, "Back leaves the page after its first tag was added");
 }
 

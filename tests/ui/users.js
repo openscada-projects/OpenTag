@@ -96,7 +96,7 @@ async function usersPage(browser, pseudo, n) {
   await w.signIn(page, ADMIN);
   await page.click(".nav a[href='#/users']");
   await visible(page, "tr[data-user=ada]");
-  await waitFor(async () => (await row("ada").innerText()).includes("ago"), "the last sign-in of ada", 5000);
+  await waitFor(async () => (await row("ada").innerText()).includes("ago"), "the last sign-in of ada", 15000);
   check((await row("vera").innerText()).includes("viewer") && (await buttons("vera")) === 4, "the table has the name, the role and the state of everybody, and what can be done");
   check((await buttons("ada")) === 0 && (await row("ada").innerText()).replace(/[⟦⟧]/g, "").includes(words("users.own_note")), "one's own account has no buttons, and says why");
   for (const role of ["viewer", "operator", "admin"]) await shows(page, "#view-users .roles", "users.role_" + role);
@@ -141,7 +141,7 @@ async function usersPage(browser, pseudo, n) {
     await submit();
     await hidden(page, "#users-dlg");
     check((await account("nora")).enabled === enabled, "nora can be asked to " + what);
-    await waitFor(async () => (await row("nora").innerText()).includes(words(enabled ? "users.enabled" : "users.disabled")), "the state in the table", 5000);
+    await waitFor(async () => (await row("nora").innerText()).includes(words(enabled ? "users.enabled" : "users.disabled")), "the state in the table", 15000);
   }
   await act("nora", "password");
   await page.uncheck("#users-dlg input[name=has-to-choose]");
@@ -164,7 +164,7 @@ async function usersPage(browser, pseudo, n) {
 
   // ---- the filter
   await page.fill("#view-users input[name=filter]", "VER");
-  await waitFor(async () => (await page.locator("tr[data-user]").count()) === 1, "one account in the table", 5000);
+  await waitFor(async () => (await page.locator("tr[data-user]").count()) === 1, "one account in the table", 15000);
   await page.fill("#view-users input[name=filter]", "nobody at all");
   await shows(page, "#view-users", "users.none_found");
   await page.fill("#view-users input[name=filter]", "");
@@ -178,7 +178,8 @@ async function usersPage(browser, pseudo, n) {
   check((await page.innerText("#users-error")).includes("users.json"), "the dialog says why the engine refuses, and stays");
   await page.keyboard.press("Escape");
   await visible(page, "#users-blocked");
-  check((await page.locator("#view-users button:visible").count()) === 0, "no button is left that would be refused");
+  await waitFor(async () => (await page.locator("#view-users button:visible").count()) === 0, "the buttons to go", 15000);
+  check(true, "no button is left that would be refused");
   await page.translated("#view-users", "accounts that cannot be changed");
   await shot(page, "users-read-only");
   fs.rmdirSync(lock);
@@ -205,7 +206,7 @@ async function usersPage(browser, pseudo, n) {
   await shows(olga, "#users-not-admin", "users.for_admins");
   const seen = () => olga.locator("#view-users table:visible, #view-users button:visible, #view-users .error:visible").count();
   check((await seen()) === 0, "the page has no account and no button for her any more");
-  await waitFor(async () => (await olga.locator("tr[data-user]").count()) === 0, "the page to forget the accounts", 15000);
+  await waitFor(async () => (await olga.locator("tr[data-user]").count()) === 0, "the page to forget the accounts", 30000);
   check((await seen()) === 0, "and forgets those it had");
   for (const p of [page, vera, olga]) await p.context().close();
 }

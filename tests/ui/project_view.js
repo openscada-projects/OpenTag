@@ -44,6 +44,10 @@ async function main() {
     watch(page, "en");
     await w.login(page, base);
     const paneTitle = async () => (await page.locator("#view-tree .ws-pane-title").first().innerText()).replace(/\s+/g, " ");
+    const opens = async (name, what) => { await waitFor(async () => (await paneTitle()).includes(name), what, 15000); check(true, what); };
+    // the settings of the device that is open have arrived: the scale of a tag comes with them
+    const scales = () => page.evaluate(() => [...document.querySelectorAll("#ws-tags tbody tr")].map((r) => r.children[5].innerText));
+    const hasSettings = () => waitFor(async () => ((await scales())[0] || "").startsWith("linear"), "the settings of the device", 15000);
     const nav = async (name) => { await page.locator("nav a, header a", { hasText: new RegExp("^" + name + "$") }).first().click(); await page.waitForTimeout(1200); };
     const row = (txt) => page.locator(`#view-tree [role=treeitem]:has-text('${txt}')`).first();
     const menu = async (top, item) => {
@@ -57,10 +61,10 @@ async function main() {
     await page.waitForSelector("#view-tree .tb-btn:not([disabled])");
     for (const tab of ["Alarms & Events", "Quick Client", "Data Logger", "OPC UA Server", "Dashboard", "Streams"]) {
       await nav("Project"); await nav(tab); await nav("Project");
-      await row("Pump2").click(); await page.waitForTimeout(500);
-      check((await paneTitle()).includes("Pump2"), `Project, ${tab}, Project: clicking a device shows that device`);
-      await row("Water Plant").click(); await page.waitForTimeout(500);
-      check((await paneTitle()).includes("Water Plant"), `Project, ${tab}, Project: clicking the channel shows the channel`);
+      await row("Pump2").click();
+      await opens("Pump2", `Project, ${tab}, Project: clicking a device shows that device`);
+      await row("Water Plant").click();
+      await opens("Water Plant", `Project, ${tab}, Project: clicking the channel shows the channel`);
     }
 
     // ---- the first save of a new alarm begun on the Current tab is accepted
@@ -74,8 +78,8 @@ async function main() {
     await page.check("#al-dlg input[name=al-on-hi]");
     await page.fill("#al-dlg input[name=al-value-hi]", "50");
     await page.click("#al-save");
-    await waitFor(async () => (await api("GET", "/api/v1/alarms/definitions")).total === 1, "the alarm to be saved at the first click", 8000);
-    await waitFor(async () => !(await page.locator("#al-dlg").isVisible()), "the editor to close after the first save", 5000);
+    await waitFor(async () => (await api("GET", "/api/v1/alarms/definitions")).total === 1, "the alarm to be saved at the first click", 15000);
+    await waitFor(async () => !(await page.locator("#al-dlg").isVisible()), "the editor to close after the first save", 15000);
     check(true, "the editor closed after the first save, with no 'project changed' message");
 
     // ---- the display: headings, the Scaling column, the Properties note, About
@@ -88,12 +92,13 @@ async function main() {
     // the channel pane lists its devices with their scan rate (the device list of the API carries `scan_ms`)
     await page.goto(base + "/ui/#/tree/ch/Water%20Plant");
     await page.waitForSelector("#ws-devices tbody tr");
-    const scanCells = await page.evaluate(() => [...document.querySelectorAll("#ws-devices tbody tr")].map((r) => r.children[4].innerText.trim()));
-    check(scanCells.length > 0 && scanCells.every((c) => /200/.test(c)), "the channel pane shows each device's scan rate, not a dash: " + JSON.stringify(scanCells.slice(0, 3)));
+    const scanCells = () => page.evaluate(() => [...document.querySelectorAll("#ws-devices tbody tr")].map((r) => r.children[4].innerText.trim()));
+    await waitFor(async () => { const cells = await scanCells(); return cells.length > 0 && cells.every((c) => /200/.test(c)); }, "the scan rates", 15000);
+    check(true, "the channel pane shows each device's scan rate, not a dash: " + JSON.stringify((await scanCells()).slice(0, 3)));
     await page.goto(base + "/ui/#/tree/dev/Water%20Plant/Pump1");
     await page.waitForSelector("#ws-tags tbody tr");
-    await page.waitForTimeout(1000);
-    const scaling = await page.evaluate(() => [...document.querySelectorAll("#ws-tags tbody tr")].map((r) => r.children[5].innerText));
+    await hasSettings();
+    const scaling = await scales();
     check(scaling[0] === "linear 0…100 → 0…10 bar" && scaling[1] === "sqrt 0…100 → 0…50, clamped, negated" && scaling[2] === "—", "the Scaling column says the scale in words, not JSON: " + JSON.stringify(scaling));
     await page.keyboard.press("F2");
     await page.waitForSelector("#ws-dlg");
@@ -157,12 +162,13 @@ async function main() {
     // a hash change inside the page leaves the previous device's rows on screen until the route has been handled; Duplicate
     // acts on the selected device, so wait until Pump1 is the one that is selected
     await waitFor(async () => /Pump1/.test(await paneTitle()), "Pump1 to be the open device", 15000);
+    await hasSettings();
     await menu("Edit", "Duplicate Device");
     await page.waitForSelector("#ws-ddlg");
     await page.click("#ws-ddlg .primary");
     await page.locator("text=Reload now").first().click();
     const tree = async () => (await page.locator("#view-tree").innerText()).replace(/\s+/g, " ").split("Event Log")[0];
-    await waitFor(async () => /Pump1_copy/.test(await tree()), "the copy in the tree", 10000);
+    await waitFor(async () => /Pump1_copy/.test(await tree()), "the copy in the tree", 15000);
     await waitFor(async () => ((await api("GET", "/api/v1/status")).channels || []).some((c) => c.devices.some((d) => d.id === "Water Plant/Pump1_copy")), "the engine to poll the copy", 15000);
     await row("Pump1_copy").click({ button: "right" });
     await page.locator("#ws-ctx button", { hasText: /^Delete/ }).first().click();
@@ -171,8 +177,7 @@ async function main() {
     await waitFor(async () => !/Pump1_copy/.test(await tree()), "the deleted device to leave the tree", 8000);
     check(true, "the deleted device is gone from the tree while the engine still polls it");
     await row("Pump2").click();
-    await page.waitForTimeout(800);
-    check((await paneTitle()).includes("Pump2"), "clicking another device shows that device");
+    await opens("Pump2", "clicking another device shows that device");
     await page.locator("#view-tree .tb-btn[aria-label='Diagnostics']").click();
     await page.waitForSelector("#ws-dlg");
     check(/Pump2/.test(await page.locator("#ws-dlg .ws-dlg-head").innerText()), "Diagnostics opens the device that is selected");

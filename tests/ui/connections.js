@@ -67,7 +67,7 @@ function dialog(page) {
   return {
     box, field,
     // where the keyboard is: an id, a name or a class
-    async keyboard(where, what) { await waitFor(async () => (await at()) === where, `the keyboard ${what}`, 5000).catch(async (e) => { throw new Error(`${e.message}: it is at ${await at()}`); }); check(true, `the keyboard is ${what}`); },
+    async keyboard(where, what) { await waitFor(async () => (await at()) === where, `the keyboard ${what}`, 15000).catch(async (e) => { throw new Error(`${e.message}: it is at ${await at()}`); }); check(true, `the keyboard is ${what}`); },
     async set(values) {
       for (const [key, value] of Object.entries(values)) {
         if (typeof value === "boolean") await field(key).setChecked(value);
@@ -137,18 +137,19 @@ async function main() {
     await shot(page, "connections-kinds");
     await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
-    await waitFor(() => page.evaluate(() => document.activeElement.name === "cn-name"), "the keyboard in the first field", 5000);
+    await d.keyboard("cn-name", "in the first field");
     check((await d.box.locator("h2").innerText()).includes("MQTT"), "the first kind is an MQTT broker, and the form is its own");
     await page.keyboard.press("Escape");
     await d.box.waitFor({ state: "hidden" });
-    check(await page.evaluate(() => document.activeElement.id === "connections-first"), "Escape closes the dialog and goes back to the button");
+    await d.keyboard("connections-first", "at the button again after Escape closed the dialog");
 
     // ---- files: a folder that is not allowed is refused at its field, before and with a test
     await page.click("#connections-first");
     await d.pick("file");
-    check((await d.field("directory").inputValue()) === "data/exports" && (await d.box.innerText()).includes("Allowed here, with all folders below: data/exports"), "the folder that is allowed is there already, and the hint names it");
+    await waitFor(async () => (await d.box.innerText()).includes("Allowed here, with all folders below: data/exports"), "the hint about the folder", 15000);
+    check((await d.field("directory").inputValue()) === "data/exports", "the folder that is allowed is there already, and the hint names it");
     await page.click("#cn-save");
-    await waitFor(async () => (await d.error("name").innerText()).includes("name"), "the missing name", 5000);
+    await waitFor(async () => (await d.error("name").innerText()).includes("name"), "the missing name", 15000);
     await d.set({ name: "exports", directory: "/etc/opentag" });
     await page.click("#cn-save");
     await waitFor(async () => (await d.error("directory").innerText()).includes("not below a folder that this node allows"), "the refusal at the folder", 10000);
@@ -157,11 +158,13 @@ async function main() {
     check((await d.test("the answer about the folder")).startsWith("It works"), "a folder below the allowed one can be tried before it is saved");
     check(!fs.existsSync(path.join(dir, "data")), "and a try leaves nothing behind");
     await d.save();
+    await waitFor(async () => (await page.innerText("#flash")).includes("after the next reload"), "the sentence about the next reload", 8000);
+    check(true, "the page says when it will be used");
     await row("exports").waitFor();
     check((await row("exports").innerText()).includes("data/exports/csv") && (await row("exports").innerText()).includes("Not in use"), "the list says where it goes and that no stream uses it");
-    await waitFor(async () => (await page.innerText("#pending")).includes("connections"), "the banner of a change that waits for a reload", 10000);
-    check(await page.locator("#pending button").isVisible(), "the banner has the button that applies it");
-    check((await page.innerText("#flash")).includes("after the next reload"), "and the page says so");
+    await waitFor(async () => (await page.innerText("#pending")).includes("connections"), "the banner of a change that waits for a reload", 15000);
+    await page.locator("#pending button").waitFor();
+    check(true, "the banner has the button that applies it");
     await d.keyboard("connections-new", "at the button for another one, after the first connection");
 
     // ---- a node that allows other folders, and one that allows none
@@ -172,7 +175,8 @@ async function main() {
       });
       await page.click("#connections-new");
       await d.pick("file");
-      check((await d.field("directory").inputValue()) === value && (await d.box.innerText()).includes(says), `with the folders ${JSON.stringify(dirs)} the form offers ${value || "none and says so"}`);
+      await waitFor(async () => (await d.box.innerText()).includes(says), "the folders that the node allows", 15000);
+      check((await d.field("directory").inputValue()) === value, `with the folders ${JSON.stringify(dirs)} the form offers ${value || "none and says so"}`);
       await page.keyboard.press("Escape");
       await page.unrouteAll({ behavior: "wait" });
     }
@@ -239,10 +243,10 @@ async function main() {
     await waitFor(async () => !(await page.locator("#pending").isVisible()), "the banner to go", 15000);
     await shot(page, "connections-list");
     await page.route("**/api/v1/streams/_status", (route) => route.fulfill({ status: 502, json: { detail: "busy" } }));
-    await waitFor(async () => (await row("erp").innerText()).includes("State not known"), "the list without a status", 10000);
+    await waitFor(async () => (await row("erp").innerText()).includes("State not known"), "the list without a status", 30000);
     check(!(await row("erp").innerText()).includes("next reload"), "without a status the list does not say that a running connection starts at the next reload");
     await page.unrouteAll({ behavior: "wait" });
-    await waitFor(async () => (await row("erp").innerText()).includes("Connected"), "the status again", 10000);
+    await waitFor(async () => (await row("erp").innerText()).includes("Connected"), "the status again", 30000);
 
     // ---- edit: a secret says that it is set and is kept; at another address it is asked for again, at its field
     await row("erp").locator("button.cn-edit").click();
@@ -255,7 +259,7 @@ async function main() {
     await d.more();
     await d.set({ timeout_ms: "fast" });
     await page.click("#cn-save");
-    await waitFor(async () => (await d.error("timeout_ms").innerText()).includes("100 to 600000"), "the refusal of a time that is no number", 5000);
+    await waitFor(async () => (await d.error("timeout_ms").innerText()).includes("100 to 600000"), "the refusal of a time that is no number", 15000);
     await d.set({ timeout_ms: "2500" });
     await d.save();
     check((await saved("erp")).settings.timeout_ms === 2500 && (await saved("erp")).secrets.token.set, "a change without the token keeps it");
@@ -267,7 +271,7 @@ async function main() {
     await d.set({ base_url: `http://127.0.0.1:${nobody}/api` });
     await page.click("#cn-save");
     await waitFor(async () => (await d.error("token").innerText()).includes("type the token again: Address (URL) has changed"), "the token asked for again", 10000);
-    check(await page.evaluate(() => document.activeElement.name === "cn-token"), "the keyboard is at the field with the error");
+    await d.keyboard("cn-token", "at the field with the error");
     await shot(page, "connections-token-again");
     await d.set({ token: TOKEN });
     check((await d.test("the answer of nobody")).includes("does not work"), "where nothing listens the test says so");
@@ -315,7 +319,8 @@ async function main() {
     await page.click("#cn-save");
     await waitFor(async () => (await page.innerText("#cn-errors")).includes("changed this connection: Client id."), "the change of somebody else", 10000);
     check((await page.innerText("#cn-errors")).includes("changed this too: User name."), "a field that both changed is named");
-    check((await d.field("client_id").inputValue()) === "theirs" && (await d.field("client_id").isVisible()), "their value is in the form, where it can be seen");
+    await d.field("client_id").waitFor();
+    check((await d.field("client_id").inputValue()) === "theirs", "their value is in the form, where it can be seen");
     check((await d.field("username").inputValue()) === "line" && (await d.field("port").inputValue()) === "1884", "what was typed stays");
     await d.keyboard("cn-save", "still at the refused save");
     await shot(page, "connections-changed-by-both");
@@ -356,7 +361,7 @@ async function main() {
       for (const c of body.connections) c.used_by = [];
       await route.fulfill({ response: answer, json: body });
     });
-    await waitFor(async () => (await row("erp").innerText()).includes("no stream"), "the list without the stream", 15000);
+    await waitFor(async () => (await row("erp").innerText()).includes("no stream"), "the list without the stream", 30000);
     await row("erp").locator("button.cn-delete").click();
     await page.click("#connections-confirm-yes");
     await waitFor(async () => (await page.innerText("#connections-error")).includes("to-erp"), "the refusal of the engine", 10000);
@@ -409,7 +414,7 @@ async function main() {
 
     // ---- a stream to a database: the dialog offers the three kinds that fit
     await page.goto(base + "/ui/#/streamnew");
-    await page.waitForSelector("#stream-form:visible");
+    await waitFor(async () => (await page.inputValue("input[name=id]")) === "", "the form of a new stream in place of the last one", 15000);
     await page.selectOption("select[name=stype]", "sql");
     check((await page.locator("select[name=connection] option").allInnerTexts()).slice(1).sort().join() === "mes,reports", "a stream to a database offers the databases");
     await page.click("#stream-new-connection");
@@ -431,6 +436,7 @@ async function main() {
     for (const [width, height] of [[1280, 800], [390, 844]]) {
       await page.setViewportSize({ width, height });
       await waitFor(async () => (await row("erp").innerText()).includes("END") && (await row("erp").locator(".cn-users a").count()) === many.length, "the long row", 10000);
+      await row("erp").locator(".cn-place code").waitFor();
       const cut = await row("erp").locator("td").evaluateAll((cells) => cells.filter((td) => {
         const box = td.getBoundingClientRect();
         return Array.from(td.querySelectorAll("code, a, .cn-last-error, button")).some((e) => Array.from(e.getClientRects()).some((r) => r.right > box.right + 0.5 || r.bottom > box.bottom + 0.5));

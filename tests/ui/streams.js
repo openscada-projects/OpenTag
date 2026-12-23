@@ -54,6 +54,14 @@ async function main() {
       await page.goto(base + "/ui/#/streams");
       await page.waitForSelector("#streams-table tr[data-id=to-hist]");
       const row = page.locator("#streams-table tr[data-id=to-hist]");
+      // The editor of a stream, or of a new one for "". All of them are the same element, so the form of the last one is there for a moment.
+      const edit = async (id) => {
+        const read = page.waitForResponse((r) => r.url().endsWith("/api/v1/streams") && r.request().method() === "GET");
+        await page.goto(base + "/ui/#/" + (id ? "stream/" + id : "streamnew"));
+        await (await read).finished();
+        const form = page.locator("#stream-form"), shown = async () => (await form.isVisible()) && (await form.locator("input[name=id]").inputValue()) === id;
+        await waitFor(shown, `the editor of ${id || "a new stream"}`, 15000);
+      };
 
       // ---- the status: running, with what it made and queued for the broker
       await waitFor(async () => (await row.innerText()).includes("queued for the broker"), "the counters", 15000);
@@ -107,17 +115,17 @@ async function main() {
       }
 
       // ---- the editor has the dead-letter limit, and saves it
-      await page.goto(base + "/ui/#/stream/to-hist");
+      await edit("to-hist");
       await page.waitForSelector("input[name=dead_max]");
       check((await page.inputValue("input[name=dead_max]")) === (pseudo ? "25" : "1000"), pseudo ? "the dead-letter limit shows what was saved" : "the dead-letter limit shows its default");
       await translated("#view-stream", "the editor");
       // a new stream opens on the Fields tab: every text of its table is in the page's language (unit names are not words)
-      await page.goto(base + "/ui/#/streamnew");
+      await edit("");
       await page.waitForSelector("#tab-fields[aria-selected=true]");
       if (pseudo) for (const u of await page.locator("#fields-table .f-from option").allInnerTexts()) data.add(u);
       await translated("#view-stream", "the Fields tab");
       check((await page.locator("#stream-preview .preview-msg").count()) === 0, "a new stream does not show the preview of the last one");
-      await page.goto(base + "/ui/#/stream/to-hist");
+      await edit("to-hist");
       await page.waitForSelector("textarea[name=template]:visible");
       if (!pseudo) {
         await page.fill("input[name=dead_max]", "100001");
@@ -134,7 +142,7 @@ async function main() {
       }
       if (!pseudo) {
         // ---- a new stream that sends the result of a jq program to a web service: the editor offers the sink's own fields
-        await page.goto(base + "/ui/#/streamnew");
+        await edit("");
         await page.waitForSelector("select[name=stype]");
         await page.fill("input[name=id]", "jq-to-erp");
         await page.fill("textarea[name=include]", "Plant A/**");
@@ -157,7 +165,7 @@ async function main() {
         await page.waitForSelector("#streams-table");
         check(saved.shape.kind === "jq" && saved.sink.path === "v1/{{device | slug}}/in" && saved.sink.headers["X-Site"] === "plant-a" && saved.sink.method === "POST", "the stream is saved with a jq shape and an http sink");
         // a program that does not compile says where
-        await page.goto(base + "/ui/#/stream/jq-to-erp");
+        await edit("jq-to-erp");
         await page.waitForSelector("#tab-jq[aria-selected=true]");
         await page.fill("textarea[name=program]", "{a: 1}\n| .samples[");
         await waitFor(async () => (await page.locator("#stream-preview-errors").innerText()).includes("line 2"), "the compile error with its line", 15000);
@@ -176,18 +184,18 @@ async function main() {
         check(f.rotate && f.rotate.by === "size" && f.rotate.max_bytes === 5 * 1048576 && f.path === "{{device | slug}}/level.log", "the file sink keeps its rotation");
         // a size under 1 MiB is kept as it is, not rounded to 0 or to a whole MiB
         await page.waitForSelector("#streams-table");
-        await page.goto(base + "/ui/#/stream/jq-to-erp");
+        await edit("jq-to-erp");
         await page.waitForSelector("input[name=rotate_mb]");
         await page.fill("input[name=rotate_mb]", "0.5");
         await page.click("#stream-save");
         await waitFor(async () => (((await api("GET", "/api/v1/streams/jq-to-erp")).sink || {}).rotate || {}).max_bytes === 524288, "the saved half-MiB size", 15000);
         await page.waitForSelector("#streams-table");
-        await page.goto(base + "/ui/#/stream/jq-to-erp");
+        await edit("jq-to-erp");
         await page.waitForSelector("input[name=rotate_mb]");
         check((await page.inputValue("input[name=rotate_mb]")) === "0.5", "the editor shows a size under 1 MiB as it is");
 
         // ---- a JavaScript shape: the Script tab can be picked, and a stream that has a script opens on it with its preview
-        await page.goto(base + "/ui/#/streamnew");
+        await edit("");
         await page.waitForSelector("select[name=stype]");
         check(!(await page.locator("#tab-script").isDisabled()), "the Script tab can be picked");
         const status = (await http(port, "GET", "/api/v1/project/status", ADMIN)).json;
@@ -198,7 +206,7 @@ async function main() {
         const resp = await fetch(`http://127.0.0.1:${port}/api/v1/streams`, { method: "POST",
           headers: { "Content-Type": "application/json", ...w.basic(ADMIN), "If-Match": String(status.revision) }, body: JSON.stringify(body) });
         check(resp.status === 201 || resp.status === 200, "a stream with a script shape is accepted: " + resp.status + " " + (await resp.text()));
-        await page.goto(base + "/ui/#/stream/js-shape");
+        await edit("js-shape");
         await page.waitForSelector("#tab-script[aria-selected=true]");
         await waitFor(async () => (await page.locator("#stream-preview .preview-msg pre").count()) > 0, "the preview of the script", 20000);
         const jsOut = await page.locator("#stream-preview .preview-msg").first().innerText();
@@ -207,7 +215,7 @@ async function main() {
         await waitFor(async () => (await stat2("js-shape")).queued >= 1, "the script stream making messages in the engine", 20000);
 
         // ---- a database sink: a statement and the fields for its parameters, no topic or path
-        await page.goto(base + "/ui/#/streamnew");
+        await edit("");
         await page.waitForSelector("select[name=stype]");
         await page.fill("input[name=id]", "to-db");
         await page.fill("textarea[name=include]", "Plant A/**");
@@ -231,13 +239,13 @@ async function main() {
         const q = (await api("GET", "/api/v1/streams/to-db")).sink;
         check(q.connection === "reports" && q.params.join() === "_key,ts,tag,value" && q.statement.startsWith("INSERT INTO levels"), "the database sink keeps its statement and fields");
         await page.waitForSelector("#streams-table");
-        await page.goto(base + "/ui/#/stream/to-db");
+        await edit("to-db");
         await page.waitForSelector("textarea[name=statement]");
         check((await page.inputValue("textarea[name=params]")).split("\n").length === 4, "the editor shows the fields again, one per line");
         await shot(page, "streams-edit-sql");
 
         // ---- the Fields tab: a new stream has the usual fields, and its preview needs no template
-        await page.goto(base + "/ui/#/streamnew");
+        await edit("");
         await page.waitForSelector("#tab-fields[aria-selected=true]");
         const line = (i) => page.locator("#fields-table tbody tr").nth(i);
         const names = async () => page.locator("#fields-table .f-name").evaluateAll((l) => l.map((x) => x.value).join());
@@ -296,7 +304,7 @@ async function main() {
         check(JSON.stringify(byField.shape.fields[2]) === JSON.stringify({ name: "value", source: "value", type: "number", convert: { from: "degC", to: "degF" }, round: 1 }) && byField.sink.key_column === "uid" && byField.sink.statement === undefined, "the fields and the table are saved: " + JSON.stringify(byField.shape));
         await page.waitForSelector("#streams-table");
         check((await page.locator("#streams-table tr[data-id=by-field]").innerText()).includes("plant.readings"), "the list names the table");
-        await page.goto(base + "/ui/#/stream/by-field");
+        await edit("by-field");
         await page.waitForSelector("#tab-fields[aria-selected=true]");
         await waitFor(async () => (await names()) === "ts,tag,value,quality", "the fields of the saved stream", 15000);
         check((await line(2).locator(".f-from").inputValue()) === "degC" && (await line(2).locator(".f-to").inputValue()) === "degF" && (await page.inputValue("input[name=table]")) === "plant.readings", "the editor shows the fields and the table again");
@@ -317,7 +325,7 @@ async function main() {
         await page.waitForSelector("#streams-table");
 
         // ---- a statement of your own: a parameter the message does not have is said before the stream is saved
-        await page.goto(base + "/ui/#/stream/to-db");
+        await edit("to-db");
         await page.waitForSelector("textarea[name=params]");
         await waitFor(async () => (await page.locator("#stream-preview-rows td").count()) === 4, "the row of the statement", 15000);
         await page.fill("textarea[name=params]", "_key\nts\ntag\nvalve");
@@ -326,14 +334,16 @@ async function main() {
         await shot(page, "streams-row-error");
 
         // ---- Kafka: a topic, a record key, only the Kafka connections; the preview shows the key the record would have
-        await page.goto(base + "/ui/#/streamnew");
+        await edit("");
         await page.waitForSelector("select[name=stype]");
         await page.fill("input[name=id]", "to-kafka");
         await page.fill("textarea[name=include]", "Plant A/**");
         await page.click("#tab-template");
         await page.fill("textarea[name=template]", "{\"v\":{{value | json}}}");
         await page.selectOption("select[name=stype]", "kafka");
-        check(await page.locator("input[name=key]").isVisible() && !(await page.locator("select[name=qos]").count()) && !(await page.locator("select[name=method]").count()) && !(await page.locator("input[name=durable]").isVisible()), "a Kafka sink shows the record key, not QoS, a method or the memory queue");
+        await page.waitForSelector("input[name=key]");
+        await page.waitForSelector("input[name=durable]", { state: "hidden" });
+        check(!(await page.locator("select[name=qos]").count()) && !(await page.locator("select[name=method]").count()), "a Kafka sink shows the record key, not QoS, a method or the memory queue");
         const kafkaOffered = (await page.locator("select[name=connection] option").allInnerTexts()).join(",");
         check(kafkaOffered.includes("events") && !kafkaOffered.includes("bus") && !kafkaOffered.includes("hist") && !kafkaOffered.includes("reports"), "only the Kafka connections are offered: " + kafkaOffered);
         check((await page.locator("label:has(input[name=topic]) > span").first().innerText()) === "Topic", "the target is a topic");
@@ -352,13 +362,13 @@ async function main() {
         const ks = (await api("GET", "/api/v1/streams/to-kafka")).sink;
         check(ks.connection === "events" && ks.topic === "plant.{{device | slug}}" && ks.key === "{{path}}" && ks.qos === undefined, "the Kafka sink keeps its topic and key");
         await page.waitForSelector("#streams-table");
-        await page.goto(base + "/ui/#/stream/to-kafka");
+        await edit("to-kafka");
         await page.waitForSelector("input[name=key]");
         check((await page.inputValue("input[name=key]")) === "{{path}}" && (await page.inputValue("input[name=topic]")) === "plant.{{device | slug}}", "the editor shows the topic and the key again");
         await shot(page, "streams-edit-kafka");
 
         // ---- NATS: a subject (not a topic or a path), only the NATS connections, wildcards refused
-        await page.goto(base + "/ui/#/streamnew");
+        await edit("");
         await page.waitForSelector("select[name=stype]");
         await page.fill("input[name=id]", "to-nats");
         await page.fill("textarea[name=include]", "Plant A/**");
@@ -382,7 +392,7 @@ async function main() {
         await page.waitForSelector("#streams-table");
         check((await page.locator("#streams-table tr[data-id=to-nats]").innerText()).includes("plant.{{device | slug}}.data"), "the list shows the subject");
         // the engine's own refusal of a subject is shown at the field too (a hole can make a wildcard only when it runs)
-        await page.goto(base + "/ui/#/stream/to-nats");
+        await edit("to-nats");
         await page.waitForSelector("input[name=topic]");
         await page.fill("input[name=topic]", "$JS.API.INFO");
         await page.click("#stream-save");

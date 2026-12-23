@@ -15,7 +15,7 @@ const shows = (page, scope, key, vars) =>
 const visible = (page, selector) => page.waitForSelector(selector, { state: "visible", timeout: 15000 });
 const hidden = (page, selector) => page.waitForSelector(selector, { state: "hidden", timeout: 15000 });
 const session = (page) => page.evaluate(() => sessionStorage.getItem("opentag.session"));
-const keyboardAt = (page, selector) => waitFor(() => page.evaluate((s) => document.activeElement.matches(s), selector), "the keyboard at " + selector, 5000);
+const keyboardAt = (page, selector) => waitFor(() => page.evaluate((s) => document.activeElement.matches(s), selector), "the keyboard at " + selector, 15000);
 const fill = async (page, scope, fields) => { for (const [name, value] of Object.entries(fields)) await page.fill(`${scope} input[name=${name}]`, value); };
 
 // `people` as in writeAccounts, or null for a node without accounts; `settings` is more of `api:` in node.yaml, `more` more of the

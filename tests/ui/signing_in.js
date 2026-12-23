@@ -36,20 +36,26 @@ async function loginPage(browser, pseudo) {
   await page.translated("#view-login", "a wrong password");
   await shot(page, "login-wrong");
 
-  // ---- too many wrong tries for one name: that name waits, with the seconds, and the others do not
+  // ---- too many wrong tries for one name: that name waits, with the seconds, and the others do not. The first wait is one second
+  // long, so the clock of the page stands still until everything has been looked at
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 60000);
   await waitFor(async () => {
     await fill(page, "#view-login", { username: "otto", password: "wrong" });
     const answer = page.waitForResponse((r) => r.url().endsWith("/login"));
     await page.click("#view-login button[type=submit]");
     return (await answer).status() === 429;
   }, "the engine to make otto wait");
-  await waitFor(async () => /\d+/.test(await page.innerText("#login-wait")), "the seconds", 5000);
+  await waitFor(async () => /\d+/.test(await page.innerText("#login-wait")), "the seconds", 15000);
   await shows(page, "#login-error", "login.too_many");
   check(await page.isDisabled("#view-login button[type=submit]"), "nobody can press the button while the page counts the seconds");
   await page.translated("#view-login", "waiting");
   await shot(page, "login-wait");
-  await waitFor(async () => page.isEnabled("#view-login button[type=submit]"), "the end of the waiting", 30000);
-  check(!(await page.isVisible("#login-wait")) && !(await page.isVisible("#login-error")), "the message goes with the last second");
+  await page.clock.resume();
+  await waitFor(async () => page.isEnabled("#view-login button[type=submit]"), "the end of the waiting", 90000);
+  await hidden(page, "#login-wait");
+  await hidden(page, "#login-error");
+  check(true, "the message goes with the last second");
 
   await fill(page, "#view-login", { username: "ADA", password: PASSWORD });
   await page.keyboard.press("Enter");
@@ -213,6 +219,7 @@ async function sessionEnds(browser, pseudo, n) {
   await fill(page, "#again", { password: PASSWORD });
   await page.keyboard.press("Enter");
   await waitFor(async () => (await http(n.port, "GET", "/api/v1/streams/half-filled", ADMIN)).status === 200, "the stream to be saved without another click", 15000);
+  await visible(page, "#streams-table");                 // the page goes there when it has the answer
   check(await same(), "what was asked before goes on by itself");
   await page.alone();
 
@@ -307,7 +314,8 @@ async function endsUnderOwnPassword(browser, pseudo, n) {
   await fill(page, "#again", { password: "given by ada" });
   await page.keyboard.press("Enter");
   await shows(page, "#own-password h2", "password.title_forced");
-  check(!(await page.isVisible("#own-password input[name=current]")) && await page.inputValue("#own-password input[name=new-password]") === "", "the dialog begins again: nora has to choose a password of her own, and nothing of before is in it");
+  await hidden(page, "#own-password input[name=current]");
+  check(await page.inputValue("#own-password input[name=new-password]") === "", "the dialog begins again: nora has to choose a password of her own, and nothing of before is in it");
   await keyboardAt(page, "#own-password input[name=new-password]");
   // the one she had is a password of her own too, and with it the change of before would be right
   await fill(page, "#own-password", { "new-password": PASSWORD, "new-password-again": PASSWORD });
