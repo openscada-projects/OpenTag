@@ -262,8 +262,9 @@
         var x = size.left + (t - w.from) / (w.to - w.from) * (size.width - size.left - size.right), wide = tip.offsetWidth;
         var left = x + 14 + wide <= size.width ? x + 14 : x - 14 - wide;
         tip.style.left = Math.max(0, Math.min(size.width - wide, left)) + "px";
-        var first = scenes.length ? scenes[0].host.getBoundingClientRect().top - box.getBoundingClientRect().top : 0;
-        tip.style.top = Math.max(0, Math.max(first, -box.getBoundingClientRect().top + 8)) + "px";
+        // at the first chart, or where the page is scrolled to: `main` is what scrolls, on a phone the window
+        var top = box.getBoundingClientRect().top, first = scenes.length ? scenes[0].host.getBoundingClientRect().top - top : 0;
+        tip.style.top = Math.max(0, first, Math.max(0, box.closest("main").getBoundingClientRect().top) - top + 8) + "px";
       },
 
       // ------------------------------------------------------------ the values as a table and as a file

@@ -53,6 +53,20 @@ async function fingers(page, t, node) {
   await cdp.detach();
 }
 
+// a page that is scrolled: the values are in what can be seen of the charts
+async function scrolled(page, t, node) {
+  await t.open(t.query("LEVEL", "T1", "T2", "T3") + "&" + ranged(node.now - HOUR, node.now - 10 * MIN));
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await t.settled();
+  await page.locator("main").evaluate((e) => { e.scrollTop = 330; });
+  await t.point("T2", 0.5);
+  const tip = await page.locator("#trend-tip").boundingBox(), main = await page.locator("main").boundingBox();
+  check(tip.y >= main.y && tip.y + tip.height <= main.y + main.height, `the values are not under the bar at the top: ${tip.y} and ${main.y}`);
+  const time = await page.locator(".tr-tip-time").evaluate((e) => { const b = e.getBoundingClientRect(), at = document.elementFromPoint(b.x + 5, b.y + 5); return !!at && !!at.closest("main"); });
+  check(time, "and their time can be read");
+  await page.setViewportSize({ width: 1280, height: 900 });
+}
+
 async function main() {
   w.makeTmp();
   const node = await startNode("use", world()), browser = await w.launch();
@@ -61,7 +75,9 @@ async function main() {
     const ctx = await w.newContext(browser), page = await ctx.newPage(), t = trendPage(page, node.base);
     watch(page, "use");
     await w.login(page, node.base);
+    await page.setViewportSize({ width: 1280, height: 900 });
     await fingers(page, t, node);
+    await scrolled(page, t, node);
   } finally {
     await browser.close();
   }
