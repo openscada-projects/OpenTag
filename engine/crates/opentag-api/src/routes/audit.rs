@@ -21,7 +21,7 @@ async fn list(State(app): State<App>, params: Params) -> Answer {
     let limit = params.int("limit", 1..=1000)?.unwrap_or(100);
     let offset = params.int("offset", 0..=usize::MAX)?.unwrap_or(0);
     let of = |name| params.text(name).map(str::to_string);
-    let filter = AuditFilter { action: of("action"), who: of("who"), target: of("target") };
+    let filter = AuditFilter { action: of("action"), who: of("who"), target: of("target"), hidden: &[] };
     let entries = blocking("the read of the audit log", move || app.audit.tail(limit, offset, &filter)).await?;
     answer::json(json!({"entries": entries, "limit": limit, "offset": offset}))
 }
