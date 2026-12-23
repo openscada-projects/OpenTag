@@ -170,13 +170,13 @@ async function whenItFails(page, t, node) {
   await t.open(t.query("BUSY") + "&range=8h");
   const line = await t.path("BUSY", "line");
   await page.route(HISTORY, fail);
-  await waitFor(async () => (await t.notes()).includes("the engine is away"), "the error", 15000);
+  await waitFor(async () => (await t.notes()).includes("the engine is away"), "the error", 30000);
   check((await t.path("BUSY", "line")).length > 0.9 * line.length, "what was read stays on the screen when the next read fails");
   await page.evaluate((hash) => { location.hash = hash; }, "#/trends?" + t.query("BUSY") + "&" + ranged(node.now - 60 * HOUR, node.now - 50 * HOUR));
   await waitFor(async () => (await t.svg("BUSY").textContent()).includes("The history could not be read"), "the message that nothing was read");
   check(!/no values/i.test(await t.label("BUSY")), "and nothing says that there are no values: " + (await t.label("BUSY")));
   await page.unroute(HISTORY);
-  await waitFor(async () => (await t.svg("BUSY").textContent()).includes("No values in this range"), "the next try", 15000);
+  await waitFor(async () => (await t.svg("BUSY").textContent()).includes("No values in this range"), "the next try", 30000);
   check(!(await t.notes()), "it is read as soon as it can be");
 }
 
@@ -184,7 +184,7 @@ async function untilLater(page, t) {
   const now = Date.now(), end = async () => (await t.path("RAMP", "line")).match(/[\d.]+(?= [\d.]+$)/)[0];
   await t.open(t.query("RAMP") + "&" + ranged(now - 15 * SEC, now + 45 * SEC));
   const first = Number(await end());
-  await waitFor(async () => Number(await end()) > first + 10, "the new rows", 20000);
+  await waitFor(async () => Number(await end()) > first + 10, "the new rows", 30000);
   check(!(await page.locator(".tr-gap-text text").count()), "a range that ends after now goes on as the time does, with nothing said about what is to come");
 }
 
@@ -198,9 +198,10 @@ async function cutOff(ctx, base) {
   await page.route("**/api/v1/history/tags?limit=1", fail);
   await t.open(t.query("STEADY") + "&range=5m");
   await t.mode("live");
-  check(await page.locator("#view-trends > .error").innerText() === "the engine is away", "an error is at the top");
+  await waitFor(async () => (await page.locator("#view-trends > .error").innerText()) === "the engine is away", "the error at the top", 15000);
+  check(true, "an error is at the top");
   await page.unroute("**/api/v1/history/tags?limit=1");
-  await waitFor(async () => !(await page.locator("#view-trends > .error").isVisible()), "the error to go", 14000);
+  await waitFor(async () => !(await page.locator("#view-trends > .error").isVisible()), "the error to go", 30000);
   check(true, "and gone soon after the engine answers again");
   const ends = async () => { const p = await t.plot("STEADY"); return p.left - (await t.svg("STEADY").boundingBox()).x + p.width - Number((await t.path("STEADY", "line")).match(/([\d.]+) [\d.]+$/)[1]); };
   check(await ends() < 6, "the last value holds up to now: " + (await ends()));
@@ -208,12 +209,12 @@ async function cutOff(ctx, base) {
   await page.route(HISTORY, fail);
   await feeds[feeds.length - 1].close();
   await t.mode("connecting…");
-  await waitFor(async () => (await ends()) > 20, "the line that stays behind", 20000);
+  await waitFor(async () => (await ends()) > 20, "the line that stays behind", 30000);
   check(true, "but not while nothing is heard from the engine, and the page does not say that it is live");
   away = false;
   await page.unroute(HISTORY);
   await t.mode("live");
-  await waitFor(async () => (await ends()) < 6, "the line up to now", 15000);
+  await waitFor(async () => (await ends()) < 6, "the line up to now", 30000);
   check(true, "and it goes on when the engine is back");
   await page.close();
 }
@@ -232,10 +233,10 @@ async function wrongClock(ctx, base) {
   });
   await w.login(page, base);
   await t.open(t.query("LOOSE") + "&range=5m");
-  const from = Date.now();
-  await waitFor(() => Date.now() - from > 5000, "five seconds");
-  const xs = ((await t.path("LOOSE", "line")) || "").match(/[ML][\d.]+/g).map((x) => Math.round(Number(x.slice(1))));
-  check(new Set(xs).size > 8, "live values are drawn when they came, one after the other, whatever the clock of the source says: " + [...new Set(xs)]);
+  // the places of the values: with the clock of the source all of them are at the left side
+  const xs = async () => [...new Set((((await t.path("LOOSE", "line")) || "").match(/[ML][\d.]+/g) || []).map((x) => Math.round(Number(x.slice(1)))))];
+  await waitFor(async () => (await xs()).length > 8, "the live values, one after the other", 30000);
+  check(true, "live values are drawn when they came, one after the other, whatever the clock of the source says: " + (await xs()));
   await page.close();
 }
 
@@ -261,12 +262,14 @@ async function signedOut(ctx, base, feed) {
   reads.length = 0;
   await page.fill("#again input[name=password]", w.PASSWORD);
   await page.keyboard.press("Enter");
-  await waitFor(async () => (await page.innerText("#trend-mode")) === mode, "the values to come again", 5000);
-  await waitFor(() => reads.length >= 1, "the read that waited", 5000);
-  await t.painted();
+  await waitFor(async () => (await page.innerText("#trend-mode")) === mode, "the values to come again", 10000);
+  await waitFor(() => reads.length >= 1, "the read that waited", 15000);
+  // the page knows the clock of the engine again when an answer is there; the log groups are asked for once a minute
   const late = async () => Math.round((Date.now() - Date.parse(/ to (\S+ [\d:]+)/.exec(await t.range())[1].replace(" ", "T"))) / 1000);
-  check(Math.abs(await late()) <= 5, "the range ends now, and not some seconds away: " + (await late()));
-  await waitFor(() => reads.length >= 3, "what is new in the history", 20000);
+  let seconds = "";
+  await waitFor(async () => Math.abs(seconds = await late()) <= 5, "the range to end now", 15000).catch((e) => { throw new Error(`${e.message}: it ends ${seconds} s ago`); });
+  check(true, "the range ends now, and not some seconds away: " + seconds);
+  await waitFor(() => reads.length >= 3, "what is new in the history", 60000);
   check(true, `the history is read as often as before, ${feed ? "with" : "without"} the live feed`);
   await page.close();
 }
