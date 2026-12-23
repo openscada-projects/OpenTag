@@ -736,9 +736,10 @@ button.wz-drv.on { border-color: var(--accent); background: var(--info-bg); box-
 }
 
 /* connections (connections.js): the list on the Streams page and its dialog */
-.cn-table .cn-place code { white-space: normal; overflow-wrap: anywhere; }
-.cn-users a + a { margin-left: 8px; }
-.cn-last-error { display: block; overflow-wrap: anywhere; }
+table.cn-table td.wrap { white-space: normal; overflow-wrap: anywhere; min-width: 150px; }
+.cn-table .actions { flex-wrap: nowrap; }
+.cn-users a { display: inline-block; margin-right: 8px; }
+.cn-last-error { display: block; }
 .cn-dlg { width: min(760px, 96vw); }
 .cn-dlg .grid-form, .cn-dlg .grid-form fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
 .cn-dlg .grid-form .field { justify-content: flex-start; min-height: 0; }

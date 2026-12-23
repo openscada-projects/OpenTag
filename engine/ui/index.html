@@ -1609,7 +1609,7 @@
     </div>
     <div class="al-bar" x-show="cnHasFilter()"><label class="al-filter"><span x-text="t('connections.filter')"></span> <input type="search" name="cn-q" autocomplete="off" x-model="cn.q"></label></div>
     <p class="muted" id="connections-none-found" x-show="cnNoneFound()" x-text="t('connections.none_found')"></p>
-    <table class="grid responsive cn-table" id="connections-table" x-show="cnRows().length">
+    <div class="table-wrap"><table class="grid responsive cn-table" id="connections-table" x-show="cnRows().length">
       <thead><tr><th x-text="t('common.name')"></th><th x-text="t('connections.col_kind')"></th><th x-text="t('connections.col_place')"></th><th x-text="t('connections.col_users')"></th><th x-text="t('connections.col_state')"></th><th x-show="cnMayEdit()"></th></tr></thead>
       <tbody>
         <template x-for="c in cnRows()" :key="c.name">
@@ -1626,7 +1626,7 @@
           </tr>
         </template>
       </tbody>
-    </table>
+    </table></div>
     <p class="muted small" x-show="cnMore()" x-text="cnMore()"></p>
   </div>
 </section>

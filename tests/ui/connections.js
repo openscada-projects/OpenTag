@@ -365,6 +365,30 @@ async function main() {
     check((await page.locator("#cn-kinds button").count()) === 3, "a new connection for it is one of the three databases");
     await page.keyboard.press("Escape");
 
+    // ---- many streams and a long error: nothing is cut off, at the size of a small screen and on a phone
+    const many = Array.from({ length: 12 }, (_, i) => `packing-line-${i + 1}-to-the-warehouse`);
+    const refused = "HTTP 503 from http://warehouse.example/api/v1/measurements: " + "the service is closed for maintenance until the next shift, ".repeat(5) + "END";
+    await page.route("**/api/v1/connections", async (route) => {
+      const made = await route.fetch(), body = await made.json();
+      for (const c of body.connections) if (c.name === "erp") Object.assign(c, { used_by: many, address: "https://warehouse.example/api/v1/plants/north/measurements/of/the/packing/lines" });
+      await route.fulfill({ response: made, json: body });
+    });
+    await page.route("**/api/v1/project/pending", (route) => route.fulfill({ json: { available: true, pending_reload: false } }));
+    await page.route("**/api/v1/streams/_status", (route) => route.fulfill({ json: { running: true, streams: [], builtin: [], connections: [{ name: "erp", kind: "http", connected: false, delivered: 0, last_error: refused }] } }));
+    await page.goto(base + "/ui/#/streams/connections");
+    for (const [width, height] of [[1280, 800], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await waitFor(async () => (await row("erp").innerText()).includes("END") && (await row("erp").locator(".cn-users a").count()) === many.length, "the long row", 10000);
+      const cut = await row("erp").locator("td").evaluateAll((cells) => cells.filter((td) => {
+        const box = td.getBoundingClientRect();
+        return Array.from(td.querySelectorAll("code, a, .cn-last-error, button")).some((e) => Array.from(e.getClientRects()).some((r) => r.right > box.right + 0.5 || r.bottom > box.bottom + 0.5));
+      }).map((td) => td.dataset.label || "buttons"));
+      const place = await row("erp").locator(".cn-place code").boundingBox();
+      check(!cut.length && place.width >= 120, `nothing of a long row is cut off at ${width} pixels: ${cut.join() || "all in sight"}, an address of ${Math.round(place.width)} pixels`);
+      await shot(page, "connections-long-row-" + width);
+    }
+    await page.unrouteAll({ behavior: "wait" });
+
     // ---- a phone, and the dark theme
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(base + "/ui/#/streams/connections");
