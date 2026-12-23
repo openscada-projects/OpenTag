@@ -51,5 +51,14 @@ a file as a whole, a lock file, a log that does not grow for ever) was there twi
   known is shown with its message.
 - A crate that the shared one needs is a decision about the app too; the test makes that visible.
 
+## As built (RFC 0005, 2026-12-23)
+- The parent gives a child its secret in `OPENTAG_APP_SECRET`, not in `OPENTAG_API_TOKEN` as point 3 says. It is a session of the admin
+  `desktop` that does not expire, goes with each request as `X-OpenTag-Session`, and makes no account. The engine takes the variable
+  out of its environment at once. Without it, `--child` does not start.
+- A child counts as an engine that has accounts: it answers nobody without the secret or an account, offers no first login, and makes no
+  accounts of tokens or of `OPENTAG_ADMIN_PASSWORD`.
+- The app uses the same secret for every start of its engine while it runs, so its windows stay signed in when the engine is started
+  again.
+
 ## Revisit when
 The app needs something of the engine that neither the API nor this line can give.
