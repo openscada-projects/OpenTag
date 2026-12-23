@@ -14,6 +14,7 @@
   var PROJECT_MS = 60000;           // the log groups are asked for this often: they may have changed
   var READS = 2;                    // of the history at the same time, however many tags there are
   var LIVE_POINTS = 2000;           // of one tag: a page that stays open for weeks keeps no more
+  var SETTLED_MS = 10000;           // after this time every row of a moment is in the database, unless the database could not be reached
   var LIVE_TAIL_MS = 30000;         // a live value that the history does not have after this time was not written
   var OPTIONS = 20;                 // tags the search shows at once
   // the chosen tags and range while another page is open
@@ -330,8 +331,8 @@
         return this.read(s, mine);
       },
       read: function (s, mine) {
-        var self = this, l = s.load, now = this.now(), end = this.live ? now + 5000 : this.window().to, to = math.pieceEnd(l.to, l.size, end, l.plan.interval_s);
-        return this.ask(s, l.plan, l.to, to, l.to === l.from).then(function (d) {
+        var self = this, l = s.load, now = this.now(), end = this.askTo(now), to = math.pieceEnd(l.to, l.size, end, l.plan.interval_s);
+        return (to > l.to ? this.ask(s, l.plan, l.to, to, l.to === l.from) : Promise.resolve({ points: [], silent: [], soughtTo: "", took: 0 })).then(function (d) {
           if (!d) return;
           l.size = Math.min(l.most, paces[s.group.id]);
           if (d.more || (l.plan.mode === "rows" && l.points.length + d.points.length > l.plan.limit)) {
@@ -346,7 +347,7 @@
           var done = to >= end;
           if (done || l.another) {
             s.of = l.range; s.plan = l.plan; s.silent = l.silent; s.soughtTo = l.soughtTo; s.stored = self.widened(s, l.points);
-            s.readFrom = l.from; s.asOf = Math.min(to, now); s.live = [];
+            s.readFrom = l.from; s.asOf = done ? now : Math.min(to, now); s.live = [];
           }
           if (done) { s.load = null; s.loading = false; s.error = ""; self.later(s, d.took); }
           self.sync();
@@ -359,11 +360,14 @@
           self.sync();
         });
       },
+      // Up to when the history is read: the end of the range, which may be days ahead, or now; the clock of a row may be a little ahead.
+      askTo: function (now) { return this.live ? now + 5000 : Math.min(this.window().to, now + 5000); },
       widened: function (s, points) { var how = this.how(s); return how.holds ? math.widen(points, how) : points; },
       // Whether the last value from before the range would hold at its beginning, and was not found among the many rows of other tags.
       notFound: function (s, w) { return !!s.soughtTo && this.how(s).holds && (!s.stored.length || s.stored[0].t > w.from); },
       // when what is new is asked for: a read that took long is not made again at once
       later: function (s, took) {
+        if (!this.live && s.asOf >= this.window().to + SETTLED_MS) { s.due = Infinity; return; }
         var every = s.plan.mode === "buckets" ? Math.max(REFRESH_MS, Math.min(SLOW_REFRESH_MS, s.plan.interval_s * 500)) : REFRESH_MS;
         s.due = Date.now() + Math.max(every, 10 * took);
       },
@@ -373,9 +377,10 @@
         // The last value of a tag may be old. What takes longer to read than a piece begins ten minutes before the last read: a row that
         // comes later than that is seen when the range is read again.
         var self = this, mine = s.gen, w = this.window(), back = s.asOf - Math.max(600000, paces[s.group.id] || 0);
-        var from = Math.max(w.from, back, s.stored.length ? last(s.stored).t : w.from), now = this.now();
+        var from = Math.max(w.from, back, s.stored.length ? last(s.stored).t : w.from), now = this.now(), to = this.askTo(now);
+        if (to <= from) { this.later(s, 0); return Promise.resolve(); }
         s.due = Infinity;
-        return this.ask(s, s.plan, from, now + 5000, false).then(function (d) {
+        return this.ask(s, s.plan, from, to, false).then(function (d) {
           if (!d) return;
           if (self.paused) { s.due = 0; return; }        // the chart stands still
           s.silent = math.renewSilences(s.silent, d.silent, from);
@@ -483,7 +488,8 @@
       known: function (s, points, w) {
         var until = this.until(w);
         if (!s.group) return { from: w.from, until: until };
-        if (s.loading || s.load) until = Math.min(until, s.asOf);
+        // the live values go on from there, in a range that ends now
+        if (!this.live || s.loading || s.load) until = Math.min(until, s.asOf);
         if ((!s.group.enabled || s.info.enabled === false) && points.length) until = Math.min(until, last(points).e);
         return { from: Math.max(w.from, s.readFrom), until: until };
       },
@@ -493,7 +499,7 @@
         var self = this, now = this.now(), running = this.live && !this.paused;
         series.forEach(function (s) {
           if (running) self.sample(s, now);
-          if (s.due <= Date.now() && (running || s.error)) self.renew(s);
+          if (s.due <= Date.now() && (running || s.error || !self.live)) self.renew(s);
         });
         var w = this.window(), px = (w.to - w.from) / this.plotWidth();
         // the axis has moved by half a pixel, or a value that is not recorded goes on

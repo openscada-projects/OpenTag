@@ -28,6 +28,8 @@ const cases = {
   CROWD: { table: "crowd", rows: () => [...Array(200100).keys()].map((i) => [10 * HOUR - i * 170, i % 5]) },
   // a tag that is switched off
   UNREAD: { trigger: CHANGE, enabled: false, rows: () => [[3 * HOUR, 6], [2 * HOUR, 7]] },
+  // what the engine writes while the test runs
+  RAMP: { address: "RAMP(10000, 0, 100)", trigger: { kind: "interval", every_ms: 1000 }, rows: () => [] },
 };
 
 function world() {
@@ -168,6 +170,14 @@ async function whenItFails(page, t, node) {
   check(!(await t.notes()), "it is read as soon as it can be");
 }
 
+async function untilLater(page, t) {
+  const now = Date.now(), end = async () => (await t.path("RAMP", "line")).match(/[\d.]+(?= [\d.]+$)/)[0];
+  await t.open(t.query("RAMP") + "&" + ranged(now - 15 * SEC, now + 45 * SEC));
+  const first = Number(await end());
+  await waitFor(async () => Number(await end()) > first + 10, "the new rows", 20000);
+  check(!(await page.locator(".tr-gap-text text").count()), "a range that ends after now goes on as the time does, with nothing said about what is to come");
+}
+
 async function manyBuckets(page, t, node) {
   await page.setViewportSize({ width: 2600, height: 900 });
   await t.open(t.query("NAN") + "&" + ranged(node.now - 25 * DAY, node.now - 25 * DAY + 99 * HOUR));
@@ -198,6 +208,7 @@ async function main() {
     await manyBuckets(page, t, node);
     await whileLoading(page, t, node);
     await whenItFails(page, t, node);
+    await untilLater(page, t);
   } finally {
     await browser.close();
   }
