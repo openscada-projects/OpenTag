@@ -98,7 +98,7 @@ async function main() {
   // what another admin does at the same time
   const somebodyElse = async (method, name, body) => {
     const revision = (await http(port, "GET", "/api/v1/connections", ADMIN)).json.revision;
-    const headers = { Authorization: "Bearer " + ADMIN, "Content-Type": "application/json", "If-Match": `"${revision}"` };
+    const headers = { ...w.basic(ADMIN), "Content-Type": "application/json", "If-Match": `"${revision}"` };
     const answer = await fetch(`${base}/api/v1/connections${name ? "/" + name : ""}`, { method, headers, body: body && JSON.stringify(body) });
     if (!answer.ok) throw new Error(`${method} ${name}: ${answer.status} ${await answer.text()}`);
   };
@@ -523,8 +523,8 @@ async function main() {
     check((await page.locator("#view-streams button:visible").count()) === 0, "and no button that would be refused");
     for (const width of [1181, 1240, 1280, 1360]) {
       await page.setViewportSize({ width, height: 800 });
-      const out = await page.locator(".who button").evaluate((e) => e.getBoundingClientRect().right), top = await page.locator(".top").evaluate((e) => e.offsetHeight);
-      check(out <= width, `the way to log out is in sight at ${width} pixels: it ends at ${Math.round(out)}, and the bar is ${top} high`);
+      const out = await page.locator("#who-button").evaluate((e) => e.getBoundingClientRect().right), top = await page.locator(".top").evaluate((e) => e.offsetHeight);
+      check(out <= width, `the name, whose menu has the way out, is in sight at ${width} pixels: it ends at ${Math.round(out)}, and the bar is ${top} high`);
     }
     await page.goto(base + "/ui/#/stream/to-erp");
     await page.waitForSelector("#stream-form:visible");
