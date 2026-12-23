@@ -101,11 +101,11 @@ async fn groups_are_listed_read_and_created_with_the_rules_of_config_writes() {
 
     // roles and the revision
     let new = json!({"name": "Spare", "parent": "Pump", "description": "for pump 2"});
-    for token in [OPERATOR, VIEWER] {
-        a.post(&path).by(token).at(&rev).json(new.clone()).await.expect(403);
+    for who in [OPERATOR, VIEWER] {
+        a.post(&path).by(who).at(&rev).json(new.clone()).await.expect(403);
         let one = format!("{path}/Pump");
-        a.patch(&one).by(token).at(&rev).json(json!({"name": "P"})).await.expect(403);
-        a.delete(&one).by(token).at(&rev).await.expect(403);
+        a.patch(&one).by(who).at(&rev).json(json!({"name": "P"})).await.expect(403);
+        a.delete(&one).by(who).at(&rev).await.expect(403);
     }
     a.post(&path).by(ADMIN).json(new.clone()).await.expect(428);
     a.post(&path).by(ADMIN).at("0000").json(new.clone()).await.expect(412);
@@ -484,7 +484,7 @@ async fn a_tag_that_something_names_is_not_deleted_and_the_refusal_lists_it() {
 #[tokio::test]
 async fn a_device_or_channel_that_something_names_is_not_deleted_and_a_put_cannot_drop_a_named_tag() {
     let (d, a) = setup();
-    let files = || (d.text("project.json"), std::fs::read(d.join("audit.jsonl")).ok());
+    let files = || (d.text("project.json"), d.audited());
     let before = files();
     let named = [
         r#"["alarms","pump-run","tag"]"#,

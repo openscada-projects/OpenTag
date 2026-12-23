@@ -17,16 +17,16 @@ Python script that has been removed): edit the feature file, then this list. `[x
 | [06 Tags, tag groups and the alias map](features/06-tags-groups-aliases.md) | 17 | 13 | 0 | 3 | 0 | 1 |
 | [07 Tag management and system tags](features/07-tag-management-and-system-tags.md) | 13 | 0 | 0 | 10 | 0 | 3 |
 | [08 Communications management: modems, phonebook, auto-dial](features/08-communications-management.md) | 4 | 0 | 0 | 0 | 0 | 4 |
-| [09 Administration and security](features/09-administration-and-security.md) | 23 | 8 | 0 | 10 | 3 | 2 |
-| [10 Configuration API](features/10-configuration-api.md) | 35 | 20 | 0 | 12 | 0 | 3 |
+| [09 Administration and security](features/09-administration-and-security.md) | 23 | 10 | 0 | 7 | 3 | 3 |
+| [10 Configuration API](features/10-configuration-api.md) | 35 | 22 | 0 | 9 | 0 | 4 |
 | [11 Store and forward](features/11-store-and-forward.md) | 20 | 18 | 0 | 1 | 0 | 1 |
 | [12 Diagnostics](features/12-diagnostics.md) | 13 | 3 | 0 | 6 | 3 | 1 |
 | [13 iFIX](features/13-ifix.md) | 12 | 2 | 0 | 5 | 3 | 2 |
 | [14 UI and tools](features/14-ui-and-tools.md) | 20 | 12 | 0 | 5 | 1 | 2 |
-| [15 Event log messages](features/15-event-log-messages.md) | 54 | 15 | 0 | 26 | 4 | 9 |
+| [15 Event log messages](features/15-event-log-messages.md) | 54 | 16 | 0 | 25 | 4 | 9 |
 | [16 Alarms and events](features/16-alarms.md) | 14 | 12 | 0 | 0 | 2 | 0 |
 | [17 Data logger](features/17-data-logger.md) | 9 | 6 | 0 | 2 | 1 | 0 |
-| **Total** | **321** | **137** | **0** | **123** | **21** | **40** |
+| **Total** | **321** | **150** | **0** | **108** | **21** | **42** |
 
 ## [01 Runtime and process modes](features/01-runtime-and-process-modes.md)
 
@@ -187,14 +187,14 @@ Python script that has been removed): edit the feature file, then this list. `[x
 - [ ] **ADM-10** OPC DCOM connection security (Defer · Planned (#18) · #18 · M5)
 - [ ] **ADM-11** Event log, settings and reset (Adapt · Planned (#136) · #136 · M5)
 - [ ] **ADM-12** ProgID redirect (Defer · Planned (#18) · #18 · M5)
-- [ ] **ADM-13** Users, groups and roles (Adapt · Planned (#21) · #63, #84, #21 · M5)
-- [ ] **ADM-14** Permission categories (Adapt · Planned (#21) · #21 · M5)
-- [ ] **ADM-15** Password and token strength (Adapt · Planned (#21) · #21 · M5)
-- [x] **ADM-16** User import and export (Adapt · Done (users Planned) · #21 · M5)
+- [x] **ADM-13** Users, groups and roles (Adapt · Done · #21, RFC 0005, D-741 · M5)
+- [ ] **ADM-14** Permission categories (Adapt · Planned (the roles Done) · #21, RFC 0005 · M5)
+- [x] **ADM-15** Password strength (Adapt · Done · #21, RFC 0005 · M5)
+- [x] **ADM-16** User import and export (Adapt · Done · #21, RFC 0005 · M5)
 - ~~ADM-17 ThingWorx interface users~~ (Out of scope · Out of scope)
 - [x] **ADM-18** Login before configuring (Adapt · Done · #63, #84 · M1)
 - [x] **ADM-19** Configuration API service settings (Adapt · Done · #63, #88 · M1/M3)
-- [ ] **ADM-20** HTTPS for the API (Adapt · Planned (#21) · #21 · M4)
+- ~~ADM-20 HTTPS for the API~~ (Out of scope · Out of scope · D-744)
 - [x] **ADM-21** Audit log (transaction log) (Adapt · Done · #63 · M1)
 - [ ] **ADM-22** Certificate store and API certificates (Adapt · Not started · PR #61 · M3)
 - [x] **ADM-23** Internal service ports (Adapt · Done)
@@ -202,9 +202,9 @@ Python script that has been removed): edit the feature file, then this list. `[x
 ## [10 Configuration API](features/10-configuration-api.md)
 
 - [x] **API-01** Service architecture (API in the engine process) (Adapt · Done · #63 · M1)
-- [x] **API-02** Authentication and roles (named bearer tokens) (Adapt · Done · #63, #84 · M1)
-- [ ] **API-03** HTTPS transport (Defer · Planned (#21) · #21 · M4)
-- [ ] **API-04** Credential strength and failed-login throttling (Defer · Planned (#21) · #21 · M5)
+- [x] **API-02** Authentication and roles (user accounts) (Adapt · Done · #63, #84, RFC 0005 · M1)
+- ~~API-03 HTTPS transport~~ (Out of scope · Out of scope · D-744)
+- [x] **API-04** Credential strength and failed-login throttling (Adapt · Done · #21, RFC 0005 · M5)
 - [ ] **API-05** Documentation endpoint and OpenAPI contract (Adapt · Planned (#32) · #32 · M3)
 - [x] **API-06** Endpoint layout and versioning (Adapt · Done · #63 · M1)
 - [ ] **API-07** Object names in URLs (no silent trimming) (Adapt · Planned (#112) · #112 · M3)
@@ -226,7 +226,7 @@ Python script that has been removed): edit the feature file, then this list. `[x
 - [x] **API-23** Channel, device and tag CRUD (Adapt · Done · #63 · M1)
 - [x] **API-24** Tag groups (Adapt · Done · #117 · M4)
 - [ ] **API-25** Plug-in endpoints: north agents and plug-ins (Defer · Planned (#132) · #132 · M3)
-- [ ] **API-26** Users and user groups (Defer · Planned (#21) · #21 · M5)
+- [x] **API-26** Users and user groups (Adapt · Done · #21, RFC 0005 · M5)
 - [ ] **API-27** Group permissions per object type (Defer · Planned (#21) · #21 · M5)
 - [ ] **API-28** Asynchronous services and jobs (Defer · Planned (#132) · #132 · M3)
 - [x] **API-29** Automatic tag generation (browse) (Defer · Done · #11 · M3)
@@ -339,7 +339,7 @@ Python script that has been removed): edit the feature file, then this list. `[x
 - [ ] **LOG-21** Time zone validation (Adapt · Planned (#112) · #112 · M2)
 - [ ] **LOG-22** CSV tag import errors (Adapt · Planned (#10) · #10)
 - ~~LOG-23 Alias map import~~ (Out of scope · Out of scope)
-- [ ] **LOG-24** Users, permissions, access denials (Adapt · Planned (#21) · #21 · M5)
+- [x] **LOG-24** Users, permissions, access denials (Adapt · Done · #21, RFC 0005 · M5)
 - [x] **LOG-25** Configuration sessions and concurrent edits (Adapt · Done · M3)
 - [x] **LOG-26** Runtime lifecycle, reload, project replacement (Adopt · Done · M2)
 - ~~LOG-27 Windows service, installation, operating mode~~ (Out of scope · Out of scope · #34)

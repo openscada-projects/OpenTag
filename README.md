@@ -78,7 +78,7 @@ desktop installers and the container image `ghcr.io/openscada-projects/opentag` 
 ```bash
 tar xzf opentag-engine-*-linux-x86_64.tar.gz && cd opentag-engine-*-linux-x86_64
 ./opentag-engine check --config example-config -v        # validate; prints the read plan
-OPENTAG_API_TOKEN=<secret> ./opentag-engine run --config example-config
+./opentag-engine run --config example-config
 ```
 
 No PLC is needed: the example config uses two simulated devices. In another terminal:
@@ -88,7 +88,7 @@ mosquitto_sub -h 127.0.0.1 -t '#' -v        # the data
 curl localhost:8080/health/ready            # 200 once every device has finished a cycle
 ```
 
-Open <http://127.0.0.1:8080/ui/> and log in with the token.
+Open <http://127.0.0.1:8080/ui/> on the same computer. The first time it asks for a user name and a password for you, the first admin.
 
 <img src="docs/assets/guide/t-check.png" width="640" alt="opentag-engine check output">
 
@@ -120,30 +120,24 @@ cargo build --release --locked
 ./target/release/opentag-engine run --config ../demo/config          # two simulated devices
 ```
 
-#### Set the token, open the UI and connect MQTT (Ubuntu)
+#### Open the UI, make the first account and connect MQTT (Ubuntu)
 
-**1. Set the API token.** The token is the admin password of the web UI and the API. The quickest way: start the engine
-without a token, open <http://127.0.0.1:8080/ui/> and the **First-time setup** page sets the token and the MQTT broker for you
-(they are kept in `opentag.ui.env` next to `node.yaml`; [details](https://openscada-projects.github.io/OpenTag/web-ui/#first-login-set-the-token-and-the-mqtt-broker-in-the-ui)).
-Or choose a secret yourself and give it to the engine
-in the environment variable `OPENTAG_API_TOKEN` when you start it (stop the engine from the step above with Ctrl+C first):
+**1. Make the first account.** In a browser on the same machine open <http://127.0.0.1:8080/ui/>. The first time it asks for a user name
+and a password for you, the first admin, and for the MQTT broker, and signs you in. Until there is an account the UI changes nothing and
+answers on `localhost` only. Without a browser on the machine, in another terminal:
 
 ```bash
-export OPENTAG_API_TOKEN="$(openssl rand -hex 24)"      # or any secret you choose
-echo "$OPENTAG_API_TOKEN"                                # copy it, you paste it into the login page
-./target/release/opentag-engine run --config ../demo/config
+./target/release/opentag-engine user add anna --role admin --config ../demo/config      # asks for a password
 ```
 
-Without a token the UI is read-only and answers only on `localhost`. The token is never written to a config file. For several
-users, named admin and viewer tokens go under `api.tokens` in `node.yaml`
-([Web UI guide](https://openscada-projects.github.io/OpenTag/web-ui/#tokens-and-roles)).
+**2. More people.** An admin makes accounts for others in the UI, or with the same command: a `viewer` reads, an `operator` also acknowledges
+alarms, an `admin` changes the configuration. To open the UI from another computer, make the first account, set `api.bind: 0.0.0.0` in
+`node.yaml`, start the engine again and browse to `http://<server-ip>:8080/ui/`. There is no HTTPS, so keep it to a network you trust. A forgotten
+password, scripts, containers: [User accounts](https://openscada-projects.github.io/OpenTag/configuration/users/).
 
-**2. Open the UI.** In a browser on the same machine open <http://127.0.0.1:8080/ui/>, paste the token on the login page and
-choose **Log in**. The token stays in that browser tab only. To open the UI from another computer, set `api.bind: 0.0.0.0` in
-`node.yaml` (the engine then insists on a token) and browse to `http://<server-ip>:8080/ui/`.
-
-**3. Connect to an MQTT broker.** The broker's address is a setting of this machine, so it is set in `node.yaml` (in the
-config folder, `../demo/config/node.yaml` here), not in the web UI. The UI shows whether the broker is reachable: the **MQTT
+**3. Connect to an MQTT broker.** The broker's address is a setting of this machine, so it is in `node.yaml` (in the
+config folder, `../demo/config/node.yaml` here). The first sign-in writes it there; afterwards you change it in the file. The UI shows
+whether the broker is reachable: the **MQTT
 link** on the Dashboard turns to *connected*. For a local test broker (`sudo apt install -y mosquitto mosquitto-clients`):
 
 ```yaml
@@ -154,8 +148,7 @@ mqtt:
   username: opentag        # only if the broker needs a login
 ```
 
-Put the broker password in the environment variable `OPENTAG_MQTT_PASSWORD`, never in the file, then restart the engine (or
-choose **Reload** in the UI, or `curl -X POST -H "Authorization: Bearer $OPENTAG_API_TOKEN" localhost:8080/reload`). Check the
+Put the broker password in the environment variable `OPENTAG_MQTT_PASSWORD`, never in the file, then restart the engine. Check the
 data with `mosquitto_sub -h 127.0.0.1 -t '#' -v`. In the UI, **Streams** can send selected tags to further MQTT brokers
 (and to HTTP, files and databases); set up where they go under **Streams > Connections**
 ([Output streams](https://openscada-projects.github.io/OpenTag/configuration/streams/)).
@@ -177,12 +170,11 @@ already has a configuration). Edit the `mqtt:` block of the new `node.yaml` as i
 
 ```bash
 install -m 0600 ../deploy/opentag.env.example ~/opentag-config/opentag.env      # a template with the names the engine knows
-echo "OPENTAG_API_TOKEN=$(openssl rand -hex 24)" >> ~/opentag-config/opentag.env
-nano ~/opentag-config/opentag.env                                                # set OPENTAG_MQTT_PASSWORD=...; delete the empty OPENTAG_API_TOKEN= line
+nano ~/opentag-config/opentag.env                                                # set OPENTAG_MQTT_PASSWORD=...
 ```
 
 The file holds one `KEY=value` per line, no `export`, no quotes, and is never committed (`node.yaml` stores only the
-*names* of these variables). Keep your token from this file: `grep OPENTAG_API_TOKEN ~/opentag-config/opentag.env`.
+*names* of these variables). The user accounts are not in it: they are in `~/opentag-config/users.json`, the passwords as hashes.
 
 **3. Run with the file loaded** (`set -a` exports every variable the file defines):
 
@@ -200,6 +192,7 @@ sudo useradd --system --home /var/lib/opentag --shell /usr/sbin/nologin opentag
 sudo install -d -m 1775 -o root -g opentag /etc/opentag          # sticky: the UI may replace its config files, never opentag.env
 sudo install -m 0640 -o opentag -g opentag ~/opentag-config/node.yaml ~/opentag-config/project.json /etc/opentag/
 sudo install -m 0640 -o root -g opentag ~/opentag-config/opentag.env /etc/opentag/opentag.env
+sudo /usr/local/bin/opentag-engine user add anna --role admin --config /etc/opentag     # the first account of the service
 sudo cp ../deploy/opentagd.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now opentagd
 journalctl -u opentagd -f -o cat                    # logs; after editing opentag.env use: sudo systemctl restart opentagd
@@ -226,7 +219,7 @@ cargo build --release --locked
 ### Both systems
 
 - The binary is `engine/target/release/opentag-engine` (`opentag-engine.exe` on Windows). Open <http://127.0.0.1:8080/ui/> once
-  it runs; see [Install and quick start](#install-and-quick-start) for the token, `check` and MQTT.
+  it runs and make the first account there; see [Install and quick start](#install-and-quick-start) for `check` and MQTT.
 - A first build takes several minutes. Run the tests with `cargo test --locked` (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 - A smaller engine with fewer drivers: `cargo build --release --locked --no-default-features --features driver-modbus-tcp`.
 - The desktop app in `desktop/` (Tauri) is built separately and needs more packages; on Ubuntu:

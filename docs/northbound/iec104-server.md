@@ -134,7 +134,7 @@ listening when it is not. The settings stay in `node.yaml`; nothing here changes
 - **Web UI:** the [North servers](../web-ui.md#north-servers) page has a card for the server: listening or not (a failure to start
   in red, with the reason), the address and port, the points and the map entries that did not resolve, each master with its
   STARTDT state, the counters.
-- **API:** `GET /api/v1/iec104-server/status` (any token), and `GET /api/v1/north-servers` for this server and the three others in one list.
+- **API:** `GET /api/v1/iec104-server/status` (any account), and `GET /api/v1/north-servers` for this server and the three others in one list.
 - **`/health`:** `north_servers.iec104`. **`/metrics`:** `iec104_server_connections`, `iec104_server_points`, `iec104_server_running`,
   `iec104_server_requests_total{result="answered"|"refused"}`, `iec104_server_refused_commands_total`,
   `iec104_server_connections_total`, `iec104_server_connections_refused_total` and `iec104_server_bytes_total{direction}`.

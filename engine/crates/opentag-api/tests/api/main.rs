@@ -22,6 +22,7 @@ mod import;
 mod leaving;
 mod live;
 mod logger;
+mod login;
 mod node;
 mod north;
 mod opcua;
@@ -34,5 +35,6 @@ mod tag_groups;
 mod tags;
 mod ui;
 mod ui_strings;
+mod users;
 #[cfg(not(feature = "writes"))]
 mod writes_gate;

@@ -1,7 +1,7 @@
 //! `opentag.ui.env`: the secrets that were typed into the web UI, `KEY=VALUE` lines next to `node.yaml` (mode 0600).
 //!
-//! `node.yaml` keeps only the names of variables. The first login ([`setup`](super::setup)) puts its token and the password
-//! of the broker here, and the connections of the streams their secrets. The engine reads the file at its start and at every
+//! `node.yaml` keeps only the names of variables. The first login ([`setup`](super::setup)) puts the password of the broker here,
+//! and the connections of the streams their secrets. The engine reads the file at its start and at every
 //! reload ([`load_ui_env`]) and answers for it in [`secrets`]: a variable that the environment sets wins over it, so a
 //! deployment that keeps its secrets in `/etc/opentag/opentag.env` or the service environment is not changed by it. The
 //! admin's own `opentag.env` is never rewritten (the service account cannot replace it, RT-05).
@@ -12,7 +12,9 @@ use std::io;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
-use crate::files::replace_private;
+use opentag_shared::files::{prepare_private, replace_private, Prepared};
+use opentag_shared::owner::Owner;
+
 use crate::secrets;
 use crate::sync::lock;
 
@@ -57,6 +59,25 @@ pub fn load_ui_env(dir: &Path) {
 pub fn stored(dir: &Path) -> Option<BTreeMap<String, String>> {
     let text = fs::read_to_string(dir.join(UI_ENV_FILE)).ok()?;
     Some(parse_env(&text).into_iter().collect())
+}
+
+/// Take `variable` out of the file, if it is there and holds what `is_it` knows. Returns whether it was.
+pub fn forget_env(dir: &Path, variable: &str, is_it: &dyn Fn(&str) -> bool) -> io::Result<bool> {
+    let failed = |what: &str, e: io::Error| {
+        io::Error::new(e.kind(), format!("cannot {what} {}: {e}", dir.join(UI_ENV_FILE).display()))
+    };
+    let mut env = UiEnv::read(dir).map_err(|e| failed("read", e))?;
+    if !env.all().get(variable).is_some_and(|value| is_it(value)) {
+        return Ok(false);
+    }
+    env.remove(variable);
+    env.write().map_err(|e| failed("write", e))?;
+    Ok(true)
+}
+
+/// Can the file hold `value`? The error names the variable and not the value.
+pub(super) fn check(name: &str, value: &str) -> Result<(), String> {
+    env_line(name, value).map(drop)
 }
 
 /// The file as an edit of the configuration changes it: read, changed, written as a whole, and put back when a later step of
@@ -108,8 +129,10 @@ impl<'a> UiEnv<'a> {
         }
     }
 
+    /// The owner of the file keeps it, also when root does this.
     pub fn write(&self) -> io::Result<()> {
-        replace_private(&self.dir.join(UI_ENV_FILE), &self.new)
+        let path = self.dir.join(UI_ENV_FILE);
+        prepare_private(&path, &self.new, Owner::of(&path)).and_then(Prepared::put)
     }
 
     /// Put the file back as it was before [`write`](Self::write).
@@ -211,6 +234,21 @@ mod tests {
         assert_eq!(text(), "# mine\nA=3\n");
         env.undo();
         assert_eq!(text(), "# mine\nexport A=1\nB=2\n");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn one_line_of_the_env_file_is_forgotten_when_it_holds_what_is_meant() {
+        let d = dir("forget");
+        assert!(!forget_env(&d, "A", &|_| true).unwrap(), "no file, nothing to forget");
+        assert!(!d.join(UI_ENV_FILE).exists());
+        let text = "# a comment\nexport A=\"1 \"\nB=2\n\nA_LONGER=1\n";
+        fs::write(d.join(UI_ENV_FILE), text).unwrap();
+        assert!(!forget_env(&d, "A", &|value| value == "1").unwrap());
+        assert!(!forget_env(&d, "C", &|_| true).unwrap());
+        assert_eq!(fs::read_to_string(d.join(UI_ENV_FILE)).unwrap(), text);
+        assert!(forget_env(&d, "A", &|value| value == "1 ").unwrap());
+        assert_eq!(fs::read_to_string(d.join(UI_ENV_FILE)).unwrap(), "# a comment\nB=2\n\nA_LONGER=1\n");
         fs::remove_dir_all(&d).unwrap();
     }
 

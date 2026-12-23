@@ -63,13 +63,15 @@ The engine logs JSON lines on stdout (`log_level: DEBUG` in `node.yaml` logs eve
 | Modbus `uint32` is wrong | check word order in the driver's `params` |
 | Nothing on MQTT | `/health` shows `mqtt_connected`; check host, port, TLS, user and the password variable. Messages queue in the outbox meanwhile |
 | `/health/ready` returns 503 | some devices have not finished their first cycle; the body lists them |
-| Engine refuses to start: non-loopback bind | set `OPENTAG_API_TOKEN` (or `api.tokens`) when `api.bind` is not loopback |
-| The web UI is read-only | no admin token, or the config directory is not writable; see [web UI](../web-ui.md#tokens-and-roles) |
+| Nobody can sign in, a password is forgotten, a script gets 401 or 403 | the `reason` in the answer says why: [User accounts](../configuration/users.md#when-it-does-not-work) |
+| From another computer the API answers `/health` and `/metrics` only | there is no user account yet: [make the first one](../configuration/users.md#the-first-account) on the computer of the engine |
+| The web UI cannot be reached from another computer | `api.bind` is `127.0.0.1`, or a firewall: [On the network](../configuration/users.md#on-the-network) |
+| The web UI is read-only | your account is no admin, there is no account yet, or the config directory is not writable |
 | Config write answers 412 | someone changed the config after you read it: reload the page and retry |
 | Config written but nothing changed | apply it: Runtime > Reload, `POST /api/v1/reload` or SIGHUP |
 | Stopping takes about ten seconds | normal: the engine closes connections before it exits |
 
 ## When you ask for help
 
-Send the output of `check -v`, of `read`, the first 30 lines of `run`, and `curl localhost:8080/api/v1/support` (it hides
+Send the output of `check -v`, of `read`, the first 30 lines of `run`, and `opentag-engine info --config DIR` (it hides
 addresses). Read the output before you post it anywhere public.

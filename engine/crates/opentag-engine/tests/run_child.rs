@@ -13,7 +13,7 @@ use opentag_shared::child::{self, End, Engine, Failed, Line, News, Reason, Spec}
 use opentag_testkit::wait::until;
 
 const ENGINE: &str = env!("CARGO_BIN_EXE_opentag-engine");
-const TOKEN: &str = "a token of this test";
+const SECRET: &str = "a secret of this test";
 const LIMIT: Duration = Duration::from_secs(60);
 
 /// A folder of its own: the project in `config`, everything else beside it.
@@ -33,7 +33,7 @@ impl Folder {
     fn start(&self, port: u16) -> Result<Running, Failed> {
         let (program, config, log) = (Path::new(ENGINE), self.0.join("config"), self.0.join("logs/engine.log"));
         let (tell, news) = channel();
-        let spec = Spec { program, config: &config, folder: &self.0, log: &log, port: Some(port), token: TOKEN };
+        let spec = Spec { program, config: &config, folder: &self.0, log: &log, port: Some(port), secret: SECRET };
         let engine = child::launch(spec, move |n| drop(tell.send(n)))?;
         match news.recv_timeout(LIMIT).expect("a word of the engine") {
             News::Said(Line::Ready { port, version }) => Ok(Running { engine, news, port, version }),
@@ -81,9 +81,9 @@ impl Drop for Folder {
 }
 
 /// The status line and the body of `GET path`.
-fn get(port: u16, path: &str, token: Option<&str>) -> std::io::Result<String> {
+fn get(port: u16, path: &str, session: Option<&str>) -> std::io::Result<String> {
     let mut stream = TcpStream::connect(("127.0.0.1", port))?;
-    let auth = token.map(|t| format!("Authorization: Bearer {t}\r\n")).unwrap_or_default();
+    let auth = session.map(|s| format!("X-OpenTag-Session: {s}\r\n")).unwrap_or_default();
     write!(stream, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n{auth}Connection: close\r\n\r\n")?;
     let mut answer = String::new();
     stream.read_to_string(&mut answer)?;
@@ -91,13 +91,13 @@ fn get(port: u16, path: &str, token: Option<&str>) -> std::io::Result<String> {
 }
 
 #[test]
-fn it_says_when_it_is_ready_answers_its_token_and_stops_when_asked() {
+fn it_says_when_it_is_ready_answers_its_parent_and_stops_when_asked() {
     let folder = Folder::new("good");
     let engine = folder.start(0).unwrap();
     assert_eq!(engine.version, env!("CARGO_PKG_VERSION"));
     assert!(get(engine.port, "/health/live", None).unwrap().starts_with("HTTP/1.1 200"));
-    let who = get(engine.port, "/api/v1/whoami", Some(TOKEN)).unwrap();
-    assert!(who.contains(r#""role":"admin""#), "{who}");
+    let who = get(engine.port, "/api/v1/whoami", Some(SECRET)).unwrap();
+    assert!(who.contains(r#""name":"desktop""#) && who.contains(r#""role":"admin""#), "{who}");
     assert!(get(engine.port, "/api/v1/whoami", None).unwrap().starts_with("HTTP/1.1 401"));
 
     let port = engine.port;
@@ -141,7 +141,7 @@ fn one_engine_works_in_a_folder() {
 }
 
 #[test]
-fn it_listens_on_this_computer_only_and_wants_a_token() {
+fn it_listens_on_this_computer_only_and_wants_a_secret() {
     let folder = Folder::new("bind");
     let node = folder.0.join("config/node.yaml");
     let text = fs::read_to_string(&node).unwrap();
@@ -153,14 +153,58 @@ fn it_listens_on_this_computer_only_and_wants_a_token() {
 
     let mut command = Command::new(ENGINE);
     command.args(["run", "--child", "--config", "config", "--api-port", "0"]).current_dir(&folder.0);
-    let out = command.env_remove(child::TOKEN_ENV).stdin(Stdio::piped()).output().unwrap();
+    let out = command.env_remove(child::SECRET_ENV).stdin(Stdio::piped()).output().unwrap();
     let line = String::from_utf8(out.stdout).unwrap();
-    assert!(line.starts_with(r#"{"event":"failed","reason":"config","#) && line.contains(child::TOKEN_ENV), "{line}");
+    assert!(line.starts_with(r#"{"event":"failed","reason":"config","#) && line.contains(child::SECRET_ENV), "{line}");
     assert_eq!(
         (line.lines().count(), out.status.code()),
         (1, Some(1)),
         "one line, and nothing else, is for the parent"
     );
+}
+
+/// The engine counts as one that has accounts, but it makes none: another user of the computer must not get in, and what is in the
+/// environment of the parent is not for it.
+#[test]
+fn nobody_but_its_parent_gets_in() {
+    let folder = Folder::new("alone");
+    let mut command = Command::new(ENGINE);
+    command.args(["run", "--child", "--config", "config", "--api-port", "0"]).current_dir(&folder.0);
+    let secrets = [
+        (child::SECRET_ENV, SECRET),
+        ("OPENTAG_API_TOKEN", "a token of before"),
+        ("OPENTAG_ADMIN_PASSWORD", "a password for the admin"),
+    ];
+    let mut engine =
+        command.envs(secrets).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(engine.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let Ok(Line::Ready { port, .. }) = serde_json::from_str(&line) else { panic!("{line}") };
+
+    let reads = get(port, "/api/v1/channels", None).unwrap();
+    assert!(reads.starts_with("HTTP/1.1 401") && reads.contains("sign_in"), "{reads}");
+    let info = get(port, "/api/v1/auth-info", None).unwrap();
+    assert!(info.contains(r#""accounts":true"#) && info.contains(r#""first_login":"no""#), "{info}");
+    let users = get(port, "/api/v1/users", Some(SECRET)).unwrap();
+    assert!(users.starts_with("HTTP/1.1 200") && users.contains(r#""users":[]"#), "no account was made: {users}");
+    assert!(!folder.0.join("config/users.json").exists());
+
+    drop(engine.stdin.take());
+    assert!(engine.wait().unwrap().success());
+}
+
+/// A setting that names a variable could send it to another computer.
+#[test]
+fn no_setting_of_the_project_can_name_the_secret() {
+    let folder = Folder::new("secret");
+    folder.node(&format!(
+        "redundancy: {{enabled: true, pair: p, priority: primary, peer: '127.0.0.1:1', listen: '127.0.0.1:2', secret_env: {}, \
+         witness: {{kind: none, i_accept_split_brain: true}}}}",
+        child::SECRET_ENV
+    ));
+    let failed = folder.start(0).err().expect("it does not start without the secret of the pair");
+    assert!(failed.message.contains("OPENTAG_APP_SECRET is not set"), "{failed}");
+    assert!(!folder.log().contains(SECRET));
 }
 
 /// The case the whole protocol is for: the parent is gone without a word, and the engine does not poll on alone.

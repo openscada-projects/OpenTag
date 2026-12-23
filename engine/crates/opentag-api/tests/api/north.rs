@@ -71,7 +71,7 @@ async fn the_list_has_the_four_servers_in_order() {
 }
 
 #[tokio::test]
-async fn a_token_is_needed_and_nothing_can_be_written() {
+async fn somebody_has_to_be_signed_in_and_nothing_can_be_written() {
     let a = api();
     for path in [
         "/api/v1/modbus-server/status",
@@ -80,7 +80,7 @@ async fn a_token_is_needed_and_nothing_can_be_written() {
         "/api/v1/north-servers",
     ] {
         a.get(path).await.expect(401);
-        a.get(path).by("wrong").await.expect(401);
+        a.get(path).in_session("gone").await.expect(401);
         // the settings of these servers are in node.yaml: a write finds no route, and a non-admin is refused first
         for method in ["PUT", "POST", "PATCH", "DELETE"] {
             a.ask(method, path).by(VIEWER).await.expect(403);

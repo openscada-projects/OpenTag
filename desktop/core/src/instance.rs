@@ -39,7 +39,7 @@ pub fn claim(folder: &Path, show: bool) -> io::Result<Claim> {
     loop {
         if let Some(lock) = FileLock::take(&lock)? {
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-            let secret = child::new_token()?;
+            let secret = child::new_secret()?;
             files::replace_private(&door, format!("{} {secret}\n", listener.local_addr()?.port()))?;
             return Ok(Claim::First(First { lock, listener, secret }));
         }

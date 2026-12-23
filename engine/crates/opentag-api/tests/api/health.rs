@@ -1,4 +1,4 @@
-//! What a monitoring system asks without a token.
+//! What a monitoring system asks without signing in.
 
 use std::sync::atomic::Ordering;
 

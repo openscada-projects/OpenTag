@@ -2,7 +2,7 @@
 //! a route, write it there and in the contract (`api/openapi.json`); a new file gets its line in [`all`].
 //!
 //! A path is written out where it is routed, once: `tests/api/openapi_drift.rs` reads the sources for them. Who may use
-//! a route is decided before its handler runs, by the method and the path ([`paths`](crate::paths)): every token reads,
+//! a route is decided before its handler runs, by the method and the path ([`paths`](crate::paths)): every role reads,
 //! an admin does the rest.
 
 use axum::http::StatusCode;
@@ -26,6 +26,7 @@ mod legacy;
 mod lists;
 pub(crate) mod live;
 mod logger;
+pub(crate) mod login;
 mod node;
 mod north;
 mod opcua;
@@ -33,6 +34,7 @@ mod outboxes;
 mod project;
 pub(crate) mod setup;
 mod streams;
+mod users;
 #[cfg(feature = "writes")]
 mod writes;
 
@@ -42,6 +44,8 @@ pub(crate) fn all(app: &AppState) -> Router<App> {
         .merge(legacy::routes())
         .merge(ui::routes())
         .merge(setup::routes())
+        .merge(login::routes())
+        .merge(users::routes())
         .merge(node::routes())
         .merge(live::routes())
         .merge(drivers::routes())

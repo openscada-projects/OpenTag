@@ -14,19 +14,33 @@ The running server does not serve this document.
   enum values are allowed; the minor version in `info.version` grows. Clients must ignore unknown fields.
 - **Never, inside v1:** removing or renaming a route, a field or a parameter; making an optional field
   required; changing a type, a status code or the meaning of a field; tightening validation of a request.
-  These need `/api/v2` and one release with both.
+  These need `/api/v2` and one release with both. One change has broken this rule: 3.0.0 replaced the API tokens by user
+  accounts (RFC 0005). It was the owner's decision; there was no release with both.
 - **Legacy paths** (`/channels`, `/devices/{id}`, `/devices/{id}/values`, `POST /devices/{id}/read-once`,
   `POST /reload`) are aliases of the `/api/v1` runtime routes, marked `deprecated`; they stay for at least
   one release after the first tagged release and are then removed in the first non-additive change.
-- **Open routes** (no token): `/health`, `/health/ready`, `/health/live`, `/metrics`, `/api/v1/auth-info`, `/api/v1/about`.
+- **Open routes** (nobody has to sign in): `/health`, `/health/ready`, `/health/live`, `/metrics`, `/api/v1/auth-info`,
+  `/api/v1/about`, `POST /api/v1/login`, and `/api/v1/setup` on the computer of the engine while there is no account.
+- **Signing in** (since 3.0.0, RFC 0005): `POST /api/v1/login` with `{name, password}` answers with a `session`, which goes with
+  each request as the header `X-OpenTag-Session`. It ends when somebody signs out (`POST /api/v1/logout`), after 12 hours without a
+  request, after 30 days, when the engine starts again, and when the password, the role or the state of the account changes. A script
+  can send HTTP Basic with each request instead (`curl -u name:password`). `Bearer` gets a 401 with the reason `tokens_are_gone`.
+  After 5 wrong passwords for one name from one address the answer is 429 with `Retry-After`. While there is no account, requests to
+  a loopback host name may read when the API listens on this computer only; on the network nothing but the open routes is answered.
+- **Accounts** (since 3.0.0, RFC 0005): `/api/v1/users` for an admin, `PUT /api/v1/account/password` for everybody who is signed in.
+  There is no `If-Match`: the last change wins. An account whose password somebody else has chosen can do nothing but choose its own,
+  see who it is (`whoami`) and sign out. With `api.manage_users: command_line` in `node.yaml` the API changes no account but the
+  caller's own password.
 - **WebSocket:** `GET /api/v1/ws` is the live-values feed (protocol `opentag.v1`, D-067). OpenAPI cannot describe
   WebSocket messages, so the operation documents the upgrade (101 and the refusals) and its `x-websocket` block
-  points to the message schemas (`Ws*` in `components.schemas`). The same additive rules apply to the messages:
+  points to the message schemas (`Ws*` in `components.schemas`). A browser offers its session as the subprotocol
+  `opentag.session.<session>`. The feed ends within 2 s with its session or its account, with the close code 4401. The same additive rules apply to the messages:
   new message types and fields may appear, clients ignore what they do not know.
 - **Errors** always have the body `{"detail": ...}` (`Error`): a string, or for 422 a list of
-  `{loc, msg, type}`. Status codes: 401 (no or wrong token), 403 (role), 404, 409 (conflict), 412 (stale
-  `If-Match`), 422 (invalid change, nothing written), 428 (`If-Match` missing), 413, 503 (no config
-  directory or read-only config), 400 (`reload failed, old config kept`).
+  `{loc, msg, type}`. Status codes: 401 (nobody is signed in), 403 (role), 404, 409 (conflict), 412 (stale
+  `If-Match`), 422 (invalid change, nothing written), 428 (`If-Match` missing), 413, 408 (the body did not arrive within 60 s),
+  429 (try later), 503 (no config directory or read-only config, or `users.json` cannot be read), 400 (`reload failed, old
+  config kept`). The refusals of the accounts and of the PLC writes have a `reason` beside it, for programs.
 - **Device ids** are `<channel>/<device>` and contain `/` (and often spaces): in a path, send them as is
   (`{device_id}` accepts slashes); URL-encode spaces.
 - **Request bodies** of configuration writes are described in the contract (since 1.2.0, #89): each `POST`/`PUT`/`PATCH`
@@ -44,7 +58,7 @@ The running server does not serve this document.
   next to the list.
 - **Output streams** (since 1.7.0, RFC 0006, D-215): `GET /api/v1/streams` (list with `revision`, `supported`),
   `POST /api/v1/streams`, `GET`/`PUT`/`DELETE /api/v1/streams/{id}` and `GET /api/v1/connections` (names, types and
-  users of the node's connections; no host, no secret). Reads: any token; writes: admin, `If-Match` required, a 422 `loc`
+  users of the node's connections; no host, no secret). Reads: any role; writes: admin, `If-Match` required, a 422 `loc`
   is `["streams", id, ...field path]`. These are the routes that change the streams of a project; `whoami.streams_writable` says whether the caller may use them. A stream is the
   `StreamSpec` of `schema/project.schema.json`.
 - **Connections of the streams** (since 2.2.0, D-746, D-747), all for an admin: `POST /api/v1/connections`, `GET`/`PUT`/`DELETE

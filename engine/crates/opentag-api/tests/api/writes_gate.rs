@@ -1,5 +1,5 @@
 //! What a build **without** the `writes` feature does with the write routes (RFC 0002): they do not exist, and an
-//! `operator` token is read-only exactly as a `viewer` is. (With the feature, `opentag-engine/tests/writes_e2e.rs`
+//! `operator` is read-only exactly as a `viewer` is. (With the feature, `opentag-engine/tests/writes_e2e.rs`
 //! drives the real routes.)
 
 use crate::client::{ADMIN, OPERATOR};

@@ -16,10 +16,12 @@ opentag-alarms.workspace = true
 opentag-streams.workspace = true
 async-trait.workspace = true
 axum.workspace = true
+base64.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 indexmap.workspace = true
+ring = { version = "0.17", default-features = false }   # Apache-2.0 AND ISC: SHA-256 of sessions and of names with passwords; already in the tree via rustls
 serde_json.workspace = true
 socket2.workspace = true
 chrono.workspace = true

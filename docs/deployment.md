@@ -13,14 +13,18 @@ OpenTag is one long-running process: `opentag-engine run`. It needs:
   buffer of the data logger and the audit log (`api.audit_log`, default `data/audit.jsonl`). The defaults are relative to the
   working directory. Keep it on persistent storage: the outboxes hold every message that is not acknowledged yet.
 - **secrets in environment variables**: `node.yaml` only names the variables
-  (`mqtt.password_env`, `api.token_env`). The template is
-  [`deploy/opentag.env.example`](../deploy/opentag.env.example). The first-login page of the web UI writes the token and the
-  broker password to `opentag.ui.env` in the config directory (mode 0600), and the logins of [connections made over the API](configuration/streams.md#connections-over-the-api) are kept there too. The engine
-  reads the file at the start and at each reload; a variable that is already set wins.
+  (`mqtt.password_env`). The template is
+  [`deploy/opentag.env.example`](../deploy/opentag.env.example). The first-login page of the web UI writes the
+  broker password to `opentag.ui.env` in the config directory (mode 0600), and the logins of [connections made in the web UI or
+  over the API](configuration/streams.md#connections-over-the-api) are kept there too. The engine reads the file at the start and at
+  each reload; a variable that is already set wins.
   **MQTT without its password:** if `mqtt.username` is set but the variable `mqtt.password_env` names is empty or unset,
   the broker would refuse every connection, so OpenTag **queues nothing for MQTT** (the outbox stays empty instead of
   filling up) and logs `mqtt_credentials_missing` once at start. Set the variable and restart. A broker with no
   `mqtt.username` (anonymous) is not affected.
+- **a first account** for the web UI and the API: made in the web UI on the same computer, with `opentag-engine user add`, or from
+  `OPENTAG_ADMIN_PASSWORD` in a container. The accounts are in `users.json` in the config directory, or where `api.users_file` says.
+  Polling and publishing do not wait for one. Everything about them: [User accounts](configuration/users.md);
 - **network access** to the PLCs, the MQTT broker and, if you use it, the admin API port.
 
 Pick one of the ways below: a container, a systemd service on Linux (package or by hand), or a Windows service. Each
@@ -46,7 +50,7 @@ Volumes:
 | Path in the container | Content | Mount |
 |---|---|---|
 | `/opentag/config` | config files | read-only bind mount (`:ro`); read-write and owned by uid 10001 if you edit the config in the web UI or the config API |
-| `/opentag/data` | the outboxes, the alarm file, the data logger's buffer, the audit log | named volume or a directory owned by uid 10001 |
+| `/opentag/data` | the outboxes, the alarm file, the data logger's buffer, the audit log, and the user accounts with `api.users_file` as below | named volume or a directory owned by uid 10001 |
 
 ```bash
 docker run -d --name opentag --restart unless-stopped \
@@ -58,9 +62,12 @@ docker run -d --name opentag --restart unless-stopped \
 ```
 
 - **Admin API inside a container:** `api.bind: 127.0.0.1` (the default) is reachable only
-  from inside the container. To publish the port, set `api.bind: 0.0.0.0` in `node.yaml`
-  **and** set `OPENTAG_API_TOKEN`. OpenTag refuses to bind a non-loopback address without a
-  token. Publish the port only on the host's loopback or VPN address, as above.
+  from inside the container. To publish the port, set `api.bind: 0.0.0.0` in `node.yaml`, and give the engine its first
+  admin with `OPENTAG_ADMIN_PASSWORD=<10 characters or more>` in the env file: until there is an account, the API answers
+  `/health` and `/metrics` only. Publish the port only on the host's loopback or VPN address, as above.
+- **User accounts:** `api.users_file: /opentag/data/users.json` in `node.yaml` keeps them on the data volume. With a read-only
+  config mount and without this line the admin works, but nobody can add an account or change a password
+  ([Containers](configuration/users.md#containers)). `docker exec -it opentag opentag-engine user add anna --role admin` makes one.
 - **Editing the config in the web UI or the config API** needs a writable config mount owned
   by the container user: `sudo chown -R 10001:10001 config` and `-v "$PWD/config:/opentag/config"`
   (no `:ro`). With `:ro` the UI shows editing as off and config writes answer 503 with the path.
@@ -70,7 +77,8 @@ docker run -d --name opentag --restart unless-stopped \
   credentials are never kept (D-087). If you keep the config directory in git, ignore that folder.
 - **Quick Client (live values)** uses the WebSocket `/api/v1/ws` on the same port. A reverse proxy in front must
   pass the WebSocket upgrade (`Upgrade` and `Connection` headers) and keep the `Host` header, or list the public
-  origin in `api.cors_origins`: browsers may open the feed only from the API's own origin (D-067).
+  origin in `api.cors_origins`: browsers may open the feed only from the API's own origin (D-067). Make the first account before the
+  proxy is there; what else to know about one: [On the network](configuration/users.md#on-the-network).
 - **Local serial ports** (`modbus_rtu` and `ab_df1` with `transport: serial`): the engine opens them itself,
   nothing extra to install. Pass the device into the container and give the container user access to it.
   The user is uid 10001, not in the host's `dialout` group, so add the group's id:
@@ -92,7 +100,7 @@ docker run -d --name opentag --restart unless-stopped \
 ### Linux: package
 
 The `.deb` and the `.rpm` of a release install the binary, the unit `opentagd.service`, the service user `opentag`, a first
-config in `/etc/opentag` and the secrets file, and do not start the service. Set the secrets, then
+config in `/etc/opentag` and the secrets file, and do not start the service. Set the broker and its password, make the first account, then
 `sudo systemctl enable --now opentagd` ([Install and run](install.md#linux-deb-and-rpm)). They are built by
 [`deploy/linux/build-packages.sh`](../deploy/linux/build-packages.sh) from the same unit file as below.
 
@@ -105,6 +113,7 @@ config in `/etc/opentag` and the secrets file, and do not start the service. Set
 | `/usr/local/bin/opentag-engine` | the binary (the package has it in `/usr/bin`) |
 | `/etc/opentag/` | config files |
 | `/etc/opentag/opentag.env` | secrets (mode 0640, group `opentag`) |
+| `/etc/opentag/users.json` | the user accounts (mode 0600, user `opentag`); the engine or `opentag-engine user` makes it |
 | `/var/lib/opentag/` | working directory; the outboxes and the audit log are in its `data/` (`StateDirectory=`) |
 
 ```bash
@@ -116,6 +125,7 @@ sudo /usr/local/bin/opentag-engine init --config /etc/opentag       # or copy yo
 sudo chown opentag:opentag /etc/opentag/project.json /etc/opentag/node.yaml
 sudo install -m 0640 -o root -g opentag deploy/opentag.env.example /etc/opentag/opentag.env
 sudoedit /etc/opentag/opentag.env
+sudo /usr/local/bin/opentag-engine user add anna --role admin --config /etc/opentag     # the first account; asks for a password
 sudo cp deploy/opentagd.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now opentagd
@@ -148,7 +158,8 @@ journalctl -u opentagd -f -o cat
   but cannot replace or delete `opentag.env`, which stays root's. The audit log goes to
   `/var/lib/opentag/data/audit.jsonl`. For a read-only configuration, remove `ReadWritePaths=`
   from the unit and keep `/etc/opentag` and its files root-owned (`0755`/`0644`): the UI then
-  shows editing as off, and config writes answer 503 with the path.
+  shows editing as off, and config writes answer 503 with the path. Put the user accounts where the engine can write them:
+  `api.users_file: /var/lib/opentag/users.json`.
   The kill switch of the [PLC writes](configuration/writes.md) then holds only until the next restart, because its file
   (`writes.disabled`) belongs in the config directory too.
 - A redundant pair with a witness host runs [`deploy/opentag-witness.service`](../deploy/opentag-witness.service) on a third
@@ -172,7 +183,7 @@ design: [ADR-0021](adr/0021-windows-service-and-msi.md). CI installs, upgrades a
 `GET /health/live` answers 200 while the process serves requests. `GET /health/ready` answers 200 once
 the config is loaded, the north servers are started and every enabled device has finished one poll
 cycle (a device that failed its first cycle is `offline` and counts, a demoted one too); until then it
-answers 503 with `{"ready": false, "waiting": ["<channel>/<device>", ...]}`. Both are open (no token).
+answers 503 with `{"ready": false, "waiting": ["<channel>/<device>", ...]}`. Both are open (nobody has to sign in).
 Readiness is sticky: once reached it stays until a restart. `/health` also shows `initial_scan_complete`
 and `initial_scan_ms`. The OPC UA server is `Running` from the start, so clients may connect earlier.
 
@@ -204,7 +215,7 @@ orchestrator uses `/health/ready`.
 
 `opentag-engine info` prints a support summary (versions, platform, drivers, north interfaces, config revision)
 that is safe to paste into an issue: no addresses, host names or secrets. The same data is at
-`GET /api/v1/support` (viewer token); `GET /api/v1/about` (open) has only the product and version.
+`GET /api/v1/support` (any account); `GET /api/v1/about` (open) has only the product and version.
 
 ## Logs and log rotation
 
@@ -258,8 +269,11 @@ each kind, before the cut-over:
 - **Upgrade:** install the new package or MSI (both restart a running service and keep config, secrets and outboxes), pull the
   new image, or stop the engine and replace the binary. `opentag-engine check --config <dir>` with the new version shows
   whether it takes your configuration. Messages queued in an outbox are kept and sent after the restart.
+  **From a version with API tokens:** they become user accounts by themselves, and scripts need another `curl` call. What each kind of
+  installation has to do, and how to go back: [From API tokens to user accounts](releases.md#from-api-tokens-to-user-accounts).
 - **Back up** the config directory: `project.json` holds your devices, tags and every edit you made in
-  the web UI (`project.json.bak` is only the version before the last change), `node.yaml` the node's settings.
+  the web UI (`project.json.bak` is only the version before the last change), `node.yaml` the node's settings, `users.json` the user
+  accounts of the node (names and hashes of passwords: keep the copy where only you can read it).
   `GET /api/v1/project?download=true` returns the same project over the API. A KEPServerEX re-import is a
   three-way merge into `project.json`: your edits win.
 - **Do not copy `saf.sqlite` or the other files in `data/` while OpenTag runs** (SQLite WAL). Stop it first, or simply let

@@ -1,7 +1,7 @@
 //! The audit log (G7, RFC 0002 §11): one JSON line per entry, append-only, fsynced. Configuration changes and PLC
 //! writes share the file. Shape of a line: `ts`, `who`, `role`, `via`, `action`, `target`, then optionally `revision`,
 //! `files`, `changes`, `detail`. A configuration change that is refused is not logged (nothing changed). A write request
-//! that reaches the write pipeline is logged, accepted or refused; one that the API turns away before that (a token
+//! that reaches the write pipeline is logged, accepted or refused; one that the API turns away before that (an account
 //! without the role, a malformed request) is not.
 //!
 //! **Hash chain.** Every line also carries `seq` (1, 2, 3, ...) and `prev`: the SHA-256, in hex, of the
@@ -33,7 +33,7 @@ pub const DEFAULT_RETENTION_DAYS: u64 = 365;
 /// `prev` of the first line of a log.
 pub const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
-/// Who made a change: the token's name and role, and `via` (`api` or `ui`).
+/// Who made a change: the name and role of the account, and `via` (`api`, `ui`, or `cli` for the command line).
 #[derive(Debug, Clone)]
 pub struct Actor {
     pub who: String,
@@ -59,6 +59,18 @@ pub struct AuditFilter {
     pub who: Option<String>,
     /// A substring of the target.
     pub target: Option<String>,
+    /// Prefixes of the actions that whoever asks may not see. They are left out before the entries are counted.
+    pub hidden: &'static [&'static str],
+}
+
+impl AuditFilter {
+    fn matches(&self, entry: &Value) -> bool {
+        let of = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or("");
+        self.action.as_deref().is_none_or(|prefix| of("action").starts_with(prefix))
+            && self.who.as_deref().is_none_or(|who| of("who") == who)
+            && self.target.as_deref().is_none_or(|part| of("target").contains(part))
+            && !self.hidden.iter().any(|prefix| of("action").starts_with(prefix))
+    }
 }
 
 /// Where [`AuditLog::verify`] found the chain broken.
@@ -264,11 +276,7 @@ impl AuditLog {
         for p in self.all_files().into_iter().rev() {
             for line in lines_reversed(&p) {
                 let Ok(e) = serde_json::from_str::<Value>(&line) else { continue };
-                let s = |k: &str| e.get(k).and_then(Value::as_str).unwrap_or("");
-                if filter.action.as_deref().is_some_and(|a| !s("action").starts_with(a))
-                    || filter.who.as_deref().is_some_and(|w| s("who") != w)
-                    || filter.target.as_deref().is_some_and(|t| !s("target").contains(t))
-                {
+                if !filter.matches(&e) {
                     continue;
                 }
                 if skipped < offset {
@@ -393,6 +401,13 @@ mod tests {
         assert_eq!(tg.len(), 1);
         let page = log.tail(1, 1, &AuditFilter::default());
         assert_eq!(page[0]["action"], "channel.create");
+
+        // what is hidden is not counted either: a page is as long as it says
+        let hidden = AuditFilter { hidden: &["channel.", "session."], ..Default::default() };
+        let page = log.tail(1, 1, &hidden);
+        assert_eq!((page.len(), &page[0]["action"]), (1, &json!("device.update")));
+        let asked = AuditFilter { action: Some("channel".into()), ..hidden };
+        assert!(log.tail(10, 0, &asked).is_empty());
         fs::remove_dir_all(&d).unwrap();
     }
 

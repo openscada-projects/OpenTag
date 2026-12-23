@@ -140,12 +140,12 @@ async fn all_pages(a: &Api, query: &str, list: &str) -> (Vec<Value>, usize) {
 }
 
 #[tokio::test]
-async fn any_token_reads_and_no_token_does_not() {
+async fn every_role_reads_and_nobody_else_does() {
     let (_d, a) = setup();
     a.get(&range("")).await.expect(401);
-    a.get(&range("")).by("wrong").await.expect(401);
-    for token in [VIEWER, OPERATOR, ADMIN] {
-        a.get(&range("")).by(token).await.expect(200);
+    a.get(&range("")).in_session("gone").await.expect(401);
+    for who in [VIEWER, OPERATOR, ADMIN] {
+        a.get(&range("")).by(who).await.expect(200);
     }
 }
 
@@ -400,6 +400,7 @@ async fn no_more_than_half_the_cores_read_the_history_at_once() {
     let slow = Arc::new(Slow::default());
     let d = logged();
     let a = Arc::new(Api::of(slow.clone(), &d));
+    a.session(VIEWER).await; // one for all of them
     let reads: Vec<_> = (0..24)
         .map(|n| {
             let a = a.clone();

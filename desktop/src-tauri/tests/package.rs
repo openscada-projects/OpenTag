@@ -16,7 +16,7 @@ fn json(file: &str) -> Value {
 }
 
 /// With another name, identifier or code, the next MSI is installed beside the last one, and the app finds neither its engines nor
-/// their tokens. The code is the one Tauri made up for release 1.0.1.
+/// their passwords. The code is the one Tauri made up for release 1.0.1.
 #[test]
 fn a_new_version_takes_the_place_of_the_old_one() {
     let conf = json("tauri.conf.json");

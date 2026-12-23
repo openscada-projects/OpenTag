@@ -129,7 +129,7 @@ async fn an_acknowledgement_that_cannot_be_audited_is_not_made() {
     std::fs::create_dir(d.join("audit-dir")).unwrap();
     let (config_dir, audit_path) = (Some(d.to_path_buf()), Some(d.join("audit-dir")));
     let options = ApiOptions { config_dir, audit_path, ..Default::default() };
-    let a = Api(router(Arc::new(Alarms(Some(s.clone()))), people(), options));
+    let a = Api::new(router(Arc::new(Alarms(Some(s.clone()))), people(), options));
     feed(&s, "TRIP", Tv::Bool(true));
     a.post("/api/v1/alarms/trip:state/ack").by(OPERATOR).json(json!({})).await.expect(503);
     a.post("/api/v1/alarms/ack-all").by(OPERATOR).json(json!({})).await.expect(503);

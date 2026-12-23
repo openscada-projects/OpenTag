@@ -1,6 +1,7 @@
 //! `api.request_refused` (D-079, #222): one line for each request the guard refused before a handler ran (401, 403, 409
-//! on a standby, 413, 415 at the first login), at most one per second per client address and status; the next line written
-//! carries `suppressed`, the number of lines dropped in between. Never the token, the query string or the body.
+//! on a standby, 408, 413, 415 at the first login, 429), at most one per second per client address and status; the next line
+//! written carries `suppressed`, the number of lines dropped in between. Never a password, a session, the query string or the
+//! body. A wrong password has a line of its own, `api.sign_in_refused`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -8,7 +9,7 @@ use std::time::Instant;
 
 use opentag_core::sync::lock;
 
-/// Whom a line names when nobody is known: no valid token, no address.
+/// Whom a line names when nobody is known: not signed in, no address.
 pub(crate) const UNKNOWN: &str = "unknown";
 
 /// The fields of one `api.request_refused` line.

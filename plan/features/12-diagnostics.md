@@ -52,7 +52,7 @@ event messages are catalogued in plan 15.
   - `/health`, `/metrics`, `GET /api/v1/status`, `GET /api/v1/devices/{id}/status|plan|identity`
     and `opentag check` give each device's state, cycle time, errors, last error and block plan
     (NFR-13).
-  - `/health` and `/metrics` stay open, and the rest needs a token (D-040).
+  - `/health` and `/metrics` stay open, and the rest needs a user account (RFC 0005).
 - **Acceptance:** `tests/unit/test_api.py`, `tests/unit/test_config_api.py` and
   `tests/integration/test_rust_engine_api.py` (same routes on both engines). UI smoke test
   (`tests/ui/browser_smoke.js`).
@@ -259,8 +259,7 @@ event messages are catalogued in plan 15.
   under M3. Which one wins for the event log (DIAG-03/04)? The UI needs it early for commissioning.
 - **Event log format:** should the event log reuse the audit log's rotation code and format (D-043)
   or have its own? Should log shippers read `events.jsonl` or stdout?
-- **Values in north traces (DIAG-05):** off by default, as proposed, or allowed for viewer-role
-  tokens?
+- **Values in north traces (DIAG-05):** off by default, as proposed, or allowed for viewers?
 - **Capture switches (DIAG-05/11 vs IF-18/ADM-11):** this plan proposes runtime admin actions that
   end by themselves. Plan 02 IF-18 proposes a `<interface>.diagnostics` config key applied by
   reload, and plan 09 ADM-11 a `diagnostics.comm_capture` key. One model should be picked for both

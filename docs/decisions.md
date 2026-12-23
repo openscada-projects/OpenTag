@@ -7538,6 +7538,109 @@ shows. The two differ by that change alone, or the engine would have refused it.
 answer to a GET that was begun before a change is not used, and nobody joins such a GET. A change by somebody else is refused as
 before.
 
+### D-739 The accounts in the core: what RFC 0005 leaves open
+
+**Finding.** The RFC says what accounts do. Some cases it does not name came up while the core of them was built.
+
+**Decision.**
+
+- **One's own password can always be changed,** also while there is no enabled admin and with `api.manage_users: command_line`. It takes
+  the current one. An admin cannot set their own over `PATCH`, which asks for no current password: 409 `own_account`.
+- **The first login is a change over the API.** With `api.manage_users: command_line` it is not offered.
+- **An account the engine makes at its start is in force also when the audit log cannot be written.** It stays in memory, and the engine
+  tries again every second to record and to write it. Otherwise a full disk would lock everybody out at the update.
+- **Where the file cannot be written,** what the command line did is recorded once by each run of the engine, with the time it was done.
+- **A line of `opentag.ui.env` goes only when its value was the password of that account.** Whoever changed the line by hand keeps it.
+- **A hash that asks for more than 1 GiB, 64 passes or 64 lanes is refused,** and the file with it. It would take the memory of the engine
+  at a sign-in.
+- **`user` wants a folder with a `node.yaml` or a `project.json`.** A mistyped `--config` would otherwise get accounts that no engine
+  reads. Without `--role` an account is a `viewer`.
+- **`check` fails when the accounts cannot be understood,** and only warns when the file is private to another user. What it says about
+  accounts and tokens is not in `GET /api/v1/project/validate`, which every viewer can ask.
+
+**Dependencies.** `argon2` (MIT OR Apache-2.0) hashes the passwords, `rpassword` (Apache-2.0) asks for one without showing it.
+
+### D-740 The accounts in the API and the engine: what RFC 0005 leaves open
+
+**Finding.** Building sections 2 to 6 and the engine's part of 9 of the RFC, some cases came up that it does not name.
+
+**Decision.**
+
+- **A 401 carries `WWW-Authenticate: OpenTag`.** HTTP wants a challenge with it. No browser knows that scheme, so none asks.
+- **A body that does not arrive in time is a 408.** The connection ends with it.
+- **A wrong current password is a wrong try.** Somebody at a page that was left open could otherwise guess it without a limit.
+- **Requests with the same Basic pair that arrive together cost one hash and one try.** A script that starts ten requests at once would
+  otherwise wait for itself.
+- **The second look at the people of a PLC write is stricter than the RFC.** They must be enabled, have the role they had **and** a
+  password of their own, since an account without one can neither ask nor approve. It is done twice: before the line `write.sending`, so
+  that the log does not name a write that is not sent, and once more right before the frame, since that line may take a while on a
+  slow disk. A write that is stopped has the reason `write.account`, which is new.
+- **The feed of nobody ends when the first account is made, whoever makes it,** also with the command line.
+- **`POST /api/v1/logout` with Basic is a 200 that does nothing.** There is no session to end.
+- **The first login keeps the header `X-OpenTag-Client: ui`** it had, so that a page of another site cannot send it: 403 `origin` without it.
+- **`GET /api/v1/users` says `writable`, and `writable_reason` with `reason` when not,** as `whoami` does for the project.
+- **An engine that cannot read its accounts answers 503 `accounts_unreadable`** wherever somebody has to be signed in, and offers no
+  first login: a damaged file must not make the next caller the admin.
+- **`--child` without `OPENTAG_APP_SECRET` does not start.** `run` takes the variable out of its environment before anything else, so
+  that no setting that names a variable (a stream, the secret of a pair) can send it away.
+
+**Dependencies.** `base64` (MIT OR Apache-2.0) reads HTTP Basic and `ring` (Apache-2.0 AND ISC) hashes the sessions. Both were in the
+build already.
+
+### D-741 User accounts replace the API tokens, and the contract of the API becomes 3.0.0
+
+**Finding.** Whoever wanted to use the web UI had to make a random secret, put it into an environment variable of the service, restart it
+and paste the secret into a login page. A second person took a line in `node.yaml` and another variable. Nobody could change their own
+secret, and one that had left the company kept it until somebody edited the service.
+
+**Decision.** The owner asked for user accounts in place of the tokens. People sign in with a name and a password, and an admin manages the
+accounts in the web UI or with `opentag-engine user` ([RFC 0005](rfc/0005-user-accounts.md), [how to use them](configuration/users.md)).
+The three roles stay (D-167). There are no tokens beside the accounts: two ways to be somebody would be two lists to look after when a
+person leaves.
+
+- **It breaks the rule that nothing goes inside `/api/v1`,** so the contract is 3.0.0 and no release has both. A `Bearer` header gets a 401
+  with the reason `tokens_are_gone`, so that a script says what is wrong with it.
+- **Nobody is locked out by the update.** Each token becomes an account of its name and role whose password is the token. A script needs
+  `curl -u admin:$OPENTAG_API_TOKEN` where it had the header, and nothing else.
+- **The settings stay valid** in `node.yaml`: `api.token_env` and `api.tokens` are read for this and do nothing else.
+
+### D-742 A session goes in a header, and there is no cookie
+
+**Finding.** A web page keeps a login in a cookie, as a rule. A browser sends the cookies of a host to every port of it, and beside OpenTag
+other web servers run on a plant computer: each would get the session. A page of theirs counts as the same site as well, so `SameSite` does
+not keep it from sending requests in the name of whoever is signed in.
+
+**Decision.** `POST /api/v1/login` answers with the session in its body, and it goes with each request in the header `X-OpenTag-Session`. No
+other site can send that header, so nothing is needed against forged requests. The page keeps the session in the `sessionStorage` of its
+tab, where the token was. The live feed takes it as a subprotocol, since a page cannot set headers there. Scripts may send HTTP Basic instead.
+The engine never asks a browser for Basic, which the browser would keep and send by itself; where a proxy has asked for it, a request that
+changes something is refused when it comes from a page of another site.
+
+**What it costs.** Each tab signs in for itself, and a restart of the engine ends every session, since they are in its memory only.
+
+### D-743 A node without accounts runs, and is closed to the network
+
+**Finding.** An engine that listened on the network and had no token did not start. A token whose variable was not set stopped it too. The
+readings of a plant hung on the environment of a service that only the web UI needed.
+
+**Decision.** The engine reads its PLCs and publishes whatever the accounts are like. Without one, an API on this computer only can be read
+and changes nothing, as before; one on the network answers `/health` and `/metrics`, the page and the first login, and that login only
+to a browser on the computer itself. The log says so once at the start (`api.no_accounts`). An `users.json` that cannot be read counts as
+damaged and not as empty: nobody gets in until it is put right.
+
+**What changes for a node.** A mistake in the accounts shows as a web UI that lets nobody in, and no more as a service that does not
+start. A container gets its first admin from `OPENTAG_ADMIN_PASSWORD`, because no browser is on its own computer.
+
+### D-744 The API gets no HTTPS of its own
+
+**Finding.** With passwords the question came up again whether the API should speak HTTPS. A password that crosses the network over HTTP can
+be read by whoever listens there, and people use the same password elsewhere, which nobody did with a token.
+
+**Decision.** The owner's: OpenTag runs on the plant's own computers and its own network, so the API gets no HTTPS. The password crosses the
+network in the clear, as the token did. Where that is not enough, a reverse proxy with a certificate goes in front, or the web UI is opened
+over a VPN. The documentation says this wherever it says how to open the API to the network. MQTT, the OPC UA server and the output streams
+have the encryption of their own that they had.
+
 ### D-745 One module knows the value of a secret, and a new one counts from the next reload
 
 **Finding.** The engine put what the web UI keeps in `opentag.ui.env` into its own environment at the start, and every part read the
@@ -7551,7 +7654,7 @@ the MQTT link, the data logger, the OPC UA server's users and the drivers ask th
 - A link of a connection is opened again when only its secret has changed. It compares **how often** the value changed, a number that
   says nothing about the value and may stand in a log.
 - `pending_reload` is true while the file has a secret that a connection uses and the engine does not know yet.
-- The password of the node's own MQTT broker and the API tokens still count from the next start (D-028).
+- The password of the node's own MQTT broker still counts from the next start (D-028).
 - Whoever logs in keeps the secret it was made with and does not look it up again to reconnect: the node's MQTT link, the Sparkplug node
   and every connection of a stream. What the file holds may belong to a server that `node.yaml` names already and the running
   configuration does not, and would go to the old one.
@@ -7630,7 +7733,7 @@ connections that run with other settings, or another secret, than the files have
 by time, nothing at all when it writes on change. A range of an on-change group began with nothing, although a value held. And the
 history of a tag was not found when its group selects it with `device:` or `group:`, although the group writes it.
 
-**Decision.** `GET /api/v1/history/tags` (any token) lists the tags with their groups, and of each group how it writes, how long it keeps
+**Decision.** `GET /api/v1/history/tags` (any account) lists the tags with their groups, and of each group how it writes, how long it keeps
 its rows and what it leaves out. All tags, those without a group too, come with `all=true`. The list is made once for a state of the
 project's files, so a search over 100,000 tags goes over a list in memory: with 100 devices of 1,000 tags and a build that is not
 optimised it took 1.6 s to make once, and a search then 20 to 150 ms. `GET /api/v1/history` has additions that nobody gets

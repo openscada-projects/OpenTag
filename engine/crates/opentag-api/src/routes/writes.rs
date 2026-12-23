@@ -60,7 +60,9 @@ impl<S: Send + Sync> FromRequestParts<S> for Writer {
             Role::Operator | Role::Admin => {
                 Ok(Self(Principal { name: caller.name, role: caller.role.as_str().into(), client: caller.client }))
             }
-            Role::Viewer => Err(Refusal::new(Code::Role, "this route needs an operator or admin token").into()),
+            Role::Viewer => {
+                Err(Refusal::new(Code::Role, "this route needs an account with the role operator or admin").into())
+            }
         }
     }
 }

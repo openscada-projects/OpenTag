@@ -2,9 +2,9 @@
 //! `/system/tags`, `/reload`, and its place in a pair, `/redundancy`.
 
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
-use axum::Router;
+use axum::{Extension, Router};
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
@@ -12,7 +12,7 @@ use opentag_core::config::Role;
 use opentag_core::eventlog::{rank, EventQuery};
 
 use crate::answer::{self, Answer, Problem};
-use crate::auth::OPEN_READ_ONLY;
+use crate::auth::{Client, Who, OPEN_READ_ONLY};
 use crate::extract::Caller;
 use crate::params::Params;
 use crate::state::{App, AppState};
@@ -40,25 +40,38 @@ async fn support(State(app): State<App>) -> Answer {
     off_runtime(move || answer::json(app.view.support())).await
 }
 
-/// Is there no token yet? The login page asks.
-async fn auth_info(State(app): State<App>) -> Answer {
-    answer::json(json!({"open": app.auth.is_open()}))
+/// What the login page has to show. Everybody may ask, so it says nothing about who has an account.
+async fn auth_info(State(app): State<App>, Extension(client): Extension<Client>, headers: HeaderMap) -> Answer {
+    let first_login = match () {
+        () if !app.auth.offers_first_login() || !app.has_config() => "no",
+        () if client.address.is_this_computer(&headers) => "here",
+        () => "elsewhere",
+    };
+    let accounts = app.auth.accounts().overview();
+    answer::json(json!({
+        "open": app.auth.is_open(),
+        "accounts": app.auth.has_accounts(),
+        "first_login": first_login,
+        "problem": accounts.problem,
+        "tokens_are_passwords": accounts.tokens_are_passwords,
+    }))
 }
 
-/// The caller's token and what it may change, so that a client can leave out what would be refused.
-async fn whoami(State(app): State<App>, caller: Caller) -> Answer {
+/// Who asks and what they may change, so that a client can leave out what would be refused.
+async fn whoami(State(app): State<App>, Extension(who): Extension<Who>, caller: Caller) -> Answer {
     let open = app.auth.is_open();
     let refused = match caller.role {
         _ if !app.has_config() => Some("the API runs without a config directory"),
         Role::Admin => None,
         _ if open => Some(OPEN_READ_ONLY),
-        Role::Operator => Some("this token has the operator role: configuration changes need the admin role"),
-        Role::Viewer => Some("this token has the viewer role: configuration changes need the admin role"),
+        Role::Operator => Some("this account has the operator role: configuration changes need the admin role"),
+        Role::Viewer => Some("this account has the viewer role: configuration changes need the admin role"),
     };
     let writable = refused.is_none();
     let mut body = json!({
         "name": caller.name,
         "role": caller.role.as_str(),
+        "change_password": who.has_to_choose_a_password(),
         "open": open,
         "config_writable": writable,
         "streams_writable": writable,

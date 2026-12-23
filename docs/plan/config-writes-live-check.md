@@ -2,7 +2,7 @@
 
 Run on 2026-12-01 against a real `opentag-engine run` (debug build) on a copy of `quickstart/config-sim`
 (simulator devices, `api.tokens` with an admin `alice` and a viewer `vera`, `api.audit_log: audit.jsonl`),
-with `curl`. Nothing was mocked.
+with `curl`. Nothing was mocked. (A record of that day: today `alice` and `vera` would be [user accounts](../configuration/users.md).)
 
 | Check | Seen |
 |---|---|

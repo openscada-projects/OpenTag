@@ -29,6 +29,8 @@ stage() {   # stage <dir>: the payload shared by both formats
     install -D -m 0644 "$root/deploy/opentag.env.example" "$d/usr/share/opentag/opentag.env.example"
     install -d "$d/usr/share/opentag"
     cp -r "$root/demo/config" "$d/usr/share/opentag/example-config"
+    # what a run of the demo in this checkout left there
+    rm -f "$d/usr/share/opentag/example-config"/{users.json,users.json.lock,opentag.ui.env}
     find "$d/usr/share/opentag/example-config" -type d -exec chmod 0755 {} + -o -type f -exec chmod 0644 {} +
     install -D -m 0644 "$root/LICENSE" "$d/usr/share/doc/opentag-engine/LICENSE"
     install -D -m 0644 "$root/NOTICE" "$d/usr/share/doc/opentag-engine/NOTICE"
@@ -52,7 +54,7 @@ Homepage: https://github.com/openscada-projects/OpenTag
 Description: opentag PLC connectivity server
  Polls PLCs (Modbus, Logix, S7, OPC UA and more) and publishes the values to
  MQTT, Sparkplug B and an OPC UA server. Installs the opentagd systemd service;
- it is not started until you set a token and a broker (see
+ you start it when you have set the broker (see
  /usr/share/doc/opentag-engine and the docs).
 CTL
 install -m 0755 "$here/postinstall.sh"  "$deb/DEBIAN/postinst"
@@ -82,7 +84,7 @@ AutoReqProv: no
 %global __strip /bin/true
 %description
 Polls PLCs (Modbus, Logix, S7, OPC UA and more) and publishes the values to MQTT, Sparkplug B and an OPC UA server.
-Installs the opentagd systemd service; it is not started until you set a token and a broker.
+Installs the opentagd systemd service; you start it when you have set the broker.
 %install
 cp -a $top/payload/. %{buildroot}/
 %files

@@ -297,7 +297,7 @@ without one).
 
 ## 8. API
 
-`/api/v1/logger/...` (D-285; contract in `api/openapi.json`). Any token reads; changing groups needs an admin token and
+`/api/v1/logger/...` (D-285; contract in `api/openapi.json`). Any account reads; changing groups needs an admin and
 the `If-Match` revision, as for alarm definitions and streams.
 
 | Route | What |
@@ -305,12 +305,12 @@ the `If-Match` revision, as for alarm definitions and streams.
 | `GET /logger/status` | The running logger: `{running, reason?, destinations: [...], groups: [...]}`; the fields of section 7. It describes the configuration loaded at the last reload; `running` is false, with the reason, when the node has no destination. |
 | `GET /logger/destinations` | The node's destinations: `{name, type, target, used_by, running, status}`. Read only: `target` says where (`host:port/database`, a file, a directory), never a user, a password or the name of a variable. |
 | `GET /logger/destinations/{name}/backlog?limit=` | The firings still waiting in the outbox of the destination, oldest first (`id`, `group`, `table`, `rows`, `time`; `limit` 1 to 500, default 50), the destination's status, and the last firings the database refused (`rejected_recent`). 404 for a destination the running logger does not have. |
-| `GET /history?tag=&from=&to=` | The values a SQLite destination holds for a tag, raw or in buckets, paged: [`history-api.md`](history-api.md). Any token. |
+| `GET /history?tag=&from=&to=` | The values a SQLite destination holds for a tag, raw or in buckets, paged: [`history-api.md`](history-api.md). Any account. |
 | `GET /logger/groups`, `GET /logger/groups/{id}` | The groups of the project and the revision (also as `ETag`). `supported` is always true. |
 | `POST /logger/groups`, `PUT /logger/groups/{id}`, `DELETE /logger/groups/{id}` | Create (409 when the id exists), replace (404 when there is none) and delete one group. The new `project.json` is validated by loading the whole directory with it, so an enabled group that names a destination the node does not have (a disabled one may: an imported group does until its destination is defined, D-572), a trigger out of range or a wide layout with a pattern is a 422 that names the field and writes nothing. Audited as `logger.group.create`, `.update` and `.delete`; the change takes effect at the next reload. |
 
 There is no route to create, change or delete a destination: where data may go is a node setting (section 1), so no
-token and no project edit can make the node write to an address or a file of its own choosing. Deleting a group does
+account and no project edit can make the node write to an address or a file of its own choosing. Deleting a group does
 not delete what it queued: the firings stay in the outbox of their destination and are written.
 
 ## 9. Not in v1

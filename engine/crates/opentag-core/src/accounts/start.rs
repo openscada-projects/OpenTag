@@ -1,0 +1,357 @@
+//! The accounts that the engine makes by itself when it starts: one for each API token of before (RFC 0005 section 7), and `admin`
+//! with the password of `OPENTAG_ADMIN_PASSWORD` (section 3).
+//!
+//! [`Start::plan`] takes the secrets out of the environment and hashes them, once. [`Start::apply`] makes the accounts of them,
+//! again and again when the file cannot be written: each time what is in the file has changed.
+
+use std::path::Path;
+
+use serde_json::json;
+
+use super::edit::Deed;
+use super::file::{Account, Users};
+use super::note::Note;
+use super::password::{self, Cost, Hash};
+use super::refused::Refused;
+use super::{how_to_make_an_admin, name};
+use crate::config::{ApiCfg, Role};
+
+/// The password of the account `admin`, for a container.
+pub const ADMIN_PASSWORD_ENV: &str = "OPENTAG_ADMIN_PASSWORD";
+/// What [`ADMIN_PASSWORD_ENV`] is the password of, and what the token of `api.token_env` becomes.
+const ADMIN: &str = "admin";
+/// What the token of `api.token_env` was called.
+const DEFAULT_TOKEN: &str = "default";
+
+#[derive(Clone, Default)]
+pub(super) struct Start {
+    tokens: Vec<Token>,
+    /// `Err` says why the password cannot be used.
+    admin: Option<Result<Hash, String>>,
+}
+
+#[derive(Clone)]
+struct Token {
+    name: String,
+    /// The name the account should have.
+    account: String,
+    role: Role,
+    env: String,
+    /// `None` when the variable is not set.
+    password: Option<Hash>,
+}
+
+impl Start {
+    /// `env` is the environment of the engine; a variable that is empty is not set. The tokens are of no interest when they
+    /// already became accounts.
+    pub fn plan(api: &ApiCfg, env: &dyn Fn(&str) -> Option<String>, tokens_converted: bool, cost: Cost) -> Self {
+        let secret = |name: &str| env(name).filter(|value| !value.is_empty());
+        let mut tokens = Vec::new();
+        if !tokens_converted {
+            let token = |name: &str, account: String, role, env: &str| {
+                let password = secret(env).map(|token| Hash::of(&token, cost));
+                Token { name: name.into(), account, role, env: env.into(), password }
+            };
+            // the variable has a default, so that it is not set says nothing
+            tokens.push(token(DEFAULT_TOKEN, ADMIN.into(), Role::Admin, &api.token_env));
+            tokens.retain(|default| default.password.is_some());
+            tokens.extend(api.tokens.iter().map(|t| token(&t.name, name::of_token(&t.name), t.role, &t.token_env)));
+        }
+        let hash = |password: String| password::check(&password, ADMIN).map(|()| Hash::of(&password, cost));
+        Self { tokens, admin: secret(ADMIN_PASSWORD_ENV).map(hash) }
+    }
+
+    /// Makes the accounts that are missing, and says what it did.
+    pub fn apply(&self, users: &mut Users, config_dir: &Path) -> (Vec<Deed>, Vec<Note>) {
+        let (mut deeds, mut notes) = (Vec::new(), Vec::new());
+        if !users.tokens_converted {
+            self.convert(users, &mut deeds, &mut notes);
+            users.tokens_converted = true;
+        }
+        if !users.has_admin() {
+            match &self.admin {
+                Some(Ok(password)) => {
+                    deeds.push(make_admin(users, password));
+                    notes.push(Note::info(format!("the account {ADMIN} has the password of {ADMIN_PASSWORD_ENV} now")));
+                }
+                Some(Err(why)) => notes.push(Note::warning(format!("{ADMIN_PASSWORD_ENV} is not used: {why}"))),
+                None => {}
+            }
+        }
+        if !users.has_admin() && !users.accounts.is_empty() {
+            let how = how_to_make_an_admin(config_dir);
+            notes.push(Note::warning(format!("no account is an enabled admin, so nobody can change anything. {how}")));
+        }
+        (deeds, notes)
+    }
+
+    fn convert(&self, users: &mut Users, deeds: &mut Vec<Deed>, notes: &mut Vec<Note>) {
+        let before: Vec<String> = users.accounts.iter().map(|a| a.name.clone()).collect();
+        for token in &self.tokens {
+            let Token { name: old, account, role, env, .. } = token;
+            let Some(password) = &token.password else {
+                notes.push(Note::warning(format!("the API token {old:?} gets no account, because {env} is not set")));
+                continue;
+            };
+            if let Some(there) = before.iter().find(|b| name::is_same(b, account)) {
+                notes.push(Note::warning(format!(
+                    "the API token {old:?} is not valid any more: there was an account {there} already, with a password of its own"
+                )));
+                continue;
+            }
+            let mut names = (1..).map(|n| name::numbered(account, n));
+            let new = names.find(|name| users.find(name).is_none()).expect("there are more numbers than accounts");
+            users.accounts.push(Account {
+                name: new.clone(),
+                role: *role,
+                enabled: true,
+                change_password: false,
+                password: password.clone(),
+                token_env: Some(env.clone()),
+            });
+            deeds.push(Deed::new(
+                "user.create",
+                &new,
+                json!({"role": role.as_str(), "change_password": false, "token": old}),
+            ));
+            notes.push(Note::info(format!(
+                "the API token {old:?} is the account {new} now ({}): its password is the token",
+                role.as_str()
+            )));
+        }
+    }
+}
+
+/// The account `admin`, whatever it was before.
+fn make_admin(users: &mut Users, password: &Hash) -> Deed {
+    let detail =
+        json!({"role": Role::Admin.as_str(), "enabled": true, "change_password": false, "from": ADMIN_PASSWORD_ENV});
+    let admin = |name: String| Account {
+        name,
+        role: Role::Admin,
+        enabled: true,
+        change_password: false,
+        password: password.clone(),
+        token_env: None,
+    };
+    if let Some(there) = users.accounts.iter_mut().find(|a| name::is_same(&a.name, ADMIN)) {
+        *there = admin(there.name.clone());
+        return Deed::new("user.change", &there.name, detail);
+    }
+    users.accounts.push(admin(ADMIN.into()));
+    Deed::new("user.create", ADMIN, detail)
+}
+
+/// Why the file does not have what the engine made, for the log. It is in force all the same.
+pub(super) fn in_memory(why: &Refused, tries_again: bool, has_accounts: bool) -> Note {
+    let elsewhere = "api.users_file in node.yaml puts the accounts where the engine can write";
+    Note::warning(match (tries_again, has_accounts) {
+        (true, _) => format!("the accounts made at the start are in memory only until the engine can keep them: {why}"),
+        (false, true) => format!(
+            "the accounts are in memory only: they are made again at each start, and nobody can change them. {why}. {elsewhere}"
+        ),
+        (false, false) => format!("nobody can make an account: {why}. {elsewhere}"),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    fn api(tokens: &[(&str, &str)]) -> ApiCfg {
+        let row = |(name, role): &(&str, &str)| json!({"name": name, "role": role, "token_env": format!("T_{name}")});
+        serde_json::from_value(json!({"tokens": tokens.iter().map(row).collect::<Vec<_>>()})).unwrap()
+    }
+
+    /// Every variable is set to its own name, `except` for these.
+    fn start(api: &ApiCfg, except: &[&str]) -> Start {
+        let env = |name: &str| (!except.contains(&name)).then(|| name.to_string());
+        Start::plan(api, &env, false, Cost::FOR_TESTS)
+    }
+
+    fn apply(start: &Start, users: &mut Users) -> (Vec<Deed>, String) {
+        let (deeds, notes) = start.apply(users, Path::new("/etc/opentag"));
+        (deeds, notes.iter().map(|n| n.text.clone() + "\n").collect())
+    }
+
+    fn names(users: &Users) -> Vec<&str> {
+        users.accounts.iter().map(|a| a.name.as_str()).collect()
+    }
+
+    fn existing(name: &str, role: Role) -> Account {
+        let password = Hash::of("its own password", Cost::FOR_TESTS);
+        Account { name: name.into(), role, enabled: true, change_password: false, password, token_env: None }
+    }
+
+    #[test]
+    fn every_token_becomes_an_account_whose_password_is_the_token() {
+        let mut users = Users::default();
+        let (deeds, said) = apply(&start(&api(&[("ops", "operator"), ("wall", "viewer")]), &[]), &mut users);
+        assert!(users.tokens_converted);
+        assert_eq!(names(&users), ["admin", "ops", "wall"]);
+        let roles: Vec<Role> = users.accounts.iter().map(|a| a.role).collect();
+        assert_eq!(roles, [Role::Admin, Role::Operator, Role::Viewer]);
+        for (account, token) in users.accounts.iter().zip(["OPENTAG_API_TOKEN", "T_ops", "T_wall"]) {
+            assert!(account.password.is_of(token) && account.password_was_token() && account.enabled, "{token}");
+            assert!(!account.change_password, "a script that uses it goes on");
+            assert_eq!(account.token_env.as_deref(), Some(token));
+        }
+        assert_eq!(
+            deeds[0],
+            Deed::new("user.create", "admin", json!({"role": "admin", "change_password": false, "token": "default"}))
+        );
+        assert!(said.contains(r#"the API token "default" is the account admin now"#), "{said}");
+        assert!(
+            !said.contains("T_ops") && !said.contains("no account is"),
+            "no secret, and nothing to complain about: {said}"
+        );
+    }
+
+    #[test]
+    fn a_token_keeps_its_access_whatever_it_was_called() {
+        let odd = [
+            "Ops", "ops", "OPS", "line 1", "line-1", "Admin", "desktop", "SYSTEM", "Ömer", "ömer", ".x", "a\nb", "操作",
+        ];
+        let long = ["n".repeat(80), "n".repeat(90)];
+        let listed: Vec<(&str, &str)> =
+            odd.into_iter().chain(long.iter().map(String::as_str)).map(|n| (n, "viewer")).collect();
+        let mut users = Users::default();
+        let (deeds, said) = apply(&start(&api(&listed), &[]), &mut users);
+        let expected = [
+            "admin",
+            "Ops",
+            "ops-2",
+            "OPS-3",
+            "line-1",
+            "line-1-2",
+            "Admin-2",
+            "user-desktop",
+            "user-SYSTEM",
+            "user--mer",
+            "user--mer-2",
+            "user-.x",
+            "a-b",
+            "user---",
+            &"n".repeat(64),
+            &("n".repeat(62) + "-2"),
+        ];
+        assert_eq!(names(&users), expected);
+        assert_eq!(deeds.len(), listed.len() + 1);
+        let without_case: BTreeSet<String> = expected.iter().map(|name| name.to_lowercase()).collect();
+        assert_eq!(without_case.len(), expected.len(), "each is an account of its own");
+        for ((old, _), account) in listed.iter().zip(&users.accounts[1..]) {
+            assert_eq!(name::check(&account.name), Ok(()));
+            assert!(account.password.is_of(&format!("T_{old}")), "{old:?}");
+            assert!(
+                said.contains(&format!("the API token {old:?} is the account {} now", account.name)),
+                "{old:?}: {said}"
+            );
+        }
+        assert!(Users::from_text(&users.to_text()).is_ok(), "the file can be read again");
+    }
+
+    #[test]
+    fn a_secret_of_one_character_is_a_password_and_an_empty_one_is_not_set() {
+        let env = |name: &str| (name == "T_ops").then(|| "x".to_string()).or(Some(String::new()));
+        let start = Start::plan(&api(&[("ops", "admin"), ("wall", "viewer")]), &env, false, Cost::FOR_TESTS);
+        let mut users = Users::default();
+        let (_, said) = apply(&start, &mut users);
+        assert_eq!(names(&users), ["ops"]);
+        assert!(users.accounts[0].password.is_of("x"));
+        assert!(said.contains(r#"the API token "wall" gets no account, because T_wall is not set"#), "{said}");
+        assert!(!said.contains("default"), "the variable of the default token need not be set: {said}");
+    }
+
+    #[test]
+    fn the_tokens_become_accounts_once() {
+        let (api, mut users) = (api(&[("ops", "admin")]), Users::default());
+        let first = start(&api, &[]);
+        apply(&first, &mut users);
+        users.accounts.retain(|a| a.name != "ops"); // somebody deleted it, and the variable is still set
+        let (deeds, said) = apply(&first, &mut users);
+        assert_eq!((names(&users), deeds.len(), said.as_str()), (vec!["admin"], 0, ""));
+
+        let env = |name: &str| (name != ADMIN_PASSWORD_ENV).then(|| panic!("{name} is not looked at any more"));
+        assert!(Start::plan(&api, &env, true, Cost::FOR_TESTS).tokens.is_empty());
+    }
+
+    #[test]
+    fn also_without_a_token_the_file_says_that_there_was_nothing_to_convert() {
+        let mut users = Users::default();
+        let (deeds, said) = apply(&start(&api(&[]), &["OPENTAG_API_TOKEN", ADMIN_PASSWORD_ENV]), &mut users);
+        assert!(users.tokens_converted && users.accounts.is_empty() && deeds.is_empty());
+        assert_eq!(said, "");
+    }
+
+    #[test]
+    fn an_account_of_before_the_conversion_keeps_its_password_and_stops_no_other_token() {
+        let mut users = Users {
+            accounts: vec![existing("OPS", Role::Admin), existing("wall-2", Role::Viewer)],
+            ..Users::default()
+        };
+        let listed = api(&[("ops", "admin"), ("wall", "viewer"), ("Wall", "viewer")]);
+        let (deeds, said) = apply(&start(&listed, &["OPENTAG_API_TOKEN"]), &mut users);
+        assert_eq!(names(&users), ["OPS", "wall-2", "wall", "Wall-3"]);
+        assert_eq!(deeds.len(), 2);
+        assert!(users.accounts[0].password.is_of("its own password"));
+        assert!(
+            said.contains(r#"the API token "ops" is not valid any more: there was an account OPS already"#),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn without_an_admin_among_the_tokens_the_log_says_how_to_make_one() {
+        let mut users = Users::default();
+        let without = ["OPENTAG_API_TOKEN", ADMIN_PASSWORD_ENV];
+        let (_, said) = apply(&start(&api(&[("ops", "operator")]), &without), &mut users);
+        let how = "opentag-engine user add <name> --role admin --config /etc/opentag";
+        assert!(said.contains("no account is an enabled admin") && said.contains(how), "{said}");
+    }
+
+    #[test]
+    fn the_password_of_the_environment_makes_an_admin_when_there_is_none() {
+        let env = |name: &str| (name == ADMIN_PASSWORD_ENV).then(|| "from the environment".to_string());
+        let plan = |tokens: &[(&str, &str)]| Start::plan(&api(tokens), &env, false, Cost::FOR_TESTS);
+
+        let mut nobody = Users::default();
+        let (deeds, _) = apply(&plan(&[]), &mut nobody);
+        assert_eq!((names(&nobody), deeds[0].action), (vec!["admin"], "user.create"));
+        assert!(nobody.has_admin() && !nobody.accounts[0].change_password && !nobody.accounts[0].password_was_token());
+
+        let off = Account {
+            enabled: false,
+            change_password: true,
+            token_env: Some("X".into()),
+            ..existing("Admin", Role::Viewer)
+        };
+        let mut disabled = Users { accounts: vec![off, existing("ben", Role::Operator)], ..Users::default() };
+        let (deeds, _) = apply(&plan(&[]), &mut disabled);
+        assert_eq!(
+            (names(&disabled), deeds[0].action, deeds[0].account.as_str()),
+            (vec!["Admin", "ben"], "user.change", "Admin")
+        );
+        let admin = &disabled.accounts[0];
+        assert!(admin.is_enabled_admin() && !admin.change_password && !admin.password_was_token());
+        assert!(admin.password.is_of("from the environment"));
+
+        let mut there = Users {
+            accounts: vec![existing("anna", Role::Admin), existing("admin", Role::Viewer)],
+            ..Users::default()
+        };
+        let before = there.accounts.clone();
+        assert_eq!(apply(&plan(&[]), &mut there).0, []);
+        assert_eq!(there.accounts, before, "with an admin it is not looked at");
+    }
+
+    #[test]
+    fn a_password_of_the_environment_that_breaks_the_rules_is_not_used_and_not_shown() {
+        let env = |name: &str| (name == ADMIN_PASSWORD_ENV).then(|| "tooshort".to_string());
+        let mut users = Users::default();
+        let (deeds, said) = apply(&Start::plan(&api(&[]), &env, false, Cost::FOR_TESTS), &mut users);
+        assert!(users.accounts.is_empty() && deeds.is_empty());
+        assert!(said.contains("OPENTAG_ADMIN_PASSWORD is not used: a password has 10 to 256 characters"), "{said}");
+        assert!(!said.contains("tooshort"));
+    }
+}

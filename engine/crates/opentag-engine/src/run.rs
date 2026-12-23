@@ -12,17 +12,18 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::Result;
-use opentag_api::{ApiOptions, Auth, EngineView};
+use opentag_api::{ApiOptions, EngineView};
+use opentag_core::accounts::Accounts;
 use opentag_core::config::audit::{AuditLog, DEFAULT_RETENTION_DAYS, MAX_BYTES};
 use opentag_core::config::models::ApiCfg;
 use opentag_core::config::{load_config, PollerConfig};
-use opentag_core::secrets;
 use opentag_shared::child::{self, Failed, Line, Reason};
 use opentag_shared::lock::FileLock;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tracing::{error, info, warn};
 
+use crate::accounts;
 use crate::logging::{self, To};
 use crate::runtime::Poller;
 
@@ -41,9 +42,12 @@ pub struct Args {
     #[arg(long, value_name = "FILE")]
     pub log_file: Option<PathBuf>,
     /// For a program that starts the engine, such as the desktop app: say on the standard output when it is ready, listen on
-    /// 127.0.0.1 only, and stop when the standard input closes. Needs the token of the API in OPENTAG_API_TOKEN
+    /// 127.0.0.1 only, and stop when the standard input closes. Needs the secret that program signs in with in OPENTAG_APP_SECRET
     #[arg(long)]
     pub child: bool,
+    /// What was in [`child::SECRET_ENV`]: `main` takes it out of the environment, where a setting of the project could name it.
+    #[arg(skip)]
+    pub secret: Option<String>,
 }
 
 /// `run` as a command.
@@ -103,12 +107,15 @@ pub async fn run(args: &Args, stop: impl Future<Output = &'static str>, ready: i
 
     let _outbox = hold_outbox(Path::new(&loaded.poller.saf.path), args.child)?;
     let node = loaded.poller.clone();
+    let secret = secret_of_the_parent(args)?;
     // The process does not run without its API: every way the API cannot start is one `api.bind_failed` line (D-079).
-    let (auth, listener) = open_api(&node.api, args).await.inspect_err(|failed| {
+    let listener = open_api(&node.api, args).await.inspect_err(|failed| {
         let port = args.api_port.map_or(node.api.port, i64::from);
         error!(bind = %node.api.bind, port, reason = failed.reason.name(), error = %failed, "api.bind_failed");
     })?;
     let address = listener.local_addr().map_err(|e| Failed::new(Reason::Io, e.to_string()))?;
+    let accounts = accounts::open(&args.config, &node.api);
+    let auth = accounts::auth(&accounts, address, secret);
 
     let only = Some(args.site.clone()).filter(|sites| !sites.is_empty());
     let poller = Poller::new(args.config.clone(), loaded, only, opentag_drivers::default_factory());
@@ -117,17 +124,22 @@ pub async fn run(args: &Args, stop: impl Future<Output = &'static str>, ready: i
     #[cfg(unix)]
     let watchdog = watchdog(&poller);
 
-    let (open_mode, tokens) = (auth.is_open(), auth.token_count());
-    let options = api_options(args, &node, &poller);
+    let options = api_options(args, &node, &poller, &accounts);
+    let audit = options.audit_log.clone().expect("api_options makes one");
+    if !args.child {
+        accounts::make_those_of_the_start(&accounts, &node.api, &audit).await;
+        accounts::warn_when_locked(&accounts, address, &args.config);
+    }
     let (close, closed) = oneshot::channel::<()>();
     let until_closed = async move { drop(closed.await) };
     let api = tokio::spawn(opentag_api::serve(
         listener,
-        opentag_api::router(poller.clone() as Arc<dyn EngineView>, auth, options),
+        opentag_api::router(poller.clone() as Arc<dyn EngineView>, auth.clone(), options),
         until_closed,
     ));
-    let health = poller.health();
-    info!(bind = %address.ip(), port = address.port(), open_mode, tokens, health = %health["status"], "api_started");
+    let (health, open_mode, people) = (poller.health(), auth.is_open(), accounts.overview().accounts);
+    info!(bind = %address.ip(), port = address.port(), open_mode, accounts = people, health = %health["status"], "api_started");
+    let accounts_watched = accounts::watch(auth, audit);
     ready(address.port());
 
     let signal = until(stop, &poller).await;
@@ -139,6 +151,7 @@ pub async fn run(args: &Args, stop: impl Future<Output = &'static str>, ready: i
             watchdog.abort();
         }
     }
+    accounts_watched.abort();
     let _ = close.send(());
     let _ = tokio::time::timeout(Duration::from_secs(5), api).await;
     poller.stop().await;
@@ -169,31 +182,37 @@ fn hold_outbox(outbox: &Path, child: bool) -> Result<Option<FileLock>, Failed> {
     }
 }
 
-/// The tokens and the socket of the API.
-async fn open_api(cfg: &ApiCfg, args: &Args) -> Result<(Auth, TcpListener), Failed> {
-    let config = |message: String| Failed::new(Reason::Config, message);
-    let from_env = secrets::value;
-    let (bind, token_env) = if args.child { ("127.0.0.1", child::TOKEN_ENV) } else { (&*cfg.bind, &*cfg.token_env) };
-    let auth = Auth::new(from_env(token_env), &cfg.tokens, from_env).map_err(config)?;
-    if args.child && from_env(token_env).is_none() {
-        return Err(config(format!("--child needs the token of the API in {token_env}")));
+/// What the program that started the engine signs in with, `None` without such a program.
+fn secret_of_the_parent(args: &Args) -> Result<Option<&str>, Failed> {
+    if !args.child {
+        return Ok(None);
     }
-    opentag_api::check_bind(bind, &auth, token_env).map_err(config)?;
-    let port = args.api_port.map_or_else(|| u16::try_from(cfg.port), Ok);
-    let port = port.map_err(|_| config("api.port out of range".into()))?;
-    let listener = opentag_api::bind_api(bind, port).await;
-    Ok((auth, listener?))
+    let secret = args.secret.as_deref().filter(|secret| !secret.is_empty());
+    let missing = || Failed::new(Reason::Config, format!("--child needs a secret in {}", child::SECRET_ENV));
+    secret.map(Some).ok_or_else(missing)
 }
 
-/// What the API needs of this node. One audit log for the changes of the configuration and for the PLC writes: the chain of its
-/// lines has one end.
-fn api_options(args: &Args, node: &PollerConfig, poller: &Arc<Poller>) -> ApiOptions {
+/// The socket of the API.
+async fn open_api(cfg: &ApiCfg, args: &Args) -> Result<TcpListener, Failed> {
+    let bind = if args.child { "127.0.0.1" } else { &*cfg.bind };
+    let port = args.api_port.map_or_else(|| u16::try_from(cfg.port), Ok);
+    let port = port.map_err(|_| Failed::new(Reason::Config, "api.port out of range"))?;
+    opentag_api::bind_api(bind, port).await
+}
+
+/// What the API needs of this node. One audit log for the changes of the configuration and of the accounts and for the PLC writes:
+/// the chain of its lines has one end.
+#[cfg_attr(not(feature = "writes"), allow(unused_variables))]
+fn api_options(args: &Args, node: &PollerConfig, poller: &Arc<Poller>, accounts: &Arc<Accounts>) -> ApiOptions {
     // relative to the working directory; empty keeps none
     let audit_path = Some(node.api.audit_log.as_str()).filter(|path| !path.is_empty()).map(PathBuf::from);
     let retention = audit_retention_days(node.writes.audit_retention_days);
     let audit_log = Arc::new(AuditLog::with_limits(audit_path.clone(), MAX_BYTES, retention));
     #[cfg(feature = "writes")]
-    let write_service = write_service(&args.config, poller, &audit_log, audit_path.is_some());
+    let write_service = {
+        let people = accounts::people(accounts.clone(), args.child);
+        write_service(&args.config, poller, people, &audit_log, audit_path.is_some())
+    };
     ApiOptions {
         config_dir: Some(args.config.clone()),
         #[cfg(feature = "writes")]
@@ -216,12 +235,13 @@ fn audit_retention_days(configured: i64) -> u64 {
 fn write_service(
     config: &Path,
     poller: &Arc<Poller>,
+    people: opentag_core::writes::service::People,
     audit_log: &Arc<AuditLog>,
     has_audit: bool,
 ) -> Arc<opentag_core::writes::service::WriteService> {
     use opentag_core::writes::service::WriteService;
     let kill_file = config.join("writes.disabled");
-    let writes = WriteService::new(poller.clone(), audit_log.clone(), poller.writes_cfg(), kill_file, None);
+    let writes = WriteService::new(poller.clone(), people, audit_log.clone(), poller.writes_cfg(), kill_file, None);
     poller.set_write_service(writes.clone());
     let status = writes.status();
     if status["enabled"] != true {
@@ -329,11 +349,10 @@ mod tests {
         std::fs::write(dir.join("project.json"), r#"{"version": 2, "channels": []}"#).unwrap();
         let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = taken.local_addr().unwrap().port();
-        std::env::remove_var("OPENTAG_API_TOKEN");
         let saf = dir.join("saf.sqlite");
         for (api, reason) in [
             (format!("{{bind: 127.0.0.1, port: {port}}}"), Reason::InUse),
-            ("{bind: 0.0.0.0, port: 0}".to_string(), Reason::Config), // no token on an address others can reach
+            ("{bind: no-such-name.invalid, port: 0}".to_string(), Reason::BadAddress),
             ("{bind: 127.0.0.1, port: 70000}".to_string(), Reason::Config),
         ] {
             std::fs::write(dir.join("node.yaml"), format!("api: {api}\nsaf: {{path: '{}'}}\n", saf.display())).unwrap();
@@ -341,6 +360,9 @@ mod tests {
             let failed = run(&args, std::future::pending(), |_| panic!("must not become ready: {api}")).await;
             assert_eq!(failed.unwrap_err().reason, reason, "{api}");
         }
+        let args = Args { config: dir.clone(), child: true, ..Args::default() };
+        let failed = run(&args, std::future::pending(), |_| panic!("must not become ready")).await.unwrap_err();
+        assert_eq!(failed, Failed::new(Reason::Config, "--child needs a secret in OPENTAG_APP_SECRET"));
         let args = Args { config: dir.clone(), site: vec!["Nowhere".into()], ..Args::default() };
         let failed = run(&args, std::future::pending(), |_| panic!("must not become ready")).await.unwrap_err();
         assert_eq!(failed, Failed::new(Reason::Config, "unknown site(s): Nowhere"));

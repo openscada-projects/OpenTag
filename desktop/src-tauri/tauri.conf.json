@@ -22,7 +22,7 @@
     "targets": "all",
     "category": "Utility",
     "shortDescription": "opentag desktop: manage and open opentag engines",
-    "longDescription": "Runs an opentag engine (a PLC connectivity server) on this computer and opens the web UI of this and other engines in windows of their own. Tokens are kept in the keychain of the system.",
+    "longDescription": "Runs an opentag engine (a PLC connectivity server) on this computer and opens the web UI of this and other engines in windows of their own. Passwords are kept in the keychain of the system.",
     "copyright": "opentag contributors, Apache-2.0",
     "resources": { "../../LICENSE": "LICENSE", "../../NOTICE": "NOTICE" },
     "icon": [

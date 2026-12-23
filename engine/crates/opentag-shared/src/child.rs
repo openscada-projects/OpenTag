@@ -1,6 +1,6 @@
 //! An engine that another program starts, watches and stops: `opentag-engine run --child`, and the other end of it.
 //!
-//! - The parent [`launch`]es it with the API token in [`TOKEN_ENV`]. It listens on 127.0.0.1 only.
+//! - The parent [`launch`]es it with the secret of its API in [`SECRET_ENV`]. It listens on 127.0.0.1 only.
 //! - It writes one [`Line`] of JSON to its standard output: that it is ready, and on which port, or why it is not.
 //! - It runs until its standard input closes. The parent closes it to stop the engine, and the operating system closes it when
 //!   the parent ends, however it ends. An engine does not outlive the program that started it, and no signal is needed, so it
@@ -22,8 +22,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::sync::lock;
 
-/// Where a child engine finds the token of its API, whatever `api.token_env` says.
-pub const TOKEN_ENV: &str = "OPENTAG_API_TOKEN";
+/// Where a child engine finds the secret its parent signs in with: the session of an admin called `desktop`, which goes with each request
+/// as the header `X-OpenTag-Session` and does not expire (RFC 0005 section 9). It is on no disk, and each start of the parent has a new
+/// one.
+pub const SECRET_ENV: &str = "OPENTAG_APP_SECRET";
 
 /// How long a child engine may take to stop. One that takes longer ends itself, because there may be nobody left to do it.
 pub const STOP_LIMIT: Duration = Duration::from_secs(20);
@@ -126,7 +128,7 @@ pub fn when_parent_leaves(stop: impl FnOnce() + Send + 'static) {
 }
 
 /// 256 random bits from the operating system, as hexadecimal digits.
-pub fn new_token() -> io::Result<String> {
+pub fn new_secret() -> io::Result<String> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| io::Error::other(e.to_string()))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
@@ -145,7 +147,8 @@ pub struct Spec<'a> {
     pub log: &'a Path,
     /// The port of its API: 0 is one that is free, `None` the one in `node.yaml`.
     pub port: Option<u16>,
-    pub token: &'a str,
+    /// From [`new_secret`]; the engine finds it in [`SECRET_ENV`].
+    pub secret: &'a str,
 }
 
 /// How an engine ended.
@@ -179,7 +182,7 @@ pub fn launch(spec: Spec, news: impl Fn(News) + Send + 'static) -> Result<Engine
     if let Some(port) = spec.port {
         command.arg("--api-port").arg(port.to_string());
     }
-    command.current_dir(spec.folder).env(TOKEN_ENV, spec.token);
+    command.current_dir(spec.folder).env(SECRET_ENV, spec.secret);
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let not_started =
         |e: io::Error| Failed::new(Reason::NotStarted, format!("cannot start {}: {e}", spec.program.display()));
@@ -304,8 +307,8 @@ mod tests {
     }
 
     #[test]
-    fn a_token_is_256_bits_that_nobody_had_before() {
-        let (a, b) = (new_token().unwrap(), new_token().unwrap());
+    fn a_secret_is_256_bits_that_nobody_had_before() {
+        let (a, b) = (new_secret().unwrap(), new_secret().unwrap());
         assert!(a.len() == 64 && a.chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(a, b);
     }

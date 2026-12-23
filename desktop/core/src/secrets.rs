@@ -1,11 +1,11 @@
-//! Where the tokens are kept: never in a file of the app.
+//! Where the passwords are kept: never in a file of the app.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 
 use opentag_shared::sync::lock;
 
-/// Tokens by the id of their engine. Every call may take long: the keychain may ask the person to unlock it.
+/// Passwords by the id of their engine. Every call may take long: the keychain may ask the person to unlock it.
 pub trait Secrets: Send + Sync {
     fn get(&self, id: &str) -> Result<Option<String>, String>;
     fn set(&self, id: &str, secret: &str) -> Result<(), String>;
@@ -46,7 +46,7 @@ impl Secrets for Keychain {
     }
 }
 
-/// Tokens that are gone when the app ends: for its tests and its self-test, which leave the keychain alone.
+/// Passwords that are gone when the app ends: for its tests and its self-test, which leave the keychain alone.
 #[derive(Default)]
 pub struct Memory(Mutex<HashMap<String, String>>);
 

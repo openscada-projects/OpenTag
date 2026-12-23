@@ -19,6 +19,7 @@
 //! waits on a PLC.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -518,30 +519,57 @@ impl LiveHub {
 
 // --- one connection --------------------------------------------------------------------------
 
-/// Serve one upgraded connection until it closes.
-pub(crate) async fn serve(hub: Arc<LiveHub>, mut socket: WebSocket, who: String, _place: OwnedSemaphorePermit) {
+/// The page has to ask for the password: whoever opened the feed is signed in no more.
+const SIGNED_OUT: u16 = 4401;
+/// How long the last frame may take. A client that does not read is not waited for.
+const GOODBYE: Duration = Duration::from_millis(500);
+
+/// Serve one upgraded connection until the client closes it or `signed_out` comes, whatever is being sent then.
+pub(crate) async fn serve(
+    hub: Arc<LiveHub>,
+    mut socket: WebSocket,
+    who: String,
+    signed_out: impl Future<Output = ()>,
+    _place: OwnedSemaphorePermit,
+) {
     let client = hub.attach(&who);
     debug!(who = %who, "live_connected");
+    let code = tokio::select! {
+        () = talk(&hub, &client, &mut socket) => 1000,
+        () = signed_out => SIGNED_OUT,
+    };
+    hub.detach(&client);
+    let goodbye = async {
+        let frame = CloseFrame { code, reason: "".into() };
+        if socket.send(Message::Close(Some(frame))).await.is_ok() {
+            // until the client has read it: a socket that is closed with something unread in it takes the frame back
+            while let Some(Ok(_)) = socket.recv().await {}
+        }
+    };
+    let _ = tokio::time::timeout(GOODBYE, goodbye).await;
+}
+
+/// Until the client closes the connection, or it breaks.
+async fn talk(hub: &LiveHub, client: &Client, socket: &mut WebSocket) {
     loop {
         tokio::select! {
             // frames to send: acks, snapshots, batches
             () = client.wake.notified() => {
-                while let Some(text) = client.next(&hub) {
+                while let Some(text) = client.next(hub) {
                     if socket.send(Message::Text(text.into())).await.is_err() {
-                        hub.detach(&client);
                         return;
                     }
                 }
             }
             incoming = socket.recv() => {
-                let Some(Ok(message)) = incoming else { break };
+                let Some(Ok(message)) = incoming else { return };
                 match message {
-                    Message::Close(_) => break,
+                    Message::Close(_) => return,
                     Message::Text(text) => {
                         match parse_subscribe(&text) {
                             Ok(asked) => {
                                 let ack = asked.ack(hub.cfg.conflate);
-                                hub.subscribe(&client, asked.subs());
+                                hub.subscribe(client, asked.subs());
                                 client.say(&ack);
                             }
                             Err(e) => client.say(&json!({"type": "error", "detail": e})),
@@ -553,8 +581,6 @@ pub(crate) async fn serve(hub: Arc<LiveHub>, mut socket: WebSocket, who: String,
             }
         }
     }
-    hub.detach(&client);
-    let _ = socket.send(Message::Close(Some(CloseFrame { code: 1000, reason: "".into() }))).await;
 }
 
 #[cfg(test)]

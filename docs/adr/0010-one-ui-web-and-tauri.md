@@ -63,3 +63,12 @@ side as commands, still sharing the UI).
   engine and the app do the same way is in `opentag-shared` (ADR-0023).
 - The bundled engine is a child that stops with the app. It is not an entry of the list any more, and its token is in memory only.
 - The launcher has three commands and may listen to events, not `core:default`.
+
+## As built (RFC 0005, 2026-12-23)
+- [User accounts](../rfc/0005-user-accounts.md) replace the API tokens. The page keeps a session in the tab's `sessionStorage` and
+  sends it as `X-OpenTag-Session`. There are still no cookies, so a page of another site has nothing to send.
+- An entry of the desktop app has a user name, and its password is in the keychain, bound to the address as the token was
+  (`password_origin`; `token_origin` of older files is read). The app signs in and keeps one session for each engine in memory, for
+  its check and for all windows. An engine window gets the session and never the password.
+- A window is made anew only for another address or another user, not for another session. Each session is given to a tab once.
+- An engine from before the accounts (its `auth-info` says nothing of `accounts`) opens at its own login page and asks for its token.

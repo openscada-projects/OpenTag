@@ -34,7 +34,7 @@ enforces it for the copy that matters.
 ## How this audit was made
 
 The engine was built from `main` (`opentag-engine`, `engine: rust`) and run on the quickstart
-`config-sim` (two simulator devices, `Water Plant/Tank1` and `Water Plant/Pump1`, no token). Every
+`config-sim` (two simulator devices, `Water Plant/Tank1` and `Water Plant/Pump1`, no user account). Every
 route the UI code calls (`grep` of `call(` in `engine/ui/app.js`) and every route in
 `api/openapi.json` was requested. Results:
 
@@ -53,7 +53,7 @@ route the UI code calls (`grep` of `call(` in `engine/ui/app.js`) and every rout
 | `GET /api/v1/devices/{id}/plan`, `/identity`, `GET …/tags`, `GET /api/v1/devices/{id}` | **501** "not implemented in the Rust engine yet (#140)" | device page, editor, check |
 | `GET /api/v1/channels`, `/channels/{c}`, `/devices`, `/drivers`, `/project`, `/project/status`, `/project/validate`, `/project/revisions`, `/map`, `/overrides`, `/audit`, `/events`, `/browse` | **404** | config, channel, editor, check, import, audit pages |
 | `GET /api/v1/ws` (live values) | **404** (the Quick Client falls back to REST polling) | Quick Client |
-| every write route (`POST/PUT/PATCH/DELETE` on channels, devices, tags, map, overrides, import) | 404 or 501; the API is also read-only when no token is configured | editors, import |
+| every write route (`POST/PUT/PATCH/DELETE` on channels, devices, tags, map, overrides, import) | 404 or 501; the API is also read-only while there is no user account | editors, import |
 
 Reading: against the Rust engine the dashboard, the device page's status and values, Read once and
 the Quick Client's polling fallback work. The configuration pages (configuration, channel, device

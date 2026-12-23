@@ -23,21 +23,26 @@ You need:
   as `mbpoll`), so the value is confirmed by something other than OpenTag. Write down its address and its current value;
 - a person at the machine who can pull the Ethernet cable or stop the PLC. The machine should be in a state where a wrong
   value in this register changes nothing;
-- two tokens for the node: an operator (`olga` below) and an admin (`ada`);
+- two [user accounts](../configuration/users.md) on the node: an operator (`olga` below) and an admin (`ada`);
 - optional but recommended: Wireshark (or `tcpdump`) on the node's interface with the filter
   `tcp.port == 502 && ip.addr == 192.168.11.1`. The function code of every request is visible (`modbus.func_code`). Reads
   are 3 (and 43); a write is 5, 6, 15, 16 or 22. **With writes off or the kill switch on you must see none of them.**
 
 ## 1. Read only first (writes off)
 
+The two accounts, on the node (each command asks for a password; for a service `--config /etc/opentag` and `sudo`). `--keep-password`
+because this check signs in with `curl` only; otherwise a person chooses their own password first:
+
+```bash
+opentag-engine user add ada  --role admin    --keep-password --config <dir>
+opentag-engine user add olga --role operator --keep-password --config <dir>
+```
+
 In the node's configuration directory (`node.yaml`, `project.json`; a project v2):
 
 ```yaml
-# node.yaml: tokens as usual, and writes switched OFF (this is also the default)
+# node.yaml: writes switched OFF (this is also the default)
 api:
-  tokens:
-    - {name: olga, role: operator, token_env: OPENTAG_TOKEN_OLGA}
-    - {name: ada,  role: admin,    token_env: OPENTAG_TOKEN_ADA}
   audit_log: data/audit.jsonl
 writes:
   enabled: false
@@ -80,20 +85,21 @@ writes:
 ```
 
 (`"writes"` goes in the device object, next to `"host"`; the grant is inside the tag.) Run `opentag-engine check`, then
-restart the node. In a shell:
+restart the node. In a shell (`curl` asks for the password of the account at each call, and there is no HTTPS: work on the node itself or on
+the plant network):
 
 ```bash
 H=http://<node>:8080
 DATE() { date -u -R | sed 's/+0000/GMT/'; }   # the clock of this shell must be within 60 s of the node's
 KEY() { echo "live-$(date +%s%N)"; }           # any text not used before
-curl -s -H "Authorization: Bearer $ADA" $H/api/v1/writes/status        # built: true, enabled: true, kill_switch: false
+curl -s -u ada $H/api/v1/writes/status        # built: true, enabled: true, kill_switch: false
 ```
 
 **Kill switch first.** Pull it, and show that a write is then refused and nothing is sent:
 
 ```bash
-curl -s -XPOST -H "Authorization: Bearer $OLGA" $H/api/v1/writes/off -d '{"reason":"live check"}'
-curl -s -XPOST -H "Authorization: Bearer $OLGA" -H "Idempotency-Key: $(KEY)" -H "Date: $(DATE)" \
+curl -s -u olga -XPOST $H/api/v1/writes/off -d '{"reason":"live check"}'
+curl -s -u olga -XPOST -H "Idempotency-Key: $(KEY)" -H "Date: $(DATE)" \
   $H/api/v1/writes/request -d '{"device":"Phoenix/ILC151","tag":"SPARE","value":<NEW>}'
 ```
 
@@ -108,11 +114,11 @@ Delete the file (`rm <dir>/writes.disabled`) and continue.
 
 ```bash
 # 1. ask: this only previews (current value, its age, quality), nothing is sent
-curl -s -XPOST -H "Authorization: Bearer $OLGA" -H "Idempotency-Key: $(KEY)" -H "Date: $(DATE)" \
+curl -s -u olga -XPOST -H "Idempotency-Key: $(KEY)" -H "Date: $(DATE)" \
   $H/api/v1/writes/request -d '{"device":"Phoenix/ILC151","tag":"SPARE","value":<NEW>}'
 # note "request_id" and "token"; the capture still shows no write
 # 2. confirm: the token and the value typed again, within 60 s
-curl -s -XPOST -H "Authorization: Bearer $OLGA" $H/api/v1/writes/<request_id>/confirm -d '{"token":"<token>","value":<NEW>}'
+curl -s -u olga -XPOST $H/api/v1/writes/<request_id>/confirm -d '{"token":"<token>","value":<NEW>}'
 ```
 
 **Expect:** `"state": "written"` and, under `result`, `"wire_status": "FC06 ok"` and `"read_back": {"matches": true}`. The capture shows **exactly
@@ -126,7 +132,7 @@ Then, each of these must be **refused with no frame on the wire**:
 | a value of 101 (the grant's `max`) | 422 `write.range` |
 | a value more than 10 from the current one | 422 `write.step` |
 | the same `Idempotency-Key` again | 409 `write.replay` |
-| the viewer token | 403 |
+| the same request from a viewer's account | 403 |
 | a string, `"5"`, for a number | 422 `write.type` |
 
 Write the original value back with the same two calls, so the register ends as it started.

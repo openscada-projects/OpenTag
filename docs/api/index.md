@@ -1,14 +1,36 @@
 # API reference
 
 ![Health endpoint](../assets/guide/t-health.png)
-*`/health/ready` and `/health/live` need no token.*
+*Nobody has to sign in for `/health/ready` and `/health/live`.*
 
 
 The engine serves an HTTP API on `api.bind:api.port` (default `127.0.0.1:8080`), the web UI under `/ui/`, and the routes below.
 
-Bind the API to localhost or a VPN address only. `/health` and `/metrics` are open, for
-monitoring. Every other route needs `Authorization: Bearer <token>` ([tokens and roles](../web-ui.md#tokens-and-roles)). With no token set, the API
-starts only on a loopback address.
+Bind the API to localhost, a plant network or a VPN address: it has no HTTPS. `/health` and `/metrics` are open, for
+monitoring. Every other route needs a [user account](../configuration/users.md) with the role for it.
+
+## Signing in
+
+| Who | How |
+|---|---|
+| `curl` and scripts | HTTP Basic with each request: `curl -u anna http://127.0.0.1:8080/api/v1/channels` asks for the password; [a file for a script](../configuration/users.md#scripts) |
+| programs that ask often, the web UI | `POST /api/v1/login` with `{"name", "password"}` gives a `session`, which goes with each request in the header `X-OpenTag-Session` |
+| the WebSocket `/api/v1/ws` from a browser | the subprotocol `opentag.session.<session>` beside `opentag.v1`. The close code 4401 means: sign in again |
+
+| Method and path | What |
+|---|---|
+| `GET /api/v1/auth-info` | whether there are accounts, and where the first one can be made (open) |
+| `POST /api/v1/login` · `POST /api/v1/logout` | begins a session (open) · ends it |
+| `GET`, `POST /api/v1/setup` | the first login: name and password of the first admin, and the MQTT broker; on the computer of the engine only, while there is no account |
+| `PUT /api/v1/account/password` | `{"current", "new"}`: your own password. Your other sessions end |
+| `GET`, `POST /api/v1/users` · `PATCH`, `DELETE /api/v1/users/{name}` | the accounts (admin). They have no `If-Match`: the last change wins |
+
+A refusal has a `reason` beside its `detail`, for programs: `sign_in`, `session_ended`, `wrong_password`, `tokens_are_gone` (401), `role`,
+`change_password`, `no_accounts`, `origin`, `command_line` (403), `last_admin`, `own_account`, `name_taken`, `first_admin` (409), `try_later` (429,
+with `Retry-After`), `accounts_unreadable`, `accounts_read_only`, `not_recorded` (503). [What to do about them](../configuration/users.md#when-it-does-not-work).
+The contract with every field is [`api/openapi.json`](https://github.com/openscada-projects/OpenTag/blob/main/api/openapi.json).
+
+## The running engine
 
 | Method and path | Returns |
 |---|---|
@@ -21,7 +43,7 @@ starts only on a loopback address.
 | `POST /devices/{id}/read-once` | one full read now, serialized with polling |
 | `POST /reload` | re-read the config; returns started / restarted / stopped / unchanged channels |
 
-Device ids contain `/` and spaces: `curl -H "Authorization: Bearer $T" 'http://127.0.0.1:8080/devices/Plant%20A/PLC1/values'`.
+Device ids contain `/` and spaces: `curl -u anna 'http://127.0.0.1:8080/devices/Plant%20A/PLC1/values'`.
 
 | Metric | Type | Labels |
 |---|---|---|
@@ -49,14 +71,14 @@ Device ids contain `/` and spaces: `curl -H "Authorization: Bearer $T" 'http://1
 ## Configuration API (`/api/v1`)
 
 Reads return the config `revision` (also as `ETag`). **Every write needs `If-Match: <revision>`**: 428 without it, 412 when
-the config changed since you read it. Writes need an admin token. `PUT` replaces, `PATCH` is a JSON merge patch (`null`
+the config changed since you read it. Writes need an admin. `PUT` replaces, `PATCH` is a JSON merge patch (`null`
 removes a key).
 
 | Method and path | What |
 |---|---|
-| `GET /api/v1/about`, `/auth-info`, `/whoami` | version and API versions (open) · whether a token is needed (open) · your token's name and role, and `config_writable` |
+| `GET /api/v1/about`, `/whoami` | version and API versions (open) · your name and role, whether you have to choose a password (`change_password`), and `config_writable` |
 | `GET /api/v1/status` | health, every polled device and the pending reload in one call |
-| `GET /api/v1/outboxes`, `GET /api/v1/north/{agent}/outbox` | every durable agent's outbox: state, backlog, capacity, disk, drops (any token) |
+| `GET /api/v1/outboxes`, `GET /api/v1/north/{agent}/outbox` | every durable agent's outbox: state, backlog, capacity, disk, drops (any account) |
 | `POST /api/v1/north/{agent}/outbox/pause`, `/resume`, `/purge` | hold back, release or delete an outbox (admin, audited; purge needs `If-Match: <messages seen>`); see [store-and-forward](../northbound/index.md#store-and-forward) |
 | `GET /api/v1/events` | the engine's recent log lines, newest first. Query: `since` (RFC 3339), `severity` (`debug`, `info`, `warning`, `error`), `source`, `limit` (default 100, max 1000), `before` (the previous page's `next_before`) |
 | `GET /api/v1/drivers` · `GET /api/v1/drivers/{name}` | the drivers this build can poll: name, transport, `supports_identity`, `supports_browse`; the entry adds the JSON Schema of the device's `params`, the dtypes and address examples. An unknown or not compiled-in driver is 404 |
@@ -65,25 +87,29 @@ removes a key).
 | `POST /api/v1/channels` · `PATCH`, `DELETE /api/v1/channels/{channel}` | create, change (`enabled`) and delete channels; a delete is refused (409, `detail` lists each) while something of the project names a tag of a device in the channel |
 | `POST /api/v1/channels/{channel}/devices` · `PUT`, `PATCH`, `DELETE /api/v1/devices/{id}` | create, replace, merge-patch and delete devices; a delete, or a `PUT`/`PATCH` that leaves out a tag, is refused (409, `detail` lists each) while an alarm, derived input, log column, exact `select` entry or interlock names the tag ([details](../configuration/index.md#deleting-a-device-or-a-channel-and-replacing-a-device)) |
 | `POST /api/v1/devices/{id}/tags` (one tag or a list) · `PUT`, `PATCH`, `DELETE /api/v1/devices/{id}/tags/{tag}` | create, replace, merge-patch and delete tags; admin, `If-Match`, audited. A tag name the device has is 409. A rename (`PATCH` with `name`) rewrites what names the tag literally (alarm `tag`, derived input, wide log group column, `select` entry) in the same audited write and lists it as `references_updated` next to `data`; a `select` pattern is not rewritten and a warning says when the new name enters or leaves it. A rename or delete that would leave a name dangling, or that touches a write grant, is 409 with `detail` as a list of `{loc, msg, type}` and nothing written; there is no `force` ([renaming and deleting one tag](../configuration/index.md#renaming-and-deleting-one-tag)). `DELETE /api/v1/devices/{id}/tags` with a list is checked the same way. The device's driver plans the tag first: an address or dtype it cannot read is 422 with its message and nothing is stored |
-| `GET`, `POST /api/v1/devices/{id}/groups` · `GET`, `PATCH`, `DELETE /api/v1/devices/{id}/groups/{path}` | [tag groups](../configuration/index.md#tag-groups) of a device. The list (any token) has every group, named by a tag or listed as an object, with `path`, `name`, `parent`, `description`, `explicit`, `enabled`, `scan_ms`, `effective_enabled` and `effective_scan_ms` (what the groups above make of it), and the counts `tags` (directly in it), `total_tags` and `groups`; `q`, `sort` (`path`, `name`, `tags`, `total_tags`, `groups`), `order`, `limit` and `offset` as on the other lists. `POST` creates a group object (`{"path": "Line1.Pumps"}` or `{"name": "Pumps", "parent": "Line1"}`, with an optional `description`, `enabled` and `scan_ms`); a path that is a tag or a group already is 409. `PATCH` sets the `description` (`null` clears it), `enabled` (`false` stops the tags in and below the group from being read, exactly as if each had `enabled: false`) and `scan_ms` (the rate of the tags in and below it that have none of their own; `null` or 0 clears it; negative is 422), and renames or moves the group (`name`, `parent` with `""` for the device level, or the whole `path`): every tag below it is renamed in the same change, what names those tags follows or the change is refused with the list (409). `DELETE` removes the group; one with tags or groups in it needs `?recursive=true`. Writes: admin, `If-Match`, one revision, one audit entry (`group.create`, `group.update`, `group.rename`, `group.delete`), applied by `POST /api/v1/reload`. There is no `PUT` |
+| `GET`, `POST /api/v1/devices/{id}/groups` · `GET`, `PATCH`, `DELETE /api/v1/devices/{id}/groups/{path}` | [tag groups](../configuration/index.md#tag-groups) of a device. The list (any account) has every group, named by a tag or listed as an object, with `path`, `name`, `parent`, `description`, `explicit`, `enabled`, `scan_ms`, `effective_enabled` and `effective_scan_ms` (what the groups above make of it), and the counts `tags` (directly in it), `total_tags` and `groups`; `q`, `sort` (`path`, `name`, `tags`, `total_tags`, `groups`), `order`, `limit` and `offset` as on the other lists. `POST` creates a group object (`{"path": "Line1.Pumps"}` or `{"name": "Pumps", "parent": "Line1"}`, with an optional `description`, `enabled` and `scan_ms`); a path that is a tag or a group already is 409. `PATCH` sets the `description` (`null` clears it), `enabled` (`false` stops the tags in and below the group from being read, exactly as if each had `enabled: false`) and `scan_ms` (the rate of the tags in and below it that have none of their own; `null` or 0 clears it; negative is 422), and renames or moves the group (`name`, `parent` with `""` for the device level, or the whole `path`): every tag below it is renamed in the same change, what names those tags follows or the change is refused with the list (409). `DELETE` removes the group; one with tags or groups in it needs `?recursive=true`. Writes: admin, `If-Match`, one revision, one audit entry (`group.create`, `group.update`, `group.rename`, `group.delete`), applied by `POST /api/v1/reload`. There is no `PUT` |
 | `GET /api/v1/devices/{id}/dynamic-tags` | the dynamic tags OPC UA clients hold on the device now (TAG-13): `enabled`, `max`, `idle_s`, `count` and `items` (`key`, `address`, `dtype`, `dims`, `created`, `last_used`, `items` = monitored items holding it, `value`, `quality`). They are not in `/values`. 404 for a device that is not polled or has the feature off |
 | `GET /api/v1/devices/{id}/status`, `/values`, `/plan`, `/identity`, `/tags` · `POST …/read-once` | the running device; `/values?include_system=true` adds the system tags |
 | `GET /api/v1/system/tags` | all [system tags](../system-tags.md) |
 | `GET /api/v1/project[?download=true]`, `/project/status`, `/project/pending`, `/project/revisions` | the whole config; summary and warnings; pending-reload status; revisions |
-| `GET /api/v1/history?tag=&from=&to=` | what the data logger wrote to a SQLite destination for one tag: its rows, or with `interval` buckets with `min`, `max`, `avg`, `first`, `last`, `count` and `quality`; `before=true` adds the last row before the range (any token; [data logger](../configuration/data-logger.md#reading-the-values-back-get-apiv1history)) |
-| `GET /api/v1/history/tags` | the tags that can be read back so, with `q`, `limit` and `offset` as on the other lists, `tag` for one tag and `all=true` for the tags nothing writes as well; each with its dtype, unit, description and log groups, and what each group does (`writes`, `every_ms`, `retain_days`) (any token) |
-| `GET /api/v1/audit` | the audit log (who, when, what) |
+| `GET /api/v1/history?tag=&from=&to=` | what the data logger wrote to a SQLite destination for one tag: its rows, or with `interval` buckets with `min`, `max`, `avg`, `first`, `last`, `count` and `quality`; `before=true` adds the last row before the range (any account; [data logger](../configuration/data-logger.md#reading-the-values-back-get-apiv1history)) |
+| `GET /api/v1/history/tags` | the tags that can be read back so, with `q`, `limit` and `offset` as on the other lists, `tag` for one tag and `all=true` for the tags nothing writes as well; each with its dtype, unit, description and log groups, and what each group does (`writes`, `every_ms`, `retain_days`) (any account) |
+| `GET /api/v1/audit` | the audit log (who, when, what); changes of accounts and sign-ins only for an admin |
 | `POST /api/v1/reload` | apply the config; only changed channels restart |
-| `GET /api/v1/support` | a support summary that hides addresses (open) |
+| `GET /api/v1/support` | a support summary that hides addresses (any account) |
 
 A path takes the methods the contract lists for it; any other answers `405`, with the ones it takes in `Allow`.
 
+With `{"name": "anna", "password": "..."}` in the file `login.json`:
+
 ```bash
-H="Authorization: Bearer $OPENTAG_TOKEN_ALICE"; API=http://127.0.0.1:8080/api/v1
+API=http://127.0.0.1:8080/api/v1
+H="X-OpenTag-Session: $(curl -s -H 'Content-Type: application/json' -d @login.json $API/login | jq -r .session)"
 REV=$(curl -s -H "$H" $API/project/status | grep -o '"revision":"\?[^,"}]*' | cut -d: -f2 | tr -d '"')
 curl -s -H "$H" -H "If-Match: $REV" -H 'Content-Type: application/json' -X PATCH \
   -d '{"timeout_ms": 1500}' "$API/devices/Plant%20A/PLC1"
 curl -s -H "$H" -X POST $API/reload
+curl -s -H "$H" -X POST $API/logout
 ```
 
 Every change is checked by loading the result as the engine would (a tag address is not parsed per driver); a `422` lists each error with

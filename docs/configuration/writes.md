@@ -42,7 +42,7 @@ A write goes through only when **all** of these are on, and the first one that i
 | the kill switch | no file `writes.disabled` next to `node.yaml` | (file absent) |
 | the device | `writes: {enabled: true, identity: ...}` in `project.json` | off |
 | the tag | its own `write` block ([grants](index.md#write-grants)): roles, `min`/`max`, `max_step`, interlocks, `confirm` | none |
-| the person | a token whose role (`operator` or `admin`) the tag's `write.roles` lists | viewers never write |
+| the person | an [account](users.md) whose role (`operator` or `admin`) the tag's `write.roles` lists | viewers never write |
 | the audit log | `api.audit_log` set and writable: no audit line, no write | |
 
 A node that writes keeps its grants in the project (`project.json` +
@@ -52,14 +52,15 @@ create them.
 ```yaml
 # node.yaml
 api:
-  tokens:                                  # one name per token: a principal is its token name
-    - {name: olga, role: operator, token_env: OPENTAG_TOKEN_OLGA}
-    - {name: ada,  role: admin,    token_env: OPENTAG_TOKEN_ADA}
   audit_log: data/audit.jsonl
 writes:
   enabled: true
   interfaces: [rest]
 ```
+
+**Who makes accounts.** An admin can make two operators and be both, and so get past the two-person rule, or past a grant that leaves admins
+out. The audit log shows the accounts being made. If that is not enough on your site, set `api.manage_users: command_line`: then only
+somebody who can log on to the computer changes accounts ([who may change accounts](users.md#who-may-change-accounts)).
 
 ### Authoring a grant: a worked example
 
@@ -71,13 +72,17 @@ or tag can be edited in the UI without losing its grants, and a grant is changed
 The example makes one Modbus TCP holding register, `40121`, a speed setpoint that an operator may write between 0 and
 60 in steps of at most 5, after a confirmation.
 
-1. **Tokens and node switch** in `node.yaml`. A principal is a token's `name`; the roles are `viewer`, `operator`, `admin`.
+1. **People and node switch.** Who asks for a write is known by the name of their account. An admin makes one for the operator `olga`, in the
+   web UI or on the computer of the engine (`--config` as [your installation](users.md#managing-accounts) has it):
+
+    ```bash
+    sudo opentag-engine user add olga --role operator --config /etc/opentag
+    ```
+
+   She has to sign in once and choose her own password before she can ask for a write. In `node.yaml`:
 
     ```yaml
     api:
-      tokens:
-        - {name: olga, role: operator, token_env: OPENTAG_TOKEN_OLGA}
-        - {name: ada,  role: admin,    token_env: OPENTAG_TOKEN_ADA}
       audit_log: data/audit.jsonl
     writes:
       enabled: true
@@ -109,7 +114,7 @@ The example makes one Modbus TCP holding register, `40121`, a speed setpoint tha
    cannot be inverted, a driver that cannot write). Fix until it is quiet.
 
 4. **Load it**: restart the node, or `POST /api/v1/reload` (admin). A reload that fails keeps the old configuration. Then
-   `GET /api/v1/writes/status` shows `enabled: true`, and `GET /api/v1/whoami` tells each token whether it can write.
+   `GET /api/v1/writes/status` shows `enabled: true`, and `GET /api/v1/whoami` tells each account whether it can write.
 
 5. **Write**: request, then confirm (§3). Each layer you leave out refuses with its own reason: no `writes.enabled` on the
    node `write.node_disabled`, no device switch `write.device_disabled`, no grant `write.no_grant`, a role not in `roles`
@@ -121,17 +126,21 @@ API change in `project.json.bak`, but not before your own edit.
 
 ## 3. Writing over REST
 
-Every request needs a token, an `Idempotency-Key` header (used once, remembered 24 h, also across restarts) and a
+Every request needs somebody who is signed in, an `Idempotency-Key` header (used once, remembered 24 h, also across restarts) and a
 `Date` header within 60 s of the node's clock (a browser cannot set `Date`: it sends `X-Request-Date` with the same format instead; if both are present they must be the same time).
 
 ```bash
 DATE() { date -u -R | sed 's/+0000/GMT/'; }
-# 1. ask: the answer is the preview (`confirm: single`) with a token valid 60 s
-curl -s -XPOST -H "Authorization: Bearer $OLGA" -H "Idempotency-Key: $(uuidgen)" -H "Date: $(DATE)" \
-  localhost:8080/api/v1/writes/request -d '{"device":"Plant A/PLC1","tag":"SPEED_SP","value":42.5}'
+# 1. ask: the answer is the preview (`confirm: single`) with a confirmation token valid 60 s
+curl -s -u olga -XPOST -H "Idempotency-Key: $(uuidgen)" -H "Date: $(DATE)" \
+  localhost:8080/api/v1/writes/request -d '{"device":"Plant A/PLC1","tag":"SPEED_SP","value":42}'
 # 2. confirm with the token and the value typed again (only the requester, once)
-curl -s -XPOST -H "Authorization: Bearer $OLGA" localhost:8080/api/v1/writes/$ID/confirm -d '{"token":"...","value":42.5}'
+curl -s -u olga -XPOST localhost:8080/api/v1/writes/$ID/confirm -d '{"token":"...","value":42}'
 ```
+
+**A write needs its people until it is sent.** When an account is deleted, disabled, or gets another role or a password from somebody else, its
+waiting requests are cancelled. Right before a value goes to the PLC, requester and approver are looked up once more; a write whose people are
+not what they were is refused with `write.account`.
 
 | `confirm` | What happens |
 |---|---|
@@ -226,8 +235,8 @@ no answer after sending is **unknown**, settled by the read-back, never retried.
 `POST /api/v1/writes/off` (any write role or admin) creates `writes.disabled` next to `node.yaml`, cancels
 everything waiting, refuses new requests and raises an error event. A write already on the wire finishes and is
 audited. **The file survives restarts and reloads, and no API turns writes back on:** the operator deletes the file
-on the node. Runbook after a stop: export the audit log, compare written values with the plant historian, rotate
-tokens, review grants, then delete the file.
+on the node. Runbook after a stop: export the audit log, compare written values with the plant historian, look through the
+accounts and give new passwords where needed, review grants, then delete the file.
 
 ## 5. The audit log
 
@@ -246,5 +255,5 @@ The ways a write could arrive unintentionally, and the test that closes each, ar
 
 `whoami` has a `writes` object in every build, so a UI shows or hides write controls without guessing:
 `{"built": true, "enabled": true, "kill_switch": false, "interfaces": ["rest"], "can_write": true, "can_maintain": false}`.
-`can_write` is true for an operator or admin token when writes are built, enabled and not killed; `can_maintain` for an
+`can_write` is true for an operator or an admin when writes are built, enabled and not killed; `can_maintain` for an
 admin. A tag still needs its own grant: ask the pipeline (a request answers with the reason).

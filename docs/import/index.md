@@ -93,7 +93,7 @@ conflict table and the probable renames before Apply; File > Import KEPServerEX 
 ![Import applied](../assets/features/import-applied.png)
 
 
-The import page uploads the export, shows a review and writes it only when you apply it (an admin token):
+The import page uploads the export, shows a review and writes it only when you apply it (an admin):
 
 ```
 POST   /api/v1/project/import?stage=true&filename=plant.json   upload; the report has an import_id and expires_at

@@ -1,5 +1,7 @@
 //! `check`: validate config, print the block plan and estimated cycle time per site.
 
+mod accounts;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -7,6 +9,7 @@ use opentag_core::config::{load_config, ConfigError};
 use opentag_core::driver::DriverFactory;
 use opentag_core::pyfmt::{py_fixed, py_percent0};
 use opentag_core::registry::{device_plan_json, DevicePlan, Registry};
+use opentag_core::secrets;
 use serde_json::{json, Value};
 
 const MAX_WARNINGS_SHOWN: usize = 15;
@@ -298,6 +301,13 @@ pub fn run_check(
     for e in &scripts {
         err(format!("script error: {e}"));
     }
+    let accounts = accounts::check(config_dir, &loaded.poller.api, &secrets::value);
+    if let Some(w) = &accounts.warning {
+        out(format!("WARNING: {w}"));
+    }
+    if let Some(e) = &accounts.error {
+        err(format!("accounts error: {e}"));
+    }
     if !loaded.warnings.is_empty() {
         out(format!("\n{} config warning(s):", loaded.warnings.len()));
         for w in loaded.warnings.iter().take(MAX_WARNINGS_SHOWN) {
@@ -307,7 +317,7 @@ pub fn run_check(
             out(format!("  … {} more", loaded.warnings.len() - MAX_WARNINGS_SHOWN));
         }
     }
-    i32::from(!outboxes.errors.is_empty() || !scripts.is_empty())
+    i32::from(!outboxes.errors.is_empty() || !scripts.is_empty() || accounts.error.is_some())
 }
 
 /// `GET /api/v1/project/validate`: the `check` numbers as JSON.
