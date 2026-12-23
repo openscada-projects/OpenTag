@@ -7807,5 +7807,6 @@ was room again, the next entry was written behind it, in the same line: its chan
 
 **Decision.** What a failed entry left is cut off at once, or before the next entry when that fails too. Before its first entry the engine looks
 how the file ends: a last line that is no whole entry goes, and what it said is in the engine's log (`audit.unfinished_line_removed`); one
-that lacks only its newline stays. Nobody was told that such an entry was written, so nothing is lost that somebody relied on.
+that lacks only its newline stays. `import-kep --into` writes an entry too and keeps no log: it prints that line to the standard error.
+Nobody was told that such an entry was written, so nothing is lost that somebody relied on.
 `audit-verify` changes nothing, since it runs beside the engine.

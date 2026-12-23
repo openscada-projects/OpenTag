@@ -131,6 +131,27 @@ fn the_command_line_merges_dry_runs_and_refuses() {
     assert!(err.contains("--into"), "a project v2 as the plain target points at --into: {err}");
 }
 
+/// The computer lost its power in the middle of an entry, say, and the import is the next to write one.
+#[test]
+fn an_unfinished_audit_entry_that_the_import_cuts_off_is_told() {
+    let root = tmp("unfinished");
+    let cfg = new_project(&root);
+    let next = root.join("export-2.json");
+    fs::write(&next, serde_json::to_vec(&changed_export()).unwrap()).unwrap();
+    let audit = root.join("data").join("audit.jsonl");
+    fs::create_dir_all(audit.parent().unwrap()).unwrap();
+    fs::write(&audit, r#"{"action":"tag.create","target":"HALF_AN_ENTRY"#).unwrap();
+
+    let import = ["import-kep", next.to_str().unwrap(), "--into", cfg.to_str().unwrap()];
+    let (code, out, err) = run(&import, &root);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(err.contains("audit.unfinished_line_removed") && err.contains("HALF_AN_ENTRY"), "{err}");
+    let kept = fs::read_to_string(&audit).unwrap();
+    assert!(kept.contains("config.import") && !kept.contains("HALF_AN_ENTRY"), "{kept}");
+    let (code, out, err) = run(&["audit-verify", "--config", cfg.to_str().unwrap()], &root);
+    assert_eq!(code, 0, "{out}\n{err}");
+}
+
 #[test]
 fn a_conflict_makes_the_dry_run_exit_2_and_keeps_yours() {
     let root = tmp("conflict");

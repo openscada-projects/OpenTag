@@ -678,6 +678,8 @@ fn cmd_import_kep_into(
     let report = if dry_run {
         w.import_dry_run_with(&raw, filename.as_deref(), prefer)
     } else {
+        // the audit log cuts off an entry that is not finished, and says only in the log what it was
+        logging::configure("WARNING", None, To::Stderr);
         // the node's audit log, when its config names one (relative to the working directory, as for `run`)
         let audit_path = opentag_core::config::loader::load_node(&dir.join("node.yaml"))
             .ok()
