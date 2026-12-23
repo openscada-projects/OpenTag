@@ -174,7 +174,7 @@ fn a_stream_writes_every_message_once_through_an_outage_a_kill_and_a_refused_row
 #[test]
 #[ignore = "needs a Microsoft SQL Server (OPENTAG_TEST_MSSQL_*)"]
 fn a_named_table_gets_typed_rows_once_each() {
-    use stream_tables::{delete_outboxes, previewed, state, NAME, READINGS, SNAPSHOT};
+    use stream_tables::{all_written, delete_outboxes, previewed, state, NAME, READINGS, SNAPSHOT};
     let _one = SERVER.lock().unwrap_or_else(|e| e.into_inner());
     query_in("master", &format!("IF DB_ID('{0}') IS NULL CREATE DATABASE [{0}]", var("DB"))).unwrap();
     until("the server to answer", 180, answers);
@@ -203,14 +203,16 @@ fn a_named_table_gets_typed_rows_once_each() {
     until("rows in both tables", 90, || {
         rows() >= 5 && number(&format!("SELECT count(*) FROM dbo.{SNAPSHOT} WHERE n > 1")) >= 2
     });
+    all_written(&node, "readings", rows);
+    let n = number(&format!("SELECT MAX(n) FROM dbo.{READINGS}"));
 
     // the times are UTC
     let first = query(&format!(
         "SELECT CONCAT([Order], '|', value, '|', n, '|', raw, '|', quality, '|', site, '|', \
          IIF(ABS(DATEDIFF(second, ts, SYSUTCDATETIME())) < 120, 1, 0), '|', \
-         IIF(ABS(made_ms - DATEDIFF_BIG(millisecond, '1970-01-01', ts)) < 60000, 1, 0)) FROM dbo.{READINGS} WHERE n = 3"
+         IIF(ABS(made_ms - DATEDIFF_BIG(millisecond, '1970-01-01', ts)) < 60000, 1, 0)) FROM dbo.{READINGS} WHERE n = {n}"
     ));
-    assert_eq!(first, ["Sim/S1/N|3000|3|3|good|Plant A|1|1"]);
+    assert_eq!(first, [format!("Sim/S1/N|{n}000|{n}|{n}|good|Plant A|1|1")]);
     let snap = query(&format!(
         "SELECT TOP 1 CONCAT(temp_f, '|', running, '|', IIF(never IS NULL, 1, 0), '|', name) FROM dbo.{SNAPSHOT} WHERE n > 1"
     ));
@@ -235,12 +237,8 @@ fn a_named_table_gets_typed_rows_once_each() {
     let before = rows();
     node.start();
     until("rows of the new outbox", 90, || rows() >= before + 5);
+    all_written(&node, "readings", || rows() - before);
     node.stop();
-    assert_eq!(
-        number(&format!("SELECT count(*) FROM dbo.{READINGS} WHERE n = 3")),
-        2,
-        "one of each life of the engine"
-    );
 }
 
 /// The encrypted connection: SQL Server's own certificate is self-signed, so `tls: true` alone refuses it (the stream waits

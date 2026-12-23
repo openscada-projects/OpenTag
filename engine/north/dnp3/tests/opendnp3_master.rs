@@ -545,9 +545,13 @@ async fn opendnp3_disable_and_enable_unsolicited_switch_the_reports_off_and_on()
     assert_eq!(unsolicited(&r), (0, 0, 0), "nothing is sent after DISABLE_UNSOLICITED");
 
     // ENABLE_UNSOLICITED again: the event that was waiting goes out on its own
-    let lines = peer.command("unsol");
-    assert_eq!(lines.last().unwrap(), "done SUCCESS", "{lines:?}");
-    let seen = peer.wait_for("the waiting event", |l| l.starts_with("bi 1 1 ") && l.ends_with(" 1"));
+    let mut seen = peer.command("unsol");
+    assert_eq!(seen.last().unwrap(), "done SUCCESS", "{seen:?}");
+    // it is on its way at once, so the peer prints it before or after the `done` of the command
+    let waiting = |l: &str| l.starts_with("bi 1 1 ") && l.ends_with(" 1");
+    if !seen.iter().any(|l| waiting(l)) {
+        seen.extend(peer.wait_for("the waiting event", waiting));
+    }
     assert!(seen.iter().any(|l| l == "fragment fir fin unsolicited"), "{seen:?}");
     wait_confirmed(&r, 1);
     assert_eq!(unsolicited(&r), (1, 1, 0));

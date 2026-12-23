@@ -179,7 +179,7 @@ fn a_stream_writes_what_came_before_a_statement_that_waits() {
 #[test]
 #[ignore = "needs a PostgreSQL server (CI job: data logger against PostgreSQL)"]
 fn a_named_table_gets_typed_rows_once_each() {
-    use stream_tables::{delete_outboxes, previewed, state, NAME, READINGS, SNAPSHOT};
+    use stream_tables::{all_written, delete_outboxes, previewed, state, NAME, READINGS, SNAPSHOT};
     let _one = SERVER.lock().unwrap_or_else(|e| e.into_inner());
     let server = Pg::from_env_or_local("streams-tables");
     server.query("DROP SCHEMA IF EXISTS e2e_plant CASCADE");
@@ -198,12 +198,14 @@ fn a_named_table_gets_typed_rows_once_each() {
     until("rows in both tables", 90, || {
         rows() >= 5 && number(&server, &format!("SELECT count(*) FROM e2e_plant.{SNAPSHOT} WHERE n > 1")) >= 2
     });
+    all_written(&node, "readings", rows);
+    let n = number(&server, &format!("SELECT max(n) FROM e2e_plant.{READINGS}"));
 
     let first = server.query(&format!(
         "SELECT \"Order\", value, n, raw, quality, site, abs(extract(epoch FROM now() - ts)) < 120, \
-         abs(made_ms - extract(epoch FROM ts) * 1000) < 60000 FROM e2e_plant.{READINGS} WHERE n = 3"
+         abs(made_ms - extract(epoch FROM ts) * 1000) < 60000 FROM e2e_plant.{READINGS} WHERE n = {n}"
     ));
-    assert_eq!(first, ["Sim/S1/N|3000|3|3|good|Plant A|t|t"]);
+    assert_eq!(first, [format!("Sim/S1/N|{n}000|{n}|{n}|good|Plant A|t|t")]);
     let snap = server.query(&format!(
         "SELECT temp_f, running, name, never IS NULL, abs(extract(epoch FROM now() - ts)) < 120 FROM e2e_plant.{SNAPSHOT} WHERE n > 1 LIMIT 1"
     ));
@@ -229,9 +231,6 @@ fn a_named_table_gets_typed_rows_once_each() {
     let before = rows();
     node.start();
     until("rows of the new outbox", 90, || rows() >= before + 5);
+    all_written(&node, "readings", || rows() - before);
     node.stop();
-    assert_eq!(
-        number(&server, &format!("SELECT count(*) FROM e2e_plant.{READINGS} WHERE n = 3 AND seq > {before}")),
-        1
-    );
 }

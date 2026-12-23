@@ -3,7 +3,7 @@
 
 use serde_json::{json, Value};
 
-use super::Node;
+use super::{until, Node};
 
 pub const READINGS: &str = "streams_e2e_readings";
 pub const SNAPSHOT: &str = "streams_e2e_snapshot";
@@ -59,6 +59,16 @@ pub fn previewed(node: &Node, project: &Value, stream: usize) -> (String, Vec<Op
 pub fn state(node: &Node, id: &str) -> Value {
     let all = node.http("GET", "/api/v1/streams/_status", "vera", None).1;
     all["streams"].as_array().unwrap().iter().find(|s| s["id"] == id).cloned().unwrap_or_default()
+}
+
+/// Every message the stream has made since the engine started is a row. Which values it has seen is another matter: the
+/// devices are polled a moment before the streams run, so a counter need not begin at 1 in the table.
+pub fn all_written(node: &Node, id: &str, rows: impl Fn() -> i64) {
+    until("a row for every message", 30, || {
+        // the rows first: a message made in between must not stand in for one that is missing
+        let written = rows();
+        state(node, id)["queued"].as_i64() == Some(written)
+    });
 }
 
 /// The outbox files of a stopped node are deleted (an operator does this to drop a backlog): its rows count from 1 again.

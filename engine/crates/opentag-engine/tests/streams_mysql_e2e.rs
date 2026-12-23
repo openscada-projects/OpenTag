@@ -144,7 +144,7 @@ fn a_stream_writes_what_came_before_a_statement_that_waits() {
 #[test]
 #[ignore = "needs a MySQL or MariaDB server (OPENTAG_TEST_MYSQL_*)"]
 fn a_stream_writes_typed_rows_once_to_a_named_table() {
-    use stream_tables::{delete_outboxes, previewed, state, NAME, READINGS, SNAPSHOT};
+    use stream_tables::{all_written, delete_outboxes, previewed, state, NAME, READINGS, SNAPSHOT};
     let _one = SERVER.lock().unwrap_or_else(|e| e.into_inner());
     until("the server to answer", 90, answers);
     query(&format!("DROP TABLE IF EXISTS {READINGS}, {SNAPSHOT}"));
@@ -164,13 +164,15 @@ fn a_stream_writes_typed_rows_once_to_a_named_table() {
     until("rows in both tables", 90, || {
         rows() >= 5 && number(&format!("SELECT count(*) FROM {SNAPSHOT} WHERE n > 1")) >= 2
     });
+    all_written(&node, "readings", rows);
+    let n = number(&format!("SELECT MAX(n) FROM {READINGS}"));
 
     // the times are UTC, whatever the server's time zone
     let first = query(&format!(
         "SELECT CONCAT_WS('|', `Order`, value, n, raw, quality, site, ABS(TIMESTAMPDIFF(SECOND, ts, UTC_TIMESTAMP(3))) < 120, \
-         ABS(made_ms - TIMESTAMPDIFF(MICROSECOND, '1970-01-01', ts) / 1000) < 60000, MICROSECOND(ts) % 1000) FROM {READINGS} WHERE n = 3"
+         ABS(made_ms - TIMESTAMPDIFF(MICROSECOND, '1970-01-01', ts) / 1000) < 60000, MICROSECOND(ts) % 1000) FROM {READINGS} WHERE n = {n}"
     ));
-    assert_eq!(first, ["Sim/S1/N|3000|3|3|good|Plant A|1|1|0"]);
+    assert_eq!(first, [format!("Sim/S1/N|{n}000|{n}|{n}|good|Plant A|1|1|0")]);
     let snap = query(&format!("SELECT temp_f, running, never IS NULL, HEX(name) FROM {SNAPSHOT} WHERE n > 1 LIMIT 1"));
     let hex: String = NAME.bytes().map(|b| format!("{b:02X}")).collect();
     assert_eq!(snap, [format!("212.00\t1\t1\t{hex}")]);
@@ -197,8 +199,8 @@ fn a_stream_writes_typed_rows_once_to_a_named_table() {
     let before = rows();
     node.start();
     until("rows of the new outbox", 90, || rows() >= before + 5);
+    all_written(&node, "readings", || rows() - before);
     node.stop();
-    assert_eq!(number(&format!("SELECT count(*) FROM {READINGS} WHERE n = 3")), 2, "one of each life of the engine");
 }
 
 #[test]
