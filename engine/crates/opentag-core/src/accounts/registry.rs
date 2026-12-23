@@ -274,8 +274,10 @@ impl Accounts {
             Ok(()) => state.is_saved(),
             Err(why) => {
                 (state.recorded, state.taken) = (recorded, taken);
-                if deeds.is_empty() && matches!(why, Refused::NotRecorded(_)) {
-                    notes.push(Note::warning(format!("what the command line did is not in the audit log yet: {why}")));
+                if let (true, Refused::NotRecorded(e)) = (deeds.is_empty(), &why) {
+                    let text =
+                        format!("what the command line did is not in the audit log yet, which cannot be written: {e}");
+                    notes.push(Note::warning(text));
                 }
                 if start.is_some() {
                     notes.extend(not_in_the_file(&why, !deeds.is_empty(), !users.accounts.is_empty()));

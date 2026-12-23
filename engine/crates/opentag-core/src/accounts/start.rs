@@ -176,6 +176,11 @@ fn make_admin(users: &mut Users, password: &Hash) -> Deed {
 pub(super) fn not_in_the_file(why: &Refused, is_made: bool, has_accounts: bool) -> Option<Note> {
     let elsewhere = "api.users_file in node.yaml puts the accounts where the engine can write";
     let passes = matches!(why, Refused::Busy(_) | Refused::NotRecorded(_));
+    // its own text is for a change that was not made
+    let why = match why {
+        Refused::NotRecorded(e) => format!("the audit log cannot be written: {e}"),
+        why => why.to_string(),
+    };
     let text = match (is_made, passes) {
         (true, true) => {
             format!("the accounts made at the start are in memory only until the engine can keep them: {why}")

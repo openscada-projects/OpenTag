@@ -873,14 +873,15 @@ fn accounts_that_are_in_the_file_are_not_called_in_memory_only() {
     let node = Node::new("in-the-file");
     node.add(&node.open(), &CLI, "anna", Role::Admin).unwrap();
     *node.audit_fails.borrow_mut() = true;
+    // what the command line did is in force, and so is what the start makes: neither "was not made"
     let said = node.start(&node.open(), &no_tokens(), &[]);
     assert_eq!(
         said,
-        format!(
-            "what the command line did is not in the audit log yet: {}\n",
-            Refused::NotRecorded("the disk is full".into())
-        )
+        "what the command line did is not in the audit log yet, which cannot be written: the disk is full\n"
     );
+    let said = node.start(&node.open(), &no_tokens(), &[("OPENTAG_API_TOKEN", "the old token")]);
+    let line = "in memory only until the engine can keep them: the audit log cannot be written: the disk is full";
+    assert!(said.contains(line) && !said.contains("not made"), "{said}");
     *node.audit_fails.borrow_mut() = false;
 
     let held = FileLock::take(&node.dir.join("users.json.lock")).unwrap().unwrap();
