@@ -586,12 +586,12 @@ checks:
         - see: Delete the connection second?
         - click: "#connections-confirm-yes"
         - not_see: "#connections-table tr[data-name=second]"
-    - check: Who may only look sees the connections without their addresses
+    - check: Who may only look sees the connections and where they go, and changes nothing
       as: otto
       steps:
         - open: "#/streams/connections"
         - see: {in: "#connections-table tr[data-name=exports]", text: Files}
-        - not_see: ["#connections-new", "#connections-table button", Goes to]
+        - not_see: ["#connections-new", "#connections-table button"]
     - check: A new derived tag asks for what it needs
       as: ada
       steps:

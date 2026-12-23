@@ -84,7 +84,7 @@ own choosing. The kinds are MQTT, HTTP, PostgreSQL, MySQL, SQL Server, Kafka, NA
 ### Connections in the web UI
 
 **Streams > Connections** lists the connections of this node: the kind, where it goes, the streams that use it, and whether it is connected
-now, with its last error. An admin makes, changes, tries and deletes them there; the other roles see the list without the addresses.
+now, with its last error. An admin makes, changes, tries and deletes them there; the other roles see the list.
 
 ![The connections of a node](../assets/guide/36-connections.png)
 
@@ -122,7 +122,7 @@ Set the variables where the node gets its environment and restart it: a reload r
 environment variables. A connection made in the web UI needs no variable and no restart.
 
 - A stream id is a slug (`[a-z0-9-]`, up to 40); ids starting with `_` are reserved for the built-in presets.
-- No secret in a project: a stream has no host, user or password field (an unknown key is an error); a connection names the **environment variable** that holds its password. `GET /api/v1/connections` lists the names and types of the connections and which streams use each.
+- No secret in a project: a stream has no host, user or password field (an unknown key is an error); a connection names the **environment variable** that holds its password. `GET /api/v1/connections` lists the names, types and addresses of the connections and which streams use each.
 - The link of a connection belongs to somebody else's broker: it publishes no `online`/`offline` status and leaves no will on the node's status topic.
 - The load refuses: an unknown or wrong-typed connection, a duplicate id, a trigger below the floor, a topic with `+` or `#`, a script path that leaves `scripts/`, more streams than `streams.max_streams`.
 
@@ -139,6 +139,8 @@ connections, so change them on both. A change counts from the next reload.
   whether a secret is set and who keeps it: `ui`, or `environment` when a variable of the engine's own environment has it. A field that is
   left out keeps the secret, `null` takes it away. A connection that names a variable of the environment keeps it until somebody types a
   new secret. Deleting a connection deletes what the node kept for it.
+- **Everything else can be read by every role**, as in the rest of the API: the addresses are in the list, and the audit log has every change. A
+  key in the path of a `base_url` is no secret there.
 - **No names of variables.** `password_env` and the like are refused in a body unless they are what the connection has already. Otherwise an
   admin of the API could have any secret of the machine sent to a server of his own.
 - **A kept secret stays with its server.** When `host`, `port`, `base_url`, `brokers` or `servers` changes, or the protection gets weaker (`tls`

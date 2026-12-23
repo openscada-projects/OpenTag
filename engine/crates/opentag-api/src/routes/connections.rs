@@ -1,7 +1,8 @@
 //! `/api/v1/connections` (RFC 0006 section 10.3): where the streams of the node can send. They are settings of the node
 //! (`node.yaml`), so a standby changes its own. No name of a connection has a `_`, so `_test` is free.
 //!
-//! A secret goes in and never comes out: an answer says whether there is one and who keeps it.
+//! A secret goes in and never comes out: an answer says whether there is one and who keeps it. The rest is for every role, as
+//! everything that can be read is (D-744).
 
 use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
@@ -23,13 +24,11 @@ pub(crate) fn routes() -> Router<App> {
         .route("/api/v1/connections/_test", post(test))
 }
 
-/// Names, types and users: what everybody needs who looks at a stream.
 async fn all(State(app): State<App>) -> Answer {
     off_runtime(move || answer::revised(read_connections(app.reader()?.dir())?)).await
 }
 
-async fn one(State(app): State<App>, caller: Caller, Path(name): Path<String>) -> Answer {
-    caller.must_be_admin("the settings of a connection are for an admin")?;
+async fn one(State(app): State<App>, Path(name): Path<String>) -> Answer {
     off_runtime(move || {
         let found = read_connection(app.reader()?.dir(), &name)?;
         answer::revised(found.ok_or_else(|| Problem::new(StatusCode::NOT_FOUND, format!("no connection {name:?}")))?)

@@ -223,7 +223,8 @@ now, with its last error. A connection that no enabled stream uses is not opened
 - In the form of a stream, **New connection…** beside the choice (or **Set up a connection**, when there is none of the kind) opens the same
   form over the stream. What you typed stays, and the new connection is chosen.
 - A change waits for a reload like every other: the bar at the top says so and has **Reload now**.
-- **Roles:** admins only. Operators and viewers see the names, the kinds, the streams and the state, not the addresses.
+- **Roles:** only admins change connections. Operators and viewers see the list, the addresses too, and no password or token. So do not put a
+  key into an address (URL).
 
 ![The form of a new connection](assets/guide/37-connection-form.png)
 

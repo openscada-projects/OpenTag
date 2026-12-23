@@ -5390,6 +5390,10 @@
                 "name": {
                   "type": "string"
                 },
+                "address": {
+                  "type": "string",
+                  "description": "where its messages go: the server and its port (with the database), the URL, the servers or the folder (since 2.2.0)"
+                },
                 "type": {
                   "type": "string",
                   "enum": [
@@ -10776,7 +10780,7 @@
       "get": {
         "operationId": "list_connections_api_v1_connections_get",
         "summary": "List Connections",
-        "description": "The named connections of the node (`node.yaml`) that streams send to: name, type and the streams that use each. No host, user or secret. Connections are per node and are not part of the project. `file_dirs` (since 2.2.0) are the folders a `file` connection can be given.",
+        "description": "The named connections of the node (`node.yaml`) that streams send to: name, type, address and the streams that use each. No user and no secret. Connections are per node and are not part of the project. `file_dirs` (since 2.2.0) are the folders a `file` connection can be given.",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -10965,7 +10969,7 @@
       "get": {
         "operationId": "get_connection_api_v1_connections__name__get",
         "summary": "Get Connection",
-        "description": "One connection with its settings. Of each secret the answer has only whether it is set and who keeps it. Admin.",
+        "description": "One connection with its settings. Of each secret the answer has only whether it is set and who keeps it.",
         "parameters": [
           {
             "in": "path",
@@ -10999,16 +11003,6 @@
           },
           "401": {
             "description": "missing or wrong token (`WWW-Authenticate: Bearer`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "the token's role may not do this (admin only)",
             "content": {
               "application/json": {
                 "schema": {

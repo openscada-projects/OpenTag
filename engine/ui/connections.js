@@ -57,15 +57,6 @@
   function valuesOf(d) { var v = {}; rowsOf(d).forEach(function (r) { v[r.key] = r.value; }); return v; }
   function split(value) { return String(value).split(/[\n,]/).map(function (l) { return l.trim(); }).filter(Boolean); }
 
-  // what the settings of a connection say of the place its data goes to
-  function placeOf(kind, s) {
-    if (kind === "http") return s.base_url;
-    if (kind === "file") return s.directory;
-    if (kind === "kafka") return (s.brokers || []).join(", ");
-    if (kind === "nats") return (s.servers || []).join(", ");
-    return s.host + ":" + s.port + (s.database ? "/" + s.database : "");
-  }
-
   window.opentagMixins = window.opentagMixins || {};
 
   // ------------------------------------------------------------------------------------------------ the list
@@ -84,7 +75,7 @@
     }
 
     return {
-      cn: { list: [], loaded: false, revision: "", loadError: "", error: "", ask: "", busy: false, q: "", places: {}, placesOf: "" },
+      cn: { list: [], loaded: false, revision: "", loadError: "", error: "", ask: "", busy: false, q: "" },
 
       // the tab of the page is in its address: #/streams/connections
       cnTab: function () { return Alpine.store("app").route.arg === "connections"; },
@@ -94,34 +85,21 @@
         var self = this;
         return call("GET", "/api/v1/connections").then(function (r) {
           self.cn.list = r.connections || []; self.cn.revision = r.revision || ""; self.cn.loaded = true; self.cn.loadError = "";
-          return self.cnLoadPlaces();
         }).catch(function (e) { self.cn.loaded = true; self.cn.loadError = e.message; });
-      },
-      // the addresses are for admins only, one answer for each connection; asked for again when the configuration has changed
-      cnLoadPlaces: function () {
-        var self = this, revision = this.cn.revision;
-        if (!this.cnMayEdit() || this.cn.placesOf === revision) return;
-        return Promise.all(this.cn.list.slice(0, ROWS).map(function (c) {
-          return call("GET", "/api/v1/connections/" + enc(c.name)).then(function (r) { return [c.name, placeOf(r.type, r.settings || {})]; });
-        })).then(function (all) {
-          var places = {};
-          all.forEach(function (one) { places[one[0]] = one[1]; });
-          self.cn.places = places; self.cn.placesOf = revision;
-        }).catch(function () { /* the next tick tries again */ });
       },
 
       cnFound: function () {
-        var q = this.cn.q.trim().toLowerCase(), places = this.cn.places;
+        var q = this.cn.q.trim().toLowerCase();
         return this.cn.list.filter(function (c) {
-          return !q || [c.name, tr("connections.kind_" + c.type), places[c.name] || ""].concat(c.used_by).join("\n").toLowerCase().indexOf(q) !== -1;
+          return !q || [c.name, tr("connections.kind_" + c.type), c.address].concat(c.used_by).join("\n").toLowerCase().indexOf(q) !== -1;
         });
       },
       cnRows: function () {
-        var self = this, places = this.cn.places, links = {};
+        var self = this, links = {};
         ((this.run && this.run.connections) || []).forEach(function (l) { links[l.name] = l; });
         return this.cnFound().slice(0, ROWS).map(function (c) {
           var link = links[c.name], state = stateOf(c, link, self);
-          return { name: c.name, kind: tr("connections.kind_" + c.type), place: places[c.name] || "", unused: !c.used_by.length,
+          return { name: c.name, kind: tr("connections.kind_" + c.type), place: c.address, unused: !c.used_by.length,
                    users: c.used_by.map(function (id) { return { id: id, href: ui.href("stream", id) }; }),
                    dot: "dl-dot dl-dot-" + state[0], state: tr("connections.state_" + state[1]), error: (link && link.last_error) || "" };
         });

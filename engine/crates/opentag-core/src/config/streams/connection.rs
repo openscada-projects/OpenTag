@@ -2,7 +2,7 @@
 //! to, one struct with its own rules for each kind. A stream names a connection and never a host, and a connection names the
 //! environment variables of its secrets and never holds one.
 //!
-//! A new kind is a struct with a `check`, its variant of [`ConnectionCfg`], a line in `kind`, `secrets` and `check`, and one
+//! A new kind is a struct with a `check`, its variant of [`ConnectionCfg`], a line in `kind`, `address`, `secrets` and `check`, and one
 //! in `logins` of `connection_edit/draft.rs`; the engine makes its sender in `streams::sinks::sender_for`. No message repeats
 //! an address: somebody may have put a password into it.
 
@@ -38,6 +38,20 @@ impl ConnectionCfg {
             ConnectionCfg::Kafka(_) => "kafka",
             ConnectionCfg::Nats(_) => "nats",
             ConnectionCfg::File(_) => "file",
+        }
+    }
+
+    /// Where its messages go, for a person: what the settings say, with none of the secrets.
+    pub fn address(&self) -> String {
+        match self {
+            ConnectionCfg::Mqtt(c) => format!("{}:{}", c.host, c.port),
+            ConnectionCfg::Http(c) => c.base_url.clone(),
+            ConnectionCfg::Postgres(c) => format!("{}:{}/{}", c.host, c.port, c.database),
+            ConnectionCfg::Mysql(c) => format!("{}:{}/{}", c.host, c.port, c.database),
+            ConnectionCfg::Sqlserver(c) => format!("{}:{}/{}", c.host, c.port, c.database),
+            ConnectionCfg::Kafka(c) => c.brokers.join(", "),
+            ConnectionCfg::Nats(c) => c.servers.join(", "),
+            ConnectionCfg::File(c) => c.directory.clone(),
         }
     }
 
@@ -631,6 +645,23 @@ mod tests {
 
     fn connections(v: serde_json::Value) -> Result<(), String> {
         validate_connections(&serde_json::from_value(v).map_err(|e| e.to_string())?)
+    }
+
+    #[test]
+    fn each_kind_says_where_its_messages_go() {
+        let database = |kind: &str| json!({"type": kind, "host": "db.example", "database": "plant", "user_env": "U"});
+        for (settings, address) in [
+            (json!({"type": "mqtt", "host": "192.0.2.30", "username": "u"}), "192.0.2.30:1883"),
+            (json!({"type": "http", "base_url": "https://erp.example/in"}), "https://erp.example/in"),
+            (database("postgres"), "db.example:5432/plant"),
+            (database("mysql"), "db.example:3306/plant"),
+            (database("sqlserver"), "db.example:1433/plant"),
+            (json!({"type": "kafka", "brokers": ["k1.example", "k2.example:9093"]}), "k1.example, k2.example:9093"),
+            (json!({"type": "nats", "servers": ["tls://n.example"]}), "tls://n.example"),
+            (json!({"type": "file", "directory": "data/exports"}), "data/exports"),
+        ] {
+            assert_eq!(serde_json::from_value::<ConnectionCfg>(settings).unwrap().address(), address);
+        }
     }
 
     #[test]

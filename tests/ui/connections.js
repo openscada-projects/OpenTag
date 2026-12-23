@@ -373,7 +373,7 @@ async function main() {
     await page.context().close();
   }
 
-  // a viewer sees the list as far as the API gives it, and nothing that would be refused
+  // a viewer sees the list, and nothing that would be refused
   async function asViewer() {
     const page = await (await w.newContext(browser, false)).newPage();
     watch(page, "viewer");
@@ -382,7 +382,7 @@ async function main() {
     const erp = page.locator("#connections-table tr[data-name=erp]");
     await erp.waitFor();
     check((await erp.innerText()).includes("Web service (HTTP)") && (await erp.innerText()).includes("to-erp"), "a viewer sees the connections and who uses them");
-    check(!(await page.innerText("#connections-table")).includes("127.0.0.1"), "and no address");
+    check((await erp.innerText()).includes(`127.0.0.1:${web.port}/api`), "and where each one goes");
     check((await page.locator("#view-streams button:visible").count()) === 0, "and no button that would be refused");
     await page.goto(base + "/ui/#/stream/to-erp");
     await page.waitForSelector("#stream-form:visible");

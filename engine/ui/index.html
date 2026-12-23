@@ -1610,13 +1610,13 @@
     <div class="al-bar" x-show="cnHasFilter()"><label class="al-filter"><span x-text="t('connections.filter')"></span> <input type="search" name="cn-q" autocomplete="off" x-model="cn.q"></label></div>
     <p class="muted" id="connections-none-found" x-show="cnNoneFound()" x-text="t('connections.none_found')"></p>
     <table class="grid responsive cn-table" id="connections-table" x-show="cnRows().length">
-      <thead><tr><th x-text="t('common.name')"></th><th x-text="t('connections.col_kind')"></th><th x-show="cnMayEdit()" x-text="t('connections.col_place')"></th><th x-text="t('connections.col_users')"></th><th x-text="t('connections.col_state')"></th><th x-show="cnMayEdit()"></th></tr></thead>
+      <thead><tr><th x-text="t('common.name')"></th><th x-text="t('connections.col_kind')"></th><th x-text="t('connections.col_place')"></th><th x-text="t('connections.col_users')"></th><th x-text="t('connections.col_state')"></th><th x-show="cnMayEdit()"></th></tr></thead>
       <tbody>
         <template x-for="c in cnRows()" :key="c.name">
           <tr :data-name="c.name">
             <td :data-label="t('common.name')"><strong x-text="c.name"></strong></td>
             <td :data-label="t('connections.col_kind')" x-text="c.kind"></td>
-            <td class="wrap cn-place" x-show="cnMayEdit()" :data-label="t('connections.col_place')"><code x-text="c.place"></code></td>
+            <td class="wrap cn-place" :data-label="t('connections.col_place')"><code x-text="c.place"></code></td>
             <td class="wrap cn-users" :data-label="t('connections.col_users')"><span><template x-for="u in c.users" :key="u.id"><a :href="u.href" x-text="u.id"></a></template><span class="muted" x-show="c.unused" x-text="t('connections.no_users')"></span></span></td>
             <td class="wrap cn-state" :data-label="t('connections.col_state')"><span><span :class="c.dot"></span> <span x-text="c.state"></span><span class="small error cn-last-error" x-show="c.error" x-text="c.error"></span></span></td>
             <td x-show="cnMayEdit()"><div class="actions">

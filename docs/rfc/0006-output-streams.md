@@ -454,8 +454,8 @@ the other config writes (D-119, D-160).
 | `POST /scripts/check` | compile a script and run it once against a sample frame; diagnostics with positions |
 | `GET /scripts/api.d.ts` | the TypeScript definitions |
 | `GET`, `POST`, `PUT`, `PATCH`, `DELETE /derived[/{id}]` | derived tags, same rules |
-| `GET /connections` | names, types and users of the node's connections |
-| `POST /connections`, `GET`, `PUT`, `DELETE /connections/{name}` | admin; the settings **without secrets**, and their changes in `node.yaml` (D-744) |
+| `GET /connections`, `GET /connections/{name}` | names, types, addresses and users of the node's connections, and the settings of one **without secrets** |
+| `POST /connections`, `PUT`, `DELETE /connections/{name}` | admin; changes in `node.yaml` (D-744) |
 | `POST /connections/_test` | admin; try settings without sending data (D-745) |
 
 Errors follow the other routes: 404 unknown, 409 clash, 412 stale `If-Match`, 422 invalid with the field path (and

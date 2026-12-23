@@ -286,7 +286,7 @@
  "connections.hint_client_id": "Empty: made from the names of this node and of the connection. A broker drops the older of two clients that have the same id.",
  "connections.hint_file_directory": "A folder on the computer this node runs on. Allowed here, with all folders below: {dirs}.",
  "connections.hint_host": "A name or an address, with nothing in front of it or behind it. localhost is the computer this node runs on.",
- "connections.hint_http_base_url": "What the address of every message starts with, such as https://erp.example/api. Each stream adds its own path. With a login use https://, or others on the network can read it.",
+ "connections.hint_http_base_url": "What the address of every message starts with, such as https://erp.example/api. Each stream adds its own path. Everybody who may look at this node sees it, so a key in it is no secret. With a login use https://, or others on the network can read it.",
  "connections.hint_kafka_brokers": "One a line: name or name:port, 9092 without a port. Kafka then names the servers of the cluster itself, and this node must reach them by those names.",
  "connections.hint_mqtt_port": "Usually 1883, or 8883 with TLS.",
  "connections.hint_mqtt_username": "Leave it empty when the broker asks for no login.",

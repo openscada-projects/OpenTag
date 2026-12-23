@@ -7578,6 +7578,10 @@ names any more leaves the file when the change is complete. An admin of the API 
 - On Windows a `directory` or a `ca_file` of another computer (`\\server\share`) is refused before anything looks at it, unless
   `streams.file_dirs` or the saved connection names that computer already. Windows would log in to it with the account of the service.
 
+**An address is no secret.** Every role may read everything (`docs/web-ui.md`), and the addresses are in the audit log, in the state of a
+stream and in what a server says of an error. So `GET /api/v1/connections` has the address of each connection, and the settings of one are
+for every role too. A key in the path of a `base_url` can be read by all of them, and the form says so.
+
 **Not covered.** A device or a log destination can still name any variable in its own `password_env`. A symbolic link that somebody with
 access to the machine makes after the check is not looked at again.
 
@@ -7604,8 +7608,7 @@ takes the new revision only when the connection is all that changed.
 
 - **The kinds and their fields are a table in the page** (`KINDS`), with the defaults and the ranges of the engine. The engine checks
   everything again; its answer goes to the field it names.
-- **The addresses** are asked for one by one, by admins only and only after a change of the configuration, because the list of the API is for
-  every role and has none.
+- **The addresses** are in the list for every role (D-744).
 - **A user name** that the API keeps as a secret (the databases, Kafka, NATS) is a text field that says *is set*. A person who types it wants
   to see it.
 - **Not possible here:** to take the password of a database or a broker away again without another one. The API does it with `null`.

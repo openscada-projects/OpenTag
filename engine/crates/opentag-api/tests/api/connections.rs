@@ -37,24 +37,24 @@ fn erp() -> Value {
 }
 
 #[tokio::test]
-async fn everybody_sees_the_names_and_only_an_admin_the_settings() {
+async fn everybody_may_read_and_only_an_admin_change_and_nobody_sees_a_secret() {
     let (_d, a) = setup();
     let list = a.get(CONNECTIONS).by(VIEWER).await.expect(200);
-    assert_eq!(list["connections"], json!([{"name": "historian", "type": "mqtt", "used_by": ["packing"]}]));
+    assert_eq!(
+        list["connections"],
+        json!([{"name": "historian", "type": "mqtt", "address": "192.0.2.30:1883", "used_by": ["packing"]}])
+    );
     assert_eq!(list["file_dirs"], json!(["data/exports"]));
-    let text = list.to_string();
-    assert!(!text.contains("192.0.2.30") && !text.contains("tags") && !text.contains("OPENTAG_API_TEST"), "{text}");
 
     let rev = a.revision().await;
     for role in [VIEWER, OPERATOR] {
-        a.get(HISTORIAN).by(role).await.expect(403);
         a.post(CONNECTIONS).by(role).at(&rev).json(erp()).await.expect(403);
         a.put(HISTORIAN).by(role).at(&rev).json(erp()).await.expect(403);
         a.delete(HISTORIAN).by(role).at(&rev).await.expect(403);
         a.post(TEST).by(role).json(erp()).await.expect(403);
     }
 
-    let one = a.get(HISTORIAN).by(ADMIN).await;
+    let one = a.get(HISTORIAN).by(VIEWER).await;
     assert_eq!(one.header("ETag"), format!("\"{rev}\""));
     let one = one.expect(200);
     assert_eq!(

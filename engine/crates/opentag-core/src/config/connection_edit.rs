@@ -37,14 +37,16 @@ const PATH: &str = "/api/v1/connections";
 
 // ------------------------------------------------------------------------------------------------------ reads
 
-/// The node's connections: name, type and the streams that use each (no host, no secret), and the folders a `file`
-/// connection can be given.
+/// The node's connections: name, type, address and the streams that use each, and the folders a `file` connection can be
+/// given.
 pub fn read_connections(dir: &Path) -> Result<Json, WriteFailure> {
     let revision = config_revision(dir);
     let node = Node::read(dir)?.settings;
     let users = Users::read(dir)?;
-    let line =
-        |(name, c): (&String, &ConnectionCfg)| json!({"name": name, "type": c.kind(), "used_by": users.of(name)});
+    let line = |(name, c): (&String, &ConnectionCfg)| {
+        let used_by = users.of(name);
+        json!({"name": name, "type": c.kind(), "address": c.address(), "used_by": used_by})
+    };
     let items: Vec<Json> = node.connections.iter().map(line).collect();
     Ok(json!({"revision": revision, "connections": items, "file_dirs": node.streams.file_dirs}))
 }
