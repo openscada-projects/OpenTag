@@ -224,6 +224,8 @@ checks:
         - see: ["#view-alarms", Everything is normal]
         - open: "#/logger"
         - see: ["#view-logger", No log groups yet]
+        - open: "#/trends"
+        - see: ["#view-trends", No log group writes to a SQLite database]
         - open: "#/opcua"
         - see: ["#view-opcua", Running, "opc.tcp://127.0.0.1:${opcua}/opentag"]
         - open: "#/north"
@@ -242,6 +244,19 @@ checks:
         - see: No derived tags yet
         - open: "#/tree/aliases"
         - see: No aliases are configured
+    - check: A trend is one click away from a tag, and its values move without a log group
+      as: vera
+      steps:
+        - open: "#/tree/dev/Water Plant/Tank1"
+        - click: {in: "#ws-tags tr", text: Pump.Motor.Speed}
+        - click: "#ws-tag-trend"
+        - see: ["#view-trends", {in: "#trend-charts", text: Water Plant/Tank1/Pump.Motor.Speed}, {in: "#trend-charts", text: This tag is not recorded}]
+        - changes: "#trend-span"
+        - changes: ".tr-now strong"
+        - click: Pause
+        - see: {in: "#trend-mode", text: paused}
+        - click: Resume
+        - see: {in: "#trend-mode", text: live}
     - check: The script editor opens with the template
       as: ada
       steps:
@@ -669,6 +684,9 @@ checks:
         - apart: [.ws-main, "#ws-log"]
         - open: "#/dashboard"
         - see: Tank1
+        - fits:
+        - open: "#/trends?tag=Water Plant/Tank1/Level_pct&range=5m"
+        - see: {in: "#trend-charts", text: Water Plant/Tank1/Level_pct}
         - fits:
     - check: The dark theme stays after a reload
       as: vera

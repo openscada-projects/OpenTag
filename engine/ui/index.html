@@ -14,6 +14,10 @@
 <script src="derived.js" defer></script>
 <script src="alarms.js" defer></script>
 <script src="datalogger.js" defer></script>
+<script src="trendmath.js" defer></script>
+<script src="trendplot.js" defer></script>
+<script src="trendcharts.js" defer></script>
+<script src="trends.js" defer></script>
 <script src="opcuaserver.js" defer></script>
 <script src="northservers.js" defer></script>
 <script src="app.js" defer></script>
@@ -29,6 +33,7 @@
     <a href="#/streams" :aria-current="active('streams stream streamnew script') ? 'page' : null" x-text="t('streams.nav')"></a>
     <a href="#/alarms" :aria-current="active('alarms') ? 'page' : null" x-text="t('alarms.nav')"></a>
     <a href="#/logger" :aria-current="active('logger') ? 'page' : null" x-text="t('logger.nav')"></a>
+    <a href="#/trends" :aria-current="active('trends') ? 'page' : null" x-text="t('trends.nav')"></a>
     <a href="#/opcua" :aria-current="active('opcua') ? 'page' : null" x-text="t('opcua.nav')"></a>
     <a href="#/north" :aria-current="active('north') ? 'page' : null" x-text="t('north.nav')"></a>
     <a href="#/config" :aria-current="active('config channel edit check') ? 'page' : null" x-text="t('common.config')"></a>
@@ -211,6 +216,7 @@
           <button type="button" class="small" name="generate-many" :disabled="!canEdit()" :title="brGenBlocked()" @click="openGenerate()" x-text="t('gen.menu')"></button>
           <button type="button" class="small" name="field-check" :disabled="!fcCanRun()" :title="fcBlocked()" @click="openFieldCheck()" x-text="t('fc.menu')"></button>
         </span>
+        <a class="button small" id="ws-tag-trend" x-show="trTagHref()" :href="trTagHref()" x-text="t('trends.tag_button')"></a>
         <a class="button small" id="ws-tag-alarms" x-show="alTagHref()" :href="alTagHref()" x-text="t('alarms.tag_button')"></a>
         <button type="button" class="primary small" id="drv-new" x-show="isPane('advanced') && drvMay()" @click="drvNew()" x-text="t('derived.new')"></button>
         <input type="search" class="ws-pane-filter" x-show="isPane('tags') || isPane('channels') || isPane('devices') || isPane('sys') || isPane('advanced')" :placeholder="t('ws.filter_items')" :aria-label="t('ws.filter_items')" x-model="paneFilter">
@@ -1155,10 +1161,10 @@
     <h2><span x-text="t('common.live_values')"></span> <small class="muted" x-text="t('device.auto_refresh', {counts: countsText()})"></small></h2>
     <div class="table-wrap">
       <table class="values">
-        <thead><tr><th x-text="t('common.tag')"></th><th x-text="t('common.value')"></th><th x-text="t('common.quality')"></th><th x-text="t('common.source_time')"></th></tr></thead>
+        <thead><tr><th x-text="t('common.tag')"></th><th x-text="t('common.value')"></th><th x-text="t('common.quality')"></th><th x-text="t('common.source_time')"></th><th></th></tr></thead>
         <tbody>
           <template x-for="v in values" :key="v.name">
-            <tr><td><code x-text="v.name"></code></td><td class="num" x-text="fmt(v.value)"></td><td><span :class="qualityClass(v.quality)" x-text="v.quality"></span></td><td class="muted small" x-text="v.ts || ''"></td></tr>
+            <tr><td><code x-text="v.name"></code></td><td class="num" x-text="fmt(v.value)"></td><td><span :class="qualityClass(v.quality)" x-text="v.quality"></span></td><td class="muted small" x-text="v.ts || ''"></td><td class="small"><a :href="trendHref(id, v.name)" :aria-label="t('trends.of_tag', {tag: v.name})" x-text="t('trends.tag_button')"></a></td></tr>
           </template>
         </tbody>
       </table>
@@ -2394,6 +2400,139 @@
       </div>
     </div>
   </div>
+</section>
+</template>
+
+<!-- ============================================================ trends (trends.js) -->
+<template x-if="view('trends')">
+<section x-data="trendsView" id="view-trends">
+  <div class="toolbar">
+    <h1><span x-text="t('trends.title')"></span> <span id="trend-mode" :class="modeClass()" x-text="modeText()"></span></h1>
+    <div class="actions">
+      <button type="button" class="small" id="trend-csv" :disabled="!hasCards()" @click="saveCsv()" x-text="t('trends.csv')"></button>
+    </div>
+  </div>
+  <p class="error" role="alert" x-show="error" x-text="error"></p>
+
+  <div class="tr-bar" role="group" :aria-label="t('trends.range')">
+    <div class="tr-seg" id="trend-ranges">
+      <template x-for="r in ranges()" :key="r.id"><button type="button" class="small" :data-range="r.id" :aria-pressed="isRange(r.id)" @click="pickRange(r.id)" x-text="r.label"></button></template>
+      <button type="button" class="small" id="trend-custom" :aria-pressed="pressed(!live)" :aria-expanded="pressed(custom)" @click="toggleCustom()" x-text="t('trends.from_to')"></button>
+    </div>
+    <div class="tr-group">
+      <button type="button" class="small" id="trend-back" @click="stepBack()" x-text="t('trends.earlier')"></button>
+      <button type="button" class="small" id="trend-on" :disabled="!canStepOn()" @click="stepOn()" x-text="t('trends.later')"></button>
+      <button type="button" class="small" id="trend-out" @click="zoomOut()" x-text="t('trends.zoom_out')"></button>
+      <button type="button" class="small" id="trend-pause" x-show="live" @click="togglePause()" x-text="t(paused ? 'trends.resume' : 'trends.pause')"></button>
+    </div>
+    <div class="tr-seg" id="trend-view">
+      <button type="button" class="small" :aria-pressed="pressed(!one)" @click="setOne(false)" x-text="t('trends.strips')"></button>
+      <button type="button" class="small" :aria-pressed="pressed(one)" @click="setOne(true)" x-text="t('trends.one_chart')"></button>
+    </div>
+  </div>
+  <form class="tr-bar" id="trend-times" x-show="custom" x-cloak @submit.prevent="pickCustom()">
+    <label class="al-filter"><span x-text="t('trends.from')"></span> <input type="datetime-local" step="1" name="trend-from" required x-model="from"></label>
+    <label class="al-filter"><span x-text="t('trends.to')"></span> <input type="datetime-local" step="1" name="trend-to" required x-model="to"></label>
+    <button type="submit" class="small" x-text="t('trends.show')"></button>
+    <span class="field-error" role="alert" x-show="customError" x-text="customError"></span>
+  </form>
+  <div class="tr-bar">
+    <div class="tr-add">
+      <input type="search" id="trend-add" role="combobox" aria-autocomplete="list" aria-controls="trend-options" autocomplete="off" spellcheck="false" :aria-expanded="pressed(open)" :aria-activedescendant="activeId()"
+             :aria-label="t('trends.add')" :placeholder="addHint()" :disabled="full()" x-model="q" @input="typed()" @click="openOptions()" @keydown="onSearchKey($event)" @blur="closeOptions()">
+      <div class="tr-options" x-show="open" x-cloak @mousedown.prevent="noop()">
+        <ul id="trend-options" role="listbox" :aria-label="t('trends.add')">
+          <template x-for="(o, i) in options" :key="o.id">
+            <li role="option" :id="o.id" :class="optionClass(i)" :aria-selected="isActive(i)" @click="add(o.tag)">
+              <span class="tr-option-tag" x-text="o.tag"></span> <span class="muted small" x-text="o.about"></span> <span class="badge small" x-show="o.off" x-text="t('trends.not_recorded')"></span>
+            </li>
+          </template>
+        </ul>
+        <p class="muted small tr-options-note" x-show="optionsNote" x-text="optionsNote"></p>
+      </div>
+    </div>
+    <span class="muted small" id="trend-span" x-text="span"></span>
+  </div>
+
+  <div class="tr-empty" id="trend-no-groups" x-show="ready && !error && noGroups" x-cloak>
+    <h2 x-text="t('trends.no_groups')"></h2>
+    <p x-text="t('trends.no_groups_how')"></p>
+    <p><a class="button" href="#/logger" x-show="isAdmin()" x-text="t('trends.open_logger')"></a><span class="muted" x-show="!isAdmin()" x-text="t('trends.ask_admin')"></span></p>
+  </div>
+  <div class="tr-empty" id="trend-no-tag" x-show="emptyKind() === 'tags'" x-cloak>
+    <h2 x-text="t('trends.no_tag')"></h2>
+    <p class="muted" x-text="t('trends.no_tag_how')"></p>
+  </div>
+
+  <div class="tr-panel" x-show="hasCards()" x-cloak>
+    <div id="trend-charts" role="group" tabindex="0" :aria-label="t('trends.charts')" aria-describedby="trend-keys" @pointermove="onMove($event)" @pointerdown="onDown($event)"
+         @pointerleave="onLeave($event)" @keydown="onChartKey($event)">
+      <template x-for="c in cards" :key="c.id">
+        <div :class="cardClass(c)">
+          <ul class="tr-legend">
+            <template x-for="m in c.members" :key="m.tag">
+              <li class="tr-member" :data-tag="m.tag">
+                <div class="tr-head">
+                  <span :class="m.key"></span>
+                  <span class="tr-tag" x-text="m.tag"></span>
+                  <span class="muted small tr-about" x-text="m.description"></span>
+                  <span class="tr-now"><strong x-text="m.now"></strong> <span class="muted" x-text="m.unit"></span></span>
+                  <span :class="qualityClass(m.quality)" x-show="m.quality" x-text="m.quality"></span>
+                  <button type="button" class="link tr-remove" @click="remove(m)" :aria-label="t('trends.remove', {tag: m.tag})" :title="t('trends.remove', {tag: m.tag})">×</button>
+                </div>
+                <div class="muted small tr-how" x-show="m.how">
+                  <template x-if="count(m.groups) > 1">
+                    <select class="small" :aria-label="t('trends.group_of', {tag: m.tag})" @change="pickGroup(m, $event.target.value)">
+                      <template x-for="g in m.groups" :key="g.id"><option :value="g.id" :selected="g.id === m.log" x-text="g.name"></option></template>
+                    </select>
+                  </template>
+                  <span x-show="count(m.groups) === 1" x-text="m.group"></span> · <span x-text="m.how"></span>
+                </div>
+                <p class="small tr-note" x-show="m.off"><span x-text="t('trends.off_note')"></span> <a href="#/logger" x-text="t('trends.off_link')"></a></p>
+                <template x-for="n in m.notes" :key="n"><p class="small tr-note" x-text="n"></p></template>
+              </li>
+            </template>
+          </ul>
+          <template x-if="c.drawn"><div class="tr-plot"></div></template>
+        </div>
+      </template>
+      <div class="tr-axis" id="trend-axis" x-show="hasDrawn()"></div>
+      <div class="tr-tip" id="trend-tip" hidden></div>
+    </div>
+    <div class="tr-keys small muted" x-show="hasDrawn()">
+      <span x-show="keys.band"><span class="tr-swatch tr-swatch-band"></span> <span x-text="t('trends.key_band')"></span></span>
+      <span x-show="keys.bad"><span class="tr-swatch tr-swatch-bad"></span> <span x-text="t('trends.key_bad')"></span></span>
+      <span x-show="keys.part"><span class="tr-swatch tr-swatch-part"></span> <span x-text="t('trends.key_part')"></span></span>
+      <span x-show="keys.foot"><span class="tr-swatch tr-swatch-foot"></span> <span x-text="t('trends.key_foot')"></span></span>
+      <span x-show="keys.none"><span class="tr-swatch tr-swatch-none"></span> <span x-text="t('trends.key_none')"></span></span>
+      <span id="trend-keys" x-text="t('trends.keys')"></span>
+    </div>
+    <p class="tr-say" aria-live="polite" x-text="say"></p>
+  </div>
+
+  <details id="trend-table" x-show="hasCards()" x-cloak @toggle="onTable($event)">
+    <summary x-text="t('trends.table')"></summary>
+    <div class="tr-bar">
+      <label class="al-filter" x-show="count(list) > 1"><span x-text="t('common.tag')"></span>
+        <select name="trend-rows-tag" x-model="rowsTag" @change="pickRowsTag()">
+          <option value="" x-text="t('trends.all_tags')"></option>
+          <template x-for="m in list" :key="m.tag"><option :value="m.tag" x-text="m.tag"></option></template>
+        </select></label>
+      <span class="muted small" id="trend-rows-note" x-text="rowsNote"></span>
+      <button type="button" class="small" x-show="hasNewer()" @click="newerRows()" x-text="t('trends.newer')"></button>
+      <button type="button" class="small" x-show="hasOlder()" @click="olderRows()" x-text="t('trends.older')"></button>
+    </div>
+    <div class="table-wrap" x-show="has(rows)">
+      <table class="grid tr-table">
+        <thead><tr><th x-text="t('trends.time')"></th><th x-text="t('common.tag')"></th><th x-text="t(wide ? 'trends.average' : 'common.value')"></th><th x-show="wide" x-text="t('trends.lowest')"></th><th x-show="wide" x-text="t('trends.highest')"></th><th x-text="t('common.quality')"></th></tr></thead>
+        <tbody>
+          <template x-for="r in rows" :key="r.key">
+            <tr><td class="tr-when nowrap" x-text="r.time"></td><td x-text="r.tag"></td><td :class="r.words ? '' : 'num'"><span x-text="r.value"></span> <span class="muted" x-text="r.unit"></span></td><td class="num" x-show="wide" x-text="r.lo"></td><td class="num" x-show="wide" x-text="r.hi"></td><td><span :class="qualityClass(r.quality)" x-text="r.quality"></span> <span class="muted small" x-text="r.part"></span></td></tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </details>
 </section>
 </template>
 

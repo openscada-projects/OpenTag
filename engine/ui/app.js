@@ -250,13 +250,15 @@
   }
 
   // ---------------------------------------------------------------- routing
+  // "#/name/arg?query"; only the Trends page has a query
   function parseHash() {
-    var h = (location.hash || "").replace(/^#\/?/, "");
-    if (!h) return { name: "tree", arg: "" };
+    var h = (location.hash || "").replace(/^#\/?/, ""), q = h.indexOf("?"), query = q === -1 ? "" : h.slice(q + 1);
+    if (q !== -1) h = h.slice(0, q);
+    if (!h) return { name: "tree", arg: "", query: "" };
     var i = h.indexOf("/");
     var name = i === -1 ? h : h.slice(0, i);
     var arg = i === -1 ? "" : h.slice(i + 1).split("/").map(decodeURIComponent).join("/");
-    return { name: name, arg: arg };
+    return { name: name, arg: arg, query: query };
   }
   function href(name, arg) { return "#/" + name + (arg ? "/" + encId(arg) : ""); }
   function go(name, arg) { location.hash = href(name, arg); }
@@ -281,6 +283,7 @@
     deviceHref: function (id) { return href("device", id); },
     editHref: function (id) { return href("edit", id); },
     quickHref: function (id) { return href("quick", id); },
+    trendHref: function (id, tag) { return "#/trends?tag=" + enc(id + "/" + tag); },
     channelHref: function (name) { return "#/channel/" + enc(name); },
     isAdmin: function () { return Alpine.store("app").role === "admin"; },
     canEdit: function () { var s = Alpine.store("app"); return s.role === "admin" && s.writable; },
@@ -1753,6 +1756,7 @@
           this.drvTreeRows(out, row, searching);
           out.push(row("alarms", "alarms", 0, tr("alarms.nav"), { href: "#/alarms" }));
           out.push(row("logger", "logger", 0, tr("logger.nav"), { href: "#/logger" }));
+          out.push(row("trends", "trends", 0, tr("trends.nav"), { href: "#/trends" }));
           out.push(row("opcua", "opcua", 0, tr("opcua.nav"), { href: "#/opcua" }));
           out.push(row("north", "north", 0, tr("north.nav"), { href: "#/north" }));
           out.push(row("events", "events", 0, tr("ws.event_log"), { href: "#/tree/events", selected: s.kind === "events", hint: this.events.length ? String(this.events.length) : "" }));
@@ -2892,6 +2896,7 @@
             out.push({ key: "sep2", label: "", sep: true });
           }
           if (kind === "device" || kind === "tag") out.push({ key: "go", href: this.quickTarget(), label: tr("common.quick_client") });
+          if (kind === "tag" && this.trTagHref()) out.push({ key: "go", href: this.trTagHref(), label: tr("trends.tag_button") });
           if (kind === "root" || kind === "channel") out.push({ key: "expand_all", label: tr("ws.expand_all") });
           out.push({ key: "refresh", label: tr("ws.refresh"), shortcut: "F5" });
           return out;
@@ -3506,7 +3511,7 @@
           return ch ? ch.devices : [];
         },
         deviceLabel: function (d) { return this.deviceName(d, this.sel.id); },
-      }, mixin("browse"), mixin("fieldcheck"), mixin("publish"), mixin("wizard"), mixin("derived", { shellFlash: shellFlash }), mixin("alarmsTree"));
+      }, mixin("browse"), mixin("fieldcheck"), mixin("publish"), mixin("wizard"), mixin("derived", { shellFlash: shellFlash }), mixin("alarmsTree"), mixin("trendsTree"));
     });
 
     // ------------------------------------------------------------ alarms and events (alarms.js)
@@ -3517,6 +3522,12 @@
     // ------------------------------------------------------------ data logger (datalogger.js)
     Alpine.data("loggerView", function () {
       return Object.assign({}, helpers, mixin("logger", { routed: routed, unrouted: unrouted, shellFlash: shellFlash }));
+    });
+
+    // ------------------------------------------------------------ trends (trends.js)
+    Alpine.data("trendsView", function () {
+      return Object.assign({}, helpers, mixin("trends", { routed: routed, unrouted: unrouted, openLive: openLive, route: function () { return Alpine.store("app").route; },
+                                                          language: function () { return strings().lang; } }));
     });
 
     // ------------------------------------------------------------ OPC UA server (opcuaserver.js)

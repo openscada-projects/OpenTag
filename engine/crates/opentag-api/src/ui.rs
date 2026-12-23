@@ -118,6 +118,9 @@ static FILES: LazyLock<Vec<File>> = LazyLock::new(|| {
         file!("datalogger.js", "text/javascript; charset=utf-8"),
         // the Trends page: its arithmetic, its drawing and the page (docs/spec/history-api.md)
         file!("trendmath.js", "text/javascript; charset=utf-8"),
+        file!("trendplot.js", "text/javascript; charset=utf-8"),
+        file!("trendcharts.js", "text/javascript; charset=utf-8"),
+        file!("trends.js", "text/javascript; charset=utf-8"),
         // the OPC UA Server page: status against the limits, the limits, security, Trusted Clients (docs/northbound/opcua-server)
         file!("opcuaserver.js", "text/javascript; charset=utf-8"),
         // the North servers page: the Modbus TCP server, the IEC 104 server and the DNP3 outstation (docs/northbound/), read only
