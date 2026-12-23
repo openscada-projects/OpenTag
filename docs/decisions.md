@@ -7559,6 +7559,7 @@ before.
   otherwise, also one that never had a token, and get an admin at the start at which somebody sets it. Whoever has nothing but the
   variable and started the new version without it makes the account by hand, or writes `api.token_env` into `node.yaml`.
 - **Where the file cannot be written,** what the command line did is recorded once by each run of the engine, with the time it was done.
+  That time has whole seconds, so two entries that look the same are two: a script can disable, enable and disable within one.
 - **A line of `opentag.ui.env` goes only when its value was the password of that account.** Whoever changed the line by hand keeps it.
   The command line and the engine both write that file as a whole, so a change of it takes a lock on `opentag.ui.env.lock`, for up to 5 s:
   the secret of a connection that is saved while a password is changed on the command line would be lost otherwise.

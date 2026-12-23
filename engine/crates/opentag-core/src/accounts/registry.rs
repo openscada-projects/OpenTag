@@ -419,7 +419,7 @@ impl Accounts {
         if users.find(name).is_some() != was.is_some() {
             decided(&mut users, name, self.place.config_dir());
         }
-        users.done.retain(|done| !taken.contains(done));
+        users.done = not_among(&users.done, &taken).into_iter().cloned().collect();
         if let By::CommandLine { user, now } = by {
             users.done.push(Done::new(deed.clone(), user, *now));
         }
@@ -464,6 +464,20 @@ fn same_password() -> Refused {
     Refused::BadPassword("the account has this password already: choose another one".into())
 }
 
+/// What of `done` is not among the `known` ones, in its order. An entry has the time in seconds, so two that look the same are two:
+/// somebody was disabled, enabled and disabled within one second.
+fn not_among<'a>(done: &'a [Done], known: &[Done]) -> Vec<&'a Done> {
+    let mut known: Vec<&Done> = known.iter().collect();
+    let is_new = |done: &&Done| match known.iter().position(|known| known == done) {
+        Some(at) => {
+            known.remove(at);
+            false
+        }
+        None => true,
+    };
+    done.iter().filter(is_new).collect()
+}
+
 /// Writes to the audit log what is not there yet: first what the command line did (taking it out of `done`), then the `deeds` of the
 /// engine.
 fn record_all(
@@ -474,14 +488,12 @@ fn record_all(
     record: Record<'_>,
 ) -> Result<(), Refused> {
     let earlier = taken.clone();
-    while let Some(first) = done.first() {
-        if !earlier.contains(first) {
-            let (actor, change) = first.entry();
-            record(&actor, &change).map_err(Refused::NotRecorded)?;
-            taken.push(first.clone());
-        }
-        done.remove(0);
+    for new in not_among(done, &earlier) {
+        let (actor, change) = new.entry();
+        record(&actor, &change).map_err(Refused::NotRecorded)?;
+        taken.push(new.clone());
     }
+    done.clear();
     for deed in deeds {
         if !recorded.contains(deed) {
             record(&engine(), &deed.entry()).map_err(Refused::NotRecorded)?;
@@ -522,15 +534,7 @@ impl State {
     /// same but are named in `done`, what the command line did by what the file says: disabled and enabled again, for example. An
     /// entry counts once, however long it stays in the file.
     fn recognise(&self, users: &mut Users, done: &[Done]) {
-        let mut counted: Vec<&Done> = self.known.done.iter().collect();
-        let is_new = |done: &&Done| match counted.iter().position(|known| known == done) {
-            Some(at) => {
-                counted.remove(at);
-                false
-            }
-            None => true,
-        };
-        let new: Vec<&Done> = done.iter().filter(is_new).collect();
+        let new = not_among(done, &self.known.done);
         for now in users.accounts.iter_mut().filter(|now| now.person == 0) {
             let before = self.known.find(&now.name).filter(|before| before.is_unchanged(now));
             if let Some(before) = before.filter(|_| !new.iter().any(|done| name::is_same(&done.account, &now.name))) {

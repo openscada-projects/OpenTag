@@ -920,6 +920,37 @@ fn what_the_command_line_did_is_recorded_once_also_where_it_cannot_be_taken_out_
     assert!(!node.text().contains("done_by_command_line"));
 }
 
+/// The entries have the time in seconds: the second pair looks as the first one, which is recorded and still in the file.
+#[test]
+fn what_the_command_line_does_twice_within_a_second_is_recorded_twice() {
+    let node = Node::new("twice");
+    let engine = node.open();
+    node.add(&engine, &DESKTOP, "anna", Role::Admin).unwrap();
+    node.add(&engine, &DESKTOP, "olga", Role::Operator).unwrap();
+    node.refresh(&engine);
+    node.audited();
+    let toggle = || {
+        node.change(&node.open(), &CLI, "olga", disabled()).unwrap();
+        node.change(&node.open(), &CLI, "olga", enabled_again()).unwrap();
+    };
+    for _ in 0..2 {
+        toggle();
+        node.make_read_only();
+        for _ in 0..2 {
+            node.refresh(&engine);
+        }
+        assert_eq!(node.audited(), ["user.change olga by root via cli"; 2]);
+        node.make_writable();
+    }
+    // a change by the engine takes out of the file what is recorded, and nothing else
+    toggle();
+    node.add(&engine, &DESKTOP, "ben", Role::Viewer).unwrap();
+    assert_eq!(node.audited(), ["user.create ben by desktop via ui"]);
+    node.refresh(&engine);
+    assert_eq!(node.audited(), ["user.change olga by root via cli"; 2]);
+    assert!(!node.text().contains("done_by_command_line"));
+}
+
 #[test]
 fn the_old_token_leaves_the_engines_own_file_when_it_is_no_password_any_more() {
     let node = Node::new("ui-env");
