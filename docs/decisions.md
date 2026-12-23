@@ -7536,3 +7536,40 @@ way during the save made it longer, because the refresh after the save joined it
 shows. The two differ by that change alone, or the engine would have refused it. The settings it had loaded are asked for again. An
 answer to a GET that was begun before a change is not used, and nobody joins such a GET. A change by somebody else is refused as
 before.
+
+### D-746 The history lists its tags and says what held before a range
+
+**Finding.** A page that draws trends could not ask which tags have a history, nor what a missing row means: a gap when the group writes
+by time, nothing at all when it writes on change. A range of an on-change group began with nothing, although a value held. And the
+history of a tag was not found when its group selects it with `device:` or `group:`, although the group writes it.
+
+**Decision.** `GET /api/v1/history/tags` (any token) lists the tags with their groups, and of each group how it writes, how long it keeps
+its rows and what it leaves out. All tags, those without a group too, come with `all=true`. The list is made once for a state of the
+project's files, so a search over 100,000 tags goes over a list in memory. `GET /api/v1/history` has two additions that nobody gets
+unasked: `before=true` answers with the last row before the range, and `quality` in `agg` with the quality of the last row of each
+bucket, for `last` alone lets a value hold through the hours in which a device did not answer. A tag that is selected by device or by
+group is found now.
+
+**What it does not do.** The table has no index on the tag, so `before` looks at the 200,000 rows before the range and no further. An
+index would make every write dearer for a question that is asked when somebody opens a page.
+
+### D-747 The Trends page draws what is known and marks what is not
+
+**Decision.** `#/trends` draws up to eight tags as strips over one time axis, by hand in SVG: no library, no build step, and the
+strict Content-Security-Policy stays as it is. `trendmath.js` has the arithmetic without a page and is tested in Node, `trendplot.js`
+draws one plot, `trendcharts.js` has the crosshair, the zoom and the table, `trends.js` the tags, the range and the values.
+
+- **One scale in one plot.** *In one chart* joins only numbers of the same unit. Two scales in one plot show a relation that the
+  distance of two axes makes up.
+- **A long range shows the average and a band from the lowest to the highest value.** The average alone hides a peak that is shorter
+  than a bucket, and a peak is what an operator looks for.
+- **A gap is what the group says it is** (D-746). A stretch with another quality than good is never drawn as a value.
+- **The address holds the choice,** nothing is stored on the node or in the browser: a trend is shared by sending its address.
+- **Memory is bounded.** A tag has at most 4,000 stored and 2,000 live points on the page; what leaves the range is let go. When a tag
+  that is not recorded has more, its older points are thinned and keep the lowest and highest value.
+- **The colours** are eight, in a fixed order, checked with a program for the light and the dark panel: neighbours differ for people with
+  a colour vision deficiency too. On the light panel four of them have less contrast than 3:1 to the ground, which is why each line
+  also has its name and its value in text and the page has the table.
+
+**What stays open.** An on-change group without a heartbeat shows its last value through the hours in which the engine was stopped: the
+database does not say that it was. Somebody who opens a bookmark and is not signed in lands on the Project page after signing in.

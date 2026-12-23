@@ -210,6 +210,14 @@ they are safe to copy or move away.
 Values logged to a **SQLite** destination can be read through the API, with any token, without a database client. The group must be
 narrow (the default layout). PostgreSQL, ODBC and CSV destinations are not read by the node: query the database or open the files.
 
+The **[Trends](../web-ui.md#trends)** page of the web UI draws them. What it can show follows from the group:
+
+- **by time:** a stretch without rows is a gap in the line, so the interval is also how soon a gap is seen;
+- **on change:** the last value holds until the next row. Set `heartbeat_ms` if a stop of the engine should show as a gap;
+- **`quality`** other than `any` leaves rows out, so a stretch of bad quality looks like one without values;
+- **`retain_days`** is how far back a trend goes. For a trend over weeks a second, slower group that keeps more is cheaper than one
+  fast group: the page takes the finest group that keeps the whole range, and lets the user choose another.
+
 ```
 GET /api/v1/history?tag=Plant%20A/PLC1/LEVEL&from=2026-03-01T10:00:00Z&to=2026-03-01T11:00:00Z
 GET /api/v1/history?tag=Plant%20A/PLC1/LEVEL&from=2026-03-01T00:00:00Z&to=2026-03-02T00:00:00Z&interval=5m&agg=min,max,avg

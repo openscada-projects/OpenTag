@@ -59,7 +59,7 @@ simulators; run the live check before you use them on a real PLC.
 
 | Feature | What it does | Page |
 |---|---|---|
-| **Web UI** | Project tree, wizards, tag editor, Quick Client, diagnostics, event log, alarms, data logger, streams, OPC UA server page, import, audit log, dark theme | [Web UI guide](web-ui.md) |
+| **Web UI** | Project tree, wizards, tag editor, Quick Client, diagnostics, event log, alarms, data logger, trends, streams, OPC UA server page, import, audit log, dark theme | [Web UI guide](web-ui.md) |
 | **First-login setup** | A fresh node asks for the admin token and the MQTT broker in the browser | [Web UI guide](web-ui.md#first-login-set-the-token-and-the-mqtt-broker-in-the-ui) |
 | **Roles and tokens** | Admin and viewer tokens, set by environment variable | [Web UI guide](web-ui.md#tokens-and-roles) |
 | **REST API** | The same API the UI uses, with `If-Match` revisions on every write | [API reference](api/index.md) |

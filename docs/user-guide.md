@@ -270,7 +270,7 @@ If your broker needs a login, set `mqtt.username` in `node.yaml` and put the pas
 ### OPC UA and serial examples
 
 - **OPC UA:** copy `config-opcua` in the same way. Set `PLC_IP_HERE` and the port (4840 is common), and use real NodeIds as tag addresses. The sample tag `i=2259` is the server's own State node and works on any OPC UA server, so it is a good first test.
-- **Serial PLCs** (`modbus_rtu`, `ab_df1`) need `transport` and serial settings in `params`. Read the [driver pages](drivers/index.md) for your protocol before you start, and see the limits in section 7.
+- **Serial PLCs** (`modbus_rtu`, `ab_df1`) need `transport` and serial settings in `params`. Read the [driver pages](drivers/index.md) for your protocol before you start, and see the limits in section 9.
 
 ## 4. What gets published to MQTT
 
@@ -337,7 +337,13 @@ To see the queue while the broker is down, open the **Data Logger** page, **Stat
 
  An admin can pause, resume or purge an outbox there. If the outbox cannot be written (a bad directory, a full disk), OpenTag keeps running, `/health` says `degraded`, and the table says why; see [Northbound: store-and-forward](northbound/index.md#store-and-forward). `./opentag-engine check` warns when the outbox is too small for a 24 hour outage.
 
-## 6. Troubleshooting
+## 6. See how the values went
+
+Open the **Trends** page (`http://127.0.0.1:8080/ui/#/trends`), type a part of a tag's name and choose the tag. Its line begins at once.
+For the last hours, days or weeks a log group has to write the tag to a SQLite destination: add one on the **Data Logger** page
+([how](configuration/data-logger.md)). After that the page shows any range that the group keeps. More: [Trends](web-ui.md#trends).
+
+## 7. Troubleshooting
 
 Start with these commands, and run them from the folder that holds your config:
 
@@ -359,14 +365,14 @@ The engine writes logs as JSON lines on stdout.
 
 Read the output before you post it anywhere public.
 
-## 7. Where to go next
+## 8. Where to go next
 
 - Every driver and what its status is: [Roadmap](roadmap.md) and [Drivers](drivers/index.md).
 - Day-to-day use of the browser UI: [Web UI guide](web-ui.md).
 - Your own data stream, to a database table, a file, a web service or another broker, with the fields you choose: [Output streams](configuration/streams.md#step-by-step-readings-into-a-database-table).
 - Alarms, the data logger and the OPC UA server for SCADA: [Alarms](configuration/alarms.md), [Data logger](configuration/data-logger.md), [OPC UA server](northbound/opcua-server/index.md).
 
-## 8. Limits of this version
+## 9. Limits of this version
 
 - **Early release (1.0.1).** No driver has been validated on field equipment yet; the [roadmap](roadmap.md) lists each driver's status. S7, MELSEC, FINS, DNP3, BACnet/IP, SNMP, IEC 104, ADS and OPC UA are simulator-tested only, so check them on a bench first.
 - **OpenTag reads, it does not write.** There is no way to write a value to a PLC. When writes arrive they will be off by default and every write will be recorded in an audit log.

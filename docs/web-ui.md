@@ -226,6 +226,33 @@ engine's cache; it does not add load to the PLC.
 
 ![Quick Client](assets/ui/quick-window.png)
 
+## Trends
+
+![Trends of three tags over 30 days](assets/features/trends.png)
+*Three tags over 30 days: the line is the average, the band behind it reaches the short peak, and what is not known is marked.*
+
+The **Trends** tab shows how up to eight tags went over the last minutes, hours or weeks, and what they do now. Any role can use it.
+
+1. Type a part of a tag's name and choose it. Or choose **Trend** for a tag in the project tree or on a device's page.
+2. Choose a range: the last 5 minutes to 30 days, or **From–to** with date and time (the time of your computer). **Earlier** and
+   **Later** step through the time. Drag over a chart to zoom in; **Zoom out** goes back.
+3. Move the pointer over a chart to read the values of all tags at that time. The arrow keys do the same.
+
+- **Strips** gives each tag its own chart over one time axis. **In one chart** puts tags with the same unit over one scale.
+- **Long ranges** show averages. The band behind the line goes from the lowest to the highest value, so a short peak is not lost.
+- **Gaps are shown as gaps.** Hatched: the quality was not good, for example `bad_comm`. Grey: no values, because the engine or the
+  log group did not run. For a log group that writes on change the last value holds until the next one, also while the engine was
+  stopped: give the group a heartbeat if you need to see that.
+- **Live:** while the range ends now, new values come in and the axis moves along. **Pause** holds it.
+- **Values as a table** lists the values, and **Save as CSV** saves those of the chosen range: the rows, or the averages with their
+  lowest and highest value when the range is long.
+- The address of the page holds the tags and the range. Bookmark it, or open it in a second window.
+
+**Trends of the past need a log group** that writes the narrow table (the default) to a **SQLite** destination; see
+[Data logger](configuration/data-logger.md#reading-the-values-back-get-apiv1history). Values that go only to PostgreSQL, ODBC or CSV are
+not read back. A tag that no such group writes can be watched too: its line begins when you add it and is gone when you leave the page.
+Text tags and arrays cannot be drawn.
+
 ## Diagnostics
 
 Select a device to see its state (`ok`, `offline`, `demoted`), last good time, errors, cycle time, read plan and identity

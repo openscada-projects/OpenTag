@@ -1012,6 +1012,46 @@ Screenshots from `tests/ui/datalogger.js`: [log groups](screenshots/logger-group
 Below the destinations, one row per durable agent (`mqtt`, `sparkplug`, `logger-<destination>`): the state (running, paused, disk low, degraded with the reason and the number of messages held in memory), messages, backlog in bytes, age of the oldest message, capacity left, free disk and the reserve, and drops. An admin has **Pause** / **Resume** and **Purge** (which asks, and sends the count it saw; a queue that has grown since is not deleted unseen). Others see the table and no buttons. Screenshots from `tests/ui/outbox.js`: [degraded](screenshots/outbox/outbox-degraded.png), [paused](screenshots/outbox/outbox-paused.png), [purge asks first](screenshots/outbox/outbox-purge.png), [running again](screenshots/outbox/outbox-running.png).
 
 
+## Trends (D-747)
+
+**`#/trends`**: how up to eight tags went over the last minutes, hours or weeks, and what they do now. A tab of the top bar and a
+node of the project tree. Every role may use it; it reads `GET /api/v1/history/tags` and `GET /api/v1/history`
+(`docs/spec/history-api.md`) and the live feed, and writes nothing.
+
+- **The address is the trend.** `#/trends?tag=<path>&log=<group>&range=1h&view=one`, or `from=` and `to=` (ISO times) instead of
+  `range`; `tag` is repeated, and `log` belongs to the tag before it. A bookmark or another window opens the same.
+- **Tags:** the search asks the engine, tags with a history first, the others marked *not recorded*. **Trend** in the table of a
+  device page, above the tag table of the project tree and in the menu of a tag opens the page with that tag.
+- **Range:** 5 min to 30 d up to now, or **From–to** in the time of the computer. **Earlier** and **Later** go on by the length of the
+  range, dragging over a chart zooms, **Zoom out** goes back to the range before.
+- **Strips:** a plot for each tag, one below the other over one time axis and with one crosshair. **In one chart** puts the numbers of
+  one unit into one plot; another unit gets a plot of its own, so there are never two scales in one. A bool is a line in steps, in a
+  strip of its own. Texts and arrays are not drawn, and the page says so.
+- **Rows or buckets:** a short range shows the rows as they were written. When there would be more than the width can show, the line is
+  the average of a bucket (of a bool: its last value) and the band behind it goes from the lowest to the highest value, so a peak that
+  is shorter than a bucket stays visible.
+- **What is not known** is not drawn as a line. A stretch whose quality was not good is hatched and has its quality as text; a bucket
+  that was good only in part has a mark at the foot. A stretch without rows is a gap when the group writes by time; when it writes on
+  change the last value holds. In a chart with several tags the marks are bars at the foot in the colour of the tag. The line below the
+  name of a tag says how its group writes; a note says when the range begins before what the group keeps.
+- **Live:** while the range ends now the axis moves along, new rows are asked for every 5 s (buckets less often), and live values fill
+  the time until they are in the database. **Pause** holds the charts. A tag that no group writes has a line from the moment it was
+  added. A hidden window draws nothing.
+- **Reading values:** the pointer or the arrow keys (Shift: farther; Home, End, `+`, `-`, Escape) move the crosshair; one tooltip has the
+  values of all tags, and a screen reader is told them. Each chart has a text with its range, lowest and highest value and its gaps.
+  **Values as a table** has the same values, and **Save as CSV** writes them with ISO times.
+- **Nothing there:** no log group writes to SQLite (what is needed; an admin gets the way to the Data Logger), no tag chosen, no values
+  in this range.
+
+The colours `--trend-1` to `--trend-8` in `tokens.css` are in an order in which neighbours can be told apart with a colour vision
+deficiency, for the light and the dark panel. A tag keeps its colour while it is on the page.
+
+Screenshots from `tests/ui/trends.js`: [30 days in strips](screenshots/trends-30d.png),
+[in one chart](screenshots/trends-one-chart.png), [the crosshair](screenshots/trends-tooltip.png),
+[a stretch of bad quality](screenshots/trends-gap.png), [live, with a tag that is not recorded](screenshots/trends-live.png),
+[dark](screenshots/trends-dark.png), [on a phone](screenshots/trends-phone.png),
+[without a log group](screenshots/trends-no-groups.png).
+
 ## OPC UA Server (D-399)
 
 **`#/opcua`**, in the manner of the KEPServerEX Project Properties "OPC UA" group; a tab of the top bar and a node of the project
