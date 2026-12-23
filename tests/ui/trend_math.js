@@ -286,5 +286,11 @@ test("the file has the names of the columns, ISO times and what a bucket says", 
     ""].join("\r\n"));
 });
 
+test("a large integer is a number in the file, whatever its sign", () => {
+  const points = rows(row(0, -(2 ** 63), "good", "-9223372036854775808"), row(1, 2 ** 63, "good", "9223372036854775807"), row(2, null, "good", "-2+3"));
+  const values = math.csv([{ tag: "a", points, bool: false }], at(0), at(9)).trimEnd().split("\r\n").slice(1).map((l) => l.split(",")[2]);
+  assert.deepStrictEqual(values, ["-9223372036854775808", "9223372036854775807", "'-2+3"]);
+});
+
 console.log(problems.length ? "\n" + problems.length + " problem(s)" : "\nall checks passed");
 process.exit(problems.length ? 1 : 0);

@@ -361,8 +361,8 @@
   function cell(v) {
     if (v === null || v === undefined) return "";
     var s = String(v);
-    // a text that a spreadsheet would run as a formula gets an apostrophe
-    if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    // a text that a spreadsheet would run as a formula gets an apostrophe; a large negative integer comes as a text and is none
+    if (typeof v === "string" && /^[=+\-@\t\r]/.test(s) && !/^-\d+$/.test(s)) s = "'" + s;
     return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
 
