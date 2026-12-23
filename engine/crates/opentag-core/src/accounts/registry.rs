@@ -39,8 +39,9 @@ pub struct Accounts {
 
 #[derive(Default)]
 struct State {
-    /// What is in force. Nobody at all while the file cannot be read.
-    users: Users,
+    /// What the file said when it could be read last, and what the engine made at its start. [`State::users`] is what is in force. An
+    /// entry of the command line that is in here has had its effect on the account it names.
+    known: Users,
     problem: Option<String>,
     /// The file as it was when it was read.
     seen: Seen,
@@ -101,7 +102,7 @@ impl Accounts {
             state: Mutex::default(),
         };
         let (seen, read) = (accounts.place.seen(), accounts.place.read());
-        accounts.state().put(read, seen);
+        accounts.state().take_over(read, seen);
         accounts
     }
 
@@ -115,12 +116,12 @@ impl Accounts {
 
     /// A copy, so that nothing else is asked while the state is locked.
     fn users(&self) -> Users {
-        self.state().users.clone()
+        self.state().users().clone()
     }
 
     /// The account of this name, in whatever case it is typed.
     pub fn find(&self, name: &str) -> Option<Account> {
-        self.state().users.find(name).cloned()
+        self.state().users().find(name).cloned()
     }
 
     /// All of them, by name.
@@ -132,36 +133,37 @@ impl Accounts {
 
     pub fn overview(&self) -> Overview {
         let state = self.state();
+        let users = state.users();
         Overview {
-            accounts: state.users.accounts.len(),
-            has_admin: state.users.has_admin(),
+            accounts: users.accounts.len(),
+            has_admin: users.has_admin(),
             problem: state.problem.clone(),
-            tokens_are_passwords: state.users.accounts.iter().any(Account::password_was_token),
+            tokens_are_passwords: users.accounts.iter().any(Account::password_was_token),
         }
     }
 
     /// Are the accounts made of the API tokens in the file? Only then can the tokens be taken away.
     pub fn has_converted_tokens(&self) -> bool {
         let state = self.state();
-        state.problem.is_none() && state.start.is_none() && state.users.tokens_converted
+        state.start.is_none() && state.users().tokens_converted
     }
 
     /// The API tokens of which no account was made, because their variable was not set.
     pub(super) fn tokens_without_account(&self) -> Vec<String> {
-        self.state().users.tokens_left_out.clone()
+        self.state().users().tokens_left_out.clone()
     }
 
     /// The account whose password still is the token of this variable.
     pub(super) fn account_of_token(&self, variable: &str) -> Option<String> {
         let state = self.state();
-        let account = state.users.accounts.iter().find(|a| a.token_env.as_deref() == Some(variable));
+        let account = state.users().accounts.iter().find(|a| a.token_env.as_deref() == Some(variable));
         account.map(|a| a.name.clone())
     }
 
     /// May the first login of the web UI make an account? Who asks and from where is for the caller to know.
     pub fn offers_first_login(&self) -> bool {
         let state = self.state();
-        state.problem.is_none() && state.users.accounts.is_empty() && self.manage == ManageUsers::Api
+        state.problem.is_none() && state.known.accounts.is_empty() && self.manage == ManageUsers::Api
     }
 
     /// Why the API can change no account, `None` when it can. It opens the lock file to find out.
@@ -184,14 +186,15 @@ impl Accounts {
         found.filter(|a| is_right && a.enabled)
     }
 
-    /// May somebody who was let in as `who` go on? Not when the account is gone, disabled, or has another role or password.
+    /// May somebody who was let in as `who` go on? Not when the account is gone, disabled, or has another role or password, nor when
+    /// somebody else changed it and it looks the same by now.
     pub fn is_current(&self, who: &Account) -> bool {
         self.current(who).is_some()
     }
 
     /// The account of somebody who was let in as `who` and may go on, as it is in force.
     pub fn current(&self, who: &Account) -> Option<Account> {
-        self.state().users.find(&who.name).filter(|now| who.is_unchanged(now) && now.enabled).cloned()
+        self.state().users().find(&who.name).filter(|now| who.may_go_on_as(now)).cloned()
     }
 
     /// At the start of the engine: makes the accounts of the API tokens and of `OPENTAG_ADMIN_PASSWORD`, and puts into the audit
@@ -231,7 +234,7 @@ impl Accounts {
         let has_work = |file: &Users| !file.done.is_empty() || self.state().start.is_some();
         if !file.as_ref().is_ok_and(has_work) {
             let mut state = self.state();
-            state.put(file, seen);
+            state.take_over(file, seen);
             return state.say(Vec::new());
         }
 
@@ -242,7 +245,7 @@ impl Accounts {
             Ok(file) => file,
             Err(why) => {
                 let mut state = self.state();
-                state.put(Err(why), seen);
+                state.take_over(Err(why), seen);
                 return state.say(Vec::new());
             }
         };
@@ -285,7 +288,11 @@ impl Accounts {
             }
         }
         let is_seen = !is_written && !state.again;
-        state.put(Ok(users), if is_seen { seen } else { None });
+        state.recognise(&mut users, &file.done);
+        if !is_written {
+            users.done = file.done;
+        }
+        state.put(users, if is_seen { seen } else { None });
         state.say(notes)
     }
 
@@ -404,11 +411,14 @@ impl Accounts {
             deeds = start.apply(&mut users, self.place.config_dir()).0;
             deeds.retain(|deed| !recorded.contains(deed));
         }
+        // before the change: whoever is somebody else by what the command line did changes nothing
+        let done = users.done.clone();
+        self.state().recognise(&mut users, &done);
         let was = users.find(name).cloned();
         let Some(deed) = work(&mut users)? else {
             let mut state = self.state();
-            state.put(Ok(users), seen);
-            return Ok(Edited { account: state.users.find(name).cloned(), is_changed: false, notes: Vec::new() });
+            state.put(users, seen);
+            return Ok(Edited { account: state.known.find(name).cloned(), is_changed: false, notes: Vec::new() });
         };
 
         users.done.retain(|done| !taken.contains(done));
@@ -429,8 +439,8 @@ impl Accounts {
         let mut state = self.state();
         state.is_saved();
         state.again = !users.done.is_empty();
-        state.put(Ok(users), None);
-        let account = state.users.find(name).cloned();
+        state.put(users, None);
+        let account = state.known.find(name).cloned();
         // whoever changed it knows; what else was new in the file is still to be told
         state.changed.retain(|changed| !name::is_same(changed, name));
         Ok(Edited { account, is_changed: true, notes })
@@ -484,28 +494,74 @@ fn record_all(
 }
 
 impl State {
-    fn put(&mut self, read: Result<Users, String>, seen: Seen) {
-        let (mut users, problem) = match read {
-            Ok(users) => (users, None),
-            Err(why) => (Users::default(), Some(why)),
-        };
-        for now in users.accounts.iter_mut().filter(|now| now.person == 0) {
-            now.person = match self.users.find(&now.name) {
-                Some(before) if before.is_unchanged(now) => before.person,
-                _ => {
-                    self.persons += 1;
-                    self.persons
-                }
-            };
+    /// What is in force. Nobody at all while the file cannot be read.
+    fn users(&self) -> &Users {
+        static NOBODY: Users =
+            Users { accounts: Vec::new(), tokens_converted: false, tokens_left_out: Vec::new(), done: Vec::new() };
+        if self.problem.is_some() {
+            &NOBODY
+        } else {
+            &self.known
         }
-        for before in std::mem::replace(&mut self.users, users).accounts {
-            let is_other = self.users.find(&before.name).is_none_or(|now| !before.is_unchanged(now));
-            if is_other && !self.changed.contains(&before.name) {
-                self.changed.push(before.name);
+    }
+
+    /// Takes over what was read, when nothing is to be written.
+    fn take_over(&mut self, read: Result<Users, String>, seen: Seen) {
+        match read {
+            Ok(mut users) => {
+                let done = users.done.clone();
+                self.recognise(&mut users, &done);
+                self.put(users, seen);
+            }
+            Err(why) => {
+                let gone: Vec<String> = self.users().accounts.iter().map(|a| a.name.clone()).collect();
+                gone.into_iter().for_each(|name| self.has_changed(name));
+                (self.problem, self.seen) = (Some(why), seen);
             }
         }
-        self.problem = problem;
-        self.seen = seen;
+    }
+
+    /// Says of the accounts of `users` who is the person they were. The others are left without a number, also those that look the
+    /// same but are named in `done`, what the command line did by what the file says: disabled and enabled again, for example. An
+    /// entry counts once, however long it stays in the file.
+    fn recognise(&self, users: &mut Users, done: &[Done]) {
+        let mut counted: Vec<&Done> = self.known.done.iter().collect();
+        let is_new = |done: &&Done| match counted.iter().position(|known| known == done) {
+            Some(at) => {
+                counted.remove(at);
+                false
+            }
+            None => true,
+        };
+        let new: Vec<&Done> = done.iter().filter(is_new).collect();
+        for now in users.accounts.iter_mut().filter(|now| now.person == 0) {
+            let before = self.known.find(&now.name).filter(|before| before.is_unchanged(now));
+            if let Some(before) = before.filter(|_| !new.iter().any(|done| name::is_same(&done.account, &now.name))) {
+                now.person = before.person;
+            }
+        }
+    }
+
+    /// `users` is in force from now on. Who has no number is somebody new.
+    fn put(&mut self, mut users: Users, seen: Seen) {
+        for now in users.accounts.iter_mut().filter(|now| now.person == 0) {
+            self.persons += 1;
+            now.person = self.persons;
+        }
+        let before = self.users().accounts.clone();
+        (self.known, self.problem, self.seen) = (users, None, seen);
+        for before in before {
+            let is_same = |now: &Account| before.person == now.person && before.is_unchanged(now);
+            if !self.known.find(&before.name).is_some_and(is_same) {
+                self.has_changed(before.name);
+            }
+        }
+    }
+
+    fn has_changed(&mut self, name: String) {
+        if !self.changed.contains(&name) {
+            self.changed.push(name);
+        }
     }
 
     /// The file has everything that is in force.

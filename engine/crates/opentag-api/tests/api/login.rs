@@ -168,6 +168,25 @@ async fn what_an_account_is_let_in_with_ends_when_it_is_changed() {
     }
 }
 
+/// An admin does that at the command line to end what somebody has open. The two commands are done before the engine looks again.
+#[tokio::test]
+async fn a_session_ends_also_when_its_account_was_disabled_and_enabled_between_two_looks() {
+    let d = Dir::with_project(&empty_project(), "instance: t\n");
+    let auth = people_in(&d);
+    let a = Api::with(Arc::new(Engine::default()), auth.clone(), &d);
+    let of_the_viewer = session(&a, VIEWER, &password(VIEWER)).await;
+    let other = session(&a, OPERATOR, &password(OPERATOR)).await;
+    let (by, shell) = (By::CommandLine { user: "root", now: chrono::Utc::now() }, accounts_in(&d));
+    for enabled in [Some(false), Some(true)] {
+        shell.change(&by, VIEWER, &Patch { enabled, ..Patch::default() }, &|_, _| Ok(())).unwrap();
+    }
+    auth.refresh(&opentag_core::config::audit::AuditLog::new(None));
+    let refused = a.get("/channels").in_session(&of_the_viewer).await.expect(401);
+    assert_eq!(refused["reason"], "session_ended");
+    a.get("/channels").in_session(&other).await.expect(200);
+    a.login(VIEWER, &password(VIEWER)).await.expect(200);
+}
+
 #[tokio::test]
 async fn somebody_who_changes_their_password_stays_signed_in_there_and_nowhere_else() {
     let d = Dir::with_project(&empty_project(), "instance: t\n");

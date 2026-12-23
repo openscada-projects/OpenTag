@@ -222,12 +222,21 @@ mod tests {
     #[test]
     fn an_account_that_looks_as_it_did_is_not_the_one_that_asked() {
         for (what, change) in MADE_ANEW {
-            let node = Node::new("anew");
-            let people = people(node.accounts.clone(), false);
-            let [olga, omar] = ["olga", "omar"].map(|name| node.who(name));
-            change(&node, "olga");
-            node.accounts.refresh(&|_, _| Ok(()));
-            assert!(!people(&olga) && people(&node.who("olga")) && people(&omar), "{what}");
+            for is_elsewhere in [false, true] {
+                let mut node = Node::new("anew");
+                let people = people(node.accounts.clone(), false);
+                let [olga, omar] = ["olga", "omar"].map(|name| node.who(name));
+                let engine = node.accounts.clone();
+                if is_elsewhere {
+                    // the command line is a process of its own, and the engine sees the end of what it did
+                    node.accounts =
+                        Arc::new(Accounts::open(Place::new(&node.dir, None), ManageUsers::Api, Cost::FOR_TESTS));
+                }
+                change(&node, "olga");
+                node.accounts = engine;
+                node.accounts.refresh(&|_, _| Ok(()));
+                assert!(!people(&olga) && people(&node.who("olga")) && people(&omar), "{what}, {is_elsewhere}");
+            }
         }
         let node = Node::new("own");
         let people = people(node.accounts.clone(), false);

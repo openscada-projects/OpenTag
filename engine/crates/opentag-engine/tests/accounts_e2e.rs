@@ -164,19 +164,21 @@ fn a_password_in_the_environment_makes_an_admin_when_there_is_none() {
 fn what_the_command_line_does_ends_sessions_and_is_audited_by_the_engine() {
     let mut node = Node::prepare_channels("cli", json!([]));
     node.start();
-    let ends = |args: &[&str], who: &str, input: &str| {
+    let ends = |commands: &[&[&str]], who: &str, input: &str| {
         let session = login(&node, who, input).1["session"].as_str().expect("signed in").to_string();
         assert_eq!(get_in(&node, &session, "/api/v1/channels").0, 200);
         let other = node.session("ada").unwrap();
-        user(&node, args, "a new password");
+        commands.iter().for_each(|args| user(&node, args, "a new password"));
         until("the session to end", 10, || get_in(&node, &session, "/api/v1/whoami").0 == 401);
         assert_eq!(get_in(&node, &session, "/api/v1/whoami").1["reason"], "session_ended");
         assert_eq!(get_in(&node, &other, "/api/v1/whoami").0, 200, "that of somebody else goes on");
     };
-    ends(&["role", "olga", "viewer"], "olga", &password("olga"));
-    ends(&["password", "olga", "--password-stdin", "--keep-password"], "olga", &password("olga"));
-    ends(&["disable", "olga"], "olga", "a new password");
-    ends(&["remove", "vera"], "vera", &password("vera"));
+    ends(&[&["role", "olga", "viewer"]], "olga", &password("olga"));
+    ends(&[&["password", "olga", "--password-stdin", "--keep-password"]], "olga", &password("olga"));
+    // both before the engine looks again, most times
+    ends(&[&["disable", "olga"], &["enable", "olga"]], "olga", "a new password");
+    ends(&[&["disable", "olga"]], "olga", "a new password");
+    ends(&[&["remove", "vera"]], "vera", &password("vera"));
 
     let of_users = || -> Vec<Value> { node.audit_lines().into_iter().filter(|line| line["via"] == "cli").collect() };
     let lines = of_users();
@@ -186,6 +188,8 @@ fn what_the_command_line_does_ends_sessions_and_is_audited_by_the_engine() {
         [
             json!(["user.change", "carl", "olga"]),
             json!(["user.password", "carl", "olga"]),
+            json!(["user.change", "carl", "olga"]),
+            json!(["user.change", "carl", "olga"]),
             json!(["user.change", "carl", "olga"]),
             json!(["user.delete", "carl", "vera"])
         ]
@@ -198,7 +202,7 @@ fn what_the_command_line_does_ends_sessions_and_is_audited_by_the_engine() {
     node.stop();
     user(&node, &["enable", "olga"], "");
     node.start();
-    until("the engine to say so", 10, || of_users_in(&node) == 5);
+    until("the engine to say so", 10, || of_users_in(&node) == 7);
     assert_eq!(login(&node, "olga", "a new password").0, 200);
 }
 
@@ -290,6 +294,15 @@ mod writes {
         user(&node, &["disable", "omar"], "");
         until("the write of omar to be cancelled", 10, || state(&node, &of_omar) == "cancelled");
         assert_eq!(node.http("POST", &format!("/api/v1/writes/{of_omar}/approve"), "ada", None).0, 409);
+        // also when it lets them in again before the engine has looked
+        user(&node, &["enable", "omar"], "");
+        node.forget_session("omar");
+        until("omar to be let in again", 10, || login(&node, "omar", &password("omar")).0 == 200);
+        let (of_omar, _) = ask(&node, "omar", "again", "Two");
+        for command in ["disable", "enable"] {
+            user(&node, &[command, "omar"], "");
+        }
+        until("the write of omar to be cancelled", 10, || state(&node, &of_omar) == "cancelled");
         assert!(node.audit_verify());
     }
 

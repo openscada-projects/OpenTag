@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use base64::prelude::{Engine as _, BASE64_STANDARD};
 use futures_util::{SinkExt, StreamExt};
 use opentag_api::{router, serve, ApiOptions, Auth, EngineView, LiveCfg};
-use opentag_core::accounts::By;
+use opentag_core::accounts::{By, Patch};
 use opentag_core::config::audit::AuditLog;
 use opentag_core::config::Role;
 use serde_json::{json, Value};
@@ -274,14 +274,29 @@ async fn a_feed_goes_on_when_its_own_session_changes_the_password_and_others_end
 /// What the command line did is seen by the look at the file that the engine makes once a second.
 #[tokio::test]
 async fn a_feed_ends_when_the_command_line_changes_its_account() {
-    let d = Dir::new();
-    let auth = people_in(&d);
-    let (addr, a) = start(Arc::default(), auth.clone(), &[], quick()).await;
-    let mut feed = connect(addr, &protocols(&a.session(VIEWER).await), &[]).await.unwrap();
-    let by = By::CommandLine { user: "root", now: chrono::Utc::now() };
-    accounts_in(&d).delete(&by, VIEWER, &|_, _| Ok(())).unwrap();
-    auth.refresh(&AuditLog::new(None));
-    assert_eq!(close_code(&mut feed).await, SIGNED_OUT);
+    for is_deleted in [true, false] {
+        let d = Dir::new();
+        let auth = people_in(&d);
+        let (addr, a) = start(Arc::default(), auth.clone(), &[], quick()).await;
+        let of_a_session = protocols(&a.session(VIEWER).await);
+        let of_a_script = basic(VIEWER, &password(VIEWER));
+        let mut feeds = [
+            connect(addr, &of_a_session, &[]).await.unwrap(),
+            connect(addr, "opentag.v1", &[("Authorization", &of_a_script)]).await.unwrap(),
+        ];
+        let (by, shell) = (By::CommandLine { user: "root", now: chrono::Utc::now() }, accounts_in(&d));
+        if is_deleted {
+            shell.delete(&by, VIEWER, &|_, _| Ok(())).unwrap();
+        } else {
+            for enabled in [Some(false), Some(true)] {
+                shell.change(&by, VIEWER, &Patch { enabled, ..Patch::default() }, &|_, _| Ok(())).unwrap();
+            }
+        }
+        auth.refresh(&AuditLog::new(None));
+        for feed in &mut feeds {
+            assert_eq!(close_code(feed).await, SIGNED_OUT, "deleted: {is_deleted}");
+        }
+    }
 }
 
 /// It was open for everybody on this computer, and is not any more.

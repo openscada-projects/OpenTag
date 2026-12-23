@@ -125,8 +125,7 @@ impl By<'_> {
 
 /// Is `who` in the file as they were when they were let in, and may they come in still?
 pub(super) fn still_there(users: &Users, who: &Account, signed_in: &dyn Fn() -> bool) -> Result<(), Refused> {
-    let unchanged = users.find(&who.name).is_some_and(|now| who.is_unchanged(now) && now.enabled);
-    if unchanged && signed_in() {
+    if users.find(&who.name).is_some_and(|now| who.may_go_on_as(now)) && signed_in() {
         Ok(())
     } else {
         Err(Refused::SignedOut)
@@ -209,6 +208,7 @@ impl Users {
         if fields.is_empty() {
             return Ok(None);
         }
+        account.person = 0;
         if has_new_password || fields.contains(&"change_password") {
             detail.insert("change_password".into(), change.into());
         }
@@ -220,14 +220,13 @@ impl Users {
         Ok(Some(deed))
     }
 
-    /// Somebody chose their own password, and is the same person after it.
+    /// Somebody chose their own password, and is the same person after it: the number stays.
     pub fn choose_password(&mut self, who: &Account, password: Hash) -> Result<Deed, Refused> {
         let at = self.position(&who.name)?;
         let account = &mut self.accounts[at];
         account.password = password;
         account.change_password = false;
         account.token_env = None;
-        account.person = who.person;
         Ok(Deed::new("user.password", &account.name, json!({"fields": ["password"], "change_password": false})))
     }
 

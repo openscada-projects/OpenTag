@@ -37,10 +37,16 @@ impl Account {
         self.token_env.is_some()
     }
 
-    /// Nothing has changed that a session of it depends on.
+    /// It looks the same in everything that a session of it depends on.
     pub fn is_unchanged(&self, now: &Self) -> bool {
         let of = |a: &Self| (a.role, a.enabled, a.change_password);
         self.name == now.name && of(self) == of(now) && self.password == now.password
+    }
+
+    /// May somebody who was let in as this one go on, when the account is `now`? Not when somebody else changed it so that it looks the
+    /// same again.
+    pub(super) fn may_go_on_as(&self, now: &Self) -> bool {
+        now.enabled && self.person == now.person && self.is_unchanged(now)
     }
 
     pub(super) fn is_enabled_admin(&self) -> bool {

@@ -435,6 +435,127 @@ fn what_the_command_line_changes_is_in_force_at_the_next_look_and_told_once() {
     assert_eq!(names(&engine), ["anna", "ben", "dora", "eve"]);
 }
 
+fn enabled_again() -> Patch {
+    Patch { enabled: Some(true), ..Patch::default() }
+}
+
+/// An admin who cuts somebody off on the node and lets them in again means the sessions and the writes that wait.
+#[test]
+fn what_the_command_line_did_and_undid_is_a_change_by_somebody_else_whoever_takes_it_over() {
+    type TakesOver = fn(&Node, &Accounts) -> Vec<String>;
+    let takers: [(&str, TakesOver); 4] = [
+        ("a look", |node, engine| node.refresh(engine)),
+        ("the start", |node, engine| {
+            node.start(engine, &no_tokens(), &[]);
+            node.refresh(engine)
+        }),
+        ("a change of another account", |node, engine| {
+            node.change(engine, &DESKTOP, "carl", role(Role::Operator)).unwrap();
+            node.refresh(engine)
+        }),
+        ("a change that is none", |node, engine| {
+            assert!(!node.change(engine, &DESKTOP, "carl", role(Role::Viewer)).unwrap().is_changed);
+            node.refresh(engine)
+        }),
+    ];
+    for (n, (what, takes_over)) in takers.into_iter().enumerate() {
+        let node = Node::new(&format!("undone-{n}"));
+        let engine = node.open();
+        let mut let_in = Vec::new();
+        for (name, role) in [("anna", Role::Admin), ("olga", Role::Operator), ("omar", Role::Operator)] {
+            let_in.push(node.add(&engine, &DESKTOP, name, role).unwrap().account.unwrap());
+        }
+        node.add(&engine, &DESKTOP, "carl", Role::Viewer).unwrap();
+        node.refresh(&engine);
+
+        let shell = node.open();
+        node.change(&shell, &CLI, "olga", disabled()).unwrap();
+        node.change(&shell, &CLI, "OLGA", enabled_again()).unwrap();
+        node.change(&shell, &CLI, "omar", role(Role::Viewer)).unwrap();
+        node.change(&shell, &CLI, "omar", role(Role::Operator)).unwrap();
+        node.add(&shell, &CLI, "eve", Role::Viewer).unwrap();
+        assert_eq!(takes_over(&node, &engine), ["olga", "omar"], "{what}");
+        assert_eq!(let_in.iter().map(|who| engine.is_current(who)).collect::<Vec<_>>(), [true, false, false], "{what}");
+        for (before, name) in let_in.iter().zip(["anna", "olga", "omar"]) {
+            let now = engine.find(name).unwrap();
+            assert_eq!(now.person == before.person, name == "anna", "{what}: {name}");
+            assert!(now.is_unchanged(before), "it looks as it did");
+        }
+    }
+}
+
+#[test]
+fn what_the_command_line_did_and_undid_counts_once_however_long_it_stays_in_the_file() {
+    let node = Node::new("counts-once");
+    let engine = node.open();
+    node.add(&engine, &DESKTOP, "anna", Role::Admin).unwrap();
+    node.add(&engine, &DESKTOP, "olga", Role::Operator).unwrap();
+    node.refresh(&engine);
+    let toggle = || {
+        node.change(&node.open(), &CLI, "olga", disabled()).unwrap();
+        node.change(&node.open(), &CLI, "olga", enabled_again()).unwrap();
+    };
+    let olga = || engine.find("olga").unwrap();
+    // no entry can be taken out of the file
+    *node.audit_fails.borrow_mut() = true;
+    toggle();
+    assert_eq!(node.refresh(&engine), ["olga"]);
+    let signed_in_again = olga();
+    for _ in 0..3 {
+        assert_eq!(node.refresh(&engine), [""; 0]);
+    }
+    let good = node.text();
+    fs::write(node.file(), "").unwrap();
+    assert_eq!(node.refresh(&engine), ["anna", "olga"], "nobody is let in then");
+    fs::write(node.file(), &good).unwrap();
+    assert_eq!(node.refresh(&engine), [""; 0]);
+    assert!(engine.is_current(&signed_in_again));
+
+    // the same once more, in the same second: the entries look the same, and are others
+    toggle();
+    assert_eq!(node.refresh(&engine), ["olga"]);
+    assert!(!engine.is_current(&signed_in_again));
+    let once_more = olga();
+    *node.audit_fails.borrow_mut() = false;
+    node.audited();
+    for _ in 0..3 {
+        assert_eq!(node.refresh(&engine), [""; 0]);
+    }
+    assert!(engine.is_current(&once_more) && !node.text().contains("done_by_command_line"));
+    assert_eq!(node.audited(), ["user.change olga by root via cli"; 4]);
+}
+
+/// She is let in as the one she was, and the engine has not looked at the file yet.
+#[test]
+fn who_was_disabled_and_enabled_at_the_command_line_changes_nothing_any_more() {
+    let node = Node::new("cut-off");
+    let engine = node.open();
+    let anna = node.add(&engine, &DESKTOP, "anna", Role::Admin).unwrap().account.unwrap();
+    node.add(&engine, &DESKTOP, "carl", Role::Admin).unwrap();
+    node.change(&node.open(), &CLI, "anna", disabled()).unwrap();
+    node.change(&node.open(), &CLI, "anna", enabled_again()).unwrap();
+    let before = node.text();
+    assert_eq!(node.add(&engine, &signed_in(&anna), "eve", Role::Admin).unwrap_err(), Refused::SignedOut);
+    let own = engine
+        .change_own_password(&signed_in(&anna), &password_of("anna"), "a new password", &|a, c| node.record(a, c));
+    assert_eq!(own.unwrap_err(), Refused::SignedOut);
+    assert_eq!(node.text(), before);
+    assert_eq!(node.refresh(&engine), ["anna"], "a change that failed does not hide it");
+    assert!(!engine.is_current(&anna));
+}
+
+/// The same over the API, when the engine does not know the other half yet.
+#[test]
+fn a_change_that_undoes_what_the_command_line_did_makes_no_old_account_of_it() {
+    let node = Node::new("undone-here");
+    let engine = node.open();
+    node.add(&engine, &DESKTOP, "anna", Role::Admin).unwrap();
+    let olga = node.add(&engine, &DESKTOP, "olga", Role::Operator).unwrap().account.unwrap();
+    node.change(&node.open(), &CLI, "olga", role(Role::Viewer)).unwrap();
+    let now = node.change(&engine, &DESKTOP, "olga", role(Role::Operator)).unwrap().account.unwrap();
+    assert!(now.is_unchanged(&olga) && now.person != olga.person && !engine.is_current(&olga));
+}
+
 /// Somebody may have been let in between two looks, so also what was there only then is told.
 #[test]
 fn an_account_that_came_and_went_between_two_looks_is_told_too() {

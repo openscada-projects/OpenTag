@@ -71,8 +71,8 @@ What holds in both places:
   For an account that a script uses, say so: `--keep-password`, or the same choice in the web UI.
 - **One admin has to be left.** The last one that is enabled cannot be deleted, disabled or given another role, and in the web UI nobody
   does that to their own account.
-- **A change ends what the account has open:** its sessions, its live values, and its PLC writes that still wait for somebody. Whoever
-  changes their own password goes on where they are.
+- **A change ends what the account has open:** its sessions, its live values, and its PLC writes that still wait for somebody. To disable
+  an account and enable it again does that too. Whoever changes their own password goes on where they are.
 
 ### Forgotten passwords
 

@@ -48,7 +48,9 @@ file again, changes it, writes it and lets go. A password is asked for and hashe
 `users.json`, and one that exists is opened without asking to create it (Linux refuses that to root in a sticky folder).
 
 **The engine looks at the file once a second.** Whatever changed there is in force then: the sessions, live feeds, remembered Basic
-logins and waiting writes of an account that is different or gone end.
+logins and waiting writes of an account that is different or gone end. So do those of one that looks the same again, because it was
+disabled and enabled, or given another role and back, between two looks: the file also says what the command line did (section 5), and
+the account that such an entry names has been changed. An entry counts once, however long it stays in the file.
 
 **A file that cannot be read** or understood is never taken for "no accounts": nobody gets in, the log and `auth-info` say why, and the
 first login is not offered. The rest of the engine runs.
@@ -176,7 +178,8 @@ An account that has to choose its password cannot ask for a write or approve one
 **A write needs its people until it is sent.** When an account is deleted or disabled or gets another role or a password from somebody
 else, its waiting requests are cancelled and that is audited. Right before a write is sent, requester and approver are looked up again:
 both must be enabled, have the role they had, and be the same person: an account that somebody else changed or made anew in the meantime
-is not the one that asked, whatever it looks like by then.
+is not the one that asked, whatever it looks like by then, also when the command line made and undid the change between two looks at the
+file.
 
 **Who makes accounts.** An admin can make two operators and be both, and so get past the two-person rule, or past a grant that leaves
 admins out. With tokens that took access to the environment of the service. The audit log shows the accounts being made. Whoever needs
