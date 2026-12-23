@@ -68,6 +68,7 @@ prometheus = { version = "0.14", default-features = false }
 odbc-api = { version = "30", default-features = false, features = ["odbc_version_3_80"] }   # data logger ODBC destination (feature `odbc`); links libodbc
 rand = "0.9"
 regex = "1"
+rpassword = "7"   # Apache-2.0: asks for a password without showing it (`opentag-engine user`)
 rquickjs = { version = "0.15", default-features = false }   # RFC 0006 section 9.1, D-210; used only by opentag-streams (script host)
 rumqttc = { version = "0.25", default-features = false, features = ["use-rustls-no-provider"] }
 rusqlite = { version = "0.41", features = ["bundled"] }

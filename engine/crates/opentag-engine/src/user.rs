@@ -1,0 +1,269 @@
+//! `opentag-engine user`: the accounts of this node (RFC 0005 section 8), for whoever can log on to its computer. It makes the
+//! first account of a node without a screen, and replaces a password that was forgotten.
+//!
+//! It changes `users.json` itself, whether the engine runs or not. A running engine sees that within a second, and writes what was
+//! done here to its audit log. The password is never an argument: other people on the computer could see it.
+
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+
+use anyhow::{bail, Context as _, Result};
+use clap::{Args, Subcommand};
+use opentag_core::accounts::{name, password, Account, Accounts, By, Cost, Edited, NewAccount, Patch, Place, Refused};
+use opentag_core::config::loader::{load_node, NODE_FILE, PROJECT_FILE};
+use opentag_core::config::Role;
+
+/// More than any password has, so that a wrong file does not fill the memory.
+const MAX_INPUT_BYTES: u64 = 64 * 1024;
+
+#[derive(Subcommand)]
+pub enum UserCmd {
+    /// The accounts of this node.
+    List,
+    /// Make an account. The first one of a node has to be an admin.
+    Add {
+        name: String,
+        #[arg(long, default_value = "viewer", value_parser = role)]
+        role: Role,
+        #[command(flatten)]
+        password: PasswordArgs,
+    },
+    /// Give an account another password, also when the old one was forgotten.
+    Password {
+        name: String,
+        #[command(flatten)]
+        password: PasswordArgs,
+    },
+    /// Give an account another role: viewer, operator or admin.
+    Role {
+        name: String,
+        #[arg(value_parser = role)]
+        role: Role,
+    },
+    /// Let a disabled account sign in again.
+    Enable { name: String },
+    /// Keep an account from signing in. What it has open ends.
+    Disable { name: String },
+    /// Delete an account.
+    Remove { name: String },
+}
+
+#[derive(Args)]
+pub struct PasswordArgs {
+    /// Read the password from the standard input instead of asking for it
+    #[arg(long)]
+    password_stdin: bool,
+    /// The account goes on with this password (for a script). Without it a person has to choose their own at the next sign-in
+    #[arg(long)]
+    keep_password: bool,
+}
+
+fn role(text: &str) -> Result<Role, String> {
+    let known = [Role::Viewer, Role::Operator, Role::Admin].into_iter().find(|role| role.as_str() == text);
+    known.ok_or_else(|| "a role is viewer, operator or admin".into())
+}
+
+/// Returns the exit code.
+pub fn command(config_dir: &Path, cmd: UserCmd) -> i32 {
+    match run(config_dir, cmd) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("user: {e:#}");
+            1
+        }
+    }
+}
+
+fn run(config_dir: &Path, cmd: UserCmd) -> Result<()> {
+    // a mistyped folder must not get accounts that no engine reads
+    if ![NODE_FILE, PROJECT_FILE].iter().any(|file| config_dir.join(file).exists()) {
+        bail!("{} has no {NODE_FILE}: --config is the configuration folder of the engine", config_dir.display());
+    }
+    let node = load_node(&config_dir.join(NODE_FILE))?;
+    let place = Place::new(config_dir, node.api.users_file.as_deref());
+    let is_new = !place.file().exists();
+    let accounts = Accounts::open(place, node.api.manage_users, Cost::STANDARD);
+    if let Some(problem) = accounts.overview().problem {
+        bail!("{problem}");
+    }
+    let user = os_user();
+    let shell = Shell { accounts, by: By::CommandLine { user: &user, now: chrono::Utc::now() } };
+    let done = match cmd {
+        UserCmd::List => return shell.list(),
+        UserCmd::Add { name, role, password } => shell.add(name, role, &password)?,
+        UserCmd::Password { name, password } => shell.password(&name, &password)?,
+        UserCmd::Role { name, role } => {
+            let edited = shell.change(&name, Patch { role: Some(role), ..Patch::default() })?;
+            shell.is_now(&edited, &name, &format!("has the role {}", role.as_str()))
+        }
+        UserCmd::Enable { name } => {
+            let edited = shell.change(&name, Patch { enabled: Some(true), ..Patch::default() })?;
+            shell.is_now(&edited, &name, "is enabled")
+        }
+        UserCmd::Disable { name } => {
+            let edited = shell.change(&name, Patch { enabled: Some(false), ..Patch::default() })?;
+            shell.is_now(&edited, &name, "is disabled")
+        }
+        UserCmd::Remove { name } => {
+            let name = shell.there(&name)?.name;
+            shell.say(&shell.accounts.delete(&shell.by, &name, &no_audit_log)?);
+            format!("the account {name} is deleted")
+        }
+    };
+    println!("{done}");
+    if let Some(who) = shell.accounts.place().who_has_to_read_it(is_new) {
+        eprintln!("user: {who}");
+    }
+    if node.redundancy.enabled {
+        eprintln!("user: this node is one of a redundant pair, and the other one has its own accounts: make the change there too");
+    }
+    Ok(())
+}
+
+struct Shell<'a> {
+    accounts: Accounts,
+    by: By<'a>,
+}
+
+impl Shell<'_> {
+    fn list(&self) -> Result<()> {
+        let all = self.accounts.list();
+        if all.is_empty() {
+            println!("no accounts in {}", self.accounts.place().file().display());
+            return Ok(());
+        }
+        println!("{:<32} {:<9} {:<9} PASSWORD", "NAME", "ROLE", "STATE");
+        for account in all {
+            let state = if account.enabled { "enabled" } else { "disabled" };
+            let password = match &account {
+                a if a.change_password => "has to be changed",
+                a if a.password_was_token() => "the API token of before",
+                _ => "",
+            };
+            let line = format!("{:<32} {:<9} {state:<9} {password}", account.name, account.role.as_str());
+            println!("{}", line.trim_end());
+        }
+        Ok(())
+    }
+
+    fn add(&self, name: String, role: Role, args: &PasswordArgs) -> Result<String> {
+        // nobody types a password twice to hear that the name is no good
+        name::check(&name).map_err(Refused::BadName)?;
+        if let Some(there) = self.accounts.find(&name) {
+            bail!(Refused::NameTaken(there.name));
+        }
+        if role != Role::Admin && !self.accounts.overview().has_admin {
+            bail!("{} (--role admin)", Refused::FirstAdmin);
+        }
+        let password = args.password(&name)?;
+        let new = NewAccount { name: name.clone(), role, password, change_password: args.change_password() };
+        let edited = self.accounts.create(&self.by, &new, &no_audit_log)?;
+        self.say(&edited);
+        let then = must_change(edited.account.as_ref());
+        Ok(format!("the account {name} is made: {}{then}", role.as_str()))
+    }
+
+    fn password(&self, name: &str, args: &PasswordArgs) -> Result<String> {
+        let name = self.there(name)?.name;
+        let password = Some(args.password(&name)?);
+        let patch = Patch { password, change_password: args.change_password(), ..Patch::default() };
+        let edited = self.change(&name, patch)?;
+        Ok(format!("the account {name} has a new password{}", must_change(edited.account.as_ref())))
+    }
+
+    fn change(&self, name: &str, patch: Patch) -> Result<Edited> {
+        let edited = self.accounts.change(&self.by, name, &patch, &no_audit_log)?;
+        self.say(&edited);
+        Ok(edited)
+    }
+
+    fn there(&self, name: &str) -> Result<Account, Refused> {
+        self.accounts.find(name).ok_or_else(|| Refused::Unknown(name.into()))
+    }
+
+    fn is_now(&self, edited: &Edited, typed: &str, what: &str) -> String {
+        let name = edited.account.as_ref().map_or(typed, |account| &account.name);
+        let when = if edited.is_changed { "now" } else { "already" };
+        format!("the account {name} {what} {when}")
+    }
+
+    fn say(&self, edited: &Edited) {
+        for note in &edited.notes {
+            eprintln!("user: {}", note.text);
+        }
+    }
+}
+
+fn must_change(account: Option<&Account>) -> &'static str {
+    match account {
+        Some(account) if account.change_password => ". It has to choose its own password at the next sign-in",
+        _ => "",
+    }
+}
+
+/// The command line leaves what it did in `users.json`, and the engine writes that to the audit log.
+fn no_audit_log(_: &opentag_core::config::audit::Actor, _: &opentag_core::config::audit::Change) -> Result<(), String> {
+    Ok(())
+}
+
+impl PasswordArgs {
+    /// `None` leaves it to the rule: yes, but not for the first account.
+    fn change_password(&self) -> Option<bool> {
+        self.keep_password.then_some(false)
+    }
+
+    fn password(&self, name: &str) -> Result<String> {
+        if self.password_stdin {
+            return from_input(std::io::stdin().lock());
+        }
+        let ask = |prompt: String| {
+            rpassword::prompt_password(prompt)
+                .context("cannot ask for the password without a terminal: use --password-stdin")
+        };
+        let password = ask(format!("Password for {name}: "))?;
+        password::check(&password, name).map_err(Refused::BadPassword)?;
+        if ask("The same again: ".into())? != password {
+            bail!("the two passwords are not the same");
+        }
+        Ok(password)
+    }
+}
+
+/// The input without the line break that `echo` puts behind it.
+fn from_input(input: impl std::io::Read) -> Result<String> {
+    let mut text = String::new();
+    input.take(MAX_INPUT_BYTES).read_to_string(&mut text).context("cannot read the password from the input")?;
+    let text = text.strip_suffix('\n').unwrap_or(&text);
+    Ok(text.strip_suffix('\r').unwrap_or(text).to_string())
+}
+
+/// Who runs this, for the audit log. With `sudo` that is who called it.
+fn os_user() -> String {
+    let names = ["SUDO_USER", "USER", "USERNAME", "LOGNAME"].into_iter().filter_map(|name| std::env::var(name).ok());
+    names.into_iter().find(|name| !name.is_empty()).unwrap_or_else(|| "cli".into())
+}
+
+/// The arguments of `opentag-engine user`.
+#[derive(Args)]
+pub struct UserArgs {
+    /// The configuration folder of the engine
+    #[arg(short, long, global = true, default_value = "config")]
+    pub config: PathBuf,
+    #[command(subcommand)]
+    pub cmd: UserCmd,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_password_from_the_input_loses_one_line_break_and_nothing_else() {
+        for (input, password) in
+            [("abc", "abc"), ("abc\n", "abc"), ("abc\r\n", "abc"), (" a b \n\n", " a b \n"), ("", "")]
+        {
+            assert_eq!(from_input(input.as_bytes()).unwrap(), password);
+        }
+        assert!(from_input(&b"\xff\xfe"[..]).is_err());
+    }
+}

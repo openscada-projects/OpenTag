@@ -9,6 +9,7 @@
 //! opentag-engine field-check "Site 008/Device1"            # first check against a real device, with a report
 //! opentag-engine run [--config DIR] [--site NAME ...]      # poll, publish, serve the API
 //! opentag-engine modbus-map generate [--config DIR] ...   # a register map for the Modbus server from the tags
+//! opentag-engine user list|add|password|role|...           # the accounts of the web UI and the API
 //! opentag-engine drivers                                   # drivers this build implements (JSON)
 //! opentag-engine service install|uninstall|run [--config]  # Windows: a native service (#57)
 //! ```
@@ -35,6 +36,7 @@ mod svcdiag;
 #[cfg(any(windows, test))]
 mod svcplan;
 mod systags;
+mod user;
 #[cfg(windows)]
 mod winsvc;
 
@@ -226,6 +228,8 @@ enum Cmd {
     },
     /// Run the engine: poll the PLCs, serve their values to the north interfaces, and serve the web UI and the API.
     Run(run::Args),
+    /// The accounts that sign in to the web UI and the API of this node. A running engine sees a change within a second.
+    User(user::UserArgs),
     /// Exit 0 when the engine's API answers 200 at `$OPENTAG_HEALTH_URL` (default
     /// `http://127.0.0.1:8080/health/live`): the container's HEALTHCHECK, no curl needed.
     Healthcheck,
@@ -799,6 +803,7 @@ fn main() {
                 };
                 cmd_field_check(opts, report.as_deref(), json.as_deref()).await
             }
+            Cmd::User(args) => Ok(user::command(&args.config, args.cmd)),
             Cmd::Healthcheck => healthcheck::run(),
             Cmd::Witness { listen, pair, secret_env, state_dir } => {
                 redundancy::witness::serve(&listen, &pair, &secret_env, &state_dir).await.map(|()| 0).map_err(|e| anyhow::anyhow!(e))
