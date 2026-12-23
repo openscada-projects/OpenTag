@@ -23,6 +23,9 @@ const cases = {
   // rows that are not good are left out, and rows while a run window is closed
   FILTERED: { trigger: CHANGE, quality: "good", rows: () => [[5 * HOUR, 7], [2 * HOUR, 8]] },
   WINDOW: { trigger: CHANGE, run: { start: { tag: P + "WINDOW", op: "==", value: 1 } }, rows: () => [[5 * HOUR, 7], [2 * HOUR, 8]] },
+  // one group with 200 100 rows of CROWD in the last ten hours and none of LONELY
+  LONELY: { table: "crowd", trigger: CHANGE, rows: () => [[20 * HOUR, 3]] },
+  CROWD: { table: "crowd", rows: () => [...Array(200100).keys()].map((i) => [10 * HOUR - i * 170, i % 5]) },
 };
 
 function world() {
@@ -83,6 +86,15 @@ async function nobodyKnows(page, t, node) {
   await shot(page, "trends-held");
 }
 
+async function notFound(page, t, node) {
+  await t.open(t.query("LONELY") + "&" + ranged(node.now - 15 * MIN, node.now - 5 * MIN));
+  check((await t.svg("LONELY").textContent()).includes("the last one before it was not found"), "a value that was not looked for any further is not said to be none");
+  check((await t.notes()).includes("not looked for any further"), "and a note says why: " + (await t.notes()));
+  await t.open(t.query("LONELY") + "&" + ranged(node.now - 19 * HOUR, node.now - 15 * HOUR));
+  await t.point("LONELY", 0.5);
+  check((await crossValues(page)).join() === "3" && !(await t.notes()), "where it was found it holds");
+}
+
 async function main() {
   w.makeTmp();
   const node = await startNode("truth", world()), browser = await w.launch();
@@ -96,6 +108,7 @@ async function main() {
     await lastValue(page, t);
     await heartbeat(page, t, node);
     await nobodyKnows(page, t, node);
+    await notFound(page, t, node);
   } finally {
     await browser.close();
   }

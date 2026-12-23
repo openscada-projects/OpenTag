@@ -7634,8 +7634,9 @@ answer or gave no number. And `silent=<duration>` answers with the stretches in 
 an on-change group is a row after that long without one, whichever tag it was, so a tag that stays as it is has no rows for hours
 though the logger runs. A tag that is selected by device or by group is found now.
 
-**What it does not do.** The table has no index on the tag, so `before` looks at the 200,000 rows before the range and no further. An
-index would make every write dearer for a question that is asked when somebody opens a page.
+**What it does not do.** The table has no index on the tag, so `before` looks at the 200,000 rows before the range and no further, and
+the answer says up to when it looked (`before_looked_to`). An index would make every write dearer for a question that is asked when
+somebody opens a page.
 
 ### D-748 The Trends page draws what is known and marks what is not
 

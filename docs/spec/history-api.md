@@ -52,7 +52,8 @@ with a value or without: `last` alone would let a value hold through the hours i
 row: `null` when it has none, also when its quality is good and the value was not a finite number (data-logger.md section 3).
 
 `before` (with `before=true`) is a row, or `null` when there is none. The table has no index on the tag, so the 200 000 rows before the
-range are looked at, of all tags, and no more: a row further back is not found.
+range are looked at, of all tags, and no more. `before_looked_to` tells the two cases of a `null` apart: it is the time of the last of
+these rows when there may be one further back, and `null` when there is none.
 
 `silent` (with `silent=`) is a list of `{"from": <time of the last row before the stretch>, "to": <time of the next row>}` for the whole
 range, whichever page is asked for. The first may begin before `from`; the last has `"to": null` when no row came up to the end of the

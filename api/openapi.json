@@ -7846,6 +7846,13 @@
               }
             }
           },
+          "before_looked_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "only with `before=true`: when `before` was not among the 200 000 rows before the range, the time of the last one that was looked at; null when `before` is all there is to know"
+          },
           "next_cursor": {
             "type": [
               "string",

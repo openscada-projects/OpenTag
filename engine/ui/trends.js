@@ -109,7 +109,7 @@
         series = [];
         next.tags.forEach(function (t) {
           var s = known.filter(function (k) { return k.tag === t.tag; })[0];
-          series.push(s || { tag: t.tag, slot: 0, wanted: t.log, info: null, group: null, kind: "", stored: [], silent: [], live: [], now: null, plan: null, gen: 0, due: 0, loading: true, error: "", fresh: true });
+          series.push(s || { tag: t.tag, slot: 0, wanted: t.log, info: null, group: null, kind: "", stored: [], silent: [], soughtTo: "", live: [], now: null, plan: null, gen: 0, due: 0, loading: true, error: "", fresh: true });
           if (s && s.wanted !== t.log) { s.wanted = t.log; self.chooseGroup(s); s.fresh = true; }
         });
         // a tag keeps its colour as long as it is on the page
@@ -288,7 +288,7 @@
         if (beat) path += "&silent=" + beat + "s";
         return call("GET", path).then(function (d) {
           var points = plan.mode === "buckets" ? math.fromBuckets(d.buckets, plan.interval_s, self.how(s).step) : math.fromRows(d.rows);
-          return { points: (d.before ? math.fromRows([d.before]) : []).concat(points), more: !!d.next_cursor, silent: math.silences(d.silent) };
+          return { points: (d.before ? math.fromRows([d.before]) : []).concat(points), more: !!d.next_cursor, silent: math.silences(d.silent), soughtTo: d.before_looked_to || "" };
         });
       },
       // everything of the range; what was there stays on the screen until the answer is here
@@ -308,7 +308,7 @@
           return self.ask(s, plan, w.from, end, true);
         }).then(function (d) {
           if (s.gen !== mine) return;
-          s.plan = plan; s.silent = d.silent; s.stored = self.widened(s, d.points); s.loading = false; s.error = ""; s.live = s.group ? [] : s.live;
+          s.plan = plan; s.silent = d.silent; s.soughtTo = d.soughtTo; s.stored = self.widened(s, d.points); s.loading = false; s.error = ""; s.live = s.group ? [] : s.live;
           self.later(s);
           self.sync();
         }).catch(function (e) {
@@ -318,6 +318,8 @@
         });
       },
       widened: function (s, points) { var how = this.how(s); return how.holds ? math.widen(points, how) : points; },
+      // Whether the last value from before the range would hold at its beginning, and was not found among the many rows of other tags.
+      notFound: function (s, w) { return !!s.soughtTo && this.how(s).holds && (!s.stored.length || s.stored[0].t > w.from); },
       later: function (s) {
         var every = s.plan.mode === "buckets" ? Math.max(REFRESH_MS, Math.min(SLOW_REFRESH_MS, s.plan.interval_s * 500)) : REFRESH_MS;
         s.due = Date.now() + every;
@@ -494,6 +496,7 @@
         if (s.kind === "text") out.push(tr(g ? "trends.not_drawn_text" : "trends.not_drawn_text_live"));
         if (s.long) out.push(tr("trends.too_many"));
         if (!g) return out;
+        if (this.notFound(s, w)) out.push(tr("trends.not_found", { time: stamp(Date.parse(s.soughtTo)) }));
         if (!g.enabled) out.push(tr("trends.group_off", { group: name }));
         if (g.retain_days && w.from < this.now() - g.retain_days * math.DAY - 60000) out.push(tr("trends.retention", { group: name, n: g.retain_days, time: stamp(this.now() - g.retain_days * math.DAY) }));
         if (g.run_window) out.push(tr("trends.run_window", { group: name }));

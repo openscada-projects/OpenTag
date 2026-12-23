@@ -453,3 +453,30 @@ async fn a_stretch_is_silent_when_no_tag_of_the_table_has_a_row() {
     q.silent_s = None;
     assert_eq!(history::read(&q).unwrap().get("silent"), None);
 }
+
+/// The table has no index on the tag: among 200 000 rows of others the last one of the tag is not looked for any further.
+#[tokio::test]
+async fn an_answer_says_when_the_last_row_before_the_range_was_not_found_for_the_number_of_the_others() {
+    let d = Dir::new("look-back");
+    let db = d.0.join("h.sqlite");
+    fill(&db, &data()[..2]).await; // LEVEL and OTHER at 10:00:00
+    let write = |count: u32| {
+        let rows = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1) \
+                    INSERT INTO plant (time, tag, value, quality) \
+                    SELECT strftime('%Y-%m-%dT%H:%M:%S.000000Z', '2026-03-01 11:00:00', '+' || (i / 100) || ' seconds'), \
+                           'P/D/OTHER', 1.0, 'good' FROM n";
+        rusqlite::Connection::open(&db).unwrap().execute(rows, [count]).unwrap();
+    };
+    let mut q = query(&db, at(20, 0, 0), at(21, 0, 0));
+    q.before = true;
+    write(199_998);
+    let found = history::read(&q).unwrap();
+    assert_eq!((&found["before"]["value"], &found["before_looked_to"]), (&json!(1.0), &Value::Null));
+    write(1);
+    let given_up = history::read(&q).unwrap();
+    assert_eq!((&given_up["before"], &given_up["before_looked_to"]), (&Value::Null, &json!(stamp(at(10, 0, 0)))));
+    // a tag that has no row at all in a small table: that is known
+    q = Query { from: at(9, 0, 0), before: true, ..query(&db, at(9, 0, 0), at(9, 30, 0)) };
+    let none = history::read(&q).unwrap();
+    assert_eq!((&none["before"], &none["before_looked_to"]), (&Value::Null, &Value::Null));
+}

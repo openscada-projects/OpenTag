@@ -142,12 +142,13 @@ fn txt(v: ValueRef<'_>) -> Option<String> {
 }
 
 /// Read one page. The answer: `{"rows": [...]}` or `{"buckets": [...]}`, and `"next_cursor"` (null on the last page); with
-/// `before` also `"before"`, a row or null, and with `silent_s` also `"silent"`, a list of `{from, to}`.
+/// `before` also `"before"`, a row or null, and `"before_looked_to"`, where the search for it was given up; and with `silent_s` also `"silent"`, a list of `{from, to}`.
 pub fn read(q: &Query) -> Result<Value, Error> {
     let empty = |key: &str| {
         let mut page = json!({ key: [], "next_cursor": Value::Null });
         if q.before {
             page["before"] = Value::Null;
+            page["before_looked_to"] = Value::Null;
         }
         if q.silent_s.is_some() {
             page["silent"] = json!([]);
@@ -177,7 +178,7 @@ pub fn read(q: &Query) -> Result<Value, Error> {
     };
     let result = page.and_then(|mut page| {
         if q.before {
-            page["before"] = before(&db, q)?;
+            (page["before"], page["before_looked_to"]) = before(&db, q)?;
         }
         if let Some(longest_s) = q.silent_s {
             page["silent"] = silent(&db, q, longest_s)?;
@@ -235,8 +236,9 @@ fn shown(r: &rusqlite::Row<'_>) -> Result<Value, Error> {
 }
 
 /// The last row of the tag before the range. The table has an index on the time and none on the tag, so it is looked for
-/// from the range backwards, and not without end.
-fn before(db: &Connection, q: &Query) -> Result<Value, Error> {
+/// from the range backwards, and not without end: the second one is the time of the last row that was looked at when there are
+/// more of them.
+fn before(db: &Connection, q: &Query) -> Result<(Value, Value), Error> {
     let [t, tag, value, txt_col, quality] = q.columns.each_ref().map(|c| quoted(c));
     let table = quoted_table(&q.table);
     let sql = format!(
@@ -245,12 +247,17 @@ fn before(db: &Connection, q: &Query) -> Result<Value, Error> {
     );
     let mut stmt = db.prepare(&sql).map_err(failed)?;
     let mut rows = stmt.query([text(q.from)]).map_err(failed)?;
+    let mut looked = 0;
     while let Some(r) = rows.next().map_err(failed)? {
         if matches!(r.get_ref(0).map_err(failed)?, ValueRef::Text(name) if name == q.tag.as_bytes()) {
-            return shown(r);
+            return Ok((shown(r)?, Value::Null));
+        }
+        looked += 1;
+        if looked == LOOK_BACK_ROWS {
+            return Ok((Value::Null, json!(txt(r.get_ref(1).map_err(failed)?))));
         }
     }
-    Ok(Value::Null)
+    Ok((Value::Null, Value::Null))
 }
 
 /// The stretches of more than `longest_s` in which the table got no row of any tag. The first may begin before the range, with

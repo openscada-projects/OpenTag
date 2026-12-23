@@ -114,7 +114,7 @@
         return { left: left, tags: tags, scene: {
           height: card.kind === "one" ? ONE : isBool ? BOOL_STRIP : STRIP, from: w.from, to: w.to, y: y, series: lines, named: card.kind === "one" && card.members.length > 1 && card.members.length <= 4 && this.width().right > 24,
           gapText: function (g) { return g.why === "bad" ? self.faultText(g.q) : tr("trends.gap_none"); },
-          message: any || waiting || lines.some(function (l) { return l.gaps.some(function (g) { return g.why === "bad"; }); }) ? "" : tr("trends.no_values"), label: this.summary(tags),
+          message: any || waiting || lines.some(function (l) { return l.gaps.some(function (g) { return g.why === "bad"; }); }) ? "" : tr(tags.some(function (s) { return self.notFound(s, w); }) ? "trends.no_rows" : "trends.no_values"), label: this.summary(tags),
         } };
       },
       // what a screen reader says instead of the picture

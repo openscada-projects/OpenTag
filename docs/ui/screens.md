@@ -1043,7 +1043,7 @@ node of the project tree. Every role may use it; it reads `GET /api/v1/history/t
   values of all tags, and a screen reader is told them. Each chart has a text with its range, lowest and highest value and its gaps.
   **Values as a table** has the same values, and **Save as CSV** writes them with ISO times.
 - **Nothing there:** no log group writes to SQLite (what is needed; an admin gets the way to the Data Logger), no tag chosen, no values
-  in this range.
+  in this range, or no new value in this range while the one from before it was not found among the many rows of other tags.
 
 The colours `--trend-1` to `--trend-8` in `tokens.css` are in an order in which neighbours can be told apart with a colour vision
 deficiency, for the light and the dark panel. A tag keeps its colour while it is on the page.
@@ -1061,7 +1061,7 @@ without knowing `node.yaml`.
 
 - **The list:** name, kind in plain words, where it goes, the streams that use it (links), and the state: *Connected*, *Not connected* with
   the last error, *Nothing sent yet*, *Starts at the next reload*, *Runs with the old settings until the next reload*, *Its streams are
-  disabled*, *Not in use*, *No stream runs on this node*. A filter from the eleventh on; 100 are drawn. **New connection**, **Edit** and **Delete** need an admin; the list is
+  disabled*, *Not in use*, *No stream runs on this node*, or *State not known* while the status cannot be read. A filter from the eleventh on; 100 are drawn. **New connection**, **Edit** and **Delete** need an admin; the list is
   the same for every role.
 - **Nothing there yet:** the tab says what a connection is for and has the button; the Streams tab has a line with a link to it.
 - **The form** (a dialog): the kind first, as eight buttons, then the fields of that kind with good defaults; the rarely used ones behind
