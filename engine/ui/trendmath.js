@@ -111,7 +111,8 @@
       var days = step / D, over = Math.round(Date.UTC(y, m, d) / D) % days;
       at = function (i) { return new Date(y, m, d - over + i * days).getTime(); };
     }
-    for (var i = 0; i < 2000; i++) {
+    // within an hour the steps are of one length: from the first one in the range on
+    for (var i = step < H ? Math.floor((from - at(0)) / step) : 0, end = i + 2000; i < end; i++) {
       var t = at(i);
       if (t > to) break;
       if (t >= from && t !== ticks[ticks.length - 1]) ticks.push(t);

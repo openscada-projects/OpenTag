@@ -83,6 +83,8 @@ test("the ticks of the time are full hours and midnights of this computer", () =
   assert.deepStrictEqual(local(math.timeTicks(spring, spring + 24 * 36e5, 4).ticks), ["28 12 0 0", "28 18 0 0", "29 0 0 0", "29 6 0 0", "29 12 0 0"]);
   const days = math.timeTicks(spring, spring + 5 * 864e5, 6);
   assert.deepStrictEqual(local(days.ticks), ["29 0 0 0", "30 0 0 0", "31 0 0 0", "1 0 0 0", "2 0 0 0"]);
+  // a few seconds have their ticks at the end of an hour as at its beginning
+  for (const minute of [0, 33, 34, 59]) assert.strictEqual(math.timeTicks(at(minute * 60), at(minute * 60 + 10), 12).ticks.length, 11, "minute " + minute);
   // never more than asked for, on any range
   for (const ms of [1e3, 7e3, 3e5, 36e5, 864e5, 7 * 864e5, 30 * 864e5, 366 * 864e5]) {
     for (const count of [2, 4, 9]) assert(math.timeTicks(at(0), at(0) + ms, count).ticks.length <= count + 1, ms + " in " + count);
