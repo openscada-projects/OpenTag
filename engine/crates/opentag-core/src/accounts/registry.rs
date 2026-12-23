@@ -4,7 +4,7 @@
 //! Whoever writes the file holds its lock from reading it to having what was written in memory, so the engine and the command line
 //! do not undo what the other did. A change is made in this order: lock, read, change, write beside the file, audit log, rename.
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
 use super::edit::{still_there, By, Deed, NewAccount, Patch};
@@ -31,6 +31,9 @@ pub struct Accounts {
     cost: Cost,
     /// What the password for a name nobody has is compared with, so that it takes as long.
     nobody: Hash,
+    /// Held from the reading of the file until what was read, or was written then, is in `state`. A look at the file in between would
+    /// take the change of this object for one of somebody else.
+    turn: Mutex<()>,
     state: Mutex<State>,
 }
 
@@ -41,9 +44,8 @@ struct State {
     problem: Option<String>,
     /// The file as it was when it was read.
     seen: Seen,
-    /// Counts what was put into `users`, so that somebody who read the file before does not put an older content there. An account that
-    /// is another one by it has the number as its [`Account::person`].
-    generation: u64,
+    /// The highest [`Account::person`] so far.
+    persons: u64,
     /// The accounts the engine made at its start, as long as they are not in the file, and why they are not.
     start: Option<Start>,
     not_saved: Option<Refused>,
@@ -90,7 +92,14 @@ pub struct Refreshed {
 impl Accounts {
     /// Reads the file. That it cannot be read is no error here: [`Self::overview`] tells.
     pub fn open(place: Place, manage: ManageUsers, cost: Cost) -> Self {
-        let accounts = Self { place, manage, cost, nobody: Hash::of_nobody(cost), state: Mutex::default() };
+        let accounts = Self {
+            place,
+            manage,
+            cost,
+            nobody: Hash::of_nobody(cost),
+            turn: Mutex::default(),
+            state: Mutex::default(),
+        };
         let (seen, read) = (accounts.place.seen(), accounts.place.read());
         accounts.state().put(read, seen);
         accounts
@@ -198,16 +207,19 @@ impl Accounts {
         Refreshed { changed: std::mem::take(&mut self.state().changed), notes }
     }
 
-    /// Takes over what is in the file, and puts there and into the audit log what is not yet.
+    /// Takes over what is in the file, and puts there and into the audit log what is not yet. While this object changes an account it
+    /// does nothing: the change takes over all there is.
     fn settle(&self, wait: Duration, record: Record<'_>) -> Vec<Note> {
-        let generation = self.state().generation;
+        let _turn = match self.turn.try_lock() {
+            Ok(turn) => turn,
+            Err(TryLockError::Poisoned(turn)) => turn.into_inner(),
+            Err(TryLockError::WouldBlock) => return Vec::new(),
+        };
         let (seen, file) = (self.place.seen(), self.place.read());
         let has_work = |file: &Users| !file.done.is_empty() || self.state().start.is_some();
         if !file.as_ref().is_ok_and(has_work) {
             let mut state = self.state();
-            if state.generation == generation {
-                state.put(file, seen);
-            }
+            state.put(file, seen);
             return state.say(Vec::new());
         }
 
@@ -367,6 +379,7 @@ impl Accounts {
         // a user who cannot read the file must not leave a lock file behind that the engine cannot open
         self.place.read().map_err(Refused::Unreadable)?;
         let _held = self.place.lock(self.place.lock_wait())?;
+        let _turn = lock(&self.turn);
         let seen = self.place.seen();
         let mut users = self.place.read().map_err(Refused::Unreadable)?;
         let (start, recorded, taken) = {
@@ -463,10 +476,14 @@ impl State {
             Ok(users) => (users, None),
             Err(why) => (Users::default(), Some(why)),
         };
-        self.generation += 1;
         for now in users.accounts.iter_mut().filter(|now| now.person == 0) {
-            let same = self.users.find(&now.name).filter(|before| before.is_unchanged(now));
-            now.person = same.map_or(self.generation, |before| before.person);
+            now.person = match self.users.find(&now.name) {
+                Some(before) if before.is_unchanged(now) => before.person,
+                _ => {
+                    self.persons += 1;
+                    self.persons
+                }
+            };
         }
         for before in std::mem::replace(&mut self.users, users).accounts {
             let is_other = self.users.find(&before.name).is_none_or(|now| !before.is_unchanged(now));

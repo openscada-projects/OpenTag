@@ -342,6 +342,7 @@ is compiled only without it and runs in the CI step "Without the write path" (`.
 - `crates/opentag-engine/src/accounts.rs::a_write_that_waits_for_the_device_is_not_sent_for_whoever_has_the_account_by_then`
 - `crates/opentag-engine/tests/accounts_e2e.rs::the_writes_that_wait_go_with_the_account_that_asked_for_them`
 - `crates/opentag-engine/tests/accounts_e2e.rs::a_write_waits_on_when_its_author_changes_their_own_password`
+- `crates/opentag-core/tests/accounts.rs::a_look_at_the_file_during_a_change_does_not_take_it_for_one_of_somebody_else`
 
 **Row 30**
 

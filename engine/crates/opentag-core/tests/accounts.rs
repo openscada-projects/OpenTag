@@ -713,6 +713,37 @@ fn the_old_token_leaves_the_engines_own_file_when_it_is_no_password_any_more() {
     assert_eq!(fs::read_to_string(&ui_env).unwrap(), left, "a line that was never the password of an account stays");
 }
 
+/// The engine looks at the file once a second, also while it changes that file itself.
+#[test]
+fn a_look_at_the_file_during_a_change_does_not_take_it_for_one_of_somebody_else() {
+    let node = Node::new("beside");
+    fs::write(node.dir.join(UI_ENV_FILE), "OPENTAG_API_TOKEN=the old token\n").unwrap();
+    let engine = node.open();
+    node.start(&engine, &no_tokens(), &[("OPENTAG_API_TOKEN", "the old token")]);
+    let (admin, before) = (engine.find("admin").unwrap(), node.text());
+    // the change is in the file of the accounts, and waits to take the token out of the other one
+    let lock_file = node.dir.join(format!("{UI_ENV_FILE}.lock"));
+    let held = FileLock::wait_private(&lock_file, None, Duration::ZERO).unwrap().unwrap();
+    let nothing = |_: &Actor, _: &Change| Ok(());
+    std::thread::scope(|s| {
+        let changes = s.spawn(|| {
+            engine.change_own_password(&signed_in(&admin), "the old token", "a new password", &nothing).unwrap()
+        });
+        while node.text() == before {
+            std::thread::yield_now();
+        }
+        assert_eq!(engine.refresh(&nothing).changed, [""; 0]);
+        drop(held);
+        assert_eq!(changes.join().unwrap().notes, []);
+    });
+    assert_eq!(engine.refresh(&nothing).changed, [""; 0]);
+    assert_eq!(engine.find("admin").unwrap().person, admin.person);
+    // what another program changes is told as before
+    node.change(&node.open(), &CLI, "admin", password("from somebody else")).unwrap();
+    assert_eq!(engine.refresh(&nothing).changed, ["admin"]);
+    assert!(engine.find("admin").unwrap().person > admin.person);
+}
+
 #[test]
 fn a_token_that_cannot_be_taken_out_of_the_engines_own_file_is_said() {
     let node = Node::new("ui-env-fixed");
