@@ -129,6 +129,7 @@ async function longRanges(page, t, translated, asked, pseudo) {
   check(page.url().includes("view=one"), "the address says that it is one chart");
   check((await t.card("TEMP").locator(".tr-line").count()) === 2 && (await t.card("TEMP").locator(".tr-tick text").count()) <= 8, "two temperatures share one chart with one value axis");
   check((await t.card("VALVE").locator(".tr-line").count()) === 1, "a bool keeps its own strip");
+  check(/lowest (On|Off), highest On\./.test(await t.label("VALVE")), "whose text says On and Off, not 1 and 0: " + (await t.label("VALVE")));
   check((await t.card("TEMP").locator(".tr-name text").allTextContents()).join() === "TEMP,TEMP_OUT", "the lines are named at their ends");
   check((await t.card("TEMP").locator(".tr-part").first().getAttribute("d")).startsWith("M"), "a stretch of bad quality is a bar at the foot");
   await shot(page, "trends-one-chart");

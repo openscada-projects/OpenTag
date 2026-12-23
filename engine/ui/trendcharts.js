@@ -217,7 +217,7 @@
         if (!r.at) return tr(s.loading ? "trends.loading" : "trends.gap_none");
         if (!r.at.p) return this.faultText(r.at.q);
         if (r.v === null) return "—";
-        return s.kind === "bool" ? tr(r.v >= 0.5 ? "trends.on" : "trends.off") : this.valueShown(s, r.at.p.text === undefined ? r.v : r.at.p.text) + unit;
+        return this.valueShown(s, s.kind === "number" && r.at.p.text !== undefined ? r.at.p.text : r.v) + unit;
       },
       spreadText: function (r) {
         var p = r.at && r.at.p;
@@ -260,7 +260,10 @@
 
       // ------------------------------------------------------------ the values as a table and as a file
       // a value of tag `s`: a whole number beyond 2^53 is a text
-      valueShown: function (s, v) { return typeof v === "number" ? math.numberText(v, s.fine) : this.fmt(v); },
+      valueShown: function (s, v) {
+        if (s.kind === "bool" && (typeof v === "boolean" || typeof v === "number")) return tr(v >= 0.5 ? "trends.on" : "trends.off");
+        return typeof v === "number" ? math.numberText(v, s.fine) : this.fmt(v);
+      },
       cell: function (s, v) { return v === null || v === undefined || v === "" ? "—" : this.valueShown(s, v); },
       valueLists: function (tag) {
         var self = this;
@@ -276,7 +279,7 @@
         this.wide = all.some(function (r) { return r.interval_s; });
         // the newest first
         this.rows = all.slice(Math.max(0, n - from - PAGE), n - from).reverse().map(function (r, i) {
-          return { key: from + i, time: math.fine(r.t), tag: r.tag, value: self.cell(of[r.tag], bools[r.tag] && r.value !== null ? tr(r.value ? "trends.on" : "trends.off") : r.value), unit: r.value === null ? "" : units[r.tag], words: bools[r.tag] || typeof r.value === "string", lo: self.cell(of[r.tag], r.lo), hi: self.cell(of[r.tag], r.hi),
+          return { key: from + i, time: math.fine(r.t), tag: r.tag, value: self.cell(of[r.tag], r.value), unit: r.value === null ? "" : units[r.tag], words: bools[r.tag] || typeof r.value === "string", lo: self.cell(of[r.tag], r.lo), hi: self.cell(of[r.tag], r.hi),
                    quality: r.q || tr("trends.gap_bad"), part: r.bad && r.q === "good" ? tr("trends.bad_n", { n: r.bad }) : "" };
         });
         this.rowsNote = this.waits() ? tr("trends.loading") : n ? tr("trends.rows_of", { from: from + 1, to: Math.min(n, from + PAGE), n: n }) : tr("trends.no_values");
