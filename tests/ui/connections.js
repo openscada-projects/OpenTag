@@ -332,6 +332,29 @@ async function main() {
     await row("shop").waitFor({ state: "detached" });
     check(!(await names()).includes("shop") && !node().includes("shop:"), "and then it is gone");
 
+    // ---- the dialog of a stream is closed before the answer to its Save: the connection is made, and the stream keeps the one it has
+    await page.goto(base + "/ui/#/stream/to-erp");
+    await waitFor(async () => (await page.inputValue("select[name=connection]")) === "erp", "the connection of the stream", 10000);
+    let answer = () => {};
+    const answered = new Promise((go) => { answer = go; });
+    await page.route("**/api/v1/connections", async (route) => {
+      const made = await route.fetch();
+      if (route.request().method() === "POST") await answered;
+      await route.fulfill({ response: made });
+    });
+    await page.click("#stream-new-connection");
+    await d.field("base_url").waitFor();
+    await d.set({ name: "erp-2", base_url: "http://erp.example/api" });
+    await page.click("#cn-save");
+    await waitFor(async () => (await names()).includes("erp-2"), "the connection to be made", 10000);
+    await page.keyboard.press("Escape");
+    await d.box.waitFor({ state: "hidden" });
+    answer();
+    await page.locator("select[name=connection] option", { hasText: "erp-2" }).waitFor({ state: "attached" });
+    await page.evaluate(() => new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next))));
+    check((await page.inputValue("select[name=connection]")) === "erp", "a save that is answered after the dialog was closed chooses nothing in the stream");
+    await page.unrouteAll({ behavior: "wait" });
+
     // ---- a stream to a database: the dialog offers the three kinds that fit
     await page.goto(base + "/ui/#/streamnew");
     await page.waitForSelector("#stream-form:visible");

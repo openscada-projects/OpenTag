@@ -4183,13 +4183,14 @@
         pickSink: function (t) { this.form.stype = t; if (this.form.connection && this.connectionList().indexOf(this.form.connection) === -1) this.form.connection = ""; this.columnTypes(); },
         connectionTypes: function () { var t = this.form.stype; return t === "sql" ? ["postgres", "mysql", "sqlserver"] : [t]; },
         connectionList: function () { var types = this.connectionTypes(); return (this.connections || []).filter(function (c) { return types.indexOf(c.type) !== -1; }).map(function (c) { return c.name; }); },
-        // the dialog opens over this page, so nothing that was typed here is lost, and the connection it made is chosen
+        // the dialog opens over this page, so nothing that was typed here is lost, and the connection it made is chosen, unless the
+        // person closed the dialog before it was made: then another stream may be here, or another choice
         newConnection: function () {
           var self = this;
           openConnection({ types: this.connectionTypes(), done: function (saved) {
             // the page stays up to date when the connection is all that changed since it was loaded
             if (self.revision === saved.over) self.revision = saved.revision;
-            self.loadConnections().then(function () { self.$nextTick(function () { self.form.connection = saved.name; }); });
+            self.loadConnections().then(function () { self.$nextTick(function () { if (saved.open) self.form.connection = saved.name; }); });
           } });
         },
         targetLabel: function () { var t = this.form.stype; return tr(t === "mqtt" || t === "kafka" ? "streams.topic" : t === "nats" ? "streams.subject" : "streams.path"); },

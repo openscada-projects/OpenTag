@@ -176,7 +176,8 @@
       },
       destroy: function () { window.removeEventListener("opentag:connection", this._onAsk); ui.unrouted(this); },
 
-      // `name`: the connection to change, or empty for a new one; `types`: the kinds to choose from; `done(saved)`: after a save
+      // `name`: the connection to change, or empty for a new one; `types`: the kinds to choose from; `done(saved)`: after a save,
+      // `saved.open` being whether the dialog was still there
       cdOpen: function (what) {
         var self = this, d = blank(), mine = ++this._opened;      // an answer that comes after the dialog was closed is not used
         d.open = true; d.isNew = !what.name; d.name = what.name || ""; d.types = what.types || Object.keys(KINDS); d.done = what.done || null;
@@ -326,9 +327,10 @@
         req.then(function (r) {
           var said = tr(d.isNew ? "connections.created" : "connections.saved", { name: d.name });
           if (r.comments_lost && r.comments_lost.length) said += " " + tr("connections.comments_lost");
-          if (mine === self._opened) self.cdClose();
+          var open = mine === self._opened;                      // who closed it before the answer has gone on with something else
+          if (open) self.cdClose();
           ui.shellFlash(said, "ok"); ui.changed();
-          if (d.done) d.done({ name: d.name, over: over, revision: r.revision });
+          if (d.done) d.done({ name: d.name, over: over, revision: r.revision, open: open });
         }).catch(function (e) {
           if (mine !== self._opened) { ui.shellFlash(e.message, "error"); return; }
           self.cd.busy = false;
