@@ -231,7 +231,8 @@ The contract is [`api/openapi.json`](../../api/openapi.json), edited by hand wit
   drop a write grant (a grant goes only with the tag or the device that is deleted).
 - Live data: `GET /api/v1/devices/{id}/values`, and the WebSocket `GET /api/v1/ws` (D-067: subscribe to devices or tags, a snapshot,
   then changes conflated to one message per device per 250 ms), the Quick Client feed.
-- Auth: bearer tokens with a name and a role, `viewer`, `operator` or `admin`. Open without one: `/health`, `/health/live`,
+- Auth ([RFC 0005](../rfc/0005-user-accounts.md)): user accounts with a role, `viewer`, `operator` or `admin`. `POST /api/v1/login` gives a session
+  for the header `X-OpenTag-Session`; scripts send HTTP Basic. Open without either: `/health`, `/health/live`,
   `/health/ready`, `/metrics` and what the login page needs (`engine/crates/opentag-api/src/paths.rs`).
 - The web UI (`/ui/`, [ADR-0010](../adr/0010-one-ui-web-and-tauri.md)) uses only these routes.
 
@@ -239,10 +240,10 @@ The contract is [`api/openapi.json`](../../api/openapi.json), edited by hand wit
 
 | Surface | Mechanism |
 |---|---|
-| Admin/config API | Bearer tokens with the roles viewer / operator / admin; without a token it answers this machine only and changes nothing but the first login; TLS by a reverse proxy (the API has none of its own). There are no user accounts |
+| Admin/config API | User accounts with the roles viewer / operator / admin, passwords as argon2id hashes in `users.json`, wrong passwords have to wait; without an account it answers this machine only and changes nothing but the first login; no HTTPS, by decision (D-744): a plant network or a VPN, or TLS by a reverse proxy |
 | OPC UA server | Security policies None (the default, on loopback only unless `allow_insecure_remote`), Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss; anonymous off by default; username/password and X.509 user tokens; trust list managed from the UI and the API |
 | MQTT/Sparkplug | TLS with CA file, username + password from env; no client certificates |
 | Modbus/DNP3/IEC 104 servers | Off by default, on loopback unless `allow_remote`, `allowed_clients` by IP address; no DNP3 Secure Authentication, no IEC 62351 |
 | Secrets | Env vars or files named in config; never logged, never answered by the API |
-| Audit | Every config change, first login, alarm acknowledgement, outbox, stream and certificate action, and every request for a PLC write; a hash chain shows an edited or removed line. A PLC write that the pipeline refuses is in the audit too; requests refused for the token or the role, and refused configuration changes, are only in the log |
+| Audit | Every config change, first login, alarm acknowledgement, outbox, stream and certificate action, and every request for a PLC write; a hash chain shows an edited or removed line. A PLC write that the pipeline refuses is in the audit too; every sign-in and every change of an account too. Refused sign-ins, requests refused for the role, and refused configuration changes, are only in the log |
 | Supply chain | Licence and advisory gate (`cargo-deny`), pinned lockfiles, no telemetry |

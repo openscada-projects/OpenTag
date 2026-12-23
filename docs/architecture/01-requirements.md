@@ -130,7 +130,7 @@ metrics (done), health endpoint (done), device identity (done), block plan and c
 estimate (`opentag-engine check`, done).
 
 ### FR-11 Users and security
-Users, groups and roles (viewer, operator, engineer, admin); API tokens (single token done);
+User accounts with a name, a password and a role (viewer, operator, admin; done, RFC 0005);
 per-tag access policies (Security Policies plug-in equivalent); OPC UA security policies,
 user tokens and certificate trust management; TLS for MQTT (done); audit log of every
 configuration change; secrets only from environment variables or secret files (done).

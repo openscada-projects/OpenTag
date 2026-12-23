@@ -82,5 +82,5 @@ the answer is an empty page.
 
 ## 7. Roles
 
-Any token (viewer, operator, admin), as every `GET` of `/api/v1/logger`. A viewer can read every logged tag of every SQLite group, so
+Any account (viewer, operator, admin), as every `GET` of `/api/v1/logger`. A viewer can read every logged tag of every SQLite group, so
 who may *see* the data is the same decision as who may see the live values. Nothing is written, so nothing is audited.

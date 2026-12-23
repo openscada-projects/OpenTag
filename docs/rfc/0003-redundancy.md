@@ -160,7 +160,7 @@ standby claims `E+1` and starts. Gap: about one scan.
 |---|---|---|---|
 | `project.json` and the files next to it | active -> standby | pushed after every config change and on `hello` when revisions differ; checked by revision (`If-Match` semantics) | the standby applies it by the ordinary reload path; if the project does not load, it says so and keeps the old one |
 | `node.yaml` | none | each node has its own | host names, secrets, outbox paths, `priority` differ by design |
-| API tokens, users | none | per node | same reason; documented in the deployment guide |
+| user accounts (`users.json`) | none | per node | same reason; [RFC 0005](0005-user-accounts.md), [User accounts](../configuration/users.md#the-file) |
 | tag values | none | the standby starts cold | one scan of `stale` after takeover |
 | outboxes | none | per node | a backlog on a dead node stays there until it returns, then drains late (§10) |
 | alarm state (active, acked, shelved) | active -> standby | phase 3 | before phase 3 an unacknowledged alarm is raised again after takeover |

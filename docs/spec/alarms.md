@@ -120,7 +120,7 @@ it too. A tag that has never been read since the start is hold: a restart raises
 
 Each time a condition is raised it gets the next **occurrence** number (1, 2, ...). An acknowledgement may name the
 occurrence the operator saw; if the condition has been raised again meanwhile the acknowledgement is refused (409), so
-nobody acknowledges an alarm they have not seen. An acknowledgement carries the user (the API token's name), the time and
+nobody acknowledges an alarm they have not seen. An acknowledgement carries the user (the name of the account), the time and
 an optional comment of at most 500 characters.
 
 Besides `activated`, `cleared` and `acknowledged`, the history records `removed` (the definition or the limit was
@@ -152,8 +152,8 @@ flood control never drops one.
 
 ## 8. API
 
-Reading needs any token; acknowledging needs the `operator` or `admin` role; changing definitions needs `admin` and
-`If-Match`. With no token configured the API is read-only, so nothing can be acknowledged.
+Reading needs any account; acknowledging needs the `operator` or `admin` role; changing definitions needs `admin` and
+`If-Match`. With no account the API is read-only, so nothing can be acknowledged.
 
 | Route | Does |
 |---|---|
