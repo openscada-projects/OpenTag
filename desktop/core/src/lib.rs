@@ -275,7 +275,7 @@ impl App {
                 id: id.to_owned(),
                 title: "This computer".to_owned(),
                 origin: engine.address()?,
-                token: Some(engine.token.clone()),
+                token: Some(engine.secret.clone()),
             }
         } else {
             let node = self.0.nodes.get(id)?;

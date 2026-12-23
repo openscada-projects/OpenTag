@@ -6,7 +6,8 @@
 //! - **Its folder** (`config/`, `data/`, `logs/`) is in the person's own data, not where the app is installed: an upgrade keeps
 //!   it. The engine makes the project itself (`init`) the first time; the app never writes into it.
 //! - **Its address** is 127.0.0.1 and the port it had last time, or a free one when another program took that.
-//! - **Its token** is made anew each time the app starts and is only in the memory of the two.
+//! - **Its secret** signs the app and its windows in as `desktop` (RFC 0005 section 9). It is made anew each time the app starts and
+//!   is only in the memory of the two. An engine that is started again gets the same one, so its windows go on.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -62,7 +63,7 @@ pub struct Status {
 
 /// The engine as the app sees it.
 pub struct Engine {
-    pub token: String,
+    pub secret: String,
     ask: Sender<Event>,
     status: Arc<Watched>,
 }
@@ -88,7 +89,7 @@ impl Engine {
         settings: Arc<Store<Settings>>,
         changed: Changed,
     ) -> Result<Self, String> {
-        let token = child::new_token().map_err(|e| format!("There are no random numbers for the token ({e})."))?;
+        let secret = child::new_secret().map_err(|e| format!("There are no random numbers for the secret ({e})."))?;
         let status = Status {
             phase: Phase::Stopped,
             text: "Stopped".into(),
@@ -102,7 +103,7 @@ impl Engine {
         let supervisor = Supervisor {
             program,
             folder,
-            token: token.clone(),
+            secret: secret.clone(),
             settings,
             changed,
             status: status.clone(),
@@ -117,7 +118,7 @@ impl Engine {
             failures: 0,
         };
         thread::spawn(move || supervisor.run(&events));
-        Ok(Self { token, ask, status })
+        Ok(Self { secret, ask, status })
     }
 
     pub fn status(&self) -> Status {
@@ -164,7 +165,7 @@ impl Engine {
 struct Supervisor {
     program: PathBuf,
     folder: PathBuf,
-    token: String,
+    secret: String,
     settings: Arc<Store<Settings>>,
     changed: Changed,
     status: Arc<Watched>,
@@ -250,8 +251,8 @@ impl Supervisor {
         let launched = prepare(&self.program, &self.folder, &config).and_then(|made| {
             // a new project says 8080, which is for an engine that is installed as a service
             let port = self.port.or(made.then_some(0));
-            let (program, folder, log, token) = (&*self.program, &*self.folder, &*log, &*self.token);
-            let spec = Spec { program, config: &config, folder, log, port, token };
+            let (program, folder, log, secret) = (&*self.program, &*self.folder, &*log, &*self.secret);
+            let spec = Spec { program, config: &config, folder, log, port, secret };
             child::launch(spec, move |n| drop(news.send(Event::News(n))))
         });
         match launched {

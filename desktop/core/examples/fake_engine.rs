@@ -9,7 +9,7 @@ use std::process::exit;
 use std::time::Duration;
 use std::{env, fs, thread};
 
-use opentag_shared::child::{say, Failed, Line, Reason, TOKEN_ENV};
+use opentag_shared::child::{say, Failed, Line, Reason, SECRET_ENV};
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -31,7 +31,7 @@ fn main() {
 
     // a free port has the number 4000 here
     let port = asked.parse().ok().filter(|port| *port != 0).unwrap_or(4000);
-    let ready = || say(&Line::Ready { port, version: env::var(TOKEN_ENV).unwrap() }).unwrap();
+    let ready = || say(&Line::Ready { port, version: env::var(SECRET_ENV).unwrap() }).unwrap();
     let refuse = |reason: Reason| {
         say(&Line::Failed(Failed::new(reason, format!("the {} of the test", reason.name())))).unwrap();
         exit(1)
