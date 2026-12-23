@@ -9,16 +9,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
-use common::{app_in, fake_engine, serve, until, Run, FINE};
+use common::{act, app_in, engine_with_olga, fake_engine, until, Run};
 use opentag_desktop_core::check::Health;
 use opentag_desktop_core::instance::{claim, Claim};
-use opentag_desktop_core::{App, BUNDLED};
-use serde_json::{json, Value};
-
-/// What the page sends, as it sends it.
-fn act(app: &App, action: Value) -> Result<Option<String>, String> {
-    app.act(serde_json::from_value(action).unwrap())
-}
+use opentag_desktop_core::{App, Page, BUNDLED};
+use serde_json::json;
 
 #[test]
 fn the_state_is_what_the_page_reads() {
@@ -54,11 +49,11 @@ fn an_engine_is_saved_asked_opened_and_deleted() {
     let app = &run.app;
     act(app, json!({"do": "delete", "id": "local"})).unwrap();
     // nobody listens on port 9 (discard) of this computer
-    let node = json!({"name": "Plant A", "base_url": "http://127.0.0.1:9/ui/", "token": "t"});
+    let node = json!({"name": "Plant A", "base_url": "http://127.0.0.1:9/ui/", "user": "olga", "password": "p"});
     assert_eq!(act(app, json!({"do": "save", "node": node})), Ok(None));
     let node = app.state().nodes.remove(0);
     assert_eq!((node.name.as_str(), node.address.as_str()), ("Plant A", "http://127.0.0.1:9"));
-    assert!(node.has_token && !node.cleartext && node.check.health == Health::Unknown);
+    assert!(node.user == "olga" && node.has_password && !node.cleartext && node.check.health == Health::Unknown);
 
     act(app, json!({"do": "check", "id": null})).unwrap();
     until("the check", || Some(app.state().nodes[0].check.health).filter(|health| *health == Health::Down));
@@ -66,18 +61,20 @@ fn an_engine_is_saved_asked_opened_and_deleted() {
     assert!(away.starts_with("Plant A: No answer"), "{away}");
     assert!(app.state().settings.last.is_none(), "it was not opened");
 
-    let address = serve(&[("/health", 200, FINE)]).address;
-    let there = json!({"id": node.id, "name": "Plant A", "base_url": address, "token": "t"});
+    let address = engine_with_olga().address;
+    let there =
+        json!({"id": node.id, "name": "Plant A", "base_url": address, "user": "olga", "password": "good password"});
     act(app, json!({"do": "save", "node": there})).unwrap();
     let page = app.open(&node.id).unwrap();
-    assert_eq!((page.title.as_str(), page.token.as_deref(), page.origin), ("Plant A", Some("t"), address));
+    assert_eq!((page.title.as_str(), page.session.as_deref(), page.origin), ("Plant A", Some("s1"), address));
     assert_eq!(app.state().settings.last.unwrap().name, "Plant A");
 
     // what was found out about the old address is not said about the new one
-    let moved = json!({"id": node.id, "name": "Plant A", "base_url": "http://192.0.2.1", "token": "u"});
+    let moved = json!({"id": node.id, "name": "Plant A", "base_url": "http://192.0.2.1"});
     act(app, json!({"do": "save", "node": moved})).unwrap();
     let now = app.state().nodes.remove(0);
-    assert!(now.check.health == Health::Unknown && now.cleartext);
+    assert!(now.check.health == Health::Unknown && !now.has_password);
+    assert!(now.cleartext, "the password that is typed in the window travels too");
 
     act(app, json!({"do": "delete", "id": node.id})).unwrap();
     assert!(app.state().nodes.is_empty() && app.state().settings.last.is_none());
@@ -205,6 +202,18 @@ fn a_later_app_does_not_wait_for_the_first_one_to_load() {
     assert!(asked.try_recv().is_err());
     assert!(matches!(claim(dir.path(), true).unwrap(), Claim::Later));
     asked.try_recv().unwrap();
+}
+
+/// What the script does in a window is in `tests/ui/desktop_window.js`.
+#[test]
+fn the_script_of_a_window_names_the_address_and_the_session_as_text() {
+    let origin = "http://192.0.2.10:8080".to_owned();
+    let session = Some("s\"1</script>".to_owned());
+    let page = Page { id: "a".into(), title: "A".into(), origin, user: "olga".into(), session };
+    let ends = |script: String, end: &str| assert!(script.ends_with(end), "{script}");
+    ends(page.script(), r#"})("http://192.0.2.10:8080", "s\"1</script>", false);"#);
+    ends(page.script_again(), r#"})("http://192.0.2.10:8080", "s\"1</script>", true);"#);
+    ends(Page { session: None, ..page }.script(), r#"})("http://192.0.2.10:8080", null, false);"#);
 }
 
 #[test]

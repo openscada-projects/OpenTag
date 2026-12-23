@@ -51,11 +51,18 @@ impl Windows {
         self.handle.get_webview_window(LAUNCHER)
     }
 
-    /// The window with the web UI of an engine, and the page it was made for.
-    pub fn engine(&self, id: &str) -> Option<(WebviewWindow, Page)> {
+    /// The window with the web UI of an engine.
+    pub fn engine(&self, id: &str) -> Option<WebviewWindow> {
+        self.windows(|open| open.page.id == id && !open.more).pop()
+    }
+
+    fn windows(&self, which: impl Fn(&EngineWindow) -> bool) -> Vec<WebviewWindow> {
         let engines = self.engines();
-        let open = engines.iter().find(|open| open.page.id == id && !open.more)?;
-        Some((self.handle.get_webview_window(&open.label)?, open.page.clone()))
+        engines
+            .iter()
+            .filter(|open| which(open))
+            .filter_map(|open| self.handle.get_webview_window(&open.label))
+            .collect()
     }
 
     /// Bring the launcher to the front. It returns at once.
@@ -76,15 +83,19 @@ impl Windows {
         let _ = self.handle.emit_to(LAUNCHER, "state", drawn); // nobody hears it when there is no launcher
     }
 
-    /// Show the web UI of an engine: the window there is, or a new one when the address or the token is not the same any more.
+    /// Show the web UI of an engine: the window there is, or a new one when the address or the user is not the same any more.
     pub fn show_engine(&self, page: Page) -> Result<(), String> {
+        self.close(|open| open.page.id == page.id && !open.page.is_for_the_same(&page));
+        for window in self.windows(|open| open.page.id == page.id) {
+            let _ = window.eval(page.script_again());
+        }
         match self.engine(&page.id) {
-            Some((window, open)) if open == page => {
+            Some(window) => {
+                let _ = window.set_title(&title(&page));
                 to_front(&window);
                 Ok(())
             }
-            _ => {
-                self.close_engine(&page.id);
+            None => {
                 let url = page.url();
                 self.make(page, &url, false)
             }
@@ -102,7 +113,7 @@ impl Windows {
             } else if shell.windows.engines().iter().filter(|open| open.more).count() >= MORE_AT_MOST {
                 Err("too many windows".into())
             } else {
-                shell.windows.make(page, url.as_str(), true)
+                shell.windows.make(shell.app.renewed(page), url.as_str(), true)
             };
             if let Err(why) = done {
                 eprintln!("opentag: {url}: {why}");
@@ -118,10 +129,10 @@ impl Windows {
         let (width, height) = if more { (1000.0, 640.0) } else { (1280.0, 860.0) };
         let (origin, opens, handle) = (page.origin.clone(), page.clone(), self.handle.clone());
         let made = WebviewWindowBuilder::new(&self.handle, &label, WebviewUrl::External(url))
-            .title(format!("{} · opentag", page.title))
+            .title(title(&page))
             .inner_size(width, height)
             .min_inner_size(360.0, 480.0)
-            .initialization_script(sign_in(&page))
+            .initialization_script(page.script())
             .on_navigation(move |url| url.origin().ascii_serialization() == origin)
             .on_new_window(move |url, _| {
                 handle.shell().windows.show_more(opens.clone(), url);
@@ -144,13 +155,13 @@ impl Windows {
 
     /// Close all windows with pages of this engine.
     pub fn close_engine(&self, id: &str) {
-        let labels: Vec<_> =
-            self.engines().iter().filter(|open| open.page.id == id).map(|open| open.label.clone()).collect();
-        for label in labels {
-            if let Some(window) = self.handle.get_webview_window(&label) {
-                let _ = window.destroy();
-            }
-            self.closed(&label);
+        self.close(|open| open.page.id == id);
+    }
+
+    fn close(&self, which: impl Fn(&EngineWindow) -> bool) {
+        for window in self.windows(which) {
+            let _ = window.destroy();
+            self.closed(window.label());
         }
     }
 
@@ -165,22 +176,14 @@ impl Windows {
     }
 }
 
+fn title(page: &Page) -> String {
+    format!("{} · opentag", page.title)
+}
+
 fn to_front(window: &WebviewWindow) {
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();
-}
-
-/// Runs before the scripts of the web UI and puts the token where they look for it. The window cannot leave the address of the
-/// engine; the script looks once more where it is.
-fn sign_in(page: &Page) -> String {
-    let origin = Value::from(page.origin.as_str());
-    let token = page.token.as_deref().map(Value::from);
-    let token = token.map(|token| format!("window.sessionStorage.setItem(\"opentag.token\", {token});"));
-    format!(
-        "try {{ if (window.location.origin === {origin}) {{ window.opentagDesktop = true; {} }} }} catch (e) {{}}",
-        token.unwrap_or_default()
-    )
 }
 
 /// The page of an engine names the file. The name may not lead out of the folder that it is put into.
@@ -196,17 +199,6 @@ fn saved(path: Option<&Path>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_token_is_for_the_address_of_the_engine() {
-        let origin = "http://192.0.2.10:8080".to_owned();
-        let page = Page { id: "a".into(), title: "A".into(), origin, token: Some("tok\"en</script>".into()) };
-        let script = sign_in(&page);
-        assert!(script.contains("if (window.location.origin === \"http://192.0.2.10:8080\") {"), "{script}");
-        assert!(script.contains(r#""opentag.token", "tok\"en</script>")"#), "{script}");
-        let without = sign_in(&Page { token: None, ..page });
-        assert!(without.contains("opentagDesktop") && !without.contains("sessionStorage"), "{without}");
-    }
 
     #[test]
     fn a_file_stays_in_the_folder_for_downloads_and_the_page_is_told() {

@@ -2,7 +2,7 @@
 // part, three commands and one event, with the state of docs/desktop.md.
 //   NODE_PATH=<dir with playwright> node tests/ui/launcher.js <opentag-engine binary, not used> [screenshot-dir]
 // The page is served with the Content-Security-Policy of the app. The bundled engine and the saved ones are drawn with a shape and
-// words for how they are; each button asks for its action; an engine is added, edited (a stored token stays unless it is replaced)
+// words for how they are; each button asks for its action; an engine is added, edited (a stored password stays unless it is replaced)
 // and deleted after a question; a refusal stays in the dialog; a list that is drawn again keeps the focus; engines are asked how
 // they are only while the page is visible; text from outside is text. Fails on any assertion, console error or CSP violation.
 "use strict";
@@ -25,13 +25,13 @@ function check(cond, what) {
 }
 
 const node = (id, name, health, text, more) => Object.assign(
-  { id, name, health, text, address: "http://192.0.2.10:8080", has_token: true, cleartext: true }, more);
+  { id, name, health, text, address: "http://192.0.2.10:8080", user: "anna", has_password: true, cleartext: true }, more);
 
 const STATE = {
   version: "1.2.3", tray: true, problem: null, notices: ["The settings could not be read: <b>x</b>"],
   engine: { phase: "stopped", text: "Stopped", address: null, log_end: null, config: "/home/op/config", log: "/home/op/engine.log" },
   nodes: [node("a", "Plant A", "fine", "Running"),
-          node("b", "<img src=x onerror=alert(1)>", "down", "Does not answer", { has_token: false, cleartext: false })],
+          node("b", "<img src=x onerror=alert(1)>", "down", "Does not answer", { user: "", has_password: false, cleartext: false })],
   settings: { keep_in_tray: false, start_engine_on_launch: false, open_last_on_launch: true, start_at_login: false,
               last: { id: "a", name: "Plant A" } },
 };
@@ -83,7 +83,11 @@ function fakeTauri(state) {
     check(await page.locator("#nodes li").count() === 2 && await page.locator("#nodes img").count() === 0, "a name is text, not markup");
     const first = page.locator("#nodes li").nth(0), second = page.locator("#nodes li").nth(1);
     check((await first.textContent()).includes("Running") && await first.getAttribute("class") === "card fine", "how an engine is");
-    check(await first.locator(".cleartext").isVisible() && !await second.locator(".cleartext").isVisible(), "a token that travels in the clear");
+    check(await first.locator(".cleartext").isVisible() && !await second.locator(".cleartext").isVisible(), "a password that travels in the clear");
+    check((await first.locator(".cleartext").textContent()).includes("Passwords cross the network in the clear"), "and it is said so");
+    const address = (item) => item.locator(".address").textContent();
+    check(await address(first) === "http://192.0.2.10:8080 · anna · password in the keychain", "who signs in, and where the password is");
+    check(await address(second) === "http://192.0.2.10:8080", "nobody: the person signs in in the window");
     const shape = (item) => item.locator(".mark").evaluate((m) => getComputedStyle(m).clipPath + getComputedStyle(m).borderRadius);
     check(await shape(first) !== await shape(second), "fine and down differ in shape, not only in colour");
     check(await page.textContent("#open-last") === "Open Plant A", "the last one is a click away");
@@ -123,29 +127,43 @@ function fakeTauri(state) {
     check(!await page.isVisible("#problem"), "what is about to be corrected is no longer complained about");
     await page.fill("[name=name]", "Plant C");
     await page.fill("[name=base_url]", "https://203.0.113.7");
-    await page.fill("[name=token]", "secret");
+    await page.fill("[name=user]", "olga");
+    await page.fill("[name=password]", " a secret ");
     await page.evaluate(() => { window.fake.refuse = "There is one with this name."; });
     await page.click("#form [type=submit]");
     await page.waitForSelector("#form-problem:not([hidden])");
-    check(await page.isVisible("#editor") && await page.inputValue("[name=token]") === "secret", "a refusal keeps the dialog and what was typed");
+    check(await page.isVisible("#editor") && await page.inputValue("[name=password]") === " a secret ", "a refusal keeps the dialog and what was typed");
+    await shot("editor");
     await asked();
     await page.evaluate((c) => { window.fake.refuse = null; window.fake.state.nodes.push(c); }, node("c", "Plant C", "unknown", ""));
     await page.click("#form [type=submit]");
     await page.waitForFunction(() => window.fake.asked.length === 2);
-    const save = { do: "save", node: { id: null, clear_token: false, name: "Plant C", base_url: "https://203.0.113.7", token: "secret" } };
+    const filled = { name: "Plant C", base_url: "https://203.0.113.7", user: "olga", password: " a secret " };
+    const save = { do: "save", node: Object.assign({ id: null, clear_password: false }, filled) };
     check(same(await asked(), [["act", save], ["act", { do: "check", id: "c" }]]), "a new engine is saved and asked how it is");
-    check(!await page.isVisible("#editor") && await page.inputValue("[name=token]") === "", "the token does not stay in the page");
+    check(!await page.isVisible("#editor") && await page.inputValue("[name=password]") === "", "the password does not stay in the page");
     await first.locator(".edit").click();
-    check(await page.inputValue("[name=name]") === "Plant A" && await page.inputValue("[name=token]") === "", "the stored token is not shown");
+    check(await page.inputValue("[name=name]") === "Plant A" && await page.inputValue("[name=user]") === "anna", "what is known is filled in");
+    const hint = await page.getAttribute("[name=password]", "placeholder");
+    check(await page.inputValue("[name=password]") === "" && hint.includes("keep the stored one"), "the stored password is not shown");
+    await page.check("[name=clear_password]");
+    await page.click("#form [type=submit]");
+    await page.waitForFunction(() => window.fake.asked.length === 2);
+    const kept = { name: "Plant A", base_url: "http://192.0.2.10:8080", user: "anna", password: "" };
+    const removed = { do: "save", node: Object.assign({ id: "a", clear_password: true }, kept) };
+    check(same(await asked(), [["act", removed], ["act", { do: "check", id: "a" }]]), "a stored password is removed when that is asked for");
+    await first.locator(".edit").click();
+    check(!await page.isChecked("[name=clear_password]"), "that is asked for each time");
     await page.click("#cancel");
     await second.locator(".edit").click();
-    check(!await page.isVisible("#clear"), "there is no token to remove");
+    check(!await page.isVisible("#clear"), "there is no password to remove");
     await page.keyboard.press("Escape");
 
     // deleting asks first
-    page.once("dialog", (d) => d.dismiss());
+    let question = "";
+    page.once("dialog", (d) => { question = d.message(); d.dismiss(); });
     await first.locator(".delete").click();
-    check(same(await asked(), []), "no is no");
+    check(same(await asked(), []) && question === "Delete Plant A and its password?", "no is no");
     page.once("dialog", (d) => d.accept());
     await first.locator(".delete").click();
     check(same(await asked(), [["act", { do: "delete", id: "a" }]]), "yes deletes it");

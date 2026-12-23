@@ -7,21 +7,26 @@
 //! - After each change `changed` is called, on any thread: then there is a new state.
 
 pub mod check;
+mod client;
 pub mod engine;
 pub mod instance;
 mod nodes;
 mod platform;
 pub mod secrets;
+mod sessions;
 mod settings;
 mod store;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use std::{env, thread};
 
 use opentag_shared::sync::lock;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use url::Url;
 
 use check::{Check, Checker, Health};
@@ -36,6 +41,8 @@ use store::Store;
 
 /// The id of the engine that comes with the app, where the others have the id of their entry.
 pub const BUNDLED: &str = "bundled";
+/// Who the app is at that engine (RFC 0005 section 9). It is no account: there is no password.
+const DESKTOP: &str = "desktop";
 /// The program of the bundled engine, beside the app. It is not called `opentag-engine`: the engine's own package puts that in
 /// the same folder, and both can be installed on one computer.
 pub const ENGINE_PROGRAM: &str = "opentag-desktop-engine";
@@ -43,6 +50,8 @@ pub const ENGINE_PROGRAM: &str = "opentag-desktop-engine";
 const ENGINE_ENV: &str = "OPENTAG_DESKTOP_ENGINE_BIN";
 /// How many engines are asked at a time how they are.
 const CHECKERS: usize = 8;
+/// How long the end of the app waits for engines to hear that it signs out. Its windows are gone by then.
+const SIGN_OUT_LIMIT: Duration = Duration::from_millis(300);
 
 pub(crate) type Changed = Arc<dyn Fn() + Send + Sync>;
 
@@ -99,8 +108,10 @@ pub struct NodeState {
     pub id: String,
     pub name: String,
     pub address: String,
-    pub has_token: bool,
-    /// Its token travels over the network without encryption.
+    /// Who signs in there; empty when the person says so in the window.
+    pub user: String,
+    pub has_password: bool,
+    /// Passwords travel to it over the network without encryption.
     pub cleartext: bool,
 }
 
@@ -150,14 +161,39 @@ pub enum Action {
 pub struct Page {
     pub id: String,
     pub title: String,
-    /// `http(s)://host[:port]`. The window stays there, and the token is for nobody else.
+    /// `http(s)://host[:port]`. The window stays there, and the session is for nobody else.
     pub origin: String,
-    pub token: Option<String>,
+    /// Who the entry signs in as; empty when the person says so in the window.
+    pub user: String,
+    /// The session of that user; none when the page has to ask.
+    pub session: Option<String>,
 }
 
 impl Page {
     pub fn url(&self) -> String {
         format!("{}/ui/", self.origin)
+    }
+
+    /// Is a window that was made for the one right for the other? The session does not matter: it may have ended since, and the
+    /// page asks for the password then. A window that is made anew loses what the person has typed into it.
+    pub fn is_for_the_same(&self, other: &Self) -> bool {
+        self.id == other.id && self.origin == other.origin && self.user.eq_ignore_ascii_case(&other.user)
+    }
+
+    /// Runs in the window before the scripts of the web UI and signs the person in (`page.js`). The window cannot leave the address
+    /// of the engine; the script looks once more where it is.
+    pub fn script(&self) -> String {
+        self.sign_in(false)
+    }
+
+    /// The same for a window that is there already. Its session may have ended, and this page has another one.
+    pub fn script_again(&self) -> String {
+        self.sign_in(true)
+    }
+
+    fn sign_in(&self, is_there: bool) -> String {
+        let (origin, session) = (Value::from(self.origin.as_str()), Value::from(self.session.as_deref()));
+        format!("{}({origin}, {session}, {is_there});", include_str!("page.js").trim_end())
     }
 }
 
@@ -223,8 +259,11 @@ impl App {
             Action::Check { id } => return self.check(id.as_deref()).map(|()| None),
             Action::Save { node } => {
                 let saved = inner.nodes.save(&node);
-                // what was found out before may be about another address or token
+                // what was found out before may be about another address or password
                 if let Some(id) = &node.id {
+                    if !node.password.is_empty() {
+                        inner.checker.try_again(id);
+                    }
                     lock(&inner.checks).remove(id);
                 }
                 saved
@@ -275,17 +314,17 @@ impl App {
                 id: id.to_owned(),
                 title: "This computer".to_owned(),
                 origin: engine.address()?,
-                token: Some(engine.secret.clone()),
+                user: DESKTOP.to_owned(),
+                session: Some(engine.secret.clone()),
             }
         } else {
             let node = self.0.nodes.get(id)?;
-            let check = self.0.check(&node);
+            // without a session the web UI opens all the same and asks for the password
+            let (check, session) = self.0.check(&node);
             if check.health == Health::Down {
                 return Err(format!("{}: {}", node.name, check.text));
             }
-            // without its token the web UI opens all the same and asks for one
-            let token = self.0.nodes.token(&node).unwrap_or_default();
-            Page { id: node.id, title: node.name, origin: node.base_url, token }
+            page_of(node, session)
         };
         let mut settings = self.0.settings.edit();
         settings.last_profile = Some(page.id.clone());
@@ -295,6 +334,17 @@ impl App {
             (self.0.changed)();
         }
         Ok(page)
+    }
+
+    /// `page` for another window, with the session that is valid now: the one it was opened with may have ended.
+    pub fn renewed(&self, page: Page) -> Page {
+        if page.id == BUNDLED {
+            return page;
+        }
+        // the entry may be gone, or be about another address or user by now: that one's session is not for this page
+        let node = self.0.nodes.get(&page.id).ok().filter(|node| page_of(node.clone(), None).is_for_the_same(&page));
+        let session = node.and_then(|node| self.0.check(&node).1);
+        Page { session, ..page }
     }
 
     /// Begin what the person wants to happen with the app. The answer is the engine to open.
@@ -324,10 +374,21 @@ impl App {
 
     /// Stop what the app started, and wait for that.
     pub fn quit(&self) {
+        let (inner, (tell, signed_out)) = (self.0.clone(), channel());
+        thread::spawn(move || {
+            inner.checker.sign_out();
+            let _ = tell.send(());
+        });
         if let Some(engine) = &self.0.engine {
             engine.quit();
         }
+        let _ = signed_out.recv_timeout(SIGN_OUT_LIMIT);
     }
+}
+
+fn page_of(node: Node, session: Option<String>) -> Page {
+    let user = node.user().to_owned();
+    Page { id: node.id, title: node.name, origin: node.base_url, user, session }
 }
 
 impl Inner {
@@ -336,8 +397,9 @@ impl Inner {
         let checks = lock(&self.checks);
         let drawn = |node: Node| NodeState {
             check: checks.get(&node.id).cloned().unwrap_or(Check { health: Health::Unknown, text: String::new() }),
-            has_token: node.has_token(),
-            cleartext: node.has_token() && node.cleartext(),
+            user: node.user().to_owned(),
+            has_password: node.has_password(),
+            cleartext: node.cleartext(),
             id: node.id,
             name: node.name,
             address: node.base_url,
@@ -378,15 +440,9 @@ impl Inner {
         (self.changed)();
     }
 
-    /// Ask an engine how it is, and keep the answer for the launcher.
-    fn check(&self, node: &Node) -> Check {
-        let check = match self.nodes.token(node) {
-            Ok(token) => self.checker.check(&node.base_url, token.as_deref()),
-            Err(why) => {
-                let check = self.checker.check(&node.base_url, None);
-                Check { text: format!("{} · {why}", check.text), ..check }
-            }
-        };
+    /// Ask an engine how it is and sign in there, and keep what came out for the launcher. The second value is the session.
+    fn check(&self, node: &Node) -> (Check, Option<String>) {
+        let (check, session) = self.checker.check(&self.nodes.entry(node));
         // the words of a stranger, possibly
         let check = Check { text: check.text.chars().take(500).collect(), ..check };
         // it may have been changed or deleted meanwhile
@@ -394,6 +450,6 @@ impl Inner {
             lock(&self.checks).insert(node.id.clone(), check.clone());
             (self.changed)();
         }
-        check
+        (check, session)
     }
 }
