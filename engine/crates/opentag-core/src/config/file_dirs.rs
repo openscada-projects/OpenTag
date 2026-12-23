@@ -1,20 +1,73 @@
 //! Where a `file` connection that is made over the API may write: below the folders of `streams.file_dirs`. Both paths are
 //! compared as the operating system will find them, so a `..` or a symbolic link leads nowhere else.
+//!
+//! A look at a share whose server is away can take minutes, and an edit holds up all others while it looks. So every folder
+//! is looked at on a thread of its own, and one that does not answer in time is not allowed.
 
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// How the folders are looked at.
+struct Look {
+    /// How long they may take to answer, all together.
+    limit: Duration,
+    find: fn(&Path) -> io::Result<PathBuf>,
+    /// The looks that have not ended yet. Each has a thread for as long as the operating system waits.
+    hanging: &'static AtomicUsize,
+}
+
+const MAX_HANGING: usize = 32;
 
 /// Refuses a `directory` that is not one of the folders `allowed` or below one, with a text that names them.
 pub(super) fn check(directory: &str, allowed: &[String]) -> Result<(), String> {
-    let place = found(Path::new(directory)).map_err(|e| format!("{directory} cannot be looked at: {e}"))?;
-    if allowed.iter().filter_map(|dir| found(Path::new(dir)).ok()).any(|dir| place.starts_with(dir)) {
-        return Ok(());
+    static HANGING: AtomicUsize = AtomicUsize::new(0);
+    Look { limit: Duration::from_secs(2), find: found, hanging: &HANGING }.check(directory, allowed)
+}
+
+impl Look {
+    fn check(&self, directory: &str, allowed: &[String]) -> Result<(), String> {
+        let until = Instant::now() + self.limit;
+        let left = || until.saturating_duration_since(Instant::now());
+        let place = self.at(&[directory.into()]).recv_timeout(left());
+        let place = place.map_err(|_| format!("{directory} does not answer; is its server there?"))?;
+        let place = place.map_err(|e| format!("{directory} cannot be looked at: {e}"))?;
+        let answers = self.at(allowed);
+        let mut answered = 0;
+        while let Ok(dir) = answers.recv_timeout(left()) {
+            if dir.is_ok_and(|dir| place.starts_with(dir)) {
+                return Ok(());
+            }
+            answered += 1;
+        }
+        let silent = if answered < allowed.len() { "; not all of them answer" } else { "" };
+        let allowed = if allowed.is_empty() { "there are none".into() } else { allowed.join(", ") };
+        Err(format!(
+            "{directory} is not below a folder that this node allows for file connections: {allowed} (streams.file_dirs in node.yaml){silent}"
+        ))
     }
-    let allowed = if allowed.is_empty() { "there are none".into() } else { allowed.join(", ") };
-    Err(format!(
-        "{directory} is not below a folder that this node allows for file connections: {allowed} (streams.file_dirs in node.yaml)"
-    ))
+
+    /// Where each of the `folders` is, in the order in which they answer.
+    fn at(&self, folders: &[String]) -> Receiver<io::Result<PathBuf>> {
+        let (answer, answers) = mpsc::channel();
+        for folder in folders {
+            let (answer, folder, find, hanging) = (answer.clone(), folder.clone(), self.find, self.hanging);
+            let work = move || {
+                let place = find(Path::new(&folder));
+                hanging.fetch_sub(1, Relaxed);
+                let _ = answer.send(place); // nobody may be waiting any more
+            };
+            let free = hanging.fetch_add(1, Relaxed) < MAX_HANGING;
+            if !free || thread::Builder::new().name("file-dirs".into()).spawn(work).is_err() {
+                hanging.fetch_sub(1, Relaxed);
+            }
+        }
+        answers
+    }
 }
 
 /// The folder that `path` leads to, relative to the working directory of the engine. What is not there yet is taken as it is
@@ -75,6 +128,32 @@ mod tests {
         }
         assert!(check(&at("exports"), &[]).unwrap_err().contains("there are none"));
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_does_not_answer_is_refused_in_time_and_holds_up_no_other() {
+        fn find(path: &Path) -> io::Result<PathBuf> {
+            if path.starts_with("/mnt/away") {
+                thread::sleep(Duration::from_secs(20));
+            }
+            Ok(path.into())
+        }
+        static HANGING: AtomicUsize = AtomicUsize::new(0);
+        let begun = Instant::now();
+        let look = Look { limit: Duration::from_secs(1), find, hanging: &HANGING };
+        let check = |dir: &str| look.check(dir, &["/mnt/away".into(), "/srv/exports".into()]);
+        assert_eq!(check("/srv/exports/a"), Ok(()), "the other folder is not waited for");
+        assert!(check("/mnt/away/a").unwrap_err().starts_with("/mnt/away/a does not answer"));
+        let refused = check("/srv/a").unwrap_err();
+        assert!(
+            refused.contains("/mnt/away, /srv/exports") && refused.ends_with("not all of them answer"),
+            "{refused}"
+        );
+        // each leaves a look that hangs, and there is an end to them
+        while check("/srv/exports/a").is_ok() {
+            assert!(HANGING.load(Relaxed) <= MAX_HANGING);
+        }
+        assert!(begun.elapsed() < Duration::from_secs(15), "it waited for a folder");
     }
 
     #[test]

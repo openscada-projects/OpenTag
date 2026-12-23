@@ -144,8 +144,9 @@ connections, so change them on both. A change counts from the next reload.
 - **A kept secret stays with its server.** When `host`, `port`, `base_url`, `brokers` or `servers` changes, or the protection gets weaker (`tls`
   off, `trust_server_certificate` on, another `ca_file`), the secret has to be typed again.
 - **Files.** A file connection made here writes only to the folders of `streams.file_dirs` or below them (default `data/exports`, relative to the
-  working directory). `..` and symbolic links are followed before that is decided. A connection written into `node.yaml` by hand may write
-  anywhere, and stays as it is while its `directory` does not change.
+  working directory). `..` and symbolic links are followed before that is decided, and a folder that does not answer within 2 seconds, such as
+  a share whose server is away, is refused. A connection written into `node.yaml` by hand may write anywhere, and stays as it is while its
+  `directory` does not change.
 - **Delete** is refused while a stream, also a disabled one, uses the connection.
 - **Try it** (`POST /api/v1/connections/_test`): settings that need not be saved, with the secrets of the saved connection when the body names one and leaves
   them out. The answer is `ok`, a text and the time it took, after 5 seconds at most; two can run at once. Nothing is sent or stored:

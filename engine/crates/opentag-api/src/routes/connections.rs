@@ -14,7 +14,7 @@ use opentag_core::config::connection_edit::{read_connection, read_connections, r
 use crate::answer::{self, Answer, Problem};
 use crate::extract::{Caller, Edit, JsonBody};
 use crate::state::App;
-use crate::work::off_runtime;
+use crate::work::{blocking, off_runtime};
 
 pub(crate) fn routes() -> Router<App> {
     Router::new()
@@ -58,7 +58,8 @@ async fn remove(Path(name): Path<String>, edit: Edit) -> Answer {
 /// Try the settings of the body. That a connection does not work is an answer (200 with `ok: false`) and no error.
 async fn test(State(app): State<App>, caller: Caller, JsonBody(body): JsonBody) -> Answer {
     let reader = app.clone();
-    let trial = off_runtime(move || Ok::<_, Problem>(read_trial(reader.reader()?.dir(), &body)?)).await?;
+    let trial = move || Ok::<_, Problem>(read_trial(reader.reader()?.dir(), &body)?);
+    let trial = blocking("the test of a connection", trial).await??;
     tracing::info!(who = %caller.name, kind = trial.connection.kind(), "connection.test_requested");
     let tried = app.view.test_connection(trial).await;
     answer::json(tried.map_err(|why| Problem::new(StatusCode::CONFLICT, why))?)
