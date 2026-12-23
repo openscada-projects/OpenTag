@@ -266,8 +266,11 @@
       },
       cell: function (s, v) { return v === null || v === undefined || v === "" ? "—" : this.valueShown(s, v); },
       valueLists: function (tag) {
-        var self = this;
-        return series().filter(function (s) { return !tag || s.tag === tag; }).map(function (s) { return { tag: s.tag, points: self.points(s), s: s, bool: s.kind === "bool", unit: (s.info && s.info.unit) || "" }; });
+        var self = this, w = this.window();
+        return series().filter(function (s) { return !tag || s.tag === tag; }).map(function (s) {
+          var points = self.points(s);
+          return { tag: s.tag, points: points, how: self.how(s), until: self.known(s, points, w).until, s: s, bool: s.kind === "bool", unit: (s.info && s.info.unit) || "" };
+        });
       },
       onTable: function (ev) { this.tableOpen = ev.target.open; if (this.tableOpen) this.fillRows(); },
       fillRows: function () {

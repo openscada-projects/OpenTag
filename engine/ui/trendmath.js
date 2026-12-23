@@ -449,12 +449,14 @@
 
   var CSV_COLUMNS = ["time", "tag", "value", "min", "max", "quality", "interval_s", "source"];
 
-  // Every value of `from` to `to` in the order of time. `list`: [{ tag, points }].
+  // Every value of `from` to `to` in the order of time, and what held when the range began, with the time it was written.
+  // `list`: [{ tag, points, how, until }], `until`: up to when something is known of the tag.
   function rowsOf(list, from, to) {
     var rows = [];
     list.forEach(function (s, order) {
-      s.points.forEach(function (p) {
-        if (p.lost || p.e < from || p.t > to || (p.e === p.t && p.t < from)) return;
+      var held = s.how && s.how.holds && valueAt(s.points, s.how, from, s.until) ? indexAt(s.points, from) : -1;
+      s.points.forEach(function (p, i) {
+        if (p.lost || p.t > to || (i !== held && (p.e < from || (p.e === p.t && p.t < from)))) return;
         var bucket = p.e > p.t;
         rows.push({ t: p.t, order: order, tag: s.tag, value: p.text !== undefined ? p.text : p.v, lo: bucket ? p.lo : null, hi: bucket ? p.hi : null,
                     q: p.q, bad: p.bad, interval_s: bucket ? (p.e - p.t) / S : null, live: !!p.live });

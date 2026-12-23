@@ -244,6 +244,9 @@ async function exactNumbers(page, t, node) {
   const cells = async () => (await page.locator("#trend-table tbody td.num:visible").allInnerTexts()).map((x) => x.trim());
   await waitFor(async () => (await cells()).length > 1, "the table");
   check((await cells()).includes("1234567.11"), "and the table: " + (await cells()));
+  await t.open(t.query("ENERGY") + "&" + ranged(node.now - 4.5 * HOUR, node.now - HOUR));
+  await waitFor(async () => (await cells()).filter((x) => /^\d/.test(x)).join() === "1234569.42,1234567.11", "the value that held when the range began");
+  check(true, "which has the value that held when the range began too");
   await page.locator("#trend-table summary").click();
 }
 

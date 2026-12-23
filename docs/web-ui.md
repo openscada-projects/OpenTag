@@ -274,7 +274,8 @@ The **Trends** tab shows how up to eight tags went over the last minutes, hours 
   run window.
 - **Live:** while the range ends now, new values come in and the axis moves along. **Pause** holds it.
 - **Values as a table** lists the values, and **Save as CSV** saves those of the chosen range: the rows, or the averages (on change
-  the last values) with their lowest and highest value when the range is long.
+  the last values) with their lowest and highest value when the range is long. The value of a tag that is written on change and that
+  held when the range began is among them, with the time it was written.
 - The address of the page holds the tags and the range. Bookmark it, or open it in a second window.
 
 **Trends of the past need a log group** that writes the narrow table (the default) to a **SQLite** destination; see

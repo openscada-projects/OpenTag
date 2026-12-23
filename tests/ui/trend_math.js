@@ -385,6 +385,17 @@ test("the file has the names of the columns, ISO times and what a bucket says", 
     ""].join("\r\n"));
 });
 
+test("what held when the range began is in the file, with the time it was written", () => {
+  const points = rows(row(-90, 7), row(-60, 1), row(30, 2)), how = math.manner(CHANGE), silent = [{ from: at(-50), to: at(-40) }];
+  const values = (list) => math.rowsOf([{ tag: "a", points, until: at(60), ...list }], at(0), at(60)).map((r) => [r.t - at(0), r.value]);
+  assert.deepStrictEqual(values({ how }), [[-60000, 1], [30000, 2]]);
+  assert.deepStrictEqual(values({ how, points: rows(row(-60, null, "bad_comm")) }), [[-60000, null]], "bad is what held");
+  assert.deepStrictEqual(values({ how, points: rows(row(-60, 1), row(0, 3)) }), [[0, 3]], "a row at the beginning ends it");
+  // nothing holds in a group that writes by time, in a silent stretch, and of a tag that is switched off
+  assert.deepStrictEqual([values({ how: math.manner(EVERY) }), values({ how: math.manner(CHANGE, false, silent) }), values({ how, until: at(-60) })],
+                         [[[30000, 2]], [[30000, 2]], [[30000, 2]]]);
+});
+
 test("a large integer is a number in the file, whatever its sign", () => {
   const points = rows(row(0, -(2 ** 63), "good", "-9223372036854775808"), row(1, 2 ** 63, "good", "9223372036854775807"), row(2, null, "good", "-2+3"));
   const values = math.csv([{ tag: "a", points, bool: false }], at(0), at(9)).trimEnd().split("\r\n").slice(1).map((l) => l.split(",")[2]);
