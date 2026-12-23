@@ -139,6 +139,10 @@ async function ranges(page, t, node) {
   await click("#trend-back");
   await click("#trend-out");
   check(Math.abs((await length()) - 2 * zoomed) <= 2, `after Earlier it is twice what is on the screen: ${zoomed} s and ${await length()} s`);
+  await page.goBack(); await page.goBack();
+  await t.settled();
+  await click("#trend-out");
+  check((await length()) === HOUR / SEC, "and back at the zoom it is where that began");
 }
 
 async function back(page, t, base) {

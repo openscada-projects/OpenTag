@@ -52,8 +52,7 @@
 
     // what belongs to the page but not to what it shows
     var state = null, series = [], groups = {}, revision = "", groupsAt = 0, skew = 0, heldAt = 0, behind = false;
-    // the ranges before the last zooms, and the address of the last one
-    var stack = [], zoomed = "";
+    var stack = [];                  // the last zooms: { old: the range before it, from, to: the range it led to }
     // `heardAt`: when the live feed last said something
     var heardAt = 0, sock = null, retry = null, failures = 0, everOpen = false, closed = false, stopPoll = null;
     // `listed`: the text the list is of; `entered`: Enter was pressed before it was there
@@ -121,8 +120,6 @@
         state = next;
         this.range = next.range; this.one = next.one; this.live = !!next.range;
         if (moved) {
-          // on another way here than by a zoom: there is none to undo
-          if (before !== zoomed) stack = [];
           this.paused = false; this.custom = !next.range; this.customError = ""; this.rowsFrom = 0;
           this.fillInputs();
         }
@@ -150,7 +147,6 @@
         // a page without a tag is nothing to go back to: load() would only bring the tags again
         if (state.tags.length) location.hash = "#/trends?" + query;
         else location.replace("#/trends?" + query);
-        return query;
       },
       fillInputs: function () { var w = this.window(); this.from = math.forInput(w.from); this.to = math.forInput(w.to); },
 
@@ -171,7 +167,7 @@
         this.customError = !(from < to) ? tr("trends.bad_range") : to - from > math.MAX_RANGE ? tr("trends.long_range") : "";
         if (!this.customError) this.show(from, to);
       },
-      show: function (from, to) { return this.go({ range: "", from: Math.round(from), to: Math.round(to) }); },
+      show: function (from, to) { this.go({ range: "", from: Math.round(from), to: Math.round(to) }); },
       stepBack: function () { var w = this.window(), ms = w.to - w.from; this.show(w.from - ms, w.from); },
       // later; and where the range would reach the present, the live range of this length, if there is one
       stepOn: function () {
@@ -183,15 +179,17 @@
       },
       canStepOn: function () { return !this.live || this.paused; },
       zoom: function (from, to) {
-        if (to - from < math.MIN_RANGE || (Math.round(from) === state.from && Math.round(to) === state.to)) return;
-        stack.push({ range: state.range, from: state.from, to: state.to });
+        from = Math.round(from); to = Math.round(to);
+        if (to - from < math.MIN_RANGE || (from === state.from && to === state.to)) return;
+        stack.push({ old: { range: state.range, from: state.from, to: state.to }, from: from, to: to });
         if (stack.length > 20) stack.shift();
-        zoomed = this.show(from, to);
+        this.show(from, to);
       },
-      // the range before the last zoom, or the next longer one, or twice this one
+      // the range before the zoom that led to this one, or the next longer one, or twice this one
       zoomOut: function () {
-        var old = stack.pop();
-        if (old) { zoomed = this.go(old); return; }
+        for (var i = stack.length - 1; i >= 0 && !state.range; i--) {
+          if (stack[i].from === state.from && stack[i].to === state.to) { this.go(stack.splice(i)[0].old); return; }
+        }
         var w = this.window(), longer = this.live && !this.paused ? math.RANGES.filter(function (r) { return r[1] > w.to - w.from; })[0] : null;
         if (longer) { this.go({ range: longer[0] }); return; }
         var ms = Math.min(math.MAX_RANGE, 2 * (w.to - w.from)), to = Math.min(this.now(), (w.from + w.to) / 2 + ms / 2);

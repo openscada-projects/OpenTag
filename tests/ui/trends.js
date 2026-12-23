@@ -271,6 +271,7 @@ async function shortRanges(page, t, translated, asked, node, pseudo) {
   const all = page.url();
   await page.keyboard.press("+");
   await waitFor(() => page.url() !== all, "the zoom");
+  await t.painted();
   await page.keyboard.press("-");
   await waitFor(() => page.url() === all, "the way back");
   check(true, "+ and - zoom");
