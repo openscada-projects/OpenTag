@@ -2569,7 +2569,7 @@
                 <div class="tr-head">
                   <span :class="m.key"></span>
                   <span class="tr-tag" x-text="m.tag"></span>
-                  <span class="muted small tr-about" x-text="m.description"></span>
+                  <span class="muted small tr-about" :title="m.description" x-text="m.description"></span>
                   <span class="small muted tr-wait" x-show="m.loading" x-text="t('trends.loading')"></span>
                   <span class="tr-now"><strong x-text="m.now"></strong> <span class="muted" x-text="m.unit"></span></span>
                   <span :class="qualityClass(m.quality)" x-show="m.quality" x-text="m.quality"></span>

@@ -673,7 +673,7 @@ button.wz-drv.on { border-color: var(--accent); background: var(--info-bg); box-
 .tr-svg { display: block; }
 .tr-legend { list-style: none; margin: 0; padding: 0 12px; }
 .tr-member { padding: 1px 0; }
-.tr-kind-one .tr-legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 0 32px; }
+.tr-kind-one .tr-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 0 32px; }
 .tr-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 .tr-tag { font-weight: 600; overflow-wrap: anywhere; }
 /* said when it takes a moment, not at each change */
@@ -681,6 +681,12 @@ button.wz-drv.on { border-color: var(--accent); background: var(--info-bg); box-
 @keyframes tr-wait { from { visibility: hidden; } }
 .tr-now { margin-left: auto; white-space: nowrap; }
 .tr-remove { font-size: 1.2em; line-height: 1; padding: 0 4px; }
+/* a legend of many columns has the name, the value and the × in one row, and as much of the description as there is room for */
+@media (min-width: 641px) {
+  .tr-kind-one .tr-head { flex-wrap: nowrap; }
+  .tr-kind-one .tr-key, .tr-kind-one .tr-remove { flex-shrink: 0; }
+  .tr-kind-one .tr-about { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
 .tr-how, .tr-note { padding-left: 28px; }
 .tr-how select { padding: 0 4px; margin-right: 6px; }
 .tr-note { margin: 2px 0; }

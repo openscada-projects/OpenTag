@@ -16,7 +16,7 @@ function world() {
   const rows = [];
   for (let ago = 2 * HOUR; ago > 0; ago -= MIN) for (const name of NAMES) rows.push([ago, P + name, 20 + (ago / MIN) % 10, null, "good"]);
   return {
-    tags: [...NAMES, "FREE"].map((name) => ({ name, address: "CONST(5)", dtype: "float32", description: "Value " + name })),
+    tags: [...NAMES, "FREE"].map((name) => ({ name, address: "CONST(5)", dtype: "float32", description: "Temperature behind the heat exchanger of line " + name + " in the boiler house" })),
     groups: [{ id: "all", name: "All values", select: { include: ["**"], exclude: [P + "FREE"] }, trigger: { kind: "interval", every_ms: 60000 }, destination: "db", table: "all" }],
     tables: { all: rows },
   };
@@ -166,6 +166,24 @@ async function roles(browser, page, t, base) {
   await ctx.close();
 }
 
+// all tags in one chart, each in the legend with its name, its value and the × in one row
+async function legend(page, t) {
+  for (const width of [1280, 1000, 700]) {
+    await page.setViewportSize({ width, height: 900 });
+    await t.open(t.query(...NAMES.slice(0, 8)) + "&range=1h&view=one");
+    const rows = await page.locator(".tr-head").evaluateAll((heads) => heads.map((h) => {
+      const middle = (c) => { const b = h.querySelector(c).getBoundingClientRect(); return b.top + b.height / 2; };
+      return Math.max(...[".tr-tag", ".tr-now", ".tr-remove"].map(middle)) - Math.min(...[".tr-tag", ".tr-now", ".tr-remove"].map(middle));
+    }));
+    if (width === 1280) await w.shot(page, "trends-legend");
+    check(rows.length === 8 && rows.every((r) => r < 8), `the legend of eight tags has a row for each at ${width} pixels: ${rows.map(Math.round)}`);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await t.open(t.query("T1") + "&range=1h&view=one");
+  const member = await t.member("T1").boundingBox(), box = await page.locator("#trend-charts").boundingBox();
+  check(member.width > 0.9 * box.width && (await t.member("T1").locator(".tr-about").evaluate((e) => e.scrollWidth <= e.clientWidth)), "one tag has the whole width");
+}
+
 async function main() {
   w.makeTmp();
   const node = await startNode("use", world()), browser = await w.launch();
@@ -182,6 +200,7 @@ async function main() {
     await ranges(page, t, node);
     await back(page, t, node.base);
     await roles(browser, page, t, node.base);
+    await legend(page, t);
   } finally {
     await browser.close();
   }
