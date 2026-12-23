@@ -115,6 +115,7 @@ async function eight(page, t) {
 
 // from range to range
 async function ranges(page, t, node) {
+  const length = async () => { const [a, b] = (await t.range()).match(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/g).map((x) => Date.parse(x.replace(" ", "T"))); return Math.round((b - a) / SEC); };
   const click = async (id) => { await page.click(id); await t.painted(); await t.settled(); };
   await t.open(t.query("LEVEL") + "&range=15m");
   await click("#trend-pause");
@@ -122,6 +123,20 @@ async function ranges(page, t, node) {
   await click("#trend-on");
   await t.mode("live");
   check(true, "Later goes on from a pause to what is now");
+
+  await t.open(t.query("LEVEL") + "&range=1h");
+  await t.drag("LEVEL", 0.4, 0.6);
+  await page.mouse.up();
+  await waitFor(async () => (await length()) < 13 * 60, "the zoom");
+  const zoomed = await length();
+  await click("#trend-out");
+  check((await length()) === HOUR / SEC && page.url().includes("range=1h"), "Zoom out goes back to where the zoom began");
+  await t.drag("LEVEL", 0.4, 0.6);
+  await page.mouse.up();
+  await waitFor(async () => (await length()) < 13 * 60, "the zoom");
+  await click("#trend-back");
+  await click("#trend-out");
+  check(Math.abs((await length()) - 2 * zoomed) <= 2, `after Earlier it is twice what is on the screen: ${zoomed} s and ${await length()} s`);
 }
 
 async function main() {

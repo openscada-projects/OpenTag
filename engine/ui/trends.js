@@ -51,7 +51,9 @@
     }
 
     // what belongs to the page but not to what it shows
-    var state = null, series = [], groups = {}, revision = "", groupsAt = 0, skew = 0, heldAt = 0, stack = [], behind = false;
+    var state = null, series = [], groups = {}, revision = "", groupsAt = 0, skew = 0, heldAt = 0, behind = false;
+    // the ranges before the last zooms, and the address of the last one
+    var stack = [], zoomed = "";
     // `heardAt`: when the live feed last said something
     var heardAt = 0, sock = null, retry = null, failures = 0, everOpen = false, closed = false, stopPoll = null;
     // `listed`: the text the list is of; `entered`: Enter was pressed before it was there
@@ -119,6 +121,8 @@
         state = next;
         this.range = next.range; this.one = next.one; this.live = !!next.range;
         if (moved) {
+          // on another way here than by a zoom: there is none to undo
+          if (before !== zoomed) stack = [];
           this.paused = false; this.custom = !next.range; this.customError = ""; this.rowsFrom = 0;
           this.fillInputs();
         }
@@ -142,7 +146,9 @@
       },
       // `changes` of the tags, the range or the view: into the address, and from there back to load()
       go: function (changes) {
-        location.hash = "#/trends?" + math.formatQuery(Object.assign({}, state, changes));
+        var query = math.formatQuery(Object.assign({}, state, changes));
+        location.hash = "#/trends?" + query;
+        return query;
       },
       fillInputs: function () { var w = this.window(); this.from = math.forInput(w.from); this.to = math.forInput(w.to); },
 
@@ -156,14 +162,14 @@
         return { from: to - math.rangeMs(state.range), to: to };
       },
       ranges: function () { return math.RANGES.map(function (r) { return { id: r[0], label: tr("trends.range_" + r[0]) }; }); },
-      pickRange: function (id) { stack = []; this.custom = false; if (id === state.range) this.resume(); else this.go({ range: id }); },
+      pickRange: function (id) { this.custom = false; if (id === state.range) this.resume(); else this.go({ range: id }); },
       toggleCustom: function () { this.custom = !this.custom; if (this.custom) this.fillInputs(); },
       pickCustom: function () {
         var from = Date.parse(this.from), to = Date.parse(this.to);
         this.customError = !(from < to) ? tr("trends.bad_range") : to - from > math.MAX_RANGE ? tr("trends.long_range") : "";
-        if (!this.customError) { stack = []; this.show(from, to); }
+        if (!this.customError) this.show(from, to);
       },
-      show: function (from, to) { this.go({ range: "", from: Math.round(from), to: Math.round(to) }); },
+      show: function (from, to) { return this.go({ range: "", from: Math.round(from), to: Math.round(to) }); },
       stepBack: function () { var w = this.window(), ms = w.to - w.from; this.show(w.from - ms, w.from); },
       // later; and where the range would reach the present, the live range of this length, if there is one
       stepOn: function () {
@@ -175,15 +181,15 @@
       },
       canStepOn: function () { return !this.live || this.paused; },
       zoom: function (from, to) {
-        if (to - from < math.MIN_RANGE) return;
+        if (to - from < math.MIN_RANGE || (Math.round(from) === state.from && Math.round(to) === state.to)) return;
         stack.push({ range: state.range, from: state.from, to: state.to });
         if (stack.length > 20) stack.shift();
-        this.show(from, to);
+        zoomed = this.show(from, to);
       },
       // the range before the last zoom, or the next longer one, or twice this one
       zoomOut: function () {
         var old = stack.pop();
-        if (old) { this.go(old); return; }
+        if (old) { zoomed = this.go(old); return; }
         var w = this.window(), longer = this.live && !this.paused ? math.RANGES.filter(function (r) { return r[1] > w.to - w.from; })[0] : null;
         if (longer) { this.go({ range: longer[0] }); return; }
         var ms = Math.min(math.MAX_RANGE, 2 * (w.to - w.from)), to = Math.min(this.now(), (w.from + w.to) / 2 + ms / 2);
