@@ -248,7 +248,7 @@ test("a value that is no number is a stretch that says so, in rows and in bucket
   // the last number of the bucket is 5, but it did not end with it
   const long = math.fromBuckets([bucket(0, 5, { end: null }), bucket(300, 6)], 60), d = drawn(long, CHANGE, 0, 360);
   assert.deepStrictEqual([gaps(d), math.valueAt(long, math.manner(CHANGE), at(200), at(360))], [[[60, 300, "bad", math.NAN]], { q: math.NAN }]);
-  assert.strictEqual(math.extent([long[0]], at(200), at(300)), null);
+  assert.strictEqual(math.extent([long[0]], math.manner(CHANGE), at(200), at(300)), null);
   assert.deepStrictEqual([null, 1].map((v) => math.fromLive(at(0), v, "good").nan), [true, false]);
 });
 
@@ -257,6 +257,15 @@ test("a value written only when a condition turns true stands alone", () => {
   assert.deepStrictEqual([rising.dots.map((d) => d[1]), rising.gaps, rising.runs.every((r) => r.line.length === 1)], [[1, 2], [], true]);
   const held = drawn(rows(row(0, 1), row(1, 2), row(100, 3), row(101, 4)), { writes: "condition", every_ms: 1000 }, 0, 200);
   assert.deepStrictEqual([held.runs.length, held.gaps], [2, []], "between two times the condition held nothing is missing");
+});
+
+test("the row before a range is a value of the range only when its line goes on in it", () => {
+  const range = (group, silent, until, ...list) => math.extent(rows(...list), math.manner(group, false, silent), at(0), at(until));
+  assert.deepStrictEqual(range(CHANGE, null, 60, row(-60, 7)), [7, 7], "it held");
+  assert.deepStrictEqual(range(CHANGE, null, 60, row(-60, 7), row(0, 5)), [5, 5], "until another came");
+  assert.deepStrictEqual([range(EVERY, null, 60, row(-60, 7)), range(CHANGE, [{ from: at(-50), to: at(-40) }], 60, row(-60, 7)),
+                          range({ writes: "condition", every_ms: null }, null, 60, row(-60, 7)), range(CHANGE, null, -10, row(-60, 7))], [null, null, null, null]);
+  assert.deepStrictEqual(range(EVERY, null, 60, row(-0.5, 7), row(0.5, 5)), [5, 7], "the line between the two is in the range");
 });
 
 test("a bool goes up and down at once", () => {
@@ -269,7 +278,7 @@ test("a peak shorter than a bucket is in the band and on the axis", () => {
   const d = drawn(points, EVERY, 0, 180);
   assert.deepStrictEqual(line(d.runs[0]), [[30, 10], [90, 12], [150, 11]], "the averages, in the middle of the buckets");
   assert.deepStrictEqual(d.runs[0].band.slice(2, 4).map((b) => b.slice(1)), [[9, 95], [9, 95]]);
-  assert.deepStrictEqual(math.extent(points, at(0), at(180)), [9, 95]);
+  assert.deepStrictEqual(math.extent(points, math.manner(EVERY), at(0), at(180)), [9, 95]);
 });
 
 test("buckets without rows are a gap for a group that writes by time and the last value for one that writes on change", () => {

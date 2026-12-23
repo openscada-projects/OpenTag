@@ -385,12 +385,13 @@
     return { runs: runs, held: held, dots: dots, gaps: gaps };
   }
 
-  // The least and the greatest value from `from` to `to`, null when there is none. What held when the range began counts.
-  function extent(points, from, to) {
-    var lo = Infinity, hi = -Infinity;
-    points.forEach(function (p, i) {
-      if (p.t > to || p.v === null) return;
-      if (p.e < from) { if (p.end === null || (i + 1 < points.length && points[i + 1].t <= from)) return; lo = Math.min(lo, p.end); hi = Math.max(hi, p.end); return; }
+  // The least and the greatest value from `from` to `until`, null when there is none. What came before counts when draw() has a line from
+  // there: it held when the range began, or the next point belongs to it.
+  function extent(points, how, from, until) {
+    var lo = Infinity, hi = -Infinity, i = indexAt(points, from), p = points[i];
+    if (p && p.e < from && p.end !== null && from <= until && valueAt(points, how, from, until)) lo = hi = p.end;
+    points.forEach(function (p) {
+      if (p.e < from || p.t > until || p.v === null) return;
       lo = Math.min(lo, p.lo); hi = Math.max(hi, p.hi);
     });
     return lo <= hi ? [lo, hi] : null;

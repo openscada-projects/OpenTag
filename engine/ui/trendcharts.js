@@ -96,7 +96,7 @@
         var tags = card.members.map(function (m) { return series().filter(function (s) { return s.tag === m.tag; })[0]; });
         var lines = tags.map(function (s) {
           var how = self.how(s), points = self.points(s), known = self.known(s, points, w), out = math.draw(points, how, known.from, known.until);
-          var range = math.extent(points, known.from, known.until), end = null;
+          var range = math.extent(points, how, known.from, known.until), end = null;
           if (range) { lo = Math.min(lo, range[0]); hi = Math.max(hi, range[1]); any = true; }
           var run = last(out.runs), at = run && run.line.length ? last(run.line) : null;
           if (self.live && at && w.to - at[0] < Math.max(math.DAY / 1440, (w.to - w.from) / 50)) end = at;

@@ -143,8 +143,12 @@ async function inPieces(page, t) {
 async function whileLoading(page, t, node) {
   const said = async (tag) => (await t.svg(tag).textContent()) + " | " + (await t.label(tag));
   const save = page.locator("#trend-csv"), HISTORY = "**/api/v1/history?*";
-  await t.open(t.query("BUSY") + "&" + ranged(node.now - 60 * HOUR, node.now - 50 * HOUR));
-  check((await said("BUSY")).includes("No values in this range") && (await save.isEnabled()), "a range without a value says so: " + (await said("BUSY")));
+  // no row in it, though there is one before it: the log group was stopped, or its last row is not from there
+  for (const range of [[150, 130], [60 * 60, 50 * 60]]) {
+    await t.open(t.query("BUSY") + "&" + ranged(node.now - range[0] * MIN, node.now - range[1] * MIN));
+    const text = await said("BUSY");
+    check(text.includes("No values in this range") && /: no values\.$/.test(text) && (await save.isEnabled()), "a range without a value says so, and tells no lowest and highest one: " + text);
+  }
   const waiting = [];
   let hold = true;
   await page.route(HISTORY, (route) => { if (hold) waiting.push(route); else return route.continue(); });
