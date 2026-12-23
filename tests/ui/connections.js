@@ -129,7 +129,8 @@ async function main() {
     check((await page.innerText("#connections-empty")).includes("Set one up for each place your data should go to"), "the empty list says what a connection is for");
     await shot(page, "connections-empty");
 
-    // ---- by keyboard alone: the button, the kind, the fields; Escape goes back to the button
+    // ---- by keyboard alone: the button, the kind, the fields; Escape goes back to the button. The page draws late here, as on a slow computer
+    await page.evaluate(() => { const draw = window.requestAnimationFrame; window.requestAnimationFrame = (f) => setTimeout(() => draw(f), 100); window.drawInTime = () => { window.requestAnimationFrame = draw; }; });
     await page.focus("#connections-first");
     await page.keyboard.press("Enter");
     await page.waitForSelector("#cn-kinds:visible");
@@ -139,9 +140,13 @@ async function main() {
     await page.keyboard.press("Enter");
     await d.keyboard("cn-name", "in the first field");
     check((await d.box.locator("h2").innerText()).includes("MQTT"), "the first kind is an MQTT broker, and the form is its own");
+    await page.click("#cn-pick-again");
+    await waitFor(() => page.evaluate(() => document.activeElement.name === "cn-kind-mqtt"), "the keyboard at the first kind", 15000);
+    check(true, "the keyboard is at the kinds when another one is asked for");
     await page.keyboard.press("Escape");
     await d.box.waitFor({ state: "hidden" });
     await d.keyboard("connections-first", "at the button again after Escape closed the dialog");
+    await page.evaluate(() => window.drawInTime());
 
     // ---- files: a folder that is not allowed is refused at its field, before and with a test
     await page.click("#connections-first");
@@ -328,6 +333,20 @@ async function main() {
     await d.save();
     const merged = (await saved("plant-broker")).settings;
     check(merged.client_id === "theirs" && merged.username === "line", "and the second save undoes nothing of theirs: " + JSON.stringify(merged));
+    // somebody who is in another field as soon as the form is there. The page looks for its first field with a timer that is set
+    // by then, and a timer that is set later and runs longer comes after it on any computer
+    const isAt = await row("plant-broker").locator("button.cn-edit").evaluate((edit) => new Promise((done) => {
+      const early = setInterval(() => {
+        const user = document.querySelector("#cn-dlg [name=cn-username]");
+        if (!user || !user.getClientRects().length) return;
+        clearInterval(early); user.focus();
+        setTimeout(() => done(document.activeElement.name), 100);
+      }, 1);
+      edit.click();
+    }));
+    check(isAt === "cn-username", "the keyboard stays with somebody who was faster than the page: " + isAt);
+    await page.keyboard.press("Escape");
+    await d.box.waitFor({ state: "hidden" });
     await row("plant-broker").locator("button.cn-edit").click();
     await d.field("host").waitFor();
     const says = () => d.box.locator("label:has([name=cn-password]) .cn-hint").innerText();

@@ -57,10 +57,13 @@
   function valuesOf(d) { var v = {}; rowsOf(d).forEach(function (r) { v[r.key] = r.value; }); return v; }
   function split(value) { return String(value).split(/[\n,]/).map(function (l) { return l.trim(); }).filter(Boolean); }
 
-  // the keyboard to the first of `selector` that is shown, as soon as there is one: Alpine draws a moment later
+  // The keyboard to the first of `selector` that is shown, as soon as there is one: Alpine draws a moment later. A person who was
+  // faster, and is in another field by then, keeps it there. The dialog itself has the keyboard until its form is there.
   function focusOn(selector) {
-    var tries = 0;
+    var tries = 0, was = document.activeElement;
     (function again() {
+      var now = document.activeElement;
+      if (now !== was && now !== document.body && now.id !== "cn-dlg") return;
       var found = Array.prototype.filter.call(document.querySelectorAll(selector), function (e) { return e.getClientRects().length > 0; })[0];
       if (found) found.focus(); else if ((tries += 1) < 50) setTimeout(again, 20);
     })();
@@ -230,11 +233,11 @@
       cdMayPick: function () { return this.cd.isNew && this.cd.types.length > 1; },
       cdPick: function (kind) {
         this.cdFillNew(kind);
-        this.$nextTick(function () { var box = document.querySelector("#cn-dlg input[name=cn-name]"); if (box) box.focus(); });
+        focusOn("#cn-dlg input[name=cn-name]");
       },
       cdPickAgain: function () {
         this.cd.kind = ""; this.cd.general = []; this.cd.nameError = ""; this.cdTouched();
-        this.$nextTick(function () { document.querySelector("#cn-kinds button").focus(); });
+        focusOn("#cn-kinds button");
       },
       // a folder that is allowed is there already
       cdFillNew: function (kind) { this.cdFill(kind, { directory: this.cd.dirs[0] }, {}); },
@@ -313,7 +316,7 @@
       // the first field with an error gets the keyboard, also one that was behind "More settings"
       cdShowErrors: function () {
         if (this.cd.parts[1].rows.some(function (r) { return r.error; })) this.cd.more = true;
-        this.$nextTick(function () { var field = document.querySelector("#cn-dlg [aria-invalid=true]"); if (field) field.focus(); });
+        this.$nextTick(function () { focusOn("#cn-dlg [aria-invalid=true]"); });
       },
 
       // ---- try it: what is in the form, saved or not
