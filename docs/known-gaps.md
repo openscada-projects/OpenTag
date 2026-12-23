@@ -45,8 +45,7 @@ Recorded when PR #431 (redundancy, SQL stream sinks, JS shapes, crash harness) w
 ## Not built
 
 - JS shapes: `ctx.tags` sees only the frame's own samples; a shape runs on a blocking thread.
-- Streams to a database table: no table is created and the preview does not check that it exists or fits; connections are written in
-  `node.yaml` by hand, not in the web UI.
+- Streams to a database table: no table is created and the preview does not check that it exists or fits.
 - Data logger: no trigger at a time of day; conditions are one comparison or two joined by `and`/`or` (no nesting, no tag against a
   tag); no KEPServerEX log-group import. No Oracle sink.
 - Redundancy: no mutual TLS (HMAC pre-shared secret only), no OPC UA `ServerUriArray`.
