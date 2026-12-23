@@ -63,7 +63,8 @@ The older version knows the tokens only. Before you start it:
 
 1. **See that a token is there:** `OPENTAG_API_TOKEN` in the environment of the service, or what `api.tokens` names. Without one, and with
    `api.bind` on the network, the older version does not start. Set a token, or `api.bind: 127.0.0.1`.
-2. **Take `api.users_file` and `api.manage_users` out of `node.yaml`.** The older version does not know them and does not start with them.
+2. **Take `api.users_file`, `api.manage_users` and `streams.file_dirs` out of `node.yaml`,** as far as they are in it. The older version does not
+   know them and does not start with them.
 
 The old tokens are valid again there, also those whose account was deleted or got another password. `users.json` stays where it is, and when you
 update again its accounts are in force as you left them. If you would rather have them made of the tokens anew, delete `users.json` before

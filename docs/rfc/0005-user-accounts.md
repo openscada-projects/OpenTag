@@ -203,9 +203,9 @@ the log ask to remove them, and name the variables whose secrets are still set. 
 that the tokens are still needed, and that `api.users_file` ends that. `init` does not write `token_env` any more.
 
 **Going back** to an older version: it knows the tokens only. Keep them until you are sure of the update. On a node without them set
-`OPENTAG_API_TOKEN` or `api.bind: 127.0.0.1`, and take `api.users_file` and `api.manage_users` out, before you start the older version;
-it does not start otherwise. The old tokens are valid again there, also those of accounts that were deleted. Deleting `users.json` has the
-same effect in the new version, as long as their variables are set.
+`OPENTAG_API_TOKEN` or `api.bind: 127.0.0.1`, and take what is new out of `node.yaml` (`api.users_file`, `api.manage_users`, and
+`streams.file_dirs` of D-746), before you start the older version; it does not start otherwise. The old tokens are valid again there,
+also those of accounts that were deleted. Deleting `users.json` has the same effect in the new version, as long as their variables are set.
 
 ## 8. The command line
 
