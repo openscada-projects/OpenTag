@@ -286,6 +286,21 @@ async fn many_tries_at_once_do_not_get_past_the_limit() {
     assert_eq!((looked_at, waiting), (5, 95));
 }
 
+/// Several pages that somebody opens again, or a script that starts many copies of itself.
+#[tokio::test]
+async fn many_right_logins_of_one_name_at_once_all_get_a_session() {
+    let (a, _time, _d) = by_the_clock();
+    let logins = (0..24).map(|_| a.login(ADMIN, &password(ADMIN)).into_future());
+    for answer in join_all(logins).await {
+        answer.expect(200);
+    }
+    // and none of them counts: there are five wrong ones left
+    for _ in 0..5 {
+        a.login(ADMIN, "wrong").await.expect(401);
+    }
+    a.login(ADMIN, "wrong").await.expect(429);
+}
+
 #[tokio::test]
 async fn after_30_wrong_passwords_in_a_minute_an_address_waits_for_everybody_it_does_not_know() {
     let (a, time, _d) = by_the_clock();

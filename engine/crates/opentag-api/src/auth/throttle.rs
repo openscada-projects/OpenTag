@@ -1,14 +1,16 @@
 //! How long an address has to wait after wrong passwords (RFC 0005 section 2).
 //!
 //! A try counts from the moment it begins, so that many at once do not get past the limit, and is taken back when the password was
-//! right. Whoever is told to wait has not tried, so waiting never makes the wait longer.
+//! right. Whoever is told to wait has not tried, so waiting never makes the wait longer. Logins of one name from one address go one after
+//! the other: more than five right ones at the same moment would otherwise count as wrong ones that are not decided yet.
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use opentag_core::sync::lock;
+use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
 use super::address::Address;
 use super::{sha256, Clock, Digest};
@@ -24,6 +26,8 @@ const FORGOTTEN_AFTER: Duration = Duration::from_secs(15 * 60);
 const MOST_KEPT: usize = 10_000;
 /// Of one name: as many as the longest wait needs.
 const TRIES_KEPT: usize = PER_NAME + 6;
+/// So many logins of one name from one address wait for each other. An account has no more sessions than that.
+const MOST_AT_ONCE: usize = 50;
 
 /// Where from, and for which name in lower case. A name can be as long as a request, so what is kept is its hash.
 type Key = (Address, Digest);
@@ -31,6 +35,8 @@ type Key = (Address, Digest);
 pub(super) struct Throttle {
     clock: Clock,
     state: Mutex<State>,
+    /// Of the names somebody is signing in as at this moment.
+    turns: Mutex<HashMap<Key, Arc<AsyncMutex<()>>>>,
 }
 
 #[derive(Default)]
@@ -87,14 +93,30 @@ impl Tries {
 
 impl Throttle {
     pub fn new(clock: Clock) -> Self {
-        Self { clock, state: Mutex::default() }
+        Self { clock, state: Mutex::default(), turns: Mutex::default() }
+    }
+
+    /// Before a login begins: waits for the ones of this name from this address that came before, until each has let go of what it got
+    /// here. `None` when too many wait already.
+    pub async fn turn(&self, from: Address, name: &str) -> Option<OwnedMutexGuard<()>> {
+        let turn = {
+            let mut turns = lock(&self.turns);
+            // whoever waits or has the turn holds the other end
+            turns.retain(|_, turn| Arc::strong_count(turn) > 1);
+            let turn = turns.entry(key(from, name)).or_default();
+            if Arc::strong_count(turn) > MOST_AT_ONCE {
+                return None;
+            }
+            turn.clone()
+        };
+        Some(turn.lock_owned().await)
     }
 
     /// Before a password is looked at. `Err`: how long to wait.
     pub fn begin(&self, from: Address, name: &str) -> Result<Try, Duration> {
         let now = (self.clock)();
-        let from = from.network();
-        let key = (from, sha256(name.to_lowercase()));
+        let key = key(from, name);
+        let from = key.0;
         let state = &mut *lock(&self.state);
         let of_name = state.names.get(&key).filter(|tries| now.saturating_sub(tries.last()) < FORGOTTEN_AFTER);
         let of_address = state.addresses.get_mut(&from).filter(|_| !state.known.contains_key(&key));
@@ -134,6 +156,10 @@ impl Throttle {
     }
 }
 
+fn key(from: Address, name: &str) -> Key {
+    (from.network(), sha256(name.to_lowercase()))
+}
+
 /// The value of `key`, a new one if there is none. When there are too many, the oldest makes room.
 fn place_for<K: Hash + Eq + Copy, V: Default>(map: &mut HashMap<K, V>, key: K, at: impl Fn(&V) -> Duration) -> &mut V {
     if map.len() >= MOST_KEPT && !map.contains_key(&key) {
@@ -146,6 +172,8 @@ fn place_for<K: Hash + Eq + Copy, V: Default>(map: &mut HashMap<K, V>, key: K, a
 
 #[cfg(test)]
 mod tests {
+    use futures_util::FutureExt;
+
     use super::super::testing::{address, Time};
     use super::*;
 
@@ -185,6 +213,27 @@ mod tests {
         throttle.was_right(&begun[2]);
         assert_eq!(wrong(&throttle, "192.0.2.7", "anna"), Ok(()));
         assert_eq!(wrong(&throttle, "192.0.2.7", "anna"), Err(1));
+    }
+
+    #[tokio::test]
+    async fn logins_of_one_name_from_one_address_wait_for_each_other_and_not_too_many_of_them() {
+        let throttle = Throttle::new(Time::default().clock());
+        let turn = |from, name| Box::pin(throttle.turn(address(from), name));
+        let has_the_turn = turn("192.0.2.7", "anna").await.unwrap();
+        let mut waiting: Vec<_> = (1..MOST_AT_ONCE).map(|_| turn("192.0.2.7", "ANNA")).collect();
+        for one in &mut waiting {
+            assert!(one.now_or_never().is_none(), "it waits");
+        }
+        assert!(turn("192.0.2.7", "anna").await.is_none(), "one too many");
+        for (from, name) in [("192.0.2.7", "ben"), ("192.0.2.8", "anna")] {
+            assert!(turn(from, name).await.is_some(), "{from} {name}");
+        }
+        drop(has_the_turn);
+        for one in waiting {
+            assert!(one.await.is_some());
+        }
+        assert!(turn("192.0.2.7", "ben").await.is_some());
+        assert_eq!(throttle.turns.lock().unwrap().len(), 1, "the names of before are forgotten");
     }
 
     #[test]

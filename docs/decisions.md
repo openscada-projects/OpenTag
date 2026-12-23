@@ -7570,7 +7570,8 @@ before.
 - **A body that does not arrive in time is a 408.** The connection ends with it.
 - **A wrong current password is a wrong try.** Somebody at a page that was left open could otherwise guess it without a limit.
 - **Requests with the same Basic pair that arrive together cost one hash and one try.** A script that starts ten requests at once would
-  otherwise wait for itself.
+  otherwise wait for itself. Logins of one name from one address go one after the other for the same reason: a try counts until its
+  password was compared, and more than five right ones at the same moment were refused. More than 50 at once get a 429.
 - **The second look at the people of a PLC write is stricter than the RFC.** They must be enabled, have the role they had **and** a
   password of their own, since an account without one can neither ask nor approve. It is done twice: before the line `write.sending`, so
   that the log does not name a write that is not sent, and once more right before the frame, since that line may take a while on a

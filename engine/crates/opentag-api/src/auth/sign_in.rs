@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use opentag_core::accounts::Account;
 use opentag_core::config::audit::AuditLog;
 
-use super::problems::{try_later, unauthorized};
+use super::problems::{too_many_at_once, try_later, unauthorized};
 use super::{Auth, Client, Who};
 use crate::answer::Problem;
 use crate::work::hashing;
@@ -46,6 +46,7 @@ impl Auth {
         client: &Client,
         audit: &Arc<AuditLog>,
     ) -> Result<(String, Account), Problem> {
+        let _turn = self.throttle.turn(client.address, &name).await.ok_or_else(too_many_at_once)?;
         let account = self.check(name, password, How::Login, client, audit).await?;
         Ok((self.begin_session(&account)?, account))
     }

@@ -24,7 +24,14 @@ pub(super) fn no_accounts(text: &str) -> Problem {
 
 pub(super) fn try_later(wait: Duration) -> Problem {
     let seconds = wait.as_millis().div_ceil(1000) as u64;
-    let text = format!("there were too many wrong passwords from this address: try again in {seconds} s");
+    wait_for(seconds, format!("there were too many wrong passwords from this address: try again in {seconds} s"))
+}
+
+pub(super) fn too_many_at_once() -> Problem {
+    wait_for(1, "too many logins of this user name wait for each other at this address: try again in 1 s".into())
+}
+
+fn wait_for(seconds: u64, text: String) -> Problem {
     Problem::because(StatusCode::TOO_MANY_REQUESTS, "try_later", text).with_header(header::RETRY_AFTER, seconds.into())
 }
 

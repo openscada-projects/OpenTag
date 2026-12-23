@@ -90,7 +90,8 @@ Basic that changes something and has an `Origin` other than the `Host` it was se
 browser that a proxy has asked. A session needs no such rule, since another site cannot send its header.
 
 **Guessing.** The answer is the same for a wrong password, an unknown name and a disabled account, and takes as long. A try counts from
-the moment it begins, so that many at once do not get past the limit, and is taken back when the password was right.
+the moment it begins, so that many at once do not get past the limit, and is taken back when the password was right. Logins of one name
+from one address wait for each other, 50 at the most, so that right ones that come together do not count as wrong ones.
 
 - After 5 wrong tries for a name from one address, that address waits before the next one for this name: 1 s, doubling to 60 s.
 - After 30 wrong tries in a minute from one address, it waits for every name that has not signed in from there since the engine started.
