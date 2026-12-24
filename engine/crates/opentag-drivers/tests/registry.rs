@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use opentag_core::config::{Device, KNOWN_DRIVERS};
-use opentag_drivers::{compiled_in, create_driver, DRIVERS};
+use opentag_drivers::{compiled_in, create_driver, discovery, DRIVERS};
 
 /// `driver-*` features Cargo enabled for this build (see build.rs).
 fn enabled_features() -> BTreeSet<&'static str> {
@@ -94,4 +94,15 @@ fn a_driver_whose_feature_is_off_is_reported_not_compiled_in() {
         }
     }
     assert_eq!(create_driver(&device("nope")).err().unwrap(), "unknown driver 'nope'");
+}
+
+#[test]
+fn only_ab_logix_and_enip_can_look_for_devices() {
+    let searching: Vec<&str> = DRIVERS.iter().map(|e| e.name).filter(|name| discovery(name).is_some()).collect();
+    let expected: &[&str] = if enabled_features().contains("driver-ab-logix") { &["ab_logix", "enip"] } else { &[] };
+    assert_eq!(searching, expected);
+    assert!(discovery("nope").is_none());
+    if let (Some(logix), Some(enip)) = (discovery("ab_logix"), discovery("enip")) {
+        assert!(std::ptr::eq(logix, enip), "both ask the same question");
+    }
 }

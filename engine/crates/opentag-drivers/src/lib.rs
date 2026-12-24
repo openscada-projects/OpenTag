@@ -14,6 +14,7 @@ use serde_json::{json, Value as Json};
 
 use opentag_core::config::loader::register_load_check;
 use opentag_core::config::{driver_info, Channel, DType, Device};
+use opentag_core::discover::Search;
 use opentag_core::driver::{Driver, DriverFactory};
 use opentag_core::pyfmt::py_repr_str;
 
@@ -136,6 +137,18 @@ fn param_warnings(channels: &[Channel]) -> Result<Vec<String>, String> {
         });
     }
     Ok(warnings)
+}
+
+/// How devices of the driver `name` are looked for (D-755), `None` when it cannot look for any.
+///
+/// `enip` and `ab_logix` find the same devices with the same question. It is the one of `ab_logix`, and it is mapped here, because
+/// the crate of `enip` must not depend on one that can write (ADR-0022). So a build without `ab_logix` cannot look for devices.
+pub fn discovery(name: &str) -> Option<&'static Search> {
+    match name {
+        #[cfg(feature = "driver-ab-logix")]
+        "ab_logix" | "enip" => Some(&opentag_driver_ab_logix::discover::SEARCH),
+        _ => None,
+    }
 }
 
 /// Add the drivers' checks to every configuration load. Call once at start-up, before the first load (idempotent). A load
