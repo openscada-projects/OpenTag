@@ -246,6 +246,9 @@ the expressions in `index.html` stay simple (a property, a comparison, the call 
 
 - A new page or feature is a file of its own, like `alarms.js`. `app.js` has what several of them need, and the older pages. The
   markup of all is in `index.html`.
+- A test in `crates/opentag-api/src/ui.rs` limits how many bytes a browser loads to open the web UI. A line that is nothing but a
+  `//` comment costs next to nothing: it is sent empty, so a comment belongs on lines of its own. No such line may stand inside a
+  string, a template literal or a block comment, and a test in `crates/opentag-api/src/ui/script.rs` finds one that does.
 - Every text people see is in `ui/i18n/en.json`; `crates/opentag-api/tests/api/ui_strings.rs` finds a missing and a left-over
   one.
 - Forms for drivers and their parameters come from the catalogue. The code knows no driver by name, except the one a new device
