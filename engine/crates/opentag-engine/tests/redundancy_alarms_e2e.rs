@@ -10,8 +10,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 mod common;
-use common::pair::{free_link_port, role, start, status, Member};
-use common::{until, Node};
+use common::pair::{role, start, status, Member};
+use common::{free_port, until, Node};
 
 fn project() -> Value {
     json!({"version": 2, "revision": 1, "name": "pair-alarms-e2e",
@@ -31,7 +31,7 @@ fn alarm(n: &Node, key: &str) -> Option<Value> {
 
 #[test]
 fn an_alarm_acknowledged_on_the_active_node_stays_acknowledged_after_a_takeover() {
-    let (pa, pb) = (free_link_port(), free_link_port());
+    let (pa, pb) = (free_port(), free_port());
     let mut a = Member { project: project(), listen: pa, peer: pb, ..Default::default() }.prepare("alarm-a");
     let mut b =
         Member { project: project(), primary: false, listen: pb, peer: pa, ..Default::default() }.prepare("alarm-b");

@@ -1,13 +1,10 @@
 //! A pair of nodes (RFC 0003) for the end-to-end tests of its phases: two real `opentag-engine run` processes on loopback, and
 //! what the PLC they poll has seen of each.
 
-use std::net::UdpSocket;
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use opentag_testkit::ModbusSlave;
 use serde_json::{json, Value};
-use tokio::net::TcpSocket;
 
 use super::{until, Node};
 
@@ -69,27 +66,6 @@ pub fn start(a: &mut Node, b: &mut Node) {
     a.start();
     b.start();
     until("a to be active and b to stand by", 30, || (role(a), role(b)) == ("active".into(), "standby".into()));
-}
-
-/// A port for `listen` of a node, which it opens over UDP for the heartbeats and over TCP for the project. Over TCP the closed
-/// connections of earlier tests hold many numbers for a minute, and the engine does not start on one of those.
-///
-/// The number stays taken for all others until the tests of the file have ended: a socket that is bound and does not listen keeps
-/// it on Linux from whoever asks for a free one, and not from the engine, which names it.
-pub fn free_link_port() -> u16 {
-    static TAKEN: Mutex<Vec<TcpSocket>> = Mutex::new(Vec::new());
-    loop {
-        let tcp = TcpSocket::new_v4().unwrap();
-        tcp.set_reuseaddr(true).unwrap();
-        tcp.bind(([127, 0, 0, 1], 0).into()).unwrap();
-        let address = tcp.local_addr().unwrap();
-        if UdpSocket::bind(address).is_ok() {
-            if cfg!(target_os = "linux") {
-                TAKEN.lock().unwrap().push(tcp);
-            }
-            return address.port();
-        }
-    }
 }
 
 pub fn role(n: &Node) -> String {

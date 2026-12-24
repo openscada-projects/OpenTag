@@ -16,8 +16,8 @@ use opentag_testkit::ModbusSlave;
 use serde_json::json;
 
 mod common;
-use common::pair::{dual_polling, epoch, free_link_port, modbus_project, polls, role, start, status, Member};
-use common::{until, Node};
+use common::pair::{dual_polling, epoch, modbus_project, polls, role, start, status, Member};
+use common::{free_port, until, Node};
 
 const SECRET: &str = "pair-secret-for-tests";
 const HEARTBEAT_MS: u64 = 300;
@@ -145,7 +145,7 @@ fn pair(name: &str, extra: &str) -> Pair {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let slave = rt.block_on(ModbusSlave::start()).unwrap();
     let modbus = slave.addr().port();
-    let (pa, pb, wport) = (free_link_port(), free_link_port(), free_link_port());
+    let (pa, pb, wport) = (free_port(), free_port(), free_port());
     let wdir = std::env::temp_dir().join(format!("opentag-witness-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&wdir);
     let w = witness(wport, &wdir);
@@ -455,7 +455,7 @@ fn the_detector_of_two_pollers_does_see_them_when_a_pair_has_no_witness_and_its_
     let rt = tokio::runtime::Runtime::new().unwrap();
     let slave = rt.block_on(ModbusSlave::start()).unwrap();
     let modbus = slave.addr().port();
-    let (pa, pb) = (free_link_port(), free_link_port());
+    let (pa, pb) = (free_port(), free_port());
     let (ab, ba) = (Relay::new(pb), Relay::new(pa));
     let none = "{kind: none, i_accept_split_brain: true}";
     let mut a = node("ctl-a", 1, modbus, pa, ab.port, none, "");

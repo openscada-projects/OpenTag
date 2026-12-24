@@ -16,9 +16,11 @@ pub mod stream_tables;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -30,8 +32,18 @@ pub use opentag_testkit::wait::until;
 
 const ENGINE: &str = env!("CARGO_BIN_EXE_opentag-engine");
 
+/// A port for a program that is started in a moment: free over TCP and UDP (a node of a pair listens on one number over both), and given
+/// to nobody else in this process. It is below the numbers that a system chooses by itself, from 32768 on Linux and from 49152 on
+/// Windows: one of those goes now and then to another socket before the program has it, or is held by a connection that has ended.
 pub fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    const NUMBERS: Range<u32> = 21_000..32_000;
+    static GIVEN: AtomicU32 = AtomicU32::new(0);
+    // the tests of two files that run at the same time begin at different places
+    let first = std::process::id() % 220 * 50;
+    let is_free =
+        |port: &u16| TcpListener::bind(("127.0.0.1", *port)).is_ok() && UdpSocket::bind(("127.0.0.1", *port)).is_ok();
+    let next = || (first + GIVEN.fetch_add(1, Ordering::Relaxed)) % NUMBERS.len() as u32 + NUMBERS.start;
+    (0..NUMBERS.len()).map(|_| next() as u16).find(is_free).expect("a free port")
 }
 
 pub struct Node {
