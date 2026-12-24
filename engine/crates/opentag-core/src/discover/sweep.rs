@@ -46,7 +46,7 @@ pub struct Sweep {
 }
 
 impl Sweep {
-    /// `timeout` is one of [`TIMEOUT_MS`](super::TIMEOUT_MS). `not_before` is when the first question may be sent.
+    /// `timeout` comes from [`timeout`](super::timeout). `not_before` is when the first question may be sent.
     pub fn new(range: &Range, timeout: Duration, not_before: Instant) -> Self {
         let target = |address: &Ipv4Addr| Target { address: *address, questions: 0, answered: false };
         Self {

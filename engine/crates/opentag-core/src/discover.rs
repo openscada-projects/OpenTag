@@ -39,6 +39,16 @@ pub const ROUNDS: u32 = 2;
 pub const TIMEOUT_MS: RangeInclusive<u64> = 500..=5000;
 pub const DEFAULT_TIMEOUT_MS: u64 = 2500;
 
+/// The time a run waits for answers after each round, from the milliseconds a person chose, or [`DEFAULT_TIMEOUT_MS`]. The error
+/// is for that person.
+pub fn timeout(ms: Option<u64>) -> Result<Duration, String> {
+    let ms = ms.unwrap_or(DEFAULT_TIMEOUT_MS);
+    if !TIMEOUT_MS.contains(&ms) {
+        return Err(format!("the timeout has to be {} to {} ms, not {ms}", TIMEOUT_MS.start(), TIMEOUT_MS.end()));
+    }
+    Ok(Duration::from_millis(ms))
+}
+
 /// How a driver finds its devices: one datagram that asks an address who is there, and how to read the answer.
 #[derive(Debug)]
 pub struct Search {
@@ -76,6 +86,16 @@ mod tests {
         let arp_a_second = 3.0 / PACE.as_secs_f64();
         assert!(arp_a_second < 10.1, "{arp_a_second}");
         assert_eq!((MAX_ADDRESSES, ROUNDS), (256, 2));
-        assert!(TIMEOUT_MS.contains(&DEFAULT_TIMEOUT_MS));
+    }
+
+    #[test]
+    fn a_run_waits_for_answers_between_half_a_second_and_five() {
+        assert_eq!(timeout(None), Ok(Duration::from_millis(2500)));
+        for ms in [500, 501, 5000] {
+            assert_eq!(timeout(Some(ms)), Ok(Duration::from_millis(ms)));
+        }
+        for ms in [0, 499, 5001, u64::MAX] {
+            assert_eq!(timeout(Some(ms)), Err(format!("the timeout has to be 500 to 5000 ms, not {ms}")));
+        }
     }
 }
