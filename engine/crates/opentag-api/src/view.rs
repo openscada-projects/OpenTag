@@ -6,12 +6,15 @@
 //!
 //! A failure says what happened; which status it is and what the answer says is with the routes that can meet it.
 
+use std::net::Ipv4Addr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
 use opentag_core::config::connection_edit::Trial;
+use opentag_core::discover::{Found, Range};
 use opentag_core::driver::{BrowseRequest, BrowseResult};
 use opentag_core::eventlog::EventQuery;
 
@@ -99,6 +102,71 @@ pub enum BrowseFailure {
     Invalid(String),
     /// 502: the device could not be reached or did not answer.
     Failed(String),
+}
+
+/// What `POST /api/v1/channels/{channel}/discover` asks for (D-755), once the route has checked it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoveryRequest {
+    /// The channel it was started from, by the name it had then. The search itself uses nothing of the project.
+    pub channel: String,
+    /// A driver whose devices can be looked for.
+    pub driver: String,
+    pub range: Range,
+    /// How long the search waits for answers after each round.
+    pub timeout: Duration,
+    /// The name of the account that asked.
+    pub who: String,
+}
+
+/// A search for devices, as far as it has come. What the project has to say about it is not in here: the name to add a device
+/// with, and whether the project has it, are worked out by the route.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiscoveryRun {
+    pub request: DiscoveryRequest,
+    pub state: DiscoveryState,
+    pub started_at: chrono::DateTime<chrono::Utc>,
+    /// From the start until now, or until the end of a search that has ended.
+    pub elapsed: Duration,
+    /// How many addresses were asked, each counted once.
+    pub asked: usize,
+    /// In the order they answered. A name that is proposed for one of them does not change when another one answers.
+    pub devices: Vec<DiscoveredDevice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DiscoveryState {
+    Running,
+    /// It came to its end, whether or not a device answered.
+    Done,
+    /// It was ended before: by a person, because the engine stops, or because this node is no longer the active one of its pair.
+    Cancelled,
+    /// It could not ask at all; the text of the system says why.
+    Failed(String),
+}
+
+/// A device that answered.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiscoveredDevice {
+    /// The address its answer came from.
+    pub host: Ipv4Addr,
+    /// The port that was asked.
+    pub port: u16,
+    pub found: Found,
+}
+
+/// Why a search for devices did not start. Nothing was sent and nothing was recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DiscoveryFailure {
+    /// 409: the driver cannot look for devices, or this engine does not offer it (the text says which).
+    Unsupported(String),
+    /// 409: this node is not the active one of its pair.
+    NotActive,
+    /// 409: a search is running, started from this channel.
+    Running(String),
+    /// 409: the engine is stopping.
+    Stopping,
+    /// 503: the audit record could not be written.
+    Audit(String),
 }
 
 /// What `POST /api/v1/north/{agent}/outbox/<action>` asks of an outbox (SAF-16).
@@ -249,7 +317,7 @@ pub trait EngineView: Send + Sync + 'static {
         None
     }
     /// `GET /api/v1/drivers`: the catalogue entries of the drivers this engine can poll (name, transport, `default_port`,
-    /// `supports_identity`, `supports_browse`, `arrays`, `params_schema`, `dtypes`, `address_examples`).
+    /// `supports_identity`, `supports_browse`, `supports_discovery`, `arrays`, `params_schema`, `dtypes`, `address_examples`).
     fn drivers(&self) -> Vec<Value> {
         Vec::new()
     }
@@ -451,6 +519,32 @@ pub trait EngineView: Send + Sync + 'static {
         _request: BrowseRequest,
     ) -> Result<BrowseResult, BrowseFailure> {
         Err(BrowseFailure::Failed("browsing a device is not offered by this engine".into()))
+    }
+    /// `POST /api/v1/channels/{channel}/discover`: start a search for devices (D-755), one at a time for the whole engine, and
+    /// give back how it begins. Whatever refuses it comes first. `record` is called when the engine knows that the search will
+    /// start, and before the first question goes out: it writes to the audit log who asked for what, and its `Err` stops the
+    /// start ([`DiscoveryFailure::Audit`]). No other search can start in the meantime. This one can be ended while the entry is
+    /// written: it is then given back as [`DiscoveryState::Cancelled`] and has asked nobody. A search that starts and cannot ask
+    /// is no failure of this: it is [`DiscoveryState::Failed`]. The call comes from a blocking thread of the runtime, so it may
+    /// wait, and it can spawn a task.
+    fn discovery_start(
+        &self,
+        _request: DiscoveryRequest,
+        _record: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<DiscoveryRun, DiscoveryFailure> {
+        Err(DiscoveryFailure::Unsupported("looking for devices is not offered by this engine".into()))
+    }
+    /// `GET /api/v1/channels/{channel}/discover`: the last search of the engine, running or ended, when it was started from
+    /// `channel`. `None` = no search from this channel is known: the engine keeps only the last one.
+    fn discovery_state(&self, _channel: &str) -> Option<DiscoveryRun> {
+        None
+    }
+    /// `DELETE /api/v1/channels/{channel}/discover`: end the search that runs, when it was started from `channel`, and give back
+    /// how it ended. It has ended when this returns: no question goes out any more. `None` = this call has ended nothing: none
+    /// was running, or it came to its end by itself, or somebody else has ended it in the same moment. `who` is the name of the
+    /// account, for the log of the engine; the route writes the audit log afterwards.
+    async fn discovery_cancel(&self, _channel: &str, _who: &str) -> Option<DiscoveryRun> {
+        None
     }
     /// `GET /api/v1/events` (G6): the engine's recent log lines, newest first.
     fn events(&self, _query: &EventQuery) -> Value {

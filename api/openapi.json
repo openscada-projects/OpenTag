@@ -2324,6 +2324,194 @@
         "title": "DeviceStates",
         "type": "object"
       },
+      "DiscoverBody": {
+        "title": "DiscoverBody",
+        "type": "object",
+        "required": [
+          "driver",
+          "range"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "driver": {
+            "type": "string",
+            "description": "a driver whose `supports_discovery` is true. A device that is found can need another one"
+          },
+          "range": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "`192.168.1.0/24`, `192.168.1.10-192.168.1.40`, `192.168.1.10-40` or `192.168.1.12`. Never asked are the network and the broadcast address of a network as it is written, and every address that ends in `.0` or `.255`. Of more than 256 addresses the first 256 are asked. Only a loopback range can have a port, for simulators: `127.0.0.1:45001`"
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 500,
+            "maximum": 5000,
+            "default": 2500,
+            "description": "how long the search waits for answers after each of its two rounds"
+          }
+        }
+      },
+      "Discovery": {
+        "title": "Discovery",
+        "type": "object",
+        "description": "A search for devices. Every field is there in every state.",
+        "required": [
+          "channel",
+          "state",
+          "driver",
+          "range",
+          "started_at",
+          "elapsed_ms",
+          "addresses",
+          "asked",
+          "limit_reached",
+          "error",
+          "devices"
+        ],
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "running",
+              "done",
+              "cancelled",
+              "failed"
+            ],
+            "description": "`idle`: no search of this channel is known; `done`: it came to its end, also when no device answered; `cancelled`: it was ended before, by a person, because the engine stopped, or because the node is no longer the active one of its pair; `failed`: it could not ask, see `error`"
+          },
+          "driver": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "range": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "as it was sent"
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "elapsed_ms": {
+            "type": "integer",
+            "description": "since the start, or from the start to the end"
+          },
+          "addresses": {
+            "type": "integer",
+            "description": "how many addresses the search asks"
+          },
+          "asked": {
+            "type": "integer",
+            "description": "how many of them were asked by now, each counted once"
+          },
+          "limit_reached": {
+            "type": "boolean",
+            "description": "the range has more addresses than one search asks"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "why it failed"
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveredDevice"
+            },
+            "description": "who has answered by now, in the order of the answers. An address that is not here did not answer; that does not prove that nobody is there"
+          },
+          "warning": {
+            "type": "string",
+            "description": "only from `DELETE`: the search has ended, and the audit log could not be written"
+          }
+        }
+      },
+      "DiscoveredDevice": {
+        "title": "DiscoveredDevice",
+        "type": "object",
+        "required": [
+          "host",
+          "port",
+          "driver",
+          "name",
+          "params",
+          "hint",
+          "present",
+          "identity"
+        ],
+        "properties": {
+          "host": {
+            "type": "string",
+            "description": "the address the answer came from"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "driver": {
+            "type": "string",
+            "description": "the driver to add the device with. One that `GET /api/v1/drivers` does not list is not in this build, and the device would not be polled"
+          },
+          "name": {
+            "type": "string",
+            "description": "a proposal that is free in this channel"
+          },
+          "params": {
+            "type": "object",
+            "description": "the `params` to add the device with"
+          },
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the parameter that a person has to look at because the answer does not tell it: `slot`, where the controller is not in slot 0 of its chassis"
+          },
+          "present": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the id of the first device of the project with this `host`, in any channel. It is a note: behind one address there can be a second controller, and a device that the project has by a host name is not recognised"
+          },
+          "identity": {
+            "type": "object",
+            "description": "what the device says it is",
+            "properties": {
+              "vendor": {
+                "type": "string"
+              },
+              "product_name": {
+                "type": "string"
+              },
+              "product_code": {
+                "type": "integer"
+              },
+              "device_type": {
+                "type": "integer"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "serial": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
       "DriverEntry": {
         "additionalProperties": true,
         "properties": {
@@ -2370,6 +2558,11 @@
           },
           "supports_browse": {
             "title": "Supports Browse",
+            "type": "boolean"
+          },
+          "supports_discovery": {
+            "description": "Whether devices of this driver can be looked for (`POST /api/v1/channels/{channel}/discover`)",
+            "title": "Supports Discovery",
             "type": "boolean"
           },
           "supports_identity": {
@@ -2466,6 +2659,11 @@
           },
           "supports_browse": {
             "title": "Supports Browse",
+            "type": "boolean"
+          },
+          "supports_discovery": {
+            "description": "Whether devices of this driver can be looked for (`POST /api/v1/channels/{channel}/discover`)",
+            "title": "Supports Discovery",
             "type": "boolean"
           },
           "supports_identity": {
@@ -9219,7 +9417,7 @@
   "info": {
     "description": "Admin and configuration API of opentag (contract: api/README.md). Somebody who asks for more than the open routes signs in with a user account (RFC 0005): with a session of `POST /api/v1/login`, or with HTTP Basic.",
     "title": "opentag",
-    "version": "3.0.0"
+    "version": "3.1.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -10390,6 +10588,258 @@
           }
         },
         "summary": "Create Device"
+      }
+    },
+    "/api/v1/channels/{channel}/discover": {
+      "post": {
+        "operationId": "start_discovery_api_v1_channels__channel__discover_post",
+        "summary": "Start A Search For Devices",
+        "description": "Admin, audited (`discovery.start` with the driver, the range, the number of addresses and the timeout, written before the first question is sent; without the entry there is no search). Asks each address of `range` who is there: one UDP datagram, for `ab_logix` and `enip` the EtherNet/IP command List Identity. It reads, opens no connection and changes nothing in a device. One address is asked every 300 ms, each at most twice and no more than 256 in one search, and only private, link-local, loopback and documentation addresses. The answer comes at once and `GET` tells how far the search is; it goes on when the client leaves. The engine runs one search at a time, whatever the channel. Nothing is added to the project: that is `POST /api/v1/channels/{channel}/devices` with the `name`, `driver`, `host`, `port` and `params` of a device that was found, and `\"tags\": []`. No `If-Match`: the project is not changed.",
+        "parameters": [
+          {
+            "name": "channel",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoverBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The search has started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discovery"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "nobody is signed in: `sign_in`, `session_ended`, `wrong_password` or `tokens_are_gone` (`Bearer`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`role`: this needs the role admin; `change_password`: the account has to choose its password first; `no_accounts`: there is no account yet; `origin`: HTTP Basic from a page of another site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "unknown channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "the driver cannot look for devices (`supports_discovery` is false); a search is running (the text names its channel); this node is not the active one of its pair; the engine is stopping; or `project.json` is invalid. Nothing was sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "body too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "the range, the timeout or the driver is refused, a field is missing or not known; `detail` names it and says what can be written. Nothing was sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TryLater"
+          },
+          "503": {
+            "description": "the audit log cannot be written, or the node keeps none (`api.audit_log` is empty): nothing was sent; or the API runs without a config directory",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "get_discovery_api_v1_channels__channel__discover_get",
+        "summary": "Get The Search For Devices",
+        "description": "Admin, because the answer lists what is in the network of the plant. The search that was started from this channel, running or ended. The engine keeps only its last search, until the next one starts or the engine ends: `idle` means that it has none of this channel. The proposed names and `present` are worked out for each answer from the project on disk.",
+        "parameters": [
+          {
+            "name": "channel",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discovery"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "nobody is signed in: `sign_in`, `session_ended`, `wrong_password` or `tokens_are_gone` (`Bearer`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`role`: this needs the role admin; `change_password`: the account has to choose its password first; `no_accounts`: there is no account yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "unknown channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`project.json` is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TryLater"
+          },
+          "503": {
+            "description": "the API runs without a config directory",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "cancel_discovery_api_v1_channels__channel__discover_delete",
+        "summary": "End The Search For Devices",
+        "description": "Admin. Ends the search that was started from this channel, also when the project has no such channel any more. It has ended when the answer comes: no question is sent after it. Audited (`discovery.cancel`) after the end; when the entry cannot be written the search has ended all the same, and the answer has a `warning`. With nothing to end, the answer is the one of `GET` and nothing is recorded. A `project.json` that cannot be read is no refusal either: the devices are then shown as if the project had none.",
+        "parameters": [
+          {
+            "name": "channel",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discovery"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "nobody is signed in: `sign_in`, `session_ended`, `wrong_password` or `tokens_are_gone` (`Bearer`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`role`: this needs the role admin; `change_password`: the account has to choose its password first; `no_accounts`: there is no account yet; `origin`: HTTP Basic from a page of another site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TryLater"
+          },
+          "503": {
+            "description": "the API runs without a config directory",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/streams": {

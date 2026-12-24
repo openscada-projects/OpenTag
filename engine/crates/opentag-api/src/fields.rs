@@ -1,5 +1,5 @@
-//! The fields of a small JSON document, for the routes that have no model in the configuration: the login and the accounts. No answer
-//! says what was in a field, which can be a password.
+//! The fields of a small JSON document, for the routes that have no model in the configuration: the login, the accounts and the
+//! search for devices. No answer from here says what was in a field, which can be a password.
 
 use opentag_core::config::Role;
 use serde_json::{Map, Value};

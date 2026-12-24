@@ -45,9 +45,15 @@ pub(crate) fn is_for_everybody(method: &Method, path: &str) -> bool {
     }
 }
 
-/// A read that is not for every role: who has an account.
+/// A read that is not for every role: who has an account, and what a search for devices found in the network of the plant.
 pub(crate) fn is_for_admins_to_read(path: &str) -> bool {
-    is_at_or_below(path, "/api/v1/users")
+    is_at_or_below(path, "/api/v1/users") || is_discovery(path)
+}
+
+/// The search for devices of one channel (D-755). It asks the network from this node and changes nothing in the project.
+fn is_discovery(path: &str) -> bool {
+    let rest = path.strip_prefix("/api/v1/channels/");
+    rest.and_then(|rest| rest.split_once('/')).is_some_and(|(_, rest)| rest == "discover")
 }
 
 /// What an `operator` may do besides reading: acknowledge an alarm, and ask for the write of a value (where the pipeline
@@ -67,7 +73,8 @@ fn acknowledges(method: &Method, path: &str) -> bool {
 }
 
 /// Does this request change the project (`project.json`, which a standby copies from the active node)? What acts on this
-/// node only is no edit: an outbox, a paused stream, a test message, a preview, a browse, the total of a totalizer.
+/// node only is no edit: an outbox, a paused stream, a test message, a preview, a browse, a search for devices, the total of a
+/// totalizer.
 pub(crate) fn is_project_edit(method: &Method, path: &str) -> bool {
     if is_read(method) {
         return false;
@@ -91,7 +98,7 @@ pub(crate) fn is_project_edit(method: &Method, path: &str) -> bool {
         let ends = |with: &[&str]| with.iter().any(|end| path.ends_with(end));
         return *method != Method::POST || !ends(&["/test", "/browse", "/field-check", "/read-once"]);
     }
-    below("/api/v1/channels")
+    (below("/api/v1/channels") && !is_discovery(path))
         || below("/api/v1/project/import")
         || below("/api/v1/alarms/definitions")
         || below("/api/v1/logger/groups")
@@ -140,6 +147,26 @@ mod tests {
     }
 
     #[test]
+    fn a_search_for_devices_is_for_an_admin_to_read_and_no_edit_of_its_channel() {
+        // the router takes an empty name for a name too
+        for path in
+            ["/api/v1/channels/Line%201/discover", "/api/v1/channels/discover/discover", "/api/v1/channels//discover"]
+        {
+            assert!(is_for_admins_to_read(path), "{path}");
+            assert!(!is_project_edit(&Method::POST, path) && !is_project_edit(&Method::DELETE, path), "{path}");
+        }
+        for path in [
+            "/api/v1/channels/discover",
+            "/api/v1/channels/discover/devices",
+            "/api/v1/channels/Line%201/discover/x",
+            "/api/v1/channels/Line%201/discoverx",
+            "/api/v1/devices/Line%201/discover",
+        ] {
+            assert!(!is_for_admins_to_read(path) && is_project_edit(&Method::DELETE, path), "{path}");
+        }
+    }
+
+    #[test]
     fn only_the_two_acknowledgements_of_the_alarms_are_open_to_an_operator() {
         for path in ["/api/v1/alarms/ack-all", "/api/v1/alarms/level:hi/ack"] {
             assert!(is_for_operators(&Method::POST, path), "{path}");
@@ -180,7 +207,8 @@ mod tests {
 
     /// What the contract has besides reads and changes of the project: it acts on this node only, so a standby does it too.
     /// An operation that is in neither list would be taken by a standby and lost at the next copy of the project.
-    const ON_THIS_NODE: [&str; 43] = [
+    const ON_THIS_NODE: [&str; 45] = [
+        "delete /api/v1/channels/{channel}/discover",
         "delete /api/v1/connections/{name}",
         "delete /api/v1/opcua-server/certificates/{thumbprint}",
         "delete /api/v1/streams/{id}/dead",
@@ -188,6 +216,7 @@ mod tests {
         "patch /api/v1/users/{name}",
         "post /api/v1/alarms/ack-all",
         "post /api/v1/alarms/{key}/ack",
+        "post /api/v1/channels/{channel}/discover",
         "post /api/v1/connections",
         "post /api/v1/connections/_test",
         "post /api/v1/derived/_preview",

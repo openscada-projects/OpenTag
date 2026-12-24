@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use opentag_core::config::{Device, KNOWN_DRIVERS};
-use opentag_drivers::{compiled_in, create_driver, discovery, DRIVERS};
+use opentag_drivers::{catalogue, compiled_in, create_driver, discovery, DRIVERS};
 
 /// `driver-*` features Cargo enabled for this build (see build.rs).
 fn enabled_features() -> BTreeSet<&'static str> {
@@ -102,6 +102,8 @@ fn only_ab_logix_and_enip_can_look_for_devices() {
     let expected: &[&str] = if enabled_features().contains("driver-ab-logix") { &["ab_logix", "enip"] } else { &[] };
     assert_eq!(searching, expected);
     assert!(discovery("nope").is_none());
+    let promised = catalogue().iter().filter(|entry| entry["supports_discovery"] == true).map(|entry| &entry["name"]);
+    assert!(promised.eq(expected), "the catalogue says the same");
     if let (Some(logix), Some(enip)) = (discovery("ab_logix"), discovery("enip")) {
         assert!(std::ptr::eq(logix, enip), "both ask the same question");
     }

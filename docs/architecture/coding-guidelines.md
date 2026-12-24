@@ -218,8 +218,8 @@ The steps are in [CONTRIBUTING.md](../../CONTRIBUTING.md#how-to-add-a-driver); t
   test goes over the contract and asks the first question; the others nobody asks for you, nor the first for a new action below
   `/streams/{id}`, `/derived/{id}` or `/devices/{id}`, which counts as an edit until it is named.
 - **Every role may read.** A read that is not for all, because it asks a device or shows a staged import, calls
-  `caller.must_be_admin(…)` first; the accounts are for an admin by `paths.rs` (`is_for_admins_to_read`), so that they are not
-  open while there is no account either.
+  `caller.must_be_admin(…)` first; the accounts and what a search for devices found are for an admin by `paths.rs`
+  (`is_for_admins_to_read`), so that they are not open while there is no account either.
 - A change takes `Edit` and an action takes `Act`: both write the audit log with who asked. A few older actions (reload,
   switchover, the probes of a device) only write a log line; that is not the example to follow.
 

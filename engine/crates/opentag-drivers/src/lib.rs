@@ -93,7 +93,8 @@ pub fn default_factory() -> DriverFactory {
 
 /// The driver catalogue (API-16), one entry per driver in the order of [`DRIVERS`]. The `catalogue.json` of a driver's crate
 /// has what only the driver knows: its transport in words, what it can do beyond reading, the JSON Schema of `Device.params`
-/// and address examples. The name, the usual port, the dtypes and whether it reads arrays come from the driver table.
+/// and address examples. The name, the usual port, the dtypes and whether it reads arrays come from the driver table, and whether
+/// its devices can be looked for from [`discovery`].
 pub fn catalogue() -> &'static [Json] {
     static CATALOGUE: OnceLock<Vec<Json>> = OnceLock::new();
     CATALOGUE.get_or_init(|| {
@@ -104,6 +105,7 @@ pub fn catalogue() -> &'static [Json] {
             entry["default_port"] = json!(info.default_port);
             entry["dtypes"] = DType::ALL.iter().filter(|d| info.reads(**d)).map(|d| json!(d)).collect();
             entry["arrays"] = json!(info.reads_arrays());
+            entry["supports_discovery"] = json!(discovery(e.name).is_some());
             entry
         };
         DRIVERS.iter().map(entry).collect()
@@ -171,6 +173,7 @@ mod catalogue_tests {
                 "transport",
                 "supports_identity",
                 "supports_browse",
+                "supports_discovery",
                 "params_schema",
                 "dtypes",
                 "address_examples",

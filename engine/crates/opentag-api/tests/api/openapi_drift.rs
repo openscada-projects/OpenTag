@@ -20,7 +20,7 @@ const NOT_DOCUMENTED: [&str; 4] = ["/", "/ui", "/ui/", "/ui/{}"];
 
 const METHODS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
 
-fn contract() -> Value {
+pub fn contract() -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../api/openapi.json");
     let contract: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert!(contract["openapi"].as_str().is_some_and(|v| v.starts_with("3.")), "not an OpenAPI 3 document");

@@ -86,6 +86,14 @@ The running server does not serve this document.
   audited change from a `template` (name counter, address ranges, `step: auto`) or from browsed `tags`; `dry_run` is
   **true** unless set false, lists every tag as `new`, `replace`, `duplicate` or `invalid` and returns the `revision` for
   `If-Match`. Browsing reads and lists only (ADR-0008); nothing is written to a PLC.
+- **Search for devices** (since 3.1.0, D-755): `POST /api/v1/channels/{channel}/discover` with `{driver, range, timeout_ms?}`
+  asks each address of a range who is there and answers 202 at once; `GET` tells how far the search is and who has answered,
+  `DELETE` ends it. All three are for an admin, also the read: it lists what is in the network of the plant. The engine runs
+  one search at a time and keeps the last one: `state` is `idle`, `running`, `done`, `cancelled` or `failed`. 409 for a
+  driver whose `supports_discovery` is false (a field of the driver catalogue since 3.1.0), while a search is running, and on
+  a node that is not the active one of its pair; 503 when the start cannot be recorded in the audit log. Nothing is added by
+  it: a device is created with `POST /api/v1/channels/{channel}/devices`, from the `name`, `driver`, `host`, `port` and
+  `params` of the answer. There is no `If-Match`, since the project does not change.
 - **Device settings** (D-243): channel and device writes answer 422, one `detail` entry per field, for a port, rate,
   timeout, retry or demotion value no device can run with, for `params` the driver refuses, and for a new device named like
   a REST path; tag writes refuse a negative `scan_ms`. Only what the write sets or changes is judged.
