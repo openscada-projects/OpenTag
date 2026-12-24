@@ -99,21 +99,31 @@ impl Start {
         (deeds, notes)
     }
 
+    /// Will the account `admin` get the password of the environment? Not when there is an enabled admin, or a token becomes one.
+    fn makes_admin(&self, users: &Users) -> bool {
+        let becomes_admin = |token: &Token| {
+            let is_converted = token.password.is_some() && users.awaits(&token.name, token.is_named);
+            is_converted && token.role == Role::Admin && !users.is_somebodys(&token.account)
+        };
+        matches!(self.admin, Some(Ok(_))) && !users.has_admin() && !self.tokens.iter().any(becomes_admin)
+    }
+
     fn convert(&self, users: &mut Users, deeds: &mut Vec<Deed>, notes: &mut Vec<Note>) {
-        let of_before = users.accounts.iter().filter(|a| a.token_env.is_none());
-        let before: Vec<String> = of_before.map(|a| a.name.clone()).collect();
+        // a token of that name keeps its access under a numbered one (RFC 0005 section 7)
+        let is_for_admin = self.makes_admin(users);
         let mut dealt_with = users.tokens.clone().unwrap_or_default();
         for Token { name: old, account, role, env, is_named, password } in &self.tokens {
             if !users.awaits(old, *is_named) {
                 continue;
             }
-            if (*is_named || password.is_some()) && before.iter().any(|b| name::is_same(b, account)) {
+            if (*is_named || password.is_some()) && users.is_somebodys(account) {
                 dealt_with.insert(old.clone(), None);
                 continue;
             }
             let Some(password) = password else { continue };
             let mut names = (1..).map(|n| name::numbered(account, n));
-            let new = names.find(|name| users.find(name).is_none()).expect("there are more numbers than accounts");
+            let is_free = |new: &String| users.find(new).is_none() && !(is_for_admin && name::is_same(new, ADMIN));
+            let new = names.find(is_free).expect("there are more numbers than accounts");
             users.accounts.push(Account {
                 name: new.clone(),
                 role: *role,
@@ -478,6 +488,34 @@ mod tests {
             said.contains(r#""ops" has no account. It gets one"#) && said.matches("gets one").count() == 1,
             "{said}"
         );
+    }
+
+    /// The script of the token would be locked out otherwise: the account would get another password at once.
+    #[test]
+    fn a_token_called_admin_that_is_no_admin_leaves_the_name_to_the_admin_of_the_environment() {
+        let env = |name: &str| Some(if name == ADMIN_PASSWORD_ENV { "from the environment" } else { name }.to_string());
+        let without_default = |name: &str| env(name).filter(|_| name != "OPENTAG_API_TOKEN");
+        let listed = api(&[("Admin", "operator"), ("admin-2", "viewer"), ("admin", "viewer")]);
+        let mut users = Users::default();
+        let (deeds, said) = apply(&plan(&listed, &without_default, &users), &mut users);
+        assert_eq!(names(&users), ["Admin-2", "admin-2-2", "admin-3", "admin"], "{said}");
+        assert_eq!(tokens(&users), json!({"Admin": "Admin-2", "admin-2": "admin-2-2", "admin": "admin-3"}));
+        let passwords = ["T_Admin", "T_admin-2", "T_admin", "from the environment"];
+        assert!(users.accounts.iter().zip(passwords).all(|(account, password)| account.password.is_of(password)));
+        let roles: Vec<Role> = users.accounts.iter().map(|a| a.role).collect();
+        assert_eq!((roles, deeds.len()), (vec![Role::Operator, Role::Viewer, Role::Viewer, Role::Admin], 4));
+        assert!(said.contains(r#""Admin" is the account Admin-2 now (operator): its password is the token"#), "{said}");
+
+        // the name is free for it when the password of the environment is not used
+        let short =
+            |name: &str| if name == ADMIN_PASSWORD_ENV { Some("tooshort".into()) } else { without_default(name) };
+        for env in [&env as &dyn Fn(&str) -> Option<String>, &short] {
+            let mut users = Users::default();
+            let (_, said) = apply(&plan(&api(&[("admin", "operator"), ("ops", "admin")]), env, &users), &mut users);
+            assert!(!said.contains("has the password of") && users.has_admin(), "{said}");
+            let of_ops = users.find("ops").unwrap();
+            assert!(of_ops.is_enabled_admin() && users.find("admin").is_some(), "{said}");
+        }
     }
 
     #[test]

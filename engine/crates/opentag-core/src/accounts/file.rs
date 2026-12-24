@@ -84,6 +84,11 @@ impl Users {
         self.accounts.iter().find(|a| name::is_same(&a.name, name))
     }
 
+    /// Is there an account of this name whose password is no API token? Then no token becomes one of that name.
+    pub fn is_somebodys(&self, name: &str) -> bool {
+        self.find(name).is_some_and(|account| !account.password_was_token())
+    }
+
     /// Is an account still to be made of this API token? That happens once, so that one that was deleted does not come back. A token
     /// that `node.yaml` does not name is looked for at the first start only.
     pub fn awaits(&self, token: &str, is_named: bool) -> bool {

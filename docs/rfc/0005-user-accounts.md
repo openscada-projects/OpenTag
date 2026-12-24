@@ -199,7 +199,8 @@ back, and one that is not in there waits:
 - **A token that comes into `node.yaml` later** becomes an account in the same way: an old configuration copied into a new
   installation, for example.
 - **`null` is a token that gets no account,** because somebody made or deleted an account of the name it would have had, or the engine made
-  that one of `OPENTAG_ADMIN_PASSWORD`. No account appears by surprise that a person has decided about.
+  that one of `OPENTAG_ADMIN_PASSWORD` at a start without the variable of the token. No account appears by surprise that a person has
+  decided about.
 - **Without `api.token_env` in `node.yaml`** the variable of the default token, `OPENTAG_API_TOKEN`, is looked at by the first start of all,
   the one that finds no `tokens` in the file. Who never named a token does not get an admin because the variable is set one day.
 - The command line never writes `tokens` into a file without it, so an account made before the first start of the new version does not
@@ -211,7 +212,8 @@ What the accounts are like:
   becomes `admin`.
 - Every token gets an account, and nobody loses access. A character that a name cannot have becomes `-`. A name that is reserved then or
   begins with another character gets `user-` in front, and one that another token has already (whatever the case) gets `-2`, `-3`
-  behind. The log names the old and the new one.
+  behind. So does a token called `admin` that is no admin, when `OPENTAG_ADMIN_PASSWORD` makes the account `admin` at the same start.
+  The log names the old and the new one.
 - A token in `node.yaml` that has no account is a warning at each start and in `check`, whether its variable is not set or somebody's
   account stood in the way, until it has one or is out of `node.yaml`. A variable that was not set stopped the engine before.
 - The login page says that the old token is the password now, until every such account has a new one. When a password that came from
