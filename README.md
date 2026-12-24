@@ -11,7 +11,7 @@ designed as an open alternative to KEPServerEX.
 
 **Documentation: <https://openscada-projects.github.io/OpenTag/>** · [Features](https://openscada-projects.github.io/OpenTag/features/) · [Build from source](https://openscada-projects.github.io/OpenTag/build/)
 
-> **Status: early release (1.0.1).** Try it on a test bench first. No driver has been validated on field equipment yet; see the
+> **Status: early release (2.0.0).** Try it on a test bench first. No driver has been validated on field equipment yet; see the
 > table below.
 
 ## Features
@@ -49,7 +49,7 @@ designed as an open alternative to KEPServerEX.
 | `iec104` | IEC 60870-5-104 controlling station over TCP (interrogation, spontaneous values, quality and time tags; read-only) | RTUs, substation gateways, protection relays | simulator and lib60870-C only, **field-untested**; no redundancy groups or TLS |
 | `enip` | generic EtherNet/IP: assembly instances and CIP attributes (Get_Attribute_Single, Get_Attributes_All; read-only) | drives, I/O blocks, meters, any non-Logix EtherNet/IP device | simulator only, **field-untested**; no independent EtherNet/IP peer was available |
 | `ads` | Beckhoff ADS / TwinCAT (reads by symbol or index group; read-only) | TwinCAT 2 and 3 PLCs, CX controllers | simulator, pyads test server and ads-rs only, **field-untested**; symbol upload not checked against an independent server |
-| `opcua_client` | OPC UA, polled reads or subscriptions | any OPC UA server | simulator only, **field-untested**; subscriptions tested against OpenTag's own server only, secure policies untested |
+| `opcua_client` | OPC UA, polled reads or subscriptions | any OPC UA server | simulator and open62541 (reads, subscriptions, secured sessions) only, **field-untested** |
 | `simulator` | none (computed values) | demos and testing | built in |
 
 Parameters and address syntax for each driver are in the [driver pages](https://openscada-projects.github.io/OpenTag/drivers/).

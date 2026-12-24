@@ -25,7 +25,7 @@
 | `pki_dir` | str \| null | null | — (the client's certificate store: `trusted/`, `rejected/`; null = `opentag/opcua-client-pki` in the user's state directory: `$XDG_STATE_HOME` or `~/.local/state` on Linux, `%LOCALAPPDATA%` on Windows, kept across restarts; it must belong to the user running the engine and not be writable by others, or the connection is refused (D-658). Give a folder of your own in production) |
 | `trust_server_certs` | bool | false | — (accept a server certificate that is not in `trusted/`; off = fail closed, see **Secure sessions**) |
 | `allow_insecure_password` | bool | false | — (send the user name and password over security policy None, where everybody on the network can read them; off = the device does not connect and its last error says why, D-737) |
-| `application_uri` | str | "urn:OpenTag:client" | — (must match the client certificate's URI) |
+| `application_uri` | str | "urn:opentag:client" | — (must match the client certificate's URI) |
 | `max_items` | int | 100 | — (monitored items per CreateMonitoredItems, nodes per Read, tags per block) |
 | `session_timeout_ms` | int | 60000 | — (requested session timeout; a dropped session is cleaned up on the server after it) |
 

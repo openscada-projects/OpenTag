@@ -1,6 +1,6 @@
 # Features
 
-Everything OpenTag 1.0.1 does today, grouped by what you want to do. Each section links to the page that explains it.
+Everything OpenTag 2.0.0 does today, grouped by what you want to do. Each section links to the page that explains it.
 What is planned is on the [roadmap](roadmap.md).
 
 !!! warning "Early release"
