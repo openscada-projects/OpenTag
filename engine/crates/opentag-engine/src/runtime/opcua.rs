@@ -13,7 +13,7 @@ use opentag_core::health::State;
 use opentag_core::secrets;
 use opentag_core::sync::{lock, rlock};
 use opentag_core::system_tags::NorthState;
-use opentag_core::value::mono;
+use opentag_core::worker::fence_closed;
 use opentag_north_opcua::trust::{self, TrustError};
 use opentag_north_opcua::{OpcUaNorth, OpcUaStatus, KIND};
 
@@ -139,9 +139,8 @@ impl NorthAgent for OpcUaAgent {
 fn can_be_asked(engine: &Poller) -> Arc<dyn Fn(&str) -> bool + Send + Sync> {
     let (me, fence) = (engine.me.clone(), engine.fence.clone());
     Arc::new(move |id: &str| {
-        let fenced = (mono() * 1e6) as u64 >= fence.load(Ordering::Relaxed);
         let health = me.upgrade().and_then(|engine| engine.worker_for(id)).and_then(|worker| worker.health(id));
-        !fenced && health.is_none_or(|h| h.state != State::Demoted)
+        !fence_closed(&fence) && health.is_none_or(|h| h.state != State::Demoted)
     })
 }
 
