@@ -5,7 +5,7 @@ name: CI
 #   licenses.yml      the Rust and desktop licence gates
 #   desktop.yml       the desktop app
 #   docs.yml          mkdocs build --strict
-#   this file         repository hygiene that no other workflow covers: every action pinned by commit SHA
+#   this file         repository hygiene that no other workflow covers: every action pinned by commit SHA, one Rust version
 # Pushes to other branches do not run CI: their pull request does, so nothing runs twice.
 # Release tags trigger the release workflow, not this one.
 
@@ -38,5 +38,14 @@ jobs:
           if [ -n "$bad" ]; then
             echo "::error::actions not pinned by a full commit SHA (resolve the tag with git ls-remote):"
             echo "$bad"
+            exit 1
+          fi
+      - name: Every workflow names the same Rust version (docs/ci.md)
+        # `toolchain: 1.101.0`, never `stable`: a new Rust has new lints, and must not stop the release run of a commit that passed.
+        run: |
+          versions="$(grep -hE '^[[:space:]]*toolchain:' .github/workflows/*.yml | sed -E 's/^[[:space:]]*//' | sort | uniq -c)"
+          echo "$versions"
+          if [ "$(wc -l <<< "$versions")" != 1 ] || ! grep -qE ' toolchain: [0-9]+\.[0-9]+\.[0-9]+$' <<< "$versions"; then
+            echo "::error::the workflows have to name one Rust version, as 1.101.0"
             exit 1
           fi
