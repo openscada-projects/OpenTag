@@ -146,6 +146,17 @@ async function main() {
     await page.keyboard.press("Escape");
     await d.box.waitFor({ state: "hidden" });
     await d.keyboard("connections-first", "at the button again after Escape closed the dialog");
+
+    // ---- the only connection, which somebody else made, is deleted by keyboard alone: the list is empty again
+    await somebodyElse("POST", "", { name: "only", type: "file", directory: "data/exports" });
+    await row("only").waitFor();
+    await row("only").locator("button.cn-delete").focus();
+    await page.keyboard.press("Enter");
+    await d.keyboard("connections-confirm", "in the question before a delete");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await row("only").waitFor({ state: "detached" });
+    await d.keyboard("connections-first", "at the button of the empty list when the only connection is gone");
     await page.evaluate(() => window.drawInTime());
 
     // ---- files: a folder that is not allowed is refused at its field, before and with a test
