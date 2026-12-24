@@ -170,7 +170,9 @@ impl Accounts {
             let state = self.state();
             state.problem.clone().map(Refused::Unreadable).or_else(|| state.not_saved.clone())
         };
-        known.or_else(|| self.place.lock(Duration::ZERO).err().filter(|e| !matches!(e, Refused::Busy(_))))
+        // whoever has the lock lets go of it soon, and a change waits for that
+        let is_reason = |why: &Refused| !matches!(why, Refused::Busy(_));
+        known.filter(is_reason).or_else(|| self.place.lock(Duration::ZERO).err().filter(is_reason))
     }
 
     /// The account with this name and password, if it is enabled. It takes as long when there is none, and that is long: a thread
