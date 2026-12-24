@@ -319,7 +319,12 @@ async function entries(page, t, base) {
   // ---- someone who is quick: a live connection that is still being opened is closed without an error of the browser
   const known = problems.length;
   for (const name of ["quick", "trends"]) await page.evaluate(async (view) => {
-    const shown = async (id) => { while (!document.getElementById("view-" + id)) await new Promise((done) => setTimeout(done, 0)); };
+    const shown = async (id) => {
+      for (const end = Date.now() + 15000; !document.getElementById("view-" + id);) {
+        if (Date.now() > end) throw new Error("timed out waiting for the page " + id);
+        await new Promise((done) => setTimeout(done, 0));
+      }
+    };
     for (let i = 0; i < 20; i++) {
       location.hash = "#/" + view; await shown(view);
       location.hash = "#/dashboard"; await shown("dashboard");
@@ -408,6 +413,9 @@ async function main() {
       await ctx.close();
       await withoutHistory(browser, bare, pseudo);
     }
+  } catch (e) {
+    await w.keepFailure();
+    throw e;
   } finally {
     await browser.close();
   }

@@ -112,6 +112,9 @@ async function main() {
     await inPseudo();
     await asViewer();
     check(problems.length === 0, "no console errors, page errors or CSP violations: " + problems.join("; "));
+  } catch (e) {
+    await w.keepFailure();
+    throw e;
   } finally {
     await browser.close();
   }
@@ -346,13 +349,14 @@ async function main() {
     check(merged.client_id === "theirs" && merged.username === "line", "and the second save undoes nothing of theirs: " + JSON.stringify(merged));
     // somebody who is in another field as soon as the form is there. The page looks for its first field with a timer that is set
     // by then, and a timer that is set later and runs longer comes after it on any computer
-    const isAt = await row("plant-broker").locator("button.cn-edit").evaluate((edit) => new Promise((done) => {
+    const isAt = await row("plant-broker").locator("button.cn-edit").evaluate((edit) => new Promise((done, failed) => {
       const early = setInterval(() => {
         const user = document.querySelector("#cn-dlg [name=cn-username]");
         if (!user || !user.getClientRects().length) return;
         clearInterval(early); user.focus();
         setTimeout(() => done(document.activeElement.name), 100);
       }, 1);
+      setTimeout(() => { clearInterval(early); failed(new Error("timed out waiting for the form of plant-broker")); }, 15000);
       edit.click();
     }));
     check(isAt === "cn-username", "the keyboard stays with somebody who was faster than the page: " + isAt);
