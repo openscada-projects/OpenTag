@@ -21622,7 +21622,7 @@
       "get": {
         "operationId": "history_tags_api_v1_history_tags_get",
         "summary": "History Tags",
-        "description": "The tags whose history `GET /api/v1/history` can read back (docs/spec/history-api.md section 8), a page of them, with the log groups that have each and what each group does: when it writes a row, how long it keeps it. Any token.",
+        "description": "The tags whose history `GET /api/v1/history` can read back (docs/spec/history-api.md section 8), a page of them, with the log groups that have each and what each group does: when it writes a row, how long it keeps it. Any role.",
         "parameters": [
           {
             "in": "query",
