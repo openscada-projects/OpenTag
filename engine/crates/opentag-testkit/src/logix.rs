@@ -4,15 +4,15 @@
 //! context, which the driver sends. Faults can be injected on writes. Loopback only.
 
 use std::collections::BTreeMap;
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
+use crate::enip::{list_identity_body, EnipOptions};
 use crate::lock;
-use crate::proxy::list_identity_body;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Atomic {
@@ -241,6 +241,20 @@ impl Drop for LogixSim {
     }
 }
 
+/// The answer to List Identity: a ControlLogix 1756-L83E, revision 32.11, on the port that a device has.
+fn identity() -> Vec<u8> {
+    let who = EnipOptions {
+        vendor_id: 1,
+        device_type: 0x0E, // programmable logic controller
+        product_code: 0x0089,
+        revision: (32, 11),
+        status: 0x1060, // keyswitch RUN (bits 12-13 = 1), a connection in run mode
+        serial: 0x00A1_B2C3,
+        product_name: "1756-L83E/B".into(),
+    };
+    list_identity_body(&who, SocketAddrV4::new(Ipv4Addr::LOCALHOST, 44818))
+}
+
 /// What to do after a request: send these bytes, send nothing, or close the connection.
 enum Action {
     Reply(Vec<u8>),
@@ -262,7 +276,7 @@ async fn serve(mut sock: tokio::net::TcpStream, st: Arc<Mutex<State>>) {
             return;
         }
         let action = match command {
-            0x0063 => Action::Reply(list_identity_body()),
+            0x0063 => Action::Reply(identity()),
             0x0065 => {
                 let mut h = head;
                 h[4..8].copy_from_slice(&0x1234_5678u32.to_le_bytes()); // the session handle
@@ -558,5 +572,26 @@ fn write_tag(s: &mut State, req: &[u8]) -> Option<Vec<u8>> {
     match s.behaviour {
         LogixBehaviour::SwallowWriteReplies | LogixBehaviour::DropOnWrite => None,
         _ => Some(status_reply(0x4D, 0)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_answer_to_list_identity_has_each_field_in_its_place_and_byte_order() {
+        #[rustfmt::skip]
+        let want = [
+            1, 0,                                                     // one item
+            0x0C, 0, 45, 0,                                           // an identity of 45 bytes
+            1, 0,                                                     // version of the protocol
+            0, 2, 0xAF, 0x12, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,   // AF_INET, port 44818, 127.0.0.1
+            1, 0, 0x0E, 0, 0x89, 0,                                   // vendor, device type, product code
+            32, 11, 0x60, 0x10, 0xC3, 0xB2, 0xA1, 0,                  // revision, status, serial number
+            11, b'1', b'7', b'5', b'6', b'-', b'L', b'8', b'3', b'E', b'/', b'B',
+            3,                                                        // state
+        ];
+        assert_eq!(identity(), want);
     }
 }

@@ -139,29 +139,6 @@ fn eip_codes(frame: &[u8], out: &mut Vec<u8>) {
     }
 }
 
-/// The body of a List Identity reply: one identity item (a ControlLogix 1756-L83E, revision 32.11).
-pub(crate) fn list_identity_body() -> Vec<u8> {
-    let name = b"1756-L83E/B";
-    let mut item = Vec::new();
-    item.extend(1u16.to_le_bytes()); // encapsulation protocol version
-    item.extend([0, 2, 0xAF, 0x12, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]); // socket address (AF_INET, 44818, 127.0.0.1)
-    item.extend(1u16.to_le_bytes()); // vendor: Rockwell Automation/Allen-Bradley
-    item.extend(0x0Eu16.to_le_bytes()); // device type: programmable logic controller
-    item.extend(0x0089u16.to_le_bytes()); // product code
-    item.extend([32, 11]); // revision
-    item.extend(0x1060u16.to_le_bytes()); // status: keyswitch RUN (bits 12-13 = 1), a connection in run mode
-    item.extend(0x00A1_B2C3u32.to_le_bytes()); // serial number
-    item.push(name.len() as u8);
-    item.extend(name);
-    item.push(3); // state
-    let mut body = Vec::new();
-    body.extend(1u16.to_le_bytes()); // one item
-    body.extend(0x000Cu16.to_le_bytes());
-    body.extend((item.len() as u16).to_le_bytes());
-    body.extend(item);
-    body
-}
-
 /// One CIP request (and the requests inside a Multiple Service Packet).
 fn cip_requests(req: &[u8], out: &mut Vec<u8>) {
     if req.len() < 2 {

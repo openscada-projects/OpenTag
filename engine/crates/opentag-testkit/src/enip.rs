@@ -11,6 +11,7 @@
 //! refused with status 1. [`Counters`] and `services()` say what a client sent.
 
 use std::collections::BTreeMap;
+use std::net::SocketAddrV4;
 use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -100,7 +101,7 @@ impl Drop for EnipSim {
 }
 
 fn identity_attrs(o: &EnipOptions) -> Vec<(u16, Vec<u8>)> {
-    let mut name = vec![o.product_name.len() as u8];
+    let mut name = vec![u8::try_from(o.product_name.len()).expect("a product name has at most 255 bytes")];
     name.extend_from_slice(o.product_name.as_bytes());
     vec![
         (1, o.vendor_id.to_le_bytes().to_vec()),
@@ -111,6 +112,22 @@ fn identity_attrs(o: &EnipOptions) -> Vec<(u16, Vec<u8>)> {
         (6, o.serial.to_le_bytes().to_vec()),
         (7, name),
     ]
+}
+
+/// What follows the header of an answer to List Identity: one item with who the device is and the address `at` where it says
+/// that it listens.
+pub(crate) fn list_identity_body(o: &EnipOptions, at: SocketAddrV4) -> Vec<u8> {
+    // the version of the protocol, then the socket address, the one field in network byte order: AF_INET, port, address, zeros
+    let mut item = vec![1, 0, 0, 2];
+    item.extend(at.port().to_be_bytes());
+    item.extend(at.ip().octets());
+    item.extend([0; 8]);
+    item.extend(identity_attrs(o).into_iter().flat_map(|(_, data)| data));
+    item.push(3); // state: operational
+    let mut body = vec![1, 0, 0x0C, 0]; // one item, an identity
+    body.extend((item.len() as u16).to_le_bytes());
+    body.extend(item);
+    body
 }
 
 /// Parse a CIP path of logical segments (8, 16 and 32 bit class, instance and attribute ids).
