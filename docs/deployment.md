@@ -269,6 +269,8 @@ each kind, before the cut-over:
 - **Upgrade:** install the new package or MSI (both restart a running service and keep config, secrets and outboxes), pull the
   new image, or stop the engine and replace the binary. `opentag-engine check --config <dir>` with the new version shows
   whether it takes your configuration. Messages queued in an outbox are kept and sent after the restart.
+  **From release 1.0.1**, which was called opencap, the new version starts with an empty project in new folders. Copy your configuration
+  and data over once: [Upgrading from opencap](install.md#upgrading-from-opencap).
   **From a version with API tokens:** they become user accounts by themselves, and scripts need another `curl` call. What each kind of
   installation has to do, and how to go back: [From API tokens to user accounts](releases.md#from-api-tokens-to-user-accounts).
 - **Back up** the config directory: `project.json` holds your devices, tags and every edit you made in

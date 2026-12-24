@@ -60,6 +60,9 @@ service and allow TCP 8080 in the firewall (`ADDLOCAL=ALL` above does that). The
 starts it again; `config`, `data` (the store-and-forward outbox) and `logs` are never touched. A newer version
 cannot be replaced by an older one: uninstall first.
 
+**From release 1.0.1**, which was called opencap, that is not enough: the new service starts with an empty project in `C:\ProgramData\opentag`,
+and yours stays in `C:\ProgramData\opencap`. Copy it over as in [From opencap on Windows](install.md#from-opencap-on-windows).
+
 **Uninstall:** Settings > Apps, or `msiexec /x opentag-engine-X.Y.Z-windows-x86_64.msi /qn`. The service,
 the program, the Start menu entry, the firewall rules and the event source go; **`C:\ProgramData\opentag` stays**
 (your project, outbox and logs) unless you add `REMOVEDATA=1`.
