@@ -14,6 +14,7 @@ pub mod pair;
 pub mod stream_tables;
 
 use std::collections::HashMap;
+use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -165,6 +166,7 @@ impl Node {
     /// a new port, so a busy machine cannot make a test talk to somebody else's engine or fail on a lost race.
     pub fn start(&mut self) {
         self.sessions.lock().unwrap().clear();
+        let said = self.dir.join("stderr.txt");
         for attempt in 0..6 {
             let mut child = Command::new(ENGINE)
                 .args(["run", "--config"])
@@ -175,7 +177,11 @@ impl Node {
                 .envs(self.env.iter().map(|(k, v)| (k, v)))
                 .stdout(Stdio::null())
                 // OPENTAG_E2E_STDERR=1 shows what an engine says that does not come as far as its log
-                .stderr(if std::env::var_os("OPENTAG_E2E_STDERR").is_some() { Stdio::inherit() } else { Stdio::null() })
+                .stderr(if std::env::var_os("OPENTAG_E2E_STDERR").is_some() {
+                    Stdio::inherit()
+                } else {
+                    File::create(&said).unwrap().into()
+                })
                 .spawn()
                 .expect("start opentag-engine");
             let t0 = Instant::now();
@@ -193,7 +199,11 @@ impl Node {
                 assert!(t0.elapsed() < Duration::from_secs(90), "the engine did not become ready");
                 std::thread::sleep(Duration::from_millis(100));
             }
-            assert!(attempt < 5, "the engine keeps exiting at start-up");
+            assert!(
+                attempt < 5,
+                "the engine keeps exiting at start-up: {}",
+                std::fs::read_to_string(&said).unwrap_or_default().lines().last().unwrap_or_default()
+            );
             self.new_port();
         }
     }
