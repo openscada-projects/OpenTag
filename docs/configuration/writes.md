@@ -15,7 +15,8 @@ other driver is read-only: a grant on it is refused when the project loads. The 
     2. **Two nodes that are not a pair do not know of each other.** If both have writes on and a grant for the same tag, both
        can write it: enable writes on one of them only. In a [redundant pair](redundancy.md) the standby refuses every write
        (`write.standby`); a pair without a witness on a third host can still have two active nodes while they are cut off
-       from each other.
+       from each other, and any pair can have them
+       [for some seconds](redundancy.md#both-nodes-can-poll-for-some-seconds) when two things fail at the same time.
 
 ## 1. A build that can write
 

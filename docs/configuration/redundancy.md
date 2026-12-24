@@ -5,7 +5,8 @@ neither and takes over when the active stops. Design, failure analysis and the t
 
 > **Status: all phases of RFC 0003 are built (beta).** The witness, the lease with its epoch, planned switchover, give-back,
 > the copy of the project and of the alarm state to the standby, the OPC UA `ServiceLevel` and the banner in the web UI are
-> tested on the wire, including a minute of random kills, freezes and cuts. What is still missing is at the end of this page.
+> tested on the wire, including a minute of random kills, freezes and cuts. What is still missing, and when both nodes can poll for some
+> seconds, is under [Known limits](#known-limits).
 
 ## How it decides
 
@@ -14,16 +15,18 @@ two nodes polling one PLC is the failure to prevent. So a third party, the **wit
 at which epoch, until when*. A node polls only while it holds the lease.
 
 - The active node **renews** the lease every heartbeat, and **stops polling by itself** before the lease can run out at the witness
-  (two heartbeats earlier): the successor never polls while the old active still does. A node that cannot renew is `isolated`.
+  (two heartbeats earlier), so the successor does not poll while the old active still does. When several connections fail in the same
+  seconds both can poll [for a short time](#both-nodes-can-poll-for-some-seconds). A node that cannot renew is `isolated`.
 - A standby **claims** the lease only when it is free or expired **and** the peer is not an active node, and, after the witness
   was out of reach, only after two quiet heartbeats.
-- Every claim raises the **epoch**, a number that never goes back (the witness keeps it in a file). A heartbeat from an active
-  node at a higher epoch makes the other one stand by.
+- Every claim raises the **epoch**. A witness host keeps it in a file, so it never goes back. A broker keeps it in the lease message: let the
+  broker save retained messages on disk, or the epoch starts again at 1 after a restart of the broker and of both nodes. A
+  heartbeat from an active node at a higher epoch makes the other one stand by.
 - A frozen active (a paused virtual machine) finds, when it wakes, that its lease ran out while it slept, and stops at its first look.
 
 | Witness | What it is | Strength |
 |---|---|---|
-| `host` (**recommended**) | `opentag-engine witness` on a **third machine** (a Raspberry Pi is enough): one arbiter, so a claim is atomic | strong: two actives cannot be granted |
+| `host` (**recommended**) | `opentag-engine witness` on a **third machine** (a Raspberry Pi is enough): one arbiter, so a claim is atomic | strong: it never grants the lease to two nodes at once, unless it was just started again |
 | `mqtt` (the default) | a retained message on the MQTT broker both nodes already use: `<mqtt.topic_prefix>/_pair/<pair>/lease` | best effort, no stronger than the broker: a broker has no compare-and-set, so two nodes that claim in the same instant could both be told yes. Use `host` where two pollers would hurt, for example a Micro800 |
 | `none` | the peer heartbeat only | none: a cut between the nodes lets both poll until it heals (the higher epoch then stays). Needs `i_accept_split_brain: true`, for a pair on a direct cable |
 
@@ -41,14 +44,15 @@ redundancy:
   listen: 0.0.0.0:4850
   secret_env: OPENTAG_PAIR_SECRET    # the NAME of the variable that holds the shared secret
   heartbeat_ms: 1000
-  takeover_ms: 6000                  # the lease lasts this long; at least 3 x heartbeat_ms
+  takeover_ms: 6000                  # the lease lasts this long; keep it at 6 x heartbeat_ms or more (see Known limits)
   witness: {kind: host, host: 192.0.2.30:4851}     # or {kind: mqtt}, or {kind: none, i_accept_split_brain: true}
   give_back: manual                  # or auto (needs a witness)
   give_back_after_s: 300             # auto: how long the primary stands by, ready, before it asks for the duty back
   project_sync: true                 # the standby copies the active node's project (the default)
 ```
 
-Node B is the same with `priority: secondary` and the addresses the other way round. The witness machine runs
+Node B is the same with `priority: secondary` and the addresses the other way round. `heartbeat_ms` and `takeover_ms` must be the
+same on both nodes: each counts on the times of the other, and nothing checks it. The witness machine runs
 `opentag-engine witness --pair plant-a --listen 0.0.0.0:4851 --state-dir /var/lib/opentag-witness` with the **same**
 `OPENTAG_PAIR_SECRET` ([`deploy/opentag-witness.service`](https://github.com/openscada-projects/OpenTag/blob/main/deploy/opentag-witness.service)).
 Every message of the pair, to the peer and to the witness, carries an HMAC-SHA256 under that secret; a datagram that is not signed
@@ -120,18 +124,22 @@ configuration reload on a standby keeps the new project and polls nothing until 
 ## Takeover, hand-over and give-back
 
 - **Start.** The primary claims the lease at once, the secondary waits two heartbeats; a node that finds the lease held by its peer
-  stands by. A node that starts beside an active peer stands by, whatever its priority.
+  stands by. A node that starts beside an active peer stands by, whatever its priority. Only when the witness has just come back
+  can a primary that starts take the duty from the active secondary.
 - **Takeover.** When the active node dies or is cut off, its lease runs out (at most `takeover_ms`), the standby claims it and starts
   polling: about `takeover_ms` plus one scan. A standby takes over even if it is itself unhealthy (a broken project, a full disk):
   data from a degraded node is better than none, and `/health` says `degraded`.
-- **Without the witness.** A witness that is down while both nodes are healthy changes nothing: the active node keeps polling when
-  the standby also cannot reach it. If the active node then dies, the standby does **not** take over (it cannot prove the
-  active is dead); when the witness is back it claims after two quiet heartbeats.
+- **Without the witness.** While the witness is down and both nodes are healthy, the active node keeps polling, because
+  the standby also cannot reach it. When the witness is back, the duty [can move](#known-limits) to the standby. If the active node dies
+  while the witness is down, the standby does **not** take over (it cannot prove the active is dead); when the witness is back it
+  claims after two quiet heartbeats.
 - **Planned switchover.** `POST /api/v1/redundancy/switchover` (admin) on the active node: it stops polling and every north agent,
   releases the lease, and the peer claims it (about one scan without data). The node that handed over does not claim again for
-  three lease times. Refused with 409 on a node that is not active, has no witness, or whose peer is not up and ready.
+  three lease times. Refused with 409 on a node that is not active, has no witness, or whose peer is not up and ready. It is **not**
+  refused while the witness is down, and then nobody polls until the witness is back: look at `witness_ok` first.
 - **Give-back.** `give_back: manual` (the default): a returning primary stays standby until an admin switches over.
-  `give_back: auto`: after the primary has stood by, ready, for `give_back_after_s`, it asks the active secondary to hand over.
+  `give_back: auto`: after the primary has stood by, ready, for `give_back_after_s`, it asks the active secondary to hand over. It does
+  so also while the witness is down, and then nobody polls until the witness is back.
 
 ## What to read
 
@@ -148,6 +156,13 @@ configuration reload on a standby keeps the new project and polls nothing until 
 
 ## Known limits
 
+- **A restart of the witness or of the broker can move the duty** to the standby although both nodes are healthy, when the standby
+  reaches the witness first. In a simulation with the default times it happened in about one of ten restarts. Nobody polls for about a
+  second then. With `give_back: auto` the duty goes back to the primary later.
+- **A broker that hangs** without closing its connections (its computer lost its power, or the process stopped) is no longer a witness for
+  the active node, but the standby still takes itself for connected. In our test nobody polled for the 40 seconds that the broker hung.
+- **`takeover_ms` below six heartbeats:** the active node can stop polling when the witness goes away, and stays stopped until the witness
+  is back. With three heartbeats, which the load accepts, polling also stops again and again while nothing is wrong.
 - A frozen active that wakes up sends no request: every poller checks a fence (the lease expiry minus a safety margin) before each
   request, so a node whose lease ran out while it slept stays silent until it renews. A pair without a witness still
   polls twice until a cut heals.
@@ -158,3 +173,18 @@ configuration reload on a standby keeps the new project and polls nothing until 
 - No `ServerUriArray` and no transparent OPC UA redundancy: the client chooses by ServiceLevel.
 - A change of the project made on the active node reaches a standby that is down when it returns; two active nodes (a split
   without a witness) can each be edited, and the one that ends up standby then takes the other's project.
+
+### Both nodes can poll for some seconds
+
+With a `host` witness no single failure (one node, one connection or the witness) made both nodes poll in our tests. Two or more within
+the same seconds did, for up to `takeover_ms`; then the old active node stops by itself. These are the combinations we know of:
+
+- The nodes stop hearing each other in the seconds in which the witness comes back, and the standby reaches it first.
+- A node is started while the witness is away or just back, and the nodes do not hear each other.
+- The witness is started again within about a second while the nodes do not hear each other, and the active node does not reach the new
+  one. The witness keeps the epoch in its file but not who held the lease.
+
+In that time both nodes poll and publish, and both accept [PLC writes](writes.md) if they are switched on. So do not
+restart the witness, a node and the network between them at the same time: work on one, and wait until `/health` of both nodes
+says `pair_ok` and `GET /api/v1/redundancy` says `witness_ok` before the next. Give the nodes a connection to each other
+that does not run over the switch of the witness, where you can.

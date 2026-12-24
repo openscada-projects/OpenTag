@@ -83,6 +83,8 @@ in here too.
   [when a condition is met](configuration/data-logger.md#triggers-when-a-group-logs), and the values in a SQLite database can be read over the API
   ([`GET /api/v1/history`](configuration/data-logger.md#reading-the-values-back-get-apiv1history)).
 - **Redundancy (beta):** two nodes of one project as a pair, one polls and the other takes over: [Redundancy](configuration/redundancy.md).
+  Read its [known limits](configuration/redundancy.md#known-limits) first: a restart of the witness or the broker can move the duty to the
+  other node, and when two things fail in the same seconds both nodes can poll for up to `takeover_ms` (6 seconds).
 
 **New: drivers, tags and import**
 

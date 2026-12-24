@@ -7814,6 +7814,31 @@ that lacks only its newline stays. `import-kep --into` writes an entry too and k
 Nobody was told that such an entry was written, so nothing is lost that somebody relied on.
 `audit-verify` changes nothing, since it runs beside the engine.
 
+### D-752 The first release with a redundant pair says what the pair cannot do
+
+**Finding.** In a nightly run the broker was restarted with both nodes healthy, and the standby became the active node. While the witness is
+away the active node polls on, because the standby says that it does not reach the witness either. When the standby is the first to reach
+it again and says so, the active node stops, for its own last renewal was long ago, and the standby claims the free lease two heartbeats
+later. With the default times this happened in about one of ten simulated restarts, and nobody polled for about a second. The same rule lets
+both nodes poll for up to `takeover_ms` when they also stop hearing each other in those seconds.
+
+**What was tried.** A standby that says "I do not reach the witness" promised to claim nothing for `takeover_ms` and two heartbeats, and
+the active node counted on that. Two independent checks, a search through all short sequences of failures and runs of real engines, compared
+it with the rules as they are. The restarts moved the duty much less often, and random failures of cables and network cards made both nodes
+poll far less often. But there were sequences of two or three failures in which both nodes polled for up to 5.7 seconds and do
+not today, or do so less often: a node that is started while the active node does not reach the witness, a witness host that is back within a
+second and has forgotten who held the lease, and a node whose disk hangs.
+
+**Decision.** The rules stay as they are in 2.0.0, and `docs/configuration/redundancy.md` says what they do not cover. A change of the rules
+that decide who polls goes in only when no known sequence gets worse. It is worth making, with these corrections:
+
+- A node that has no answer from the witness yet does not say that it does not reach it, and one that starts waits as long as such a promise
+  lasts before it claims beside a peer that it does not hear.
+- The promise counts from when the heartbeat was sent, and the fence closes before the epoch goes to the disk.
+- A witness host that starts with an epoch in its file lets nobody claim for one lease time. A renewal by the last holder is still granted.
+- A `takeover_ms` below four heartbeats is refused; three do not work. A switchover and a give-back need a witness that both nodes reach.
+- The random test of the pair knows what it left out: a node that is started again, a witness that is back at once, a disk that hangs.
+
 ### D-753 A write is checked once more when it has the wire
 
 **Finding.** A write was checked, its people were looked up, its line `write.sending` was written, and then it waited: for the state of its
