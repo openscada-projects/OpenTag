@@ -185,10 +185,15 @@ impl Accounts {
     /// At the start of the engine: makes the accounts of the API tokens and of `OPENTAG_ADMIN_PASSWORD`, and puts into the audit
     /// log what the command line did. An engine of the desktop app calls [`Self::refresh`] only. It hashes, so it takes long.
     pub fn start(&self, api: &ApiCfg, env: &dyn Fn(&str) -> Option<String>, record: Record<'_>) -> Vec<Note> {
-        let plan = Start::plan(api, env, &self.users(), self.place.config_dir(), self.cost);
+        let mut users = self.users();
+        let plan = Start::plan(api, env, &users, self.place.config_dir(), self.cost);
+        let own = plan.apply(&mut users).0;
         self.state().start = Some(plan);
         let of_tokens = |facts: &Facts<'_>| tokens_left::sentences(facts, api, env);
-        self.settle(self.place.lock_wait(), record, &of_tokens)
+        let notes = self.settle(self.place.lock_wait(), record, &of_tokens);
+        // nobody is let in yet, and what the engine does itself is no change of somebody else
+        self.state().changed.retain(|name| !own.iter().any(|deed| deed.account == *name));
+        notes
     }
 
     /// Once a second: is there something new in the file? It costs one look at the file's date when there is not.

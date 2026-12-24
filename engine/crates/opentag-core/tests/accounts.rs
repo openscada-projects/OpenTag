@@ -868,6 +868,20 @@ fn accounts_that_cannot_be_written_work_and_are_made_again_at_each_start() {
     assert!(engine.why_fixed().is_none() && node.text().contains(r#""ops": "ops""#));
 }
 
+/// The start is no change of somebody else that would end what the account has open: nobody is let in yet.
+#[test]
+fn what_the_engine_makes_of_an_account_at_its_start_is_not_told_as_a_change_from_outside() {
+    let node = Node::new("own-change");
+    let api = api(json!({"tokens": [{"name": "admin", "role": "operator", "token_env": "OPS"}]}));
+    node.start(&node.open(), &api, &[("OPS", "of ops")]);
+    let engine = node.open();
+    let said = node.start(&engine, &api, &[(ADMIN_PASSWORD_ENV, "from the environment")]);
+    assert!(said.contains("the account admin has the password of OPENTAG_ADMIN_PASSWORD now"), "{said}");
+    assert_eq!(node.refresh(&engine), [""; 0]);
+    node.change(&node.open(), &CLI, "admin", password("from somebody else")).unwrap();
+    assert_eq!(node.refresh(&engine), ["admin"]);
+}
+
 /// They were made with the command line, from where the configuration can be written. The start has nothing of its own but what it
 /// would note in the file.
 #[test]
