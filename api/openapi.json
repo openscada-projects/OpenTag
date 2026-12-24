@@ -9039,7 +9039,8 @@
             "enum": [
               "command_line",
               "accounts_read_only",
-              "accounts_unreadable"
+              "accounts_unreadable",
+              "not_recorded"
             ],
             "description": "Why not, for programs"
           }
