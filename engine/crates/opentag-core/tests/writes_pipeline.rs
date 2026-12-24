@@ -98,8 +98,9 @@ impl WriteHost for Fake {
         self.values.lock().unwrap().values_mut().for_each(|(_, _, age)| *age += held);
         let device = (id == DEV).then(|| self.device.lock().unwrap().clone());
         let answer = (self.revision.lock().unwrap().clone(), device);
-        let count = |left: usize| left.checked_sub(1);
-        if self.reloads_after_asking.fetch_update(Ordering::SeqCst, Ordering::SeqCst, count) == Ok(1) {
+        let left = self.reloads_after_asking.load(Ordering::SeqCst);
+        self.reloads_after_asking.store(left.saturating_sub(1), Ordering::SeqCst);
+        if left == 1 {
             self.reload(|tag| tag.address = "40005".into());
         }
         answer
