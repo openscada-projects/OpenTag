@@ -359,10 +359,7 @@ async fn close_on_timeout_closes_and_reconnect_works() {
 
 #[tokio::test]
 async fn connect_refused_is_connection_lost() {
-    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = i64::from(l.local_addr().unwrap().port());
-    drop(l);
-    let dev = Device::new("S/PLC", "S", "PLC", "ab_df1", "127.0.0.1", port, vec![]);
+    let dev = Device::new("S/PLC", "S", "PLC", "ab_df1", "127.0.0.1", 1, vec![]);
     let mut d = AbDf1Driver::new(&dev).unwrap();
     assert!(matches!(d.connect().await, Err(DriverError::ConnectionLost(_))));
     assert!(!d.connected());

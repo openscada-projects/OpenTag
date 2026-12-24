@@ -11,6 +11,7 @@ use opentag_core::driver::Driver;
 use opentag_core::value::Value;
 use opentag_core::writes::{WriteFrame, WriteOutcome};
 use opentag_driver_modbus_rtu::ModbusRtuDriver;
+use opentag_testkit::wait::eventually;
 use opentag_testkit::{CountingProxy, ModbusSlave, SlaveBehaviour};
 use serde_json::json;
 
@@ -139,6 +140,21 @@ async fn an_exception_is_a_rejection_the_slave_keeps_its_value_and_the_line_stay
     assert_eq!(r.slave.holding(6), 5);
 }
 
+/// 05: the device has the request and is still at it. 0B: a gateway heard nothing of the device behind it.
+#[tokio::test]
+async fn an_exception_that_does_not_say_that_nothing_was_written_is_unknown_and_the_line_stays_open() {
+    for code in [0x05, 0x0B] {
+        let mut r = rig(&[1], json!({})).await;
+        r.slave.set_behaviour(SlaveBehaviour::StoreAndAnswerWith(code));
+        let out = send(&mut r, "400007", DType::Int16, Value::Int(5)).await;
+        let text = format!("exception {code:02}");
+        assert!(matches!(&out, WriteOutcome::Unknown { reason } if reason.contains(&text)), "{out:?}");
+        assert_eq!(r.slave.holding(6), 5, "the slave did take it: the read-back is what tells");
+        assert_eq!(r.proxy.frames(), [6], "one attempt, never retried");
+        assert!(r.driver.connected(), "an exception is an answer: the line is fine");
+    }
+}
+
 #[tokio::test]
 async fn no_answer_after_sending_is_unknown_not_retried_and_closes_the_line() {
     let mut r = rig(&[1], json!({"close_on_timeout": false})).await;
@@ -259,4 +275,34 @@ fn the_refusal_the_pipeline_asks_for_comes_from_the_driver() {
     let bad = device(1, json!({"write_use_fc15": "yes"}));
     let why = ModbusRtuDriver::new(&bad).unwrap().as_writer().unwrap().refusal(&Tag::new("A", "400001", DType::Uint16));
     assert!(why.is_some_and(|m| m.starts_with("modbus_rtu param write_use_fc15")), "the text names this driver");
+}
+
+/// The last look is taken between `prepare` and what it returns (D-753), so everything that the frame has to wait for is over by
+/// then, and a frame that may not go out after all leaves nothing behind.
+#[tokio::test]
+async fn a_frame_is_ready_when_the_line_is_free_and_the_gap_is_over_and_goes_out_when_it_is_sent() {
+    let gap = Duration::from_millis(300);
+    let mut r = rig(&[1, 2], json!({"inter_frame_ms": 300})).await;
+    let mut elsewhere = device(r.proxy.addr().port(), json!({"unit_id": 2}));
+    elsewhere.timeout_ms = 30_000;
+    let mut other = ModbusRtuDriver::new(&elsewhere).unwrap();
+    other.connect().await.unwrap();
+    r.slave.hold();
+    let asked = tokio::spawn(async move { other.identity().await });
+    eventually("the other unit has the line", 30, || r.slave.waiting() == 1).await;
+
+    let f = frame(&r.device, "400007", DType::Int16, Value::Int(5));
+    {
+        let mut ready = std::pin::pin!(r.driver.as_writer().unwrap().prepare(&f));
+        assert!(tokio::time::timeout(Duration::ZERO, &mut ready).await.is_err(), "the line is busy");
+        let released = Instant::now();
+        r.slave.release();
+        asked.await.unwrap();
+        let send = ready.await.unwrap();
+        assert!(released.elapsed() >= gap, "{:?}", released.elapsed());
+        drop(send);
+    }
+    assert_eq!((r.proxy.count(6), r.slave.holding(6)), (0, 0), "it was not sent");
+    assert!(matches!(send(&mut r, "400007", DType::Int16, Value::Int(5)).await, WriteOutcome::Written { .. }));
+    assert_eq!((r.proxy.count(6), r.slave.holding(6)), (1, 5), "the line is free");
 }

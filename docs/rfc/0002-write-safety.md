@@ -319,7 +319,9 @@ critical event.
 
 - **Stop:** `opentag writes off` on the node, `POST /api/v1/writes/off` (any write role or
   admin), creating the file `writes.disabled`, or SIGUSR2 (POSIX only). Each one cancels pending and
-  two-person requests, refuses new ones, raises a critical event and is audited.
+  two-person requests, refuses new ones, raises a critical event and is audited. As built, a file made by hand is the exception (D-754):
+  it refuses every write while it is there, but cancels nothing, raises no event and is not audited. What waited can be confirmed again
+  if the file is removed before the request expires (60 s, `two_person` 5 minutes).
 - **Stays stopped:** the file survives restarts and config reloads. Upgrades never remove it.
 - **Restart writes:** only on the node. The operator deletes the file, or runs `OpenTag writes
   on` with local file access, and states a reason, which is audited. **There is no API to turn

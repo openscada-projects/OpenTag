@@ -101,7 +101,7 @@ mod tests {
     use opentag_core::config::{Device, ManageUsers, Role};
     use opentag_core::value::{now_utc, Quality, TagValue, Value};
     use opentag_core::writes::service::{NewRequest, Principal, WriteService};
-    use opentag_core::writes::{Code, Refusal, WriteFrame, WriteHost, WriteOutcome};
+    use opentag_core::writes::{Code, Look, Refusal, WriteFrame, WriteHost, WriteOutcome};
     use serde_json::{json, Map, Value as Json};
     use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
     use tokio::sync::oneshot;
@@ -269,7 +269,7 @@ mod tests {
 
     #[async_trait]
     impl WriteHost for Slow {
-        fn device(&self, _: &str) -> Option<Device> {
+        fn running(&self, _: &str) -> (String, Option<Device>) {
             // from JSON, as every grant comes
             let confirm = if self.two_person { "two_person" } else { "none" };
             let grant = json!({"roles": ["operator", "admin"], "interfaces": ["rest"], "min": 0, "max": 100,
@@ -277,7 +277,7 @@ mod tests {
             let tag = json!({"name": "SETPOINT", "address": "400001", "dtype": "int16", "write": grant});
             let device = json!({"id": PLC, "channel": "Plant", "name": "PLC1", "driver": "simulator", "host": "192.0.2.10",
                                 "port": 502, "writes": {"enabled": true, "identity": "none"}, "tags": [tag]});
-            Some(serde_json::from_value(device).unwrap())
+            (self.config_revision(), serde_json::from_value(device).unwrap())
         }
         fn tag_value(&self, _: &str, _: &str) -> Option<TagValue> {
             Some(TagValue::new(Some(Value::Int(50)), Quality::Good, Some(now_utc())))
@@ -289,10 +289,11 @@ mod tests {
             self.answer().await;
             None
         }
-        async fn send(&self, _: &str, _: &WriteFrame) -> WriteOutcome {
+        async fn send(&self, device: &str, _: &WriteFrame, look: Look<'_>) -> Result<WriteOutcome, Refusal> {
+            look.take(&self.device(device).unwrap())?;
             self.answer().await;
             self.sent.fetch_add(1, Ordering::SeqCst);
-            WriteOutcome::Written { wire: "ok".into() }
+            Ok(WriteOutcome::Written { wire: "ok".into() })
         }
         async fn read_back(&self, _: &str, _: &str) -> Option<TagValue> {
             None

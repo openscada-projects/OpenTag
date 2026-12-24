@@ -17,7 +17,8 @@ hour. Read all of it once before you start.
 You need:
 
 - the OpenTag node build that says `plc writes: built in` in `opentag-engine info` (any release build does);
-- the ILC 151 reachable at `192.168.11.1`, Modbus TCP port 502, unit 1, from the node;
+- the ILC 151 reachable from the node with Modbus TCP, port 502, unit 1. This page has the example address `192.0.2.10`: put in the one of
+  your PLC everywhere;
 - **a spare holding register**: one that no program on the PLC reads, no output, no setpoint and no interlock uses,
   that accepts Modbus writes, and that you can also see on the PLC side (PC WORX online, or another Modbus client such
   as `mbpoll`), so the value is confirmed by something other than OpenTag. Write down its address and its current value;
@@ -25,7 +26,7 @@ You need:
   value in this register changes nothing;
 - two [user accounts](../configuration/users.md) on the node: an operator (`olga` below) and an admin (`ada`);
 - optional but recommended: Wireshark (or `tcpdump`) on the node's interface with the filter
-  `tcp.port == 502 && ip.addr == 192.168.11.1`. The function code of every request is visible (`modbus.func_code`). Reads
+  `tcp.port == 502 && ip.addr == 192.0.2.10`. The function code of every request is visible (`modbus.func_code`). Reads
   are 3 (and 43); a write is 5, 6, 15, 16 or 22. **With writes off or the kill switch on you must see none of them.**
 
 ## 1. Read only first (writes off)
@@ -50,7 +51,7 @@ writes:
 
 ```json
 {"id": "Phoenix/ILC151", "channel": "Phoenix", "name": "ILC151", "driver": "modbus_tcp",
- "host": "192.168.11.1", "port": 502, "params": {"unit_id": 1}, "scan_ms": 1000,
+ "host": "192.0.2.10", "port": 502, "params": {"unit_id": 1}, "scan_ms": 1000,
  "publish": {"sub_device_id": "ILC151"},
  "tags": [{"name": "SPARE", "address": "4XXXXX", "dtype": "uint16"}]}
 ```
@@ -105,7 +106,8 @@ curl -s -u olga -XPOST -H "Idempotency-Key: $(KEY)" -H "Date: $(DATE)" \
 
 **Expect:** the second call answers 403 with `"reason": "write.killswitch"`; the file `writes.disabled` exists next to
 `node.yaml`; the capture shows **no** function code 5, 6, 15, 16 or 22; the value on the PLC side is unchanged. Now
-restart the node: the request is **still** refused (the kill switch survives a restart). Only deleting the file on the
+restart the node: the request is **still** refused (the kill switch survives a restart, unless the answer to the first call said
+`"persistent": false`: the engine cannot write its configuration folder then, and this check needs one that it can). Only deleting the file on the
 node turns writes back on; there is no API for it. **If any of this is not as described, stop here: do not go on.**
 
 Delete the file (`rm <dir>/writes.disabled`) and continue.

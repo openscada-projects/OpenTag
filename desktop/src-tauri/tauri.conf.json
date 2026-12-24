@@ -33,11 +33,11 @@
       "icons/icon.ico"
     ],
     "linux": {
-      "deb": { "depends": [] }
+      "deb": { "depends": [], "conflicts": ["opencap-desktop"], "replaces": ["opencap-desktop"] }
     },
     "windows": {
       "webviewInstallMode": { "type": "embedBootstrapper" },
-      "wix": { "upgradeCode": "8d8f1714-93f7-5d76-bac3-57e226ba69f0" }
+      "wix": { "upgradeCode": "3842fbdd-e84f-5f05-94fa-39d36a45db95" }
     }
   }
 }

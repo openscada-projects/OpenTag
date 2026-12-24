@@ -334,12 +334,9 @@ mod tests {
 
     #[test]
     fn a_server_that_is_away_is_a_retry_and_a_bad_subject_a_dead_letter() {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        drop(l);
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         let _guard = rt.enter();
-        let cfg = read(json!({"servers": [format!("nats://127.0.0.1:{port}")], "timeout_ms": 500}));
+        let cfg = read(json!({"servers": ["nats://127.0.0.1:1"], "timeout_ms": 500}));
         let sender = NatsSender::new(&cfg, Secrets::default());
         let e = sender.send(&item(env()), &sink()).unwrap_err();
         assert!(matches!(&e, SendError::Retry(m) if m.contains("nats")), "{e:?}");

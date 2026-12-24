@@ -382,15 +382,12 @@ async fn a_value_that_does_not_match_fails_with_both_values_and_a_hint() {
     assert_eq!(proxy.non_read_frames(), Vec::<u8>::new(), "frames: {:?}", proxy.frames());
 }
 
-/// A port on this machine that nothing listens on.
-fn closed_port() -> u16 {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    listener.local_addr().unwrap().port()
-}
+/// A port on this machine that nothing listens on: the system gives it to nobody who asks for a free one.
+const CLOSED_PORT: u16 = 1;
 
 #[test]
 fn an_unreachable_device_fails_at_the_connect_step_and_says_why() {
-    let port = closed_port();
+    let port = CLOSED_PORT;
     let dir = project(
         "unreachable",
         device("modbus_tcp", "127.0.0.1", port, json!({}), json!([tag("LEVEL", "400001", "uint16")])),
@@ -442,7 +439,7 @@ fn an_unreachable_device_fails_at_the_connect_step_and_says_why() {
 #[test]
 fn a_report_is_redacted_unless_no_redact_is_given() {
     // an OPC UA client with a user from the environment, on a host name, at a port nothing listens on
-    let port = closed_port();
+    let port = CLOSED_PORT;
     let endpoint = format!("opc.tcp://localhost:{port}/plant7");
     let params = json!({"endpoint": endpoint, "username_env": "FIELD_CHECK_USER", "password_env": "FIELD_CHECK_PW",
                         "security_policy": "None"});

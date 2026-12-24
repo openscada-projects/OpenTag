@@ -1,6 +1,7 @@
 //! What the write pipeline (RFC 0002, feature `writes`) needs of the engine: the config that runs, the tag store and the wire of
 //! the device's channel.
 
+use std::sync::atomic::Ordering::SeqCst;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -11,7 +12,7 @@ use opentag_core::config::{Device, Tag};
 use opentag_core::sync::rlock;
 use opentag_core::value::TagValue;
 use opentag_core::writes::service::WriteService;
-use opentag_core::writes::{Code, Refusal, WriteFrame, WriteHost, WriteOutcome};
+use opentag_core::writes::{Code, Look, Refusal, WriteFrame, WriteHost, WriteOutcome};
 
 use super::Poller;
 
@@ -33,12 +34,14 @@ impl WriteHost for Poller {
         Poller::is_active(self)
     }
 
-    fn device(&self, id: &str) -> Option<Device> {
-        rlock(&self.channels).registry.device(id).cloned()
+    fn running(&self, id: &str) -> (String, Option<Device>) {
+        // a reload puts both in place under this lock
+        let channels = rlock(&self.channels);
+        (channels.revision.clone(), channels.registry.device(id).cloned())
     }
 
     fn tag_value(&self, device: &str, tag: &str) -> Option<TagValue> {
-        self.store.get(device, tag)
+        self.store.get_current(device, tag)
     }
 
     fn config_revision(&self) -> String {
@@ -63,16 +66,34 @@ impl WriteHost for Poller {
         writer.refusal(tag).map(|why| Refusal::new(Code::BitInWord, why))
     }
 
-    async fn send(&self, device: &str, frame: &WriteFrame) -> WriteOutcome {
-        match self.worker_for(device) {
-            Some(worker) => worker.write(device, frame).await,
-            None => WriteOutcome::NotSent { reason: format!("device {device} is not polled") },
-        }
+    async fn send(&self, device: &str, frame: &WriteFrame, look: Look<'_>) -> Result<WriteOutcome, Refusal> {
+        let Some(worker) = self.worker_for(device) else {
+            return Ok(WriteOutcome::NotSent { reason: format!("device {device} is not polled") });
+        };
+        let not_sent = |why: &str| Err(Refusal::new(Code::NotSent, why));
+        let running = || if self.stopping.load(SeqCst) { not_sent("the engine is stopping") } else { Ok(()) };
+        let checks = |known: &Device| {
+            let allowed = (look.checks)(known);
+            let replaced = !self.worker_for(device).is_some_and(|now| Arc::ptr_eq(&now, &worker));
+            match allowed {
+                // the worker of the reload has not read these values yet: the reload is the reason
+                Err(why) if replaced && matches!(why.code, Code::Stale | Code::InterlockUnknown) => {}
+                allowed => allowed?,
+            }
+            running()?; // it has no workers any more when it stops
+            if replaced {
+                return not_sent("a reload started the channel again while the write waited");
+            }
+            Ok(())
+        };
+        let switches = || (look.switches)().and_then(|()| running());
+        worker.write(device, frame, Look { checks: &checks, switches: &switches }).await
     }
 
     async fn read_back(&self, device: &str, tag: &str) -> Option<TagValue> {
         let worker = self.worker_for(device)?;
         worker.read_once(device).await.ok()?;
-        self.store.get(device, tag)
+        // a reload in this moment has kept the value from before the write
+        self.store.get_current(device, tag)
     }
 }

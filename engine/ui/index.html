@@ -1095,6 +1095,7 @@
             <div class="row"><button type="button" @click="wp.kill = false" x-text="t('ws.cancel')"></button><button type="button" class="primary" id="ws-wp-stop-confirm" :disabled="wp.busy" @click="wpStop()" x-text="t('writes.stop_confirm')"></button></div>
           </div>
           <p class="ok small" id="ws-wp-note" x-show="wp.note" x-text="wp.note"></p>
+          <p class="error" role="alert" id="ws-wp-warn" x-show="wp.warn" x-text="wp.warn"></p>
           <p class="error" role="alert" id="ws-wp-error" x-show="wp.error" x-text="wp.error"></p>
         </div>
       </div>

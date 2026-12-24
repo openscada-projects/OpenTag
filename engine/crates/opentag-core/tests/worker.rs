@@ -17,7 +17,10 @@ use opentag_core::registry::{plan_device, DevicePlan};
 use opentag_core::store::{Change, TagStore};
 use opentag_core::value::{mono, now_utc, Quality, TagValue, Value};
 use opentag_core::worker::{ChannelWorker, WorkerOptions};
+#[cfg(feature = "writes")]
+use opentag_core::writes::{Look, WriteFrame, WriteOutcome, Writer};
 use opentag_testkit::wait::eventually;
+use tokio::sync::Notify;
 
 #[derive(Debug)]
 struct FakeBlock {
@@ -55,6 +58,8 @@ struct Script {
     old_device_time: bool,
     /// how long the device takes to say who it is, and to list what it has
     slow_answer: Duration,
+    /// it answers such a question when the test lets it
+    held: Option<Arc<Notify>>,
     // records
     connect_attempts: Vec<f64>,
     connects_ok: usize,
@@ -65,6 +70,9 @@ struct Script {
     /// questions about the device that were put, and those whose answer was read
     asked: usize,
     answered: usize,
+    /// frames that write
+    #[cfg(feature = "writes")]
+    writes: usize,
 }
 
 impl Script {
@@ -109,12 +117,15 @@ struct FakeDriver {
 impl FakeDriver {
     /// One request that is not a read, and its answer.
     async fn question(&self) {
-        let slow = {
+        let (slow, held) = {
             let mut s = self.script.lock().unwrap();
             s.asked += 1;
-            s.slow_answer
+            (s.slow_answer, s.held.clone())
         };
         tokio::time::sleep(slow).await;
+        if let Some(held) = held {
+            held.notified().await;
+        }
         self.script.lock().unwrap().answered += 1;
     }
 }
@@ -210,6 +221,11 @@ impl Driver for FakeDriver {
         Ok(BrowseResult::default())
     }
 
+    #[cfg(feature = "writes")]
+    fn as_writer(&mut self) -> Option<&mut dyn Writer> {
+        Some(self)
+    }
+
     async fn read(&mut self, block: &dyn Block) -> ReadResult {
         let b = block.as_any().downcast_ref::<FakeBlock>().unwrap();
         if !self.connected {
@@ -257,6 +273,19 @@ impl Driver for FakeDriver {
             .iter()
             .map(|t| (t.clone(), TagValue::good(s.constant.get(t).cloned().unwrap_or(Value::Int(n)), ts)))
             .collect())
+    }
+}
+
+#[cfg(feature = "writes")]
+#[async_trait]
+impl Writer for FakeDriver {
+    fn refusal(&self, _: &Tag) -> Option<String> {
+        None
+    }
+
+    async fn write(&mut self, _: &WriteFrame) -> WriteOutcome {
+        self.script.lock().unwrap().writes += 1;
+        WriteOutcome::Written { wire: "ok".into() }
     }
 }
 
@@ -743,6 +772,46 @@ async fn stop_ends_a_browse() {
     tokio::time::timeout(Duration::from_secs(10), worker.stop()).await.expect("stop does not wait for the answer");
     assert_eq!(browse.await.unwrap().unwrap_err().to_string(), "channel worker stopped");
     assert_eq!(s.rig.script("S/D").closes, 1);
+}
+
+/// A browse of a neighbour has the wire while a write is asked for. When the write gets it, the worker may have stopped, or the
+/// lease of the pair may have run out (D-753).
+#[cfg(feature = "writes")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_that_waited_for_the_wire_is_not_sent_by_a_worker_that_stopped_or_lost_its_lease() {
+    use std::sync::atomic::AtomicU64;
+    for (meanwhile, frames) in [("nothing", 1), ("the lease ran out", 0), ("the worker stopped", 0)] {
+        let fence = Arc::new(AtomicU64::new(u64::MAX));
+        let devices = vec![device("S/D", &[("X", "a.0")]), device("S/E", &[("Y", "b.0")])];
+        let frame = WriteFrame::unchecked_for_tests(&devices[0], &devices[0].tags[0], Value::Int(1));
+        let s = setup_with(devices, true, WorkerOptions { fence: Some(fence.clone()), ..opts() });
+        let worker = s.workers[0].clone();
+        worker.read_once("S/D").await.unwrap();
+        let held = Arc::new(Notify::new());
+        s.rig.script("S/E").held = Some(held.clone());
+        let me = worker.clone();
+        let browse = tokio::spawn(async move { me.browse("S/E", &BrowseRequest::default()).await.map(|_| ()) });
+        let rig = s.rig.clone();
+        eventually("the browse has the wire", 20, move || rig.script("S/E").asked == 1).await;
+        let write = worker.write("S/D", &frame, Look { checks: &|_| Ok(()), switches: &|| Ok(()) });
+        tokio::pin!(write);
+        assert!(tokio::time::timeout(Duration::ZERO, &mut write).await.is_err(), "the write waits");
+        let outcome = match meanwhile {
+            "the lease ran out" => {
+                fence.store(0, Ordering::SeqCst);
+                held.notify_one();
+                write.await
+            }
+            // it ends the browse
+            "the worker stopped" => tokio::join!(worker.stop(), write).1,
+            _ => {
+                held.notify_one();
+                write.await
+            }
+        };
+        assert_eq!(s.rig.script("S/D").writes, frames, "{meanwhile}: {outcome:?}");
+        assert_eq!(browse.await.unwrap().is_ok(), meanwhile != "the worker stopped");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

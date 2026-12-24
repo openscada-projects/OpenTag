@@ -2357,7 +2357,7 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
 name = "opentag-ab-server"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "cc",
  "opentag-core",
@@ -2370,7 +2370,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-alarms"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2388,7 +2388,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-api"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -2419,14 +2419,14 @@ dependencies = [
 
 [[package]]
 name = "opentag-bacnet"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "opentag-conformance"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "chrono",
  "opentag-core",
@@ -2442,7 +2442,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-core"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "argon2",
  "async-trait",
@@ -2469,7 +2469,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-datalogger"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2494,11 +2494,11 @@ dependencies = [
 
 [[package]]
 name = "opentag-dnp3"
-version = "1.1.0"
+version = "2.0.0"
 
 [[package]]
 name = "opentag-driver-ab-df1"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2513,7 +2513,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-driver-ab-logix"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "indexmap",
@@ -2528,7 +2528,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-driver-ab-pccc"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "indexmap",
  "opentag-core",
@@ -2539,7 +2539,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-driver-ab-pccc-eip"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "opentag-core",
@@ -2552,7 +2552,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-driver-ads"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "ads",
  "async-trait",
@@ -2566,7 +2566,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-driver-bacnet-ip"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2580,7 +2580,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-driver-dnp3"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2594,7 +2594,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-driver-enip"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2607,7 +2607,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-driver-iec104"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2623,7 +2623,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-driver-melsec-mc"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "opentag-core",
@@ -2636,7 +2636,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-driver-modbus-rtu"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "opentag-core",
@@ -2652,7 +2652,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-driver-modbus-tcp"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "indexmap",
@@ -2668,7 +2668,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-driver-omron-fins"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "opentag-core",
@@ -2680,7 +2680,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-driver-opcua-client"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-opcua",
  "async-trait",
@@ -2699,7 +2699,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-driver-s7"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2713,7 +2713,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-driver-simulator"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2726,7 +2726,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-driver-snmp"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2740,7 +2740,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-drivers"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "opentag-core",
  "opentag-driver-ab-df1",
@@ -2765,7 +2765,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-engine"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "async-nats",
@@ -2816,7 +2816,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-iec104"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "opentag-testkit",
  "proptest",
@@ -2824,7 +2824,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-north"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2848,7 +2848,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-north-dnp3"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2865,7 +2865,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-north-iec104"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2883,7 +2883,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-north-modbus"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "opentag-core",
@@ -2898,7 +2898,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-north-opcua"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-opcua",
  "async-trait",
@@ -2917,7 +2917,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-north-sparkplug"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2938,7 +2938,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-plctag-sys"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "cc",
  "opentag-testkit",
@@ -2946,7 +2946,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-serial"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "opentag-core",
  "serde_json",
@@ -2956,7 +2956,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-shared"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "fs4",
  "getrandom 0.3.4",
@@ -2970,7 +2970,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-streams"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2991,7 +2991,7 @@ dependencies = [
 
 [[package]]
 name = "opentag-testkit"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "opentag-bacnet",
  "serde_json",

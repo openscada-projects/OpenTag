@@ -56,7 +56,7 @@ Every row ends with a decision entry when a reader would ask why, and with its p
 | **A driver** | a crate in `drivers/`, its `catalogue.json`, its tests | the six steps in [CONTRIBUTING.md](../../CONTRIBUTING.md#how-to-add-a-driver) |
 | **A fact about drivers** | a column in `DriverInfo` with a value for every row | `DRIVERS` in `crates/opentag-core/src/config/drivers.rs` |
 | **A parameter of a driver** | its reading with `Params` in the driver | `catalogue.json` of the driver (the UI builds its form from it); `docs/driver_params.md` and the page of the driver; for a byte order, non-normal floats or a serial line also its row of `DRIVERS` |
-| **A driver that can write** | `src/write.rs` behind the feature `writes`, handed out by `Driver::as_writer` (RFC 0002) | `WRITE_DRIVERS` in `crates/opentag-core/src/config/grants.rs`, after a decision of the owner |
+| **A driver that can write** | `src/write.rs` behind the feature `writes`, handed out by `Driver::as_writer` (RFC 0002); what its frame has to wait for goes into `Writer::prepare`, before the last look (D-753) | `WRITE_DRIVERS` in `crates/opentag-core/src/config/grants.rs`, after a decision of the owner |
 | **Settings of the node** | a struct with its `validate()` in `crates/opentag-core/src/config/` | `PollerConfig`; the call of `validate()` in `node_model` (`config/loader.rs`) and in `crates/opentag-core/tests/config_conformance.rs`; `schema/node.schema.json` and `schema/poller.schema.json`; a fixture in `tests/conformance/config/valid/` that sets every key |
 | **A server for SCADA clients** | a crate in `north/` that implements `Server`; its settings, as above | `all()` in `crates/opentag-engine/src/runtime/servers.rs`; its status in `crates/opentag-api/src/routes/north.rs` and `api/openapi.json`; `ui/northservers.js` |
 | **Another agent of the north side** | a crate in `north/` that implements `NorthPlugin`; its settings, as above; one file in `crates/opentag-engine/src/runtime/` that implements `NorthAgent` | its field in `Poller` (`runtime.rs`); `Poller::agents()` in `runtime/agent.rs`; when it has an outbox, `agent_files` in `crates/opentag-core/src/config/outbox_layout.rs` |
@@ -282,7 +282,8 @@ cannot grant a write. They exist because "nobody would do that" does not hold fo
 - A driver is tested against a server that somebody else's client talks to unmodified, over a real socket.
 - No sleeps to wait for something. `wait::until` and `wait::eventually` name what they wait for and give up; wait for the very
   thing the test asserts, not for something that usually comes earlier.
-- Port 0, a temporary folder of the test's own, no order between tests, no network.
+- Port 0 to listen on, port 1 where nobody is to answer (a free port that was closed again can be another test's by then), a
+  temporary folder of the test's own, no order between tests, no network.
 - What is there to build on:
 
 | To test | Use |

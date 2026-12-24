@@ -19,7 +19,9 @@ How OpenTag is versioned, how a release is cut, and what is published where. The
 ## Cutting a release
 
 1. Open a PR that sets the version in `engine/Cargo.toml` and `desktop/Cargo.toml` (and both `Cargo.lock`) to the new one, and
-   nothing else that needs review. A test of the desktop app compares the two.
+   nothing else that needs review. A test of the desktop app compares the two. The number is also in
+   `engine/crates/opentag-north/tests/golden/payload_cases.json`, because `FirmVersion` is in every message: replace it everywhere in
+   that file. In [`docs/releases.md`](releases.md) the heading *Unreleased* becomes the version.
    Its CI is the last check before the tag. Merge it.
 2. Tag the merge commit on `main` and push the tag:
    ```bash
@@ -47,7 +49,7 @@ example after a GitHub outage), start the workflow by hand on the tag with *dry 
 | SBOMs (syft, SPDX JSON) | GitHub Release | `opentag-X.Y.Z-image-linux-amd64.spdx.json`, `...-arm64.spdx.json`: every OS package and the engine in each image |
 | `SHA256SUMS` | GitHub Release | over every file attached to the release |
 | Provenance attestations | GitHub attestations; the image's also in GHCR | for the engine binaries (the `.tar.gz` and the `.zip`, not the installers and packages) and the image digest (SLSA build provenance, signed with Sigstore) |
-| Release notes | GitHub Release | generated from the merged PRs since the previous tag |
+| Release notes | GitHub Release | a link to [`docs/releases.md`](releases.md), and the list of the PRs merged since the last published release |
 
 Only `GITHUB_TOKEN` is used. The workflow holds no other credential.
 

@@ -209,7 +209,8 @@ jobs:
 
   image-push:
     name: image linux/amd64 + linux/arm64 (push to GHCR, provenance)
-    needs: [plan, image-test, binaries]
+    # after everything a release attaches: an installer that fails leaves no image and no :latest without a release
+    needs: [plan, image-test, binaries, desktop, windows-installer, linux-packages]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -365,6 +366,18 @@ jobs:
           subject-path: |
             assets/opentag-engine-${{ needs.plan.outputs.version }}-linux-x86_64.tar.gz
             assets/opentag-engine-${{ needs.plan.outputs.version }}-windows-x86_64.zip
+      # The list of pull requests starts at the last release that was published: a tag whose run failed has none, and nobody
+      # got its changes. A dry run finds it as well, so that this step is tried before release day.
+      - name: The release before this one
+        id: before
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$(gh release view --json tagName --jq .tagName)"
+          test -n "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "::notice::the release notes start at $tag"
       - name: Create the release (gh, GITHUB_TOKEN)
         if: needs.plan.outputs.publish == 'true'
         env:
@@ -372,8 +385,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
           PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+          BEFORE: ${{ steps.before.outputs.tag }}
         run: |
-          flags=(--verify-tag --generate-notes --title "opentag $VERSION")
+          notes="**Before you update, read the [release notes](https://github.com/$GH_REPO/blob/$TAG/docs/releases.md):** what is new, and what to check first."
+          flags=(--verify-tag --title "opentag $VERSION" --generate-notes --notes-start-tag "$BEFORE" --notes "$notes")
           if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); else flags+=(--latest); fi
           gh release create "$TAG" "${flags[@]}" assets/*
       - name: Dry run summary

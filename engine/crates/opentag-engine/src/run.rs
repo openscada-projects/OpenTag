@@ -16,7 +16,7 @@ use opentag_api::{ApiOptions, EngineView};
 use opentag_core::accounts::Accounts;
 use opentag_core::config::audit::{AuditLog, DEFAULT_RETENTION_DAYS, MAX_BYTES};
 use opentag_core::config::models::ApiCfg;
-use opentag_core::config::{load_config, PollerConfig};
+use opentag_core::config::{read_config, PollerConfig};
 use opentag_shared::child::{self, Failed, Line, Reason};
 use opentag_shared::lock::FileLock;
 use tokio::net::TcpListener;
@@ -91,7 +91,8 @@ async fn as_child(args: &Args) -> i32 {
 /// Run until `stop` resolves; it names what stopped the engine. `ready` is called with the port of the API once the
 /// configuration is loaded, the devices are polled and the API listens.
 pub async fn run(args: &Args, stop: impl Future<Output = &'static str>, ready: impl FnOnce(u16)) -> Result<(), Failed> {
-    let loaded = load_config(&args.config).map_err(|e| Failed::new(Reason::Config, e.to_string()))?;
+    let read = read_config(&args.config).await;
+    let (revision, loaded) = read.map_err(|e| Failed::new(Reason::Config, e.to_string()))?;
     let known = |site: &&String| loaded.channels.iter().any(|c| c.name == **site);
     let unknown: Vec<&str> = args.site.iter().filter(|site| !known(site)).map(String::as_str).collect();
     if !unknown.is_empty() {
@@ -118,7 +119,7 @@ pub async fn run(args: &Args, stop: impl Future<Output = &'static str>, ready: i
     let auth = accounts::auth(&accounts, address, secret);
 
     let only = Some(args.site.clone()).filter(|sites| !sites.is_empty());
-    let poller = Poller::new(args.config.clone(), loaded, only, opentag_drivers::default_factory());
+    let poller = Poller::new(args.config.clone(), (revision, loaded), only, opentag_drivers::default_factory());
     poller.start().await.map_err(|e| Failed::new(Reason::Other, format!("{e:#}")))?;
     poller.spawn_supervisor();
     #[cfg(unix)]

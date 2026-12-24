@@ -52,7 +52,7 @@ pub mod writer;
 pub mod writes;
 
 pub use drivers::{driver_info, driver_name_error, DriverInfo, KNOWN_DRIVERS};
-pub use loader::{is_v2, load_config, read_config, ConfigError, LoadedConfig};
+pub use loader::{is_v2, load_config, load_revision, read_config, ConfigError, LoadedConfig};
 pub use models::*;
 
 use unicode_normalization::UnicodeNormalization;
@@ -97,15 +97,27 @@ pub fn script_files(dir: &std::path::Path) -> Vec<String> {
     out
 }
 
+/// What is in each of [`V2_FILES`].
+type Files = [std::io::Result<Vec<u8>>; 2];
+
+fn read_files(dir: &std::path::Path) -> Files {
+    V2_FILES.map(|name| std::fs::read(dir.join(name)))
+}
+
 fn hash_config_files(dir: &std::path::Path) -> String {
+    revision_of(dir, &read_files(dir))
+}
+
+/// [`config_revision`] of `dir` with `files` in it.
+fn revision_of(dir: &std::path::Path, files: &Files) -> String {
     let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
-    for name in V2_FILES {
+    for (name, file) in V2_FILES.iter().zip(files) {
         ctx.update(name.as_bytes());
         ctx.update(b"\0");
-        match std::fs::read(dir.join(name)) {
+        match file {
             Ok(bytes) => {
                 ctx.update(b"\x01");
-                ctx.update(&bytes);
+                ctx.update(bytes);
             }
             Err(_) => ctx.update(b"\0"),
         }

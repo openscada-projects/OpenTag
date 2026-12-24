@@ -8,11 +8,13 @@ every shipped build since D-420 and **off by default**. Nothing here was validat
 **The one rule behind all of it.** A write leaves the engine only through `WriteService` (`opentag-core::writes::service`), and
 only after *all* of these hold at that moment: the build has the cargo feature `writes`, the node says `writes.enabled`, the kill
 switch is off, this node is the active one of its pair (if it has one), the device and the tag have a grant an engineer wrote in
-`project.json`, the role of the caller is in the grant, the value is valid and the current value is good and fresh, the
-interlocks hold, the rate limits are not used up, the request is not a replay, the identity of the device matches its pin, the
-confirmation (token, or a second principal) is complete, the accounts of the requester and the approver are still what they were,
-and the audit line was written first. A driver cannot be asked to write anything else: `Driver` has no write method, and a
-`WriteFrame` can only be built by the pipeline.
+`project.json`, the role of the caller is in the grant, the value is valid and the current value is good and fresh, the interlocks
+hold, all these values were read since the channel was started (D-754), the rate limits are not used up, the request is not a replay,
+the identity of the device matches its pin, the confirmation (token, or a second principal) is complete, the accounts of the requester
+and the approver are still what they were, and the audit line was written first. What needs no answer of the device, all but the rate
+limits, the replay check and the identity, is asked again when the frame has the wire, directly before it goes out (the last look,
+D-753). A driver cannot be asked to write anything else: `Driver` has no write method, and a `WriteFrame` can only be built by the
+pipeline.
 
 ## 1. Vectors and what closes them
 
@@ -21,10 +23,10 @@ and the audit line was written first. A driver cannot be asked to write anything
 | 1 | **A node writes although nobody chose it.** The write path is compiled into every shipped build (D-420). | Compiled in is not on: with the default configuration the node answers `enabled: false` and every write route refuses until the node switch, the device switch, a grant on the tag and a role are all there. A build with `--no-default-features` and without `writes` has no `Writer`, no pipeline and no write route; CI builds and tests the crates that way too. |
 | 2 | **Config: a grant appears without an engineer.** A device or a tag edited through the API. | A grant exists only in `project.json`, where an engineer writes it by hand. Every edit of a channel, a device or a tag over the API compares the grants before and after and refuses (422) an edit that adds, changes or drops one; a `PUT` that leaves the grant out keeps it. A tag with a grant cannot be renamed; deleting a device or a tag takes its grant along. No production code builds a `TagWrite` or a `DeviceWrites`. |
 | 3 | **Config: a wildcard or broad grant.** | There is no wildcard form in the schema; numbers need `min`/`max`, strings `max_length` or `allowed`, arrays and structs are not writable, a grant on an unsupported driver or a disabled tag is refused at load. |
-| 4 | **Config: writes switched on by accident.** | `writes.enabled` defaults to false; a device needs `writes.enabled` and a pinned identity; the interfaces of a grant must be listed by the node. A reload that flips the node switch writes an audit line (`write.node_state`), and turning writes off cancels what is waiting. |
+| 4 | **Config: writes switched on by accident.** | `writes.enabled` defaults to false; a device needs `writes.enabled` and a pinned identity, and one that is disabled in the project is not written (D-754); the interfaces of a grant must be listed by the node. A reload that flips the node switch writes an audit line (`write.node_state`), and turning writes off cancels what is waiting. |
 | 5 | **API: wrong role.** A viewer, an operator on an admin route, an anonymous caller. | Methods that change something need an account that is an admin, except the write routes and the two alarm acknowledgements, which an operator may use and a viewer may not; the pipeline checks the role again against the `roles` of the tag. An account whose password was given to it by somebody else can do nothing but choose its own. While there is no account the API answers this computer only and changes nothing but the first login (`POST /api/v1/setup`), which makes an admin once: whoever can send requests on the computer before that can become admin, so make the first account before writes are configured. On the network an engine without accounts answers the open routes only. |
 | 6 | **API: a layer is off but the request goes through.** | The first layer that is off refuses, with a reason code and an audit line. The pipeline tests try every combination of six layers against a fake host; the end-to-end tests repeat it with a real engine and count the frames in a proxy: 5 layers for Modbus TCP (32 combinations), 6 with the identity pin for Logix, Modbus RTU and MELSEC (64 each). |
-| 7 | **API: a bad value.** Wrong type, out of range, NaN, a step too large, a stale current value, an interlock false or unknown. | Validation in the core before any driver code; values are refused, never clamped; the current value must be good and at most 2 x its scan old for every write. |
+| 7 | **API: a bad value.** Wrong type, out of range, NaN, a step too large, a stale current value, an interlock false or unknown. | Validation in the core before any driver code; values are refused, never clamped; the current value must be good and at most 2 x its scan old for every write. The store keeps the last values when a reload starts a channel again, and they can be from another address or another PLC: for a write they count only when the worker that runs now has read them (D-754). |
 | 8 | **API: the value does not fit the PLC.** A float tag that is really an INT, a bit in a word, an array, a string, a read-only area. | The driver refuses by shape (`Writer::refusal`, asked first) and again before the socket; Logix also compares the type the controller reports with the config. |
 | 9 | **UI.** A button, a script in the browser. | The UI is only a client of the same routes; it cannot confirm for someone else, skip the token, or the second person. A browser sends the request time in `X-Request-Date` (D-192), nothing else is relaxed. Every server-side row of this table holds for the UI. |
 | 10 | **MQTT north (SubDevice JSON, IoT Gateway, streams).** A message that writes. | The publishers only publish. Two source files may subscribe: the Sparkplug node (row 11) and the witness of a redundant pair, which reads lease messages only. |
@@ -36,17 +38,17 @@ and the audit line was written first. A driver cannot be asked to write anything
 | 16 | **Replay.** The same request sent again, an old one resent, a duplicate at the same instant. | `Idempotency-Key` (24 h, rebuilt from the audit file after a restart) and a request time within 60 s of the clock of the node. The key is reserved when it is checked, so two simultaneous requests with one key cannot both pass. |
 | 17 | **Clock skew.** | The request time is checked against the clock of the node (60 s); tokens and pending requests expire by that clock. A client with a wrong clock is refused as a replay. A *node* clock stepped back extends the life of a token by the step (see G2). |
 | 18 | **Two-person bypass.** The requester approves, one person holds two accounts, an approver without a write role, approval of a single-confirmation request. | The approver must be a different principal (the name of the account, compared without regard to case), with a role in the `roles` of the tag; the checks run again at approval; two accounts cannot have the same name in another case; the principal is the name as it is stored, however it was typed at the sign-in; the modes do not mix. What an admin can do about it is row 28. |
-| 19 | **Token reuse.** A confirmation token used twice, by another user, after a config change, guessed. | 256-bit random token, constant-time compare, single use, bound to the principal, the value (typed again), the config revision and the identity pin, 60 s life; it is never written to the audit log or returned by a list. |
-| 20 | **Kill switch fails.** It is thrown and writes continue; it is undone by a restart or reload; a write races it. | `writes.disabled` is checked with a `stat` on every request, survives restarts and reloads, and no route turns writes on. If the file cannot be created the switch still holds in memory and the answer says it is not persistent. A write already on the wire finishes and is audited; the next is refused. |
+| 19 | **Token reuse.** A confirmation token used twice, by another user, after a config change, guessed. | 256-bit random token, constant-time compare, single use, bound to the principal, the value (typed again), the config revision and the identity pin, 60 s life; it is never written to the audit log or returned by a list. The revision is the one of the devices that run, in one answer with the device, so a preview that is made while a reload comes is void after it. It is made of the bytes that were loaded, so a project that is saved while the engine starts or reads it does not lend its revision to other devices (D-754). |
+| 20 | **Kill switch fails.** It is thrown and writes continue; it is undone by a restart or reload; a write races it. | `writes.disabled` is checked with a `stat` on every request, survives restarts and reloads, and no route turns writes on. If the file cannot be created the switch still holds in memory and the answer says it is not persistent, and a file that cannot be looked at counts as there. A write that waits for the wire, behind a slow request or a browse, or for a serial line that it shares, is refused by the last look (D-753), which asks for the switch once more at its very end. A frame already on the wire finishes and is audited; the next is refused. What waits for a confirmation or an approval is cancelled for good, and so is a request that is in its checks at that moment, also when the switch is off again at their end (D-754). A `writes.disabled` made by hand refuses, but cancels nothing: what waited can be confirmed when the file is gone within 60 s, or 5 min for `two_person`. |
 | 21 | **Audit tampering or loss.** A line edited or removed, the audit file unwritable, rotation drops lines, retention too short. | Hash chain (`opentag-engine audit-verify`); a write whose `write.request` or `write.sending` line cannot be written is refused (fail closed); what a full disk or a loss of power left of a line is cut off, so that it spoils neither the next entry nor the chain; rotation never overwrites; retention follows `writes.audit_retention_days` (at least 365). The status gives the audit head so a removed last line can be detected from outside. |
-| 22 | **An outcome that is not what the client thinks.** A timeout reported as failed and retried, a read-back that disagrees. | A timeout after sending is `unknown`, never `failed`; the read-back decides; nothing is ever retried (one frame per request, counted on the wire); a mismatch is its own state. |
-| 23 | **Concurrency.** Two writes to one device interleave, or race a poll. | One at a time per device (a lock around check, audit, send, read-back), on the wire lock of the channel. |
+| 22 | **An outcome that is not what the client thinks.** A timeout reported as failed and retried, a read-back that disagrees. | A timeout after sending is `unknown`, never `failed`, and one before it, because a serial line stays busy, is `write.not_sent`; the Modbus exceptions 05 and 0B do not say that the device did not write, and are `unknown` too (D-754); the read-back decides, and only one that took place after the write and where the write went; nothing is ever retried (one frame per request, counted on the wire); a mismatch is its own state. |
+| 23 | **Concurrency.** Two writes to one device interleave, or race a poll or a reload. | One at a time per device (a lock around check, audit, send, read-back), on the wire lock of the channel. The last look (D-753) comes when the write has that lock: the current value has to be good and fresh, the interlocks have to hold, the device and its grant have to be those that were checked, and the worker that sends has to be the one that runs. A write that comes right after a reload is refused until the tags have been read again (row 7). |
 | 24 | **Secrets.** A password, a session or the confirmation token in a log or the audit. | The API logs refusals with the *name* of the account, never the secret, and the name of a wrong try only when there is such an account; the detail of an audit line is built from a fixed list of fields and the confirmation token is not one of them (no test looks for it). |
 | 25 | **Cross-site requests from a browser.** | The session goes in a header of its own, no cookies, no CORS headers: a page on another origin cannot send that header (the preflight fails) and has no session anyway. The engine never asks a browser for HTTP Basic; should a proxy have done so, a request with Basic that changes something is refused when its `Origin` is another site. `api.cors_origins` lets another origin open the live feed, which cannot write, and use Basic. That there are no cookies and no CORS headers is by design, without a test. |
 | 26 | **The other servers and the consumers of values.** A Modbus TCP, IEC 104 or DNP3 master sends a write or a command to this node; a stream, an alarm, a derived tag or the data logger writes back. | Each server refuses every function that would change something, in the way its protocol does, and counts it. No north crate has a driver, a serial port or the libplctag binding in its build, none can switch the write path on, and all a server can ask of the engine is one value by name. |
-| 27 | **A redundant pair (RFC 0003).** The standby writes, or takes over the write switch of the other node. | The active role is one of the layers of row 6: a standby refuses with `write.standby`. The project the standby copies carries the grants of the active node, because they are part of `project.json`; `node.yaml` is never copied, so each node has its own `writes.enabled`. Only a node with the secret of the pair can hand a project over. What is still open is G1. |
+| 27 | **A redundant pair (RFC 0003).** The standby writes, or takes over the write switch of the other node. | The active role is one of the layers of row 6: a standby refuses with `write.standby`. What waits for a confirmation or an approval, or is in its checks, when the node becomes the standby is cancelled, so nobody confirms it when the node is active again and the other one has written meanwhile (D-754). The last look (D-753) asks for the role again directly before the frame, and for the fence too: a node whose lease ran out while the write waited, because it was frozen for example, sends nothing if its clock went on meanwhile; a computer that was suspended, or a virtual machine that was paused, can still send it before it hears the other node. The project the standby copies carries the grants of the active node, because they are part of `project.json`; `node.yaml` is never copied, so each node has its own `writes.enabled`, and its own kill switch: a stop has to be made on both. Only a node with the secret of the pair can hand a project over. What is still open is G1. |
 | 28 | **An admin makes the second person.** Accounts can be made over the API: an admin makes two operators and is both, or an operator for a grant that leaves admins out. With tokens that took access to the environment of the service. | It cannot be prevented while admins make accounts, so it is made visible and can be switched off. A change over the API that cannot be recorded in the audit log is not made. One on the command line is in force at once: it stands in `users.json` until the engine can put it into the log, with the time it was done. While the log cannot be written, no write to a PLC is made either. Only an admin sees those entries. An account with a password from somebody else can neither ask for a write nor approve one until it has chosen its own, unless it was made without that, which the entry says. With `api.manage_users: command_line` in `node.yaml` the API changes no account but the password of the caller, and accounts are made by whoever can log on to the node; no route changes that setting. What is left is G4. |
-| 29 | **A write of somebody who is gone.** Its author or its approver is removed, disabled, or gets another role or another password while the request waits, waits for the device, or is being recorded. | A change of an account cancels its waiting requests and previews, and that is audited; a request that begins to wait at the same moment is cancelled too. The requester and the approver are looked up again right before the frame is sent, under the lock of the device, before the `write.sending` line and once more after it: both must be there, enabled, with the role they had and a password of their own, and nobody else may have changed the account or made it anew since. If not, nothing is sent and the reason is `write.account`. Whoever changes their own password stays the same person. A change on the command line is seen within about a second, also one that was undone again by then. What is left: after the last look the frame can wait for the wire of its channel, behind the one request that is on it, so for its timeout at most; the kill switch has the same window. |
+| 29 | **A write of somebody who is gone.** Its author or its approver is removed, disabled, or gets another role or another password while the request waits, waits for the device, or is being recorded. | A change of an account cancels its waiting requests and previews, and that is audited; a request that begins to wait at the same moment is cancelled too. The requester and the approver are looked up again right before the frame is sent, under the lock of the device, before the `write.sending` line and once more when the frame has the wire: both must be there, enabled, with the role they had and a password of their own, and nobody else may have changed the account or made it anew since. If not, nothing is sent and the reason is `write.account`. Whoever changes their own password stays the same person. A change on the command line is seen within about a second, also one that was undone again by then. Every wait is before this last look, and so it is for the kill switch and all the other layers (D-753): the one for the wire, which a browse can make five minutes long, and with Modbus RTU the one for the serial line and for the gap between two frames. What is left: a frame that has begun to go out finishes. |
 | 30 | **A request that was held back.** Its headers are sent while the account is in order, and its body long after the account was removed. | Who asks is known from the headers and looked up again when the body has arrived: a session that ended, an account that changed or another role is a 401 and nothing is done. A body has to arrive within 60 s (an import: 10 min). |
 | 31 | **A guessed password.** An account is only as good as its password. | After 5 wrong tries for a name from one address each next one waits, 1 s doubling to 60 s, and after 30 in a minute an address waits for every name it has not signed in as; many tries at once do not get past that. The answer does not tell whether there is such an account. A password has at least 10 characters, and a wrong try is in the log with its address. |
 
@@ -112,6 +114,7 @@ is compiled only without it and runs in the CI step "Without the write path" (`.
 
 - `crates/opentag-core/tests/writes_pipeline.rs::every_layer_alone_stops_the_write_with_zero_frames`
 - `crates/opentag-core/tests/writes_pipeline.rs::a_frame_appears_if_and_only_if_every_layer_is_on`
+- `crates/opentag-core/tests/writes_pipeline.rs::a_device_without_a_writer_is_refused_on_the_record_and_counts_against_nobody`
 - `crates/opentag-engine/tests/writes_modbus_e2e.rs::every_layer_alone_keeps_write_frames_off_the_wire`
 - `crates/opentag-engine/tests/writes_modbus_e2e.rs::on_the_wire_a_frame_appears_if_and_only_if_every_layer_is_on`
 - `crates/opentag-engine/tests/writes_logix_e2e.rs::every_layer_alone_keeps_write_frames_off_the_wire`
@@ -131,6 +134,11 @@ is compiled only without it and runs in the CI step "Without the write path" (`.
 - `crates/opentag-core/src/writes/validate.rs::the_dtypes_of_d470_are_never_written`
 - `crates/opentag-core/src/writes/interlock.rs::true_false_unknown_and_stale`
 - `crates/opentag-core/src/writes/interlock.rs::not_equal_numbers_and_unknown_tags`
+- `crates/opentag-core/src/store.rs::a_value_from_before_a_reload_is_not_current_until_the_new_writer_has_read_the_tag`
+- `crates/opentag-core/src/store.rs::a_reader_with_the_slot_from_before_a_reload_finds_nothing_current_in_it`
+- `crates/opentag-engine/src/runtime/write_tests.rs::after_a_reload_no_write_goes_out_on_an_interlock_that_was_read_at_its_old_place`
+- `crates/opentag-engine/src/runtime/write_tests.rs::after_a_reload_that_starts_its_channel_again_a_write_is_refused_at_once_until_its_tags_have_been_read`
+- `crates/opentag-engine/src/runtime/write_tests.rs::a_reload_that_leaves_its_channel_alone_does_not_hold_a_write_up`
 - `crates/opentag-core/tests/writes_pipeline.rs::validation_rules_refuse_with_their_reasons_and_no_frame`
 - `crates/opentag-engine/tests/writes_modbus_e2e.rs::an_interlock_that_is_false_keeps_the_frame_off_the_wire`
 - `crates/opentag-engine/tests/writes_logix_e2e.rs::an_interlock_that_is_false_keeps_the_frame_off_the_wire`
@@ -249,13 +257,32 @@ is compiled only without it and runs in the CI step "Without the write path" (`.
 **Row 19**
 
 - `crates/opentag-core/tests/writes_pipeline.rs::the_token_is_bound_and_single_use`
+- `crates/opentag-core/tests/writes_pipeline.rs::a_preview_of_the_configuration_before_a_reload_is_void_after_it`
+- `crates/opentag-core/tests/writes_pipeline.rs::every_line_about_a_write_has_the_revision_whose_address_it_names`
+- `crates/opentag-core/tests/writes_pipeline.rs::an_address_and_its_revision_belong_together_whenever_a_reload_comes`
+- `crates/opentag-core/src/config/loader.rs::a_project_that_is_saved_while_it_is_loaded_never_goes_by_the_revision_of_another_one`
+- `crates/opentag-engine/src/runtime/tests.rs::a_project_that_is_saved_while_the_engine_starts_is_a_pending_change`
+- `crates/opentag-engine/src/runtime/write_tests.rs::what_somebody_was_shown_is_void_when_a_reload_came_while_the_request_waited_for_the_device`
+- `crates/opentag-engine/src/runtime/write_tests.rs::what_somebody_was_shown_while_a_reload_had_not_put_its_devices_in_place_is_void_after_it`
 - `crates/opentag-core/tests/writes_pipeline.rs::previews_and_pending_requests_expire`
 
 **Row 20**
 
 - `crates/opentag-core/tests/writes_pipeline.rs::the_kill_switch_cancels_pending_survives_a_restart_and_has_no_off_call`
+- `crates/opentag-core/tests/writes_pipeline.rs::a_request_that_was_in_its_checks_when_everything_was_cancelled_does_not_begin_to_wait`
+- `crates/opentag-core/tests/writes_pipeline.rs::a_request_that_is_cancelled_after_its_checks_takes_no_other_one_with_it`
+- `crates/opentag-core/tests/writes_pipeline.rs::a_write_that_needs_no_confirmation_goes_when_the_stop_is_over_by_the_end_of_its_checks`
 - `crates/opentag-core/tests/writes_pipeline.rs::a_write_in_flight_when_the_switch_is_thrown_finishes_and_the_next_is_refused`
 - `crates/opentag-core/tests/writes_pipeline.rs::the_kill_switch_holds_even_when_its_file_cannot_be_created`
+- `crates/opentag-core/tests/writes_pipeline.rs::a_kill_switch_file_that_cannot_be_looked_at_counts_as_there`
+- `crates/opentag-core/tests/writes_pipeline.rs::a_write_that_waited_for_the_wire_goes_out_only_if_it_would_still_be_allowed`
+- `crates/opentag-core/tests/writes_pipeline.rs::what_the_last_look_refuses_is_recorded_once_and_counts_against_nobody`
+- `crates/opentag-core/tests/writes_pipeline.rs::what_is_switched_off_during_the_last_look_still_stops_the_write`
+- `drivers/modbus_rtu/tests/rtu_write.rs::a_frame_is_ready_when_the_line_is_free_and_the_gap_is_over_and_goes_out_when_it_is_sent`
+- `crates/opentag-engine/src/runtime/write_tests.rs::a_write_is_not_sent_when_the_kill_switch_is_thrown_while_it_waits`
+- `crates/opentag-engine/src/runtime/write_tests.rs::a_write_is_not_sent_when_a_reload_turns_writes_off_while_it_waits`
+- `crates/opentag-engine/src/runtime/write_tests.rs::a_write_is_not_sent_when_the_engine_stops_while_it_waits`
+- `crates/opentag-engine/src/runtime/write_tests.rs::a_write_that_waited_for_the_wire_goes_out_once_when_nothing_changed`
 - `crates/opentag-engine/tests/writes_e2e.rs::the_kill_switch_stops_writes_and_survives_a_restart`
 
 **Row 21**
@@ -275,6 +302,8 @@ is compiled only without it and runs in the CI step "Without the write path" (`.
 - `drivers/ab_logix/tests/logix_write.rs::no_answer_or_a_lost_connection_after_sending_is_unknown_and_not_retried`
 - `drivers/modbus_rtu/tests/rtu_write.rs::no_answer_after_sending_is_unknown_not_retried_and_closes_the_line`
 - `drivers/modbus_rtu/tests/rtu_write.rs::a_connection_lost_after_sending_is_unknown`
+- `drivers/modbus_tcp/tests/modbus_write.rs::an_exception_that_does_not_say_that_nothing_was_written_is_unknown`
+- `drivers/modbus_rtu/tests/rtu_write.rs::an_exception_that_does_not_say_that_nothing_was_written_is_unknown_and_the_line_stays_open`
 - `drivers/melsec_mc/tests/mc_write.rs::no_answer_after_sending_is_unknown_not_retried_and_closes_the_socket`
 - `drivers/melsec_mc/tests/mc_write.rs::a_connection_lost_after_sending_is_unknown`
 - `crates/opentag-engine/tests/writes_modbus_e2e.rs::a_rejection_and_a_lost_answer_are_one_frame_each_and_never_retried`
@@ -282,12 +311,22 @@ is compiled only without it and runs in the CI step "Without the write path" (`.
 - `crates/opentag-engine/tests/writes_rtu_e2e.rs::a_rejection_a_lost_answer_and_a_silent_device_are_one_frame_each_and_never_retried`
 - `crates/opentag-engine/tests/writes_melsec_e2e.rs::a_rejection_a_lost_answer_and_a_silent_plc_are_one_command_each_and_never_retried`
 - `crates/opentag-core/tests/writes_pipeline.rs::outcomes_unknown_rejected_not_sent_and_never_retried`
+- `crates/opentag-engine/src/runtime/write_tests.rs::a_write_whose_serial_line_stays_busy_was_not_sent`
 - `crates/opentag-core/tests/writes_pipeline.rs::an_unknown_outcome_is_settled_by_the_read_back`
 - `crates/opentag-core/tests/writes_pipeline.rs::a_read_back_mismatch_is_reported_not_hidden`
+- `crates/opentag-core/tests/writes_pipeline.rs::a_read_back_from_where_a_reload_moved_the_tag_does_not_count`
+- `crates/opentag-engine/src/runtime/write_tests.rs::a_read_back_that_a_reload_overtook_does_not_give_the_value_from_before_the_write`
 
 **Row 23**
 
 - `crates/opentag-core/tests/writes_pipeline.rs::writes_to_one_device_go_out_one_at_a_time`
+- `crates/opentag-core/tests/writes_pipeline.rs::a_write_is_not_sent_by_a_worker_that_knows_another_device_than_the_one_that_was_checked`
+- `crates/opentag-core/tests/writes_pipeline.rs::a_confirmed_write_that_waits_its_turn_is_void_when_the_configuration_changes_meanwhile`
+- `crates/opentag-core/tests/writes_pipeline.rs::a_confirmed_write_is_void_when_a_reload_begins_during_its_checks`
+- `crates/opentag-engine/src/runtime/write_tests.rs::a_write_is_not_sent_when_a_reload_changed_its_device_or_its_grant_while_it_waited`
+- `crates/opentag-engine/src/runtime/write_tests.rs::a_write_is_not_sent_by_a_worker_that_a_reload_replaced`
+- `crates/opentag-engine/src/runtime/write_tests.rs::a_write_is_not_sent_when_the_poll_it_waited_for_says_that_its_interlock_is_false`
+- `crates/opentag-engine/src/runtime/write_tests.rs::a_write_is_not_sent_when_the_value_became_too_old_while_it_waited`
 
 **Row 24**
 
@@ -316,6 +355,12 @@ is compiled only without it and runs in the CI step "Without the write path" (`.
 **Row 27**
 
 - `crates/opentag-core/tests/writes_pipeline.rs::every_layer_alone_stops_the_write_with_zero_frames`
+- `crates/opentag-core/tests/worker.rs::a_write_that_waited_for_the_wire_is_not_sent_by_a_worker_that_stopped_or_lost_its_lease`
+- `crates/opentag-engine/src/runtime/write_tests.rs::a_write_is_not_sent_when_the_node_became_the_standby_while_it_waited`
+- `crates/opentag-engine/src/runtime/write_tests.rs::what_waits_for_somebody_is_cancelled_when_the_node_becomes_the_standby`
+- `crates/opentag-engine/src/runtime/write_tests.rs::a_request_that_is_in_its_checks_when_the_node_becomes_the_standby_does_not_begin_to_wait`
+- `crates/opentag-engine/src/runtime/write_tests.rs::a_node_changes_its_role_while_the_disk_of_the_log_hangs`
+- `crates/opentag-engine/src/runtime/write_tests.rs::a_write_is_not_sent_when_the_lease_of_the_pair_ran_out_while_it_waited`
 - `crates/opentag-engine/src/redundancy/copy.rs::only_the_files_of_a_project_inside_the_directory_are_copied`
 - `crates/opentag-engine/src/redundancy/copy.rs::the_standby_pulls_the_project_only_from_an_active_node_and_only_with_the_pairs_secret`
 
@@ -334,6 +379,7 @@ is compiled only without it and runs in the CI step "Without the write path" (`.
 - `crates/opentag-core/tests/writes_pipeline.rs::a_write_is_not_sent_when_an_account_goes_before_the_sending`
 - `crates/opentag-core/tests/writes_pipeline.rs::a_write_that_waits_for_the_device_is_not_sent_when_its_account_goes_meanwhile`
 - `crates/opentag-core/tests/writes_pipeline.rs::a_write_is_not_sent_when_an_account_goes_while_the_audit_line_is_written`
+- `crates/opentag-core/tests/writes_pipeline.rs::a_write_that_waited_for_the_wire_goes_out_only_if_it_would_still_be_allowed`
 - `crates/opentag-core/tests/writes_pipeline.rs::what_somebody_asked_for_is_cancelled_with_their_account_and_nothing_else`
 - `crates/opentag-core/tests/writes_pipeline.rs::a_request_that_begins_to_wait_after_its_account_went_is_cancelled_too`
 - `crates/opentag-core/tests/writes_pipeline.rs::an_account_that_is_gone_counts_against_nobody`
@@ -373,7 +419,7 @@ is compiled only without it and runs in the CI step "Without the write path" (`.
 
 | # | Gap | Size | Recommendation |
 |---|---|---|---|
-| G1 | **Two nodes on one plant.** The pair of RFC 0003 is built, and a standby refuses every write (`write.standby`), at the request and again at the confirmation or approval. Open: two nodes that are *not* a pair do not know of each other, and with the same project and `writes.enabled` both write; a pair whose witness is not of kind `host` can have two actives: with kind `none` while the nodes are cut off from each other, with kind `mqtt` (best effort) when two claims meet; the lease fence that stops polls and service calls of a node that was frozen is not asked before a write, so there the write depends on the active flag and on the age of the current value; and no end-to-end test sends a write to a real standby (the pipeline test uses a fake host). | **big** | Enable writes on **one** node per plant, or on a pair with a witness of kind `host`, and say so in the commissioning checklist. Ask the fence in the write path of the worker too, and add the end-to-end test. |
+| G1 | **Two nodes on one plant.** The pair of RFC 0003 is built, and a standby refuses every write (`write.standby`), at the request, at the confirmation or approval, and directly before the frame, where a node whose lease ran out refuses too (D-753). Open: two nodes that are *not* a pair do not know of each other, and with the same project and `writes.enabled` both write; a pair whose witness is not of kind `host` can have two actives: with kind `none` while the nodes are cut off from each other, with kind `mqtt` (best effort) when two claims meet; with any witness both nodes can be active for up to `takeover_ms` when two failures come together ([which ones](../configuration/redundancy.md#both-nodes-can-poll-for-some-seconds)), and then both accept writes; and no end-to-end test sends a write to a real standby (the pipeline test uses a fake host). | **big** | Enable writes on **one** node per plant, or on a pair with a witness of kind `host`, and say so in the commissioning checklist. Add the end-to-end test. |
 | G2 | **Node clock steps.** Token and pending-request lifetimes use the wall clock; stepping it back extends them by the step, forward ends them early. The replay window is 60 s, so the exposure is bounded. | small | Needs root on the node. Use a monotonic clock for lifetimes if it ever matters. |
 | G3 | **Anyone with file access to the node is the engineer.** They can edit `project.json`, `node.yaml`, delete `writes.disabled`, edit or truncate the audit file. | by design | The chain and `audit_head` make edits and truncation *detectable*, not impossible. Keep the head and rotated files off the node (syslog forward is RFC 0002 §11, not built). |
 | G4 | **A principal is the name of an account.** Two people sharing an account are one principal; one person with two accounts, or an admin who makes them, can satisfy the two-person rule alone. | by design | Procedure: one account per person. The audit log shows accounts being made and changed, and by whom: look at `user.*` beside the writes. Set `api.manage_users: command_line` where an admin of the project must not be able to do it (row 28); it does not keep out whoever has file access to the node (G3). |

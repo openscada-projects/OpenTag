@@ -1335,7 +1335,7 @@
         gd: { open: false, mode: "", device: "", path: "", parent: "", name: "", description: "", enabled: true, scan: "", recursive: false, tags: 0, groups: 0, busy: false, error: "", errors: [], done: "", notes: [] },
         devDlg: { open: false, mode: "", channel: "", id: "", orig: null, f: {}, errors: {}, error: "", busy: false, test: "", testClass: "" },
         wd: { open: false, step: "", device: "", tag: "", conf: null, grant: null, text: "", pick: "", pickAgain: "", again: "", req: null, token: "", busy: false, error: "", errors: {}, left: 0 },
-        wp: { open: false, items: [], loading: false, error: "", sel: "", busy: false, kill: false, reason: "", note: "" },
+        wp: { open: false, items: [], loading: false, error: "", sel: "", busy: false, kill: false, reason: "", note: "", warn: "" },
         tagDlg: { open: false, mode: "", device: "", name: "", orig: null, f: {}, bulk: "", errors: {}, error: "", busy: false },
         dtypeNames: DTYPES,
         driverCat: [], drvInfo: {}, drvLoading: {}, theme: "", paneFilter: "",
@@ -2777,12 +2777,12 @@
         // ---- the writes panel: state of the write path, requests waiting for a second person, the stop switch
         wpAllowed: function () { var r = Alpine.store("app").role; return r === "operator" || r === "admin"; },
         openWrites: function () {
-          this.wp = { open: true, items: [], loading: true, error: "", sel: "", busy: false, kill: false, reason: "", note: "" };
+          this.wp = { open: true, items: [], loading: true, error: "", sel: "", busy: false, kill: false, reason: "", note: "", warn: "" };
           this.wpLoad(); this.startWp();
           focusDialog("ws-wpdlg");
         },
         startWp: function () { var self = this; if (this._wpStop) this._wpStop(); this._wpStop = poll(function () { return self.wpLoad(); }, 3000); },
-        closeWrites: function () { if (this._wpStop) { this._wpStop(); this._wpStop = null; } this.wp = { open: false, items: [], loading: false, error: "", sel: "", busy: false, kill: false, reason: "", note: "" }; },
+        closeWrites: function () { if (this._wpStop) { this._wpStop(); this._wpStop = null; } this.wp = { open: false, items: [], loading: false, error: "", sel: "", busy: false, kill: false, reason: "", note: "", warn: "" }; },
         wpLoad: function () {
           var self = this;
           return loadWritesInfo().then(function (w) {
@@ -2845,7 +2845,9 @@
           var self = this;
           this.wp.busy = true; this.wp.error = "";
           call("POST", "/api/v1/writes/off", { body: { reason: String(this.wp.reason || "").trim() || tr("writes.stop_default_reason") } }).then(function (r) {
-            self.wp.busy = false; self.wp.kill = false; self.wp.note = tr("writes.stop_done", { n: r.cancelled || 0 }); self.wpLoad(); changed();
+            self.wp.busy = false; self.wp.kill = false; self.wp.note = tr("writes.stop_done", { n: r.cancelled || 0 });
+            if (r.persistent === false) self.wp.warn = tr("writes.stop_until_restart");
+            self.wpLoad(); changed();
           }).catch(function (e) { self.wp.busy = false; self.wp.error = self.wdFail(e); });
         },
         wpIsMine: function (r) { return this.wpMine(r); },

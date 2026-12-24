@@ -1,37 +1,166 @@
 # Release notes
 
 Releases are published on [GitHub](https://github.com/openscada-projects/OpenTag/releases) with the Linux and Windows
-archives, the desktop installers, the container image and `SHA256SUMS`. Versions follow [SemVer](https://semver.org/):
+archives and packages, the desktop installers, the container image and `SHA256SUMS`. Versions follow [SemVer](https://semver.org/):
 an incompatible change to the config files, the MQTT payload or the admin API needs a new major version.
 Pre-releases (`1.1.0-rc.1`) are marked as such and are not `:latest`.
 
-## Unreleased
+## 2.0.0
 
-- **Check this before you update, everybody who uses the API or the web UI:** people sign in with a
-  [user name and a password](configuration/users.md). API tokens are gone. Yours go on working as passwords, so nobody is locked out, but
-  scripts that send `Authorization: Bearer` have to be changed: [From API tokens to user accounts](#from-api-tokens-to-user-accounts).
-- **Check this before you update, OPC UA client:** a device with a user name and password and `security_policy` None no longer
+The release after 1.0.1. The tag `v1.1.0` of 17 December 2026 was never published, because two tests of its release run failed; its changes are
+in here too.
+
+**Check this before you update: the new name.** opencap is OpenTag now, and nothing is taken over by itself.
+
+- **Program, service, folders, variables, container:** all have new names, and the new version does not look into the old folders. It
+  starts with an empty project until you copy yours. [Upgrading from opencap](install.md#upgrading-from-opencap) has the steps for Linux,
+  Windows, the container and an engine that you start by hand.
+- **Keep the order of these steps.** On Linux copy and rename your files before the first start. On Windows the installer starts the
+  service by itself, so stop it and delete its empty project before you copy. A new version that has started without your files has
+  made accounts of its own, and your old token may then get none.
+- **The names inside your files:** `node.yaml` and `project.json` name the variables with your passwords and tokens. The steps rename them
+  there as well as in `opentag.env`. Otherwise the engine sends nothing to a broker that wants a password, and no token becomes an account.
+- **Desktop app:** the installer for Windows and the deb take the place of the old app; an old AppImage you delete yourself. The new app
+  begins with an empty project and an empty list of engines. To go on with yours, copy your files while both apps are closed and before the
+  new one starts its engine for the first time:
+  [Coming from release 1.0.1](https://github.com/openscada-projects/OpenTag/blob/main/desktop/README.md#coming-from-release-101). The passwords of other engines you
+  type again.
+- **What other systems see:** the MQTT topics begin with `opentag/`, the Sparkplug group is `opentag`, and the OPC UA server has the path `/opentag` and
+  the URIs `urn:opentag:server` and `urn:opentag`, unless `node.yaml` says otherwise. To keep the old names, set `mqtt.topic_prefix`,
+  `sparkplug.group_id` and `endpoint`, `server_name`, `application_uri` and `namespace_uri` of `opcua_server` to them. A `node.yaml`
+  without `instance` is `opentag-1` now, and so are its status topic, its MQTT client id and its Sparkplug edge node; `instance: opencap-1`
+  keeps them. Write each name below the section that is in the file already: of a second `mqtt:` the engine takes the last one only. `FirmVersion` in the payload and `version` in `/health` begin with `opentag-`; that cannot be set.
+- **OPC UA certificates** made by 1.0.1 have the old names in them, `urn:opencap:server` and `urn:opencap:client`. Keep these names with
+  `application_uri` (in `opcua_server`, and in the `params` of an OPC UA client device), or delete the certificates and their keys, so that new
+  ones are made, and trust those on the other side.
+- **Data logger to PostgreSQL, SQLite or ODBC:** rename the table `opencap_logger_state` to `opentag_logger_state` in the database, or rows
+  that the logger still holds can be written twice. The commands are in the same steps.
+
+**Check this before you update: what works differently**
+
+- **Everybody who uses the API or the web UI:** people sign in with a [user name and a password](configuration/users.md). API tokens are gone. Yours
+  go on working as passwords, but scripts that send `Authorization: Bearer` have to be changed:
+  [From API tokens to user accounts](#from-api-tokens-to-user-accounts).
+- **OPC UA client, password:** a device with a user name and password and `security_policy` None no longer
   connects, because the password would travel unencrypted. Set a security policy, or `allow_insecure_password: true` to go on as before.
-- **Desktop app for Windows and Linux, built anew:** it starts and stops the engine of the computer with itself, starts it again
-  after a crash, and gives its memory back while it is in the tray. The project, the outbox and the port of 1.0.1 stay.
-- **First-login setup page:** a fresh node asks for the first account and the MQTT broker in the browser.
-- **A node whose API listens on the network starts without an account too,** and reads its PLCs. It answers `/health` and `/metrics` until there is
-  one. A token whose variable is not set stops it no more.
-- **Output streams, your own rows without a template or SQL:** a [Fields tab](configuration/streams.md#step-by-step-readings-into-a-database-table) names the fields of a message, with type, unit conversion and decimals, a row per reading or one of all tags; the database sink takes a table name and writes the INSERT itself, each row once with a key column; the preview shows the exact row and finds a misspelt field before the stream is saved.
+- **OPC UA client without `pki_dir`:** its own certificate and the list of the servers it trusts were in the folder for temporary files. They are in
+  the state folder of the engine's user now, which starts empty ([where it is](drivers/opcua-client/index.md)). So trust the servers again, and
+  trust the new certificate of the client on each server.
+- **MQTT user without a password:** when `mqtt.username`, or the user of an MQTT connection of the streams, is set and the password is not, no
+  values are sent any more (Sparkplug B goes on), and the log says `mqtt_credentials_missing`. 1.0.1 sent them with an empty password. Set one,
+  any text if the broker does not check it, or take the user name out.
+- **OPC UA server with `x509_users: true`:** 1.0.1 took the setting and did nothing with it. Now whoever has a certificate in
+  `<pki_dir>/users/` can log in with it.
+- **Totalizers** go on from their last total after a restart, where they began at 0. Set `"persist": false` to have it as before
+  ([Derived tags](user-guide.md#derived-tags)).
+- **Refused now:** a device with the name `dynamic-tags`, for which the project does not load, and Omron FINS tags on an index register
+  (`IR0`) with a 64-bit type or the suffix `D`; use `uint32`.
+- **`/health`** says `degraded` also while an output, such as the data logger or the OPC UA server, has failed. 1.0.1 said it for a problem
+  with an outbox only, so look at what your monitoring does with it.
+- **Programs that use the API,** besides signing in: `GET /api/v1/project` says `opentag-config` and `opentag` where it said `opencap-config` and
+  `opencap`. When a channel, a device or a tag is refused, `loc` is `["channels"]`, not `["channels", ""]`.
+- **A systemd unit of your own:** the one we ship has `WatchdogSec=60` and `LimitNOFILE=65536` now. Add both to yours.
+
+**New: outputs and servers**
+
+- **Servers for SCADA and HMI:** besides OPC UA there are a [Modbus TCP server](northbound/modbus-server.md), an
+  [IEC 60870-5-104 server](northbound/iec104-server.md) and a [DNP3 outstation](northbound/dnp3-outstation.md). They are read-only and off by
+  default, and the page [North servers](web-ui.md#north-servers) shows them. `opentag-engine modbus-map generate` writes the register map.
+- **OPC UA server:** [alarms and conditions](northbound/opcua-server/index.md#alarms-and-conditions-read-only), and
+  [dynamic tags](northbound/opcua-server/index.md#dynamic-tags), which a client reads by address without a tag in the project (off by default).
+- **Output streams, more targets:** [PostgreSQL, MySQL and MariaDB, SQL Server, Kafka and NATS](configuration/streams.md#sinks),
+  beside MQTT, HTTP and files.
+- **Output streams, your own rows without a template or SQL:** in the
+  [Fields tab](configuration/streams.md#step-by-step-readings-into-a-database-table) you choose the fields of a message, with type, unit and
+  decimals, and a row for each reading or one of all tags. For a database, give the name of the table; with a key column each row is stored
+  once. The preview shows the row before you save.
+- **Output streams, your own program:** a stream can shape its messages in [JavaScript](configuration/streams.md#shapes).
 - **Output streams, connections in the web UI:** an admin makes, changes, tries and deletes the brokers, web services, databases and folders that the
   streams send to under [Streams > Connections](web-ui.md#connections), or over the API. Their passwords are kept outside of `node.yaml`
   and are never shown. A file connection made there writes only below the folders of `streams.file_dirs` in `node.yaml`
   (`data/exports` when it is not set); those written by hand go on as they are.
+- **Data logger:** it deletes [old rows](configuration/data-logger.md#keeping-the-database-small-retain_days) (`retain_days`), logs
+  [when a condition is met](configuration/data-logger.md#triggers-when-a-group-logs), and the values in a SQLite database can be read over the API
+  ([`GET /api/v1/history`](configuration/data-logger.md#reading-the-values-back-get-apiv1history)).
+- **Redundancy (beta):** two nodes of one project as a pair, one polls and the other takes over: [Redundancy](configuration/redundancy.md).
+  Read its [known limits](configuration/redundancy.md#known-limits) first: a restart of the witness or the broker can move the duty to the
+  other node, while the witness is away or hangs polling can stop, and when two things fail in the same seconds both nodes can poll, and accept
+  PLC writes if they are switched on, for up to `takeover_ms` (6 seconds). Put the witness, or the broker that is the witness, on a third
+  machine. Each node has its own kill switch for writes.
+
+**New: drivers, tags and import**
+
+- **Driver `enip`:** reads EtherNet/IP devices that are no Logix controllers, such as drives and meters. It has
+  [not been tried on a real device](drivers/enip/index.md).
+- **PLC writes** for [Modbus RTU](configuration/writes.md#modbus-rtu) and [MELSEC](configuration/writes.md#melsec-mitsubishi-mc-3e-frame) too. They are
+  off by default as before and only tested against simulators.
+- **Derived tags:** an average, minimum, maximum, sum, count or rate over a time window, and **Reset total** for a totalizer
+  ([Derived tags](user-guide.md#derived-tags)).
+- **KEPServerEX import:** the [log groups](import/index.md#data-logger-log-groups) of the data logger come along, disabled.
+
+**New: web UI, desktop app and installation**
+
+- **First-login setup page:** a fresh node asks for the first account and the MQTT broker in the browser.
+- **A node whose API listens on the network starts without an account too,** and reads its PLCs. It answers `/health` and `/metrics` until there is
+  one. A token whose variable is not set stops it no more.
 - **Trends:** the new tab [Trends](web-ui.md#trends) draws up to eight tags from the last minutes to 30 days, from a SQLite database of
   the data logger, and goes on with the live values. It marks what is not known and saves the values as CSV.
-- **Web UI fixes:** the Project tab, the wizard, alarm saving, a second save right after the first one that was refused as somebody else's change, and several display bugs.
-- **Documentation:** a [Features](features.md) page, a [Build from source](build.md) page, and the docs no longer talk about a "project v2": there is one project format, `project.json` plus `node.yaml`.
+- **Field check** of a device [in the web UI](commissioning/field-check.md#from-the-web-ui), beside the command.
+- **Desktop app for Windows and Linux, built anew:** the engine of the computer runs as long as the app does and is started again after a crash.
+  In the tray the app gives the memory of its windows back.
+- **Linux packages:** the engine as [deb and rpm](install.md#linux-deb-and-rpm) for x86-64, with the service.
+- **Documentation:** a [Features](features.md) page, [recipes for SCADA products](scada/index.md) and a [Build from source](build.md) page.
+
+**Faster and harder to stop**
+
+- **MQTT after an outage:** the outbox is sent with up to 64 messages on their way at once (`mqtt.max_inflight`). As many can arrive twice when the
+  connection breaks. AWS IoT Core allows 100 ([How fast it drains](northbound/index.md#how-fast-it-drains)).
+- **Memory:** about 2 KB a tag, where it was 11 to 12 KB ([Stress test](stress-test.md)).
+- **An output that fails** is started again after 5 to 60 seconds. Before, it stayed away until a reload.
+- **API:** at most 512 connections at a time, and one that sends no request within 60 seconds is closed, so clients cannot keep the engine
+  from its PLCs.
+- **Outbox on the disk at once:** `saf.sync: full` in `node.yaml` keeps the last messages through a power failure too. It is slower and
+  not the default.
+- **Log file of the Windows service:** at 10 MB a new one begins, and one old file is kept.
+
+**Fixes**
+
+- **Sparkplug B:** values held during an outage of the broker could be lost when it came back. They are sent at 1000 messages a second now
+  (`sparkplug.replay_rate`) and deleted only when they are written to the connection. New values can come between them; the held ones are marked
+  `is_historical`, as before.
+- **Reload:** when the client left during a reload, outputs such as the data logger could stay stopped until the next one.
+- **Modbus RTU:** a late answer to the identity request was taken for the answer to the next read.
+- **Omron FINS:** an array of index registers read one register only.
+- **OPC UA server:** finding 200 tags by their path in a folder of 100,000 took more than 13 seconds and takes about a tenth of one.
+- **A tag that stays NaN** is not a change at every scan any more.
+- **PLC writes:** a write that waited behind a slow read or a browse went to the PLC although the kill switch had been pulled in the
+  meantime, or an interlock no longer held. [Everything is checked once more](configuration/writes.md#the-last-look) now, directly before
+  the value is sent. On a channel that is too slow for its scan times more writes are refused, with `write.stale`. The kill switch also
+  cancels a request that is still being checked, which could be confirmed before when the switch was off again.
+- **PLC writes and a reload:** right after a reload that had moved a tag or a device, a write could go out on an interlock that was read at the
+  old place, and a preview could show another address than the one that was written. After a reload that starts a channel again, its
+  writes are refused until [its tags have been read](configuration/writes.md#the-last-look), and such a preview cannot be confirmed. The
+  Modbus exceptions 05 and 0B are `unknown` now, not a refusal, because the PLC can have the value. A device with `enabled: false` is not
+  written any more, also after somebody has read it once.
+- **A project that was saved while the engine started** was not shown as a change that waits for a reload.
+- **A `node.yaml` that is there but cannot be read,** because it is a link into a folder that the engine may not open for example, is an error now.
+  The engine ran with the default settings and said nothing.
+- **The kill switch of a node whose configuration folder is read-only** (the usual container) holds only until the next restart, as in 1.0.1. The
+  web UI says so now, and [the page on PLC writes](configuration/writes.md#4-the-kill-switch) says what to do.
+- **Audit log:** a full disk or a power failure could leave half an entry, and `audit-verify` then called the log broken.
+- **System tags:** `_ProjectName` and `_ProjectTitle` show the name and the title in `project.json`, where they showed the name of the folder and
+  nothing. `_Running` and `_Clients` of the OPC UA server did not follow the server.
+- **API:** a tag with a name such as `status`, `values` or `plan` can be read alone, and a method that a path of a device does not take is 405, not
+  501.
+- **Web UI:** a second save right after the first one was refused as somebody else's change. The Project tab, the wizard and the saving of alarms
+  had faults too.
 
 ### From API tokens to user accounts
 
 **What the update does.** At its first start the new version makes an account of every API token it finds: the name and the role stay, and the
-password is the token. The token of `OPENTAG_API_TOKEN` (`api.token_env`) becomes the account **`admin`**. The engine's log says which
-account came from which token. A token that `node.yaml` names (`api.tokens`, `api.token_env`) and whose variable is not set at that start
+password is the token. The token of 1.0.1 in `OPENCAP_API_TOKEN`, now `OPENTAG_API_TOKEN` (`api.token_env`), becomes the account **`admin`**. The
+engine's log says which account came from which token. The engine finds a token only under the name that `node.yaml` gives, so rename the
+variables in both places. A token that `node.yaml` names (`api.tokens`, `api.token_env`) and whose variable is not set at that start
 gets its account at the first start at which it is; until then the log and `opentag-engine check` name it. When `node.yaml` names none and
 you only have the variable `OPENTAG_API_TOKEN`, start the new version with it the first time: later the engine does not look at it any more.
 
@@ -40,42 +169,51 @@ password of your own when it suits you.
 
 | Your installation | What to do |
 |---|---|
-| Linux package or a service set up as described, Windows service, first login made in the web UI | nothing |
-| Container or service whose configuration folder is read-only for the engine | nothing at once: the accounts are made of the tokens at each start, so keep the tokens. To change accounts, set [`api.users_file`](configuration/users.md#containers) to a file the engine can write, such as `/opentag/data/users.json` in the container or `/var/lib/opentag/users.json` on Linux |
-| No token at all | the web UI on the computer of the engine offers to make the [first account](configuration/users.md#the-first-account) |
+| Linux or Windows service with its token in the environment file | nothing more, once your files are [copied and renamed](install.md#upgrading-from-opencap) |
+| Container or service whose configuration folder is read-only for the engine | nothing at once, when your files are copied and renamed: the accounts are made of the tokens at each start, so keep the tokens. To change accounts, set [`api.users_file`](configuration/users.md#containers) to a file the engine can write, such as `/opentag/data/users.json` in the container or `/var/lib/opentag/users.json` on Linux |
+| No token at all | the web UI on the computer of the engine offers to make the [first account](configuration/users.md#the-first-account). From then on scripts on that computer need an account too |
 | Only viewers and operators among the tokens | make an admin: `opentag-engine user add <name> --role admin` ([on which folder](configuration/users.md#managing-accounts)) |
-| Redundant pair | update as always. Each node makes its accounts of its own tokens. While one node is still the older version, a script needs the token there and the account here |
-| Desktop app | nothing. An engine in its list keeps the token you saved, as the password of `admin`; if it was a token with another name, type that name there |
+| Desktop app | nothing for its own engine, which needs no login. For the engines on other computers type the password again: the old token, for the user `admin`. One that is still 1.0.1 opens at its own login page and asks for the token |
 
 **Scripts** send the name and the password where they sent the token:
 
 | Before | Now |
 |---|---|
-| `curl -H "Authorization: Bearer $OPENTAG_API_TOKEN" ...` | `curl -u "admin:$OPENTAG_API_TOKEN" ...` |
-| `curl -H "Authorization: Bearer $OPENTAG_TOKEN_GRAFANA" ...`, a token with the name `grafana` in `api.tokens` | `curl -u "grafana:$OPENTAG_TOKEN_GRAFANA" ...` |
-| WebSocket `/api/v1/ws` with the subprotocol `opentag.bearer.<token>` | `POST /api/v1/login`, then the subprotocol `opentag.session.<session>`; or HTTP Basic, where the program can set headers |
+| `curl -H "Authorization: Bearer $OPENCAP_API_TOKEN" ...` | `curl -u "admin:$OPENTAG_API_TOKEN" ...` |
+| `curl -H "Authorization: Bearer $OPENCAP_TOKEN_GRAFANA" ...`, a token with the name `grafana` in `api.tokens` | `curl -u "grafana:$OPENTAG_TOKEN_GRAFANA" ...` |
+| WebSocket `/api/v1/ws` with the subprotocols `opencap.v1` and `opencap.bearer.<token>` | `POST /api/v1/login`, then the subprotocols `opentag.v1` and `opentag.session.<session>`; or HTTP Basic, where the program can set headers |
 
-The new version answers a `Bearer` with 401 and `"reason": "tokens_are_gone"`. A change of a password ends a script that uses the old one, so
-give each script [an account of its own](configuration/users.md#scripts).
+The new version answers a `Bearer` with 401 and `"reason": "tokens_are_gone"`. A program has to send the name and the password with the first
+request, because the 401 does not ask for them, and it should not repeat a wrong password: after five it has to wait. A change of a password ends
+a script that uses the old one, so give each script [an account of its own](configuration/users.md#scripts).
 
-**Names.** A character that a user name cannot have becomes `-`, and a name that is reserved gets `user-` in front. A token called `admin`
-that is no admin becomes `admin-2` when `OPENTAG_ADMIN_PASSWORD` makes the account `admin` at the same start. The log names the old and the
-new one.
+**Names.** A character that a user name cannot have becomes `-`, a name that is reserved gets `user-` in front, and one that is taken gets a number:
+a token called `admin` in `api.tokens` becomes `admin-2` when there is a token in `OPENTAG_API_TOKEN` too. The log names the old and the new one.
 
 **When you are sure of the update,** take the tokens away: they are the passwords of accounts in the clear. `opentag-engine check` and the
 engine's log say what is left. That is `api.token_env` and `api.tokens` in `node.yaml`, and the variables where the engine gets them from,
-`/etc/opentag/opentag.env` or `C:\ProgramData\opentag\opentag.env`. A token that the web UI stored at the first login is in the
-engine's own `opentag.ui.env` beside `node.yaml` instead: give its account `admin` a new password, and the engine takes the line out. An
-engine that keeps its accounts in memory still needs the tokens, and says so.
+`/etc/opentag/opentag.env` or `C:\ProgramData\opentag\opentag.env`. An engine that keeps its accounts in memory still needs the tokens, and
+says so.
+
+**If you ran a build from between the releases:** a token that the web UI stored at the first login is in the engine's own `opentag.ui.env` beside
+`node.yaml`: give its account `admin` a new password, and the engine takes the line out. On a redundant pair each node makes its accounts of
+its own tokens, and while one node is still the older build, a script needs the token there and the account here.
 
 ### Going back to an older version
 
-The older version knows the tokens only. Before you start it:
+The older version is 1.0.1, which has the name opencap, its own folders and variables, and the tokens only. The upgrade copies the old folders and
+leaves them as they were, so keep `/etc/opencap`, `/var/lib/opencap` and the old program, or `C:\ProgramData\opencap`, until you are sure. To go back:
 
-1. **See that a token is there:** `OPENTAG_API_TOKEN` in the environment of the service, or what `api.tokens` names. Without one, and with
+1. **Stop the new service and start the old one:** `sudo systemctl disable --now opentagd`, then `sudo systemctl enable --now opencapd`. On Windows
+   uninstall OpenTag first and then run the MSI of 1.0.1, because an older MSI does not replace a newer one.
+2. **See that a token is there:** `OPENCAP_API_TOKEN` in the environment of the service, or what `api.tokens` names. Without one, and with
    `api.bind` on the network, the older version does not start. Set a token, or `api.bind: 127.0.0.1`.
-2. **Take `api.users_file`, `api.manage_users` and `streams.file_dirs` out of `node.yaml`,** as far as they are in it. The older version does not
-   know them and does not start with them.
+3. **Rename the table of the data logger back** to `opencap_logger_state`, if you renamed it.
+
+What you changed in the meantime is not in the old folders. If you take `node.yaml` or `project.json` back, change the names to the old ones and
+take out every setting that is new, such as `api.users_file`, `api.manage_users`, `streams.file_dirs`, `mqtt.max_inflight` or `dynamic_tags`: the
+older version does not know them and does not start with them. `opencap-engine check` names them one after the other. Messages that were waiting when you
+copied the outbox can arrive twice, and those that wait in the new one are not sent by the older version.
 
 The old tokens are valid again there, also those whose account was deleted or got another password. `users.json` stays where it is, and when you
 update again its accounts are in force as you left them. If you would rather have them made of the tokens anew, delete `users.json` before

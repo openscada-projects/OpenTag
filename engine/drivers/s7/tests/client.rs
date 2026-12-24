@@ -398,8 +398,7 @@ async fn a_cpu_that_hangs_up_is_connection_lost_and_nothing_listening_fails_the_
     assert!(!drv.connected());
     let err = read_block(&mut drv, &dev, 0).await.unwrap_err();
     assert!(err.to_string().ends_with("not connected"), "{err}");
-    let free = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
-    let mut gone = S7Driver::new(&device(free, serde_json::json!({}))).unwrap();
+    let mut gone = S7Driver::new(&device(1, serde_json::json!({}))).unwrap();
     let err = gone.connect().await.unwrap_err();
     assert!(matches!(err, DriverError::ConnectionLost(_)) && err.to_string().contains("connect failed"), "{err}");
 }

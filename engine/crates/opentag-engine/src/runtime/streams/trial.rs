@@ -108,8 +108,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_service_that_is_not_there_is_a_result_with_a_reason() {
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        for connection in servers(port) {
+        for connection in servers(1) {
             let answer = within(LIMIT, semaphore(1), trial(connection.clone(), &SECRETS)).await.unwrap();
             assert_eq!(answer["ok"], false, "{connection}: {answer}");
             let message = answer["message"].as_str().unwrap();

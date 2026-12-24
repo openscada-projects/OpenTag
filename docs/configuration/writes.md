@@ -14,8 +14,10 @@ other driver is read-only: a grant on it is refused when the project loads. The 
        tested first; use the same steps for another driver) and send back what you saw.
     2. **Two nodes that are not a pair do not know of each other.** If both have writes on and a grant for the same tag, both
        can write it: enable writes on one of them only. In a [redundant pair](redundancy.md) the standby refuses every write
-       (`write.standby`); a pair without a witness on a third host can still have two active nodes while they are cut off
-       from each other.
+       (`write.standby`, or `write.unknown_device` when it has not been active since its start); a pair without a witness on a third host can still have two active nodes while they are cut off
+       from each other, and any pair can have them
+       [for some seconds](redundancy.md#both-nodes-can-poll-for-some-seconds) when two things fail at the same time, or when the
+       computer of the active node was suspended or paused. Each node of a pair has its own [kill switch](#4-the-kill-switch).
 
 ## 1. A build that can write
 
@@ -109,17 +111,19 @@ The example makes one Modbus TCP holding register, `40121`, a speed setpoint tha
     and are in engineering units; `max_step` is checked against the **current good value**, so the tag must be polled and fresh.
     An interlock names another good, fresh tag on the same device; `SPEED_FB != 255` here is the "not faulted" test of this example.
 
-3. **Check it** without starting anything: `opentag-engine check --config <dir>`. It loads both files and prints every
-   problem (a grant on a disabled tag, a role that does not exist, `interfaces` the node does not list, a tag whose scale
-   cannot be inverted, a driver that cannot write). Fix until it is quiet.
+3. **Check it** without starting anything: `opentag-engine check --config <dir>`. It loads both files and names the
+   first problem it finds (a grant on a disabled tag, a role that does not exist, `interfaces` the node does not list, a tag whose scale
+   cannot be inverted, a driver that cannot write). Fix it and run it again until it is quiet.
 
 4. **Load it**: restart the node, or `POST /api/v1/reload` (admin). A reload that fails keeps the old configuration. Then
    `GET /api/v1/writes/status` shows `enabled: true`, and `GET /api/v1/whoami` tells each account whether it can write.
 
 5. **Write**: request, then confirm (§3). Each layer you leave out refuses with its own reason: no `writes.enabled` on the
    node `write.node_disabled`, no device switch `write.device_disabled`, no grant `write.no_grant`, a role not in `roles`
-   `write.role`. To take a grant away, delete the `write` block from the file and reload. To stop everything at once, use the
-   [kill switch](#4-the-kill-switch).
+   `write.role`. A device with `enabled: false` is `write.device_disabled` too, and one
+   on a disabled channel `write.unknown_device`. To take a grant away, delete the `write` block
+   from the file and reload. To stop everything at once, use the [kill switch](#4-the-kill-switch), on both
+   nodes if they are a pair.
 
 Keep `project.json` under version control or back it up before editing: the node keeps the file as it was before each
 API change in `project.json.bak`, but not before your own edit.
@@ -139,8 +143,9 @@ curl -s -u olga -XPOST localhost:8080/api/v1/writes/$ID/confirm -d '{"token":"..
 ```
 
 **A write needs its people until it is sent.** When an account is deleted, disabled, or gets another role or a password from somebody else, its
-waiting requests are cancelled. Right before a value goes to the PLC, requester and approver are looked up once more; a write whose people are
-not what they were is refused with `write.account`, also when an account of the same name and role is there again.
+waiting requests are cancelled. Right before a value goes to the PLC, requester and approver are looked up once more
+([the last look](#the-last-look)); a write whose people are not what they were is refused with `write.account`, also when an account of the
+same name and role is there again.
 
 | `confirm` | What happens |
 |---|---|
@@ -154,18 +159,46 @@ role: built, enabled, kill switch, counters), `POST /api/v1/writes/maintenance` 
 
 ### What is checked, in order
 
-node switch, kill switch, interface, device switch, tag grant, role, suspension, active node, audit available,
+The time of the request (`Date`, within 60 s), node switch, kill switch, interface, device switch, tag grant, role, suspension, active node, audit available,
 **type** (exactly the tag's type; no string to number), **range** (refused, never clamped), inverse scaling,
 allowed set, bit-in-a-word, the **current value must be good and fresh** (at most 2 × its scan period) and within
 `max_step`, **interlocks** (`TAG == value && OTHER != value`, on good and fresh values; unknown means refused),
-the maintenance window, rate limits (per tag, device, principal and node), replay (`Idempotency-Key`, `Date`),
-the pinned device identity, and the confirmation. Then the audit line `write.sending` is written (if that fails, nothing
-is sent), the driver sends **one** frame (never retried), the tag is read back, and `write.done` is written.
+the maintenance window, rate limits (per tag, device, principal and node), the pinned device identity, replay
+(`Idempotency-Key`), and the confirmation. Then the audit line `write.sending` is written (if that fails, nothing
+is sent), the write waits for its turn on the channel, [the last look](#the-last-look) is taken, the driver sends **one** frame
+(never retried), the tag is read back, and `write.done` is written.
 A timeout after sending is **unknown**, not failed: the read-back decides. A read-back that differs from the
 requested value is reported as `read_back_mismatch`.
 
 Reason codes (`reason` in the answer and the audit line) are the closed list `write.*` in `reasons.rs`. Repeated
 refusals (20 in a minute by default) suspend that client for 10 minutes.
+
+### The last look
+
+A channel carries one request at a time, so a write waits for the reads in front of it. That is short on most channels. Behind a PLC that
+does not answer it is the timeout of that request, and behind a browse of the tags it can be five minutes. With Modbus RTU it also waits
+until the serial line is free and `inter_frame_ms` have passed. When its turn has come, directly before the value is sent, the engine asks
+once more for everything in the list above that it can answer without the PLC: all of it but the rate limits, the request's key and time,
+the identity and the confirmation. It also asks whether this node still holds the lease of its [pair](redundancy.md), whether a reload has
+changed the device or a grant, and whether the engine is being stopped. The kill switch is among the last things it asks.
+
+If anything is not as it has to be, **nothing is sent.** The answer begins with `nothing was sent:` and has the reason of the check, for
+example `write.killswitch`, `write.interlock` or `write.stale` (`write.state` when a reload changed something). `write.done` in the audit
+log has it too. It does not count towards the suspension. The write is not tried again: look at the plant, and ask again if you still want
+the value, with a new `Idempotency-Key`. The old one is used up, and the answer to it would be `write.replay`.
+
+**After a reload** that starts a channel again, its tags are read first. Until then a write to its devices is refused with `write.stale` or
+`write.interlock_unknown`: the values from before can be from another address or another PLC. Wait for the new value before you ask again,
+because these refusals count towards the suspension. A channel in which nothing changed is not started again, and its writes go on. But a
+preview is for the configuration that it shows: when the reload changed anything, also on another channel, ask again.
+
+**When `write.stale` comes often,** the channel is too slow for its scan times. While a write waits, its device is not read, and after 2 ×
+the scan period the current value is too old. Raise `scan_ms`, or put devices that do not answer on a channel of their own. Against
+simulators, a channel that needed up to 80 % of the scan period to read all its devices refused no write for this. While somebody browses
+the tags of a PLC on the same channel, a write that has to wait longer than that is refused too: ask again when the browse has ended.
+
+**When the serial line stays busy** for longer than an answer may take (1.25 × `timeout_ms` + 0.1 s), because a device of another channel or a
+connection test has it, the write is refused with `write.not_sent`. It has not left the engine, and does not go out later.
 
 ### Maintenance windows
 
@@ -182,6 +215,10 @@ in between). Devices that lack FC05 or FC06 can set `write_use_fc15` or `write_u
 registers, 64-bit types, strings and arrays are never written. The write is sent once; no answer after sending is
 **unknown**, settled by the read-back, never retried. Modbus has no device identity to pin: use `identity: "none"`.
 
+An exception answer is a rejection (`write.device_rejected`), except two that do not say that the device did not write: 05 (it has the
+request and is still working on it) and 0B (a gateway heard nothing from the device behind it). They are **unknown** too, and the read-back
+decides.
+
 ### Modbus RTU
 
 Modbus RTU (a serial line, or RTU frames over a TCP socket to a serial gateway) is written the way Modbus TCP is: the same
@@ -189,7 +226,7 @@ address forms (`0xxxxx` coils, `4xxxxx` holding registers), the same function co
 `params.write_mask_register`; `write_use_fc15` and `write_use_fc16` for devices that lack the single writes), the same value
 encodings (word and byte order as for reads), and the same refusals: discrete inputs, input registers, 64-bit types, strings,
 arrays, BCD and a bit inside a register without FC22 are never written. The write is sent once; no answer after sending is
-**unknown**, settled by the read-back, never retried. What a serial line changes:
+**unknown**, settled by the read-back, never retried, and so are the exceptions 05 and 0B. What a serial line changes:
 
 - **The unit id is checked first.** `unit_id` must be 1 to 247. Unit 0 is the broadcast address: every device on the line would
   carry out the write and none would answer, so a device with `unit_id` 0 (the default) or above 247 is refused before anything is
@@ -233,16 +270,34 @@ no answer after sending is **unknown**, settled by the read-back, never retried.
 ## 4. The kill switch
 
 `POST /api/v1/writes/off` (any write role or admin) creates `writes.disabled` next to `node.yaml`, cancels
-everything waiting, refuses new requests and raises an error event. A write already on the wire finishes and is
-audited. **The file survives restarts and reloads, and no API turns writes back on:** the operator deletes the file
-on the node. Runbook after a stop: export the audit log, compare written values with the plant historian, look through the
-accounts and give new passwords where needed, review grants, then delete the file.
+everything waiting for a confirmation or an approval, also what is still being checked and would wait then, refuses new requests and
+raises an error event. A confirmed write that still waits for its turn on the channel is refused by [the last look](#the-last-look). Only a
+request that is already on its way to the PLC finishes, and is audited: look at `write.done` after a stop. A `writes.disabled` that the
+engine cannot look at, because the folder or the disk does not let it, counts as there. **Keep the configuration folder of a node that
+writes on a local disk, not on a network share:** the engine looks for the file directly before each value is sent, and while the share
+does not answer, the channel of that write is not read.
+**The file survives restarts and reloads, and no API turns writes back on:** the operator deletes the file
+on the node.
+
+**A `writes.disabled` that you make by hand cancels nothing.** It refuses every write while it is there, but what waited can be confirmed or
+approved again if the file is removed before the request expires (60 s, with `two_person` 5 minutes). Leave the file there for longer, or
+cancel the requests.
+
+**If the engine cannot write its configuration folder, the stop ends with the next restart.** That is so in a container with the folder
+mounted `:ro`, and for a service that may not write there. The switch is in memory only then; the answer has `"persistent": false` and a
+`warning`, and the web UI says so. Create the file `writes.disabled` in that folder yourself, on the host: it holds at once, without a
+restart, and stays.
+
+**In a [redundant pair](redundancy.md) each node has its own kill switch, and it is not copied.** After a takeover or a
+switchover the other node accepts writes if they are switched on there; what waited for a confirmation or an approval is cancelled. So
+pull it on both nodes: a standby takes `POST /api/v1/writes/off` too. Runbook after a stop: export the audit log, compare written values
+with the plant historian, look through the accounts and give new passwords where needed, review grants, then delete the file.
 
 ## 5. The audit log
 
 Every attempt and its outcome is a hash-chained line in `api.audit_log` (the same file as configuration changes):
 `write.request`, `write.sending`, `write.done`, `write.refused`, `write.cancelled`, `write.maintenance_open`,
-`write.killswitch`. A line carries who and role, the approver, the client address, the device with its pinned
+`write.maintenance_close`, `write.killswitch`, `write.node_state` (a reload switched writes on or off). A line carries who and role, the approver, the client address, the device with its pinned
 and observed identity, the tag and address, the requested and raw value, the previous good value with its age, the
 interlock results, the idempotency key, the config revision, the outcome with the wire status, and the latency.
 `opentag-engine audit-verify` checks the chain. If a `write.request` or `write.sending` line cannot be written, the

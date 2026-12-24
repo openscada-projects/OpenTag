@@ -113,4 +113,4 @@ device type, product code, serial number and status.
 
 ## Parameters
 
-See [Driver parameters](../../driver_params.md#enip): `max_reply_bytes` is the only one.
+See [Driver parameters](../../driver_params.md): `max_reply_bytes` is the only one.

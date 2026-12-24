@@ -26,6 +26,8 @@ mod tests;
 mod view;
 #[cfg(feature = "writes")]
 mod write_host;
+#[cfg(all(test, feature = "writes"))]
+mod write_tests;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -41,7 +43,7 @@ use tokio::task::{spawn_blocking, JoinHandle};
 use tracing::{error, info, warn};
 
 use opentag_core::config::ui_env::load_ui_env;
-use opentag_core::config::{config_revision, read_config, Device, LoadedConfig};
+use opentag_core::config::{read_config, Device, LoadedConfig};
 use opentag_core::driver::DriverFactory;
 use opentag_core::dynamic::DynamicTags;
 use opentag_core::store::TagStore;
@@ -95,6 +97,8 @@ pub struct Poller {
     active: AtomicBool,
     /// The deadline of the pair's lease (RFC 0003 §10): the workers send no request after it. Without a pair there is none.
     fence: Fence,
+    /// From the moment [`stop`](Self::stop) begins: no write goes out any more, whoever still waits for the wire (D-753).
+    stopping: AtomicBool,
 
     /// The write pipeline (RFC 0002), set once by `main` after the audit log is open.
     #[cfg(feature = "writes")]
@@ -102,9 +106,10 @@ pub struct Poller {
 }
 
 impl Poller {
+    /// `loaded`: the configuration with its revision ([`read_config`]).
     pub fn new(
         config_dir: PathBuf,
-        loaded: LoadedConfig,
+        (revision, loaded): (String, LoadedConfig),
         only: Option<Vec<String>>,
         factory: DriverFactory,
     ) -> Arc<Self> {
@@ -114,7 +119,7 @@ impl Poller {
             only: only.map(|names| names.into_iter().collect()),
             started_utc: Utc::now(),
             loaded: RwLock::new(loaded),
-            revision: Mutex::new(config_revision(&config_dir)),
+            revision: Mutex::new(revision),
             config_dir,
             pending: Default::default(),
             reload_lock: Default::default(),
@@ -138,6 +143,7 @@ impl Poller {
             pair: Default::default(),
             active: AtomicBool::new(true),
             fence: open_fence(),
+            stopping: AtomicBool::new(false),
             #[cfg(feature = "writes")]
             write_service: OnceLock::new(),
         })
@@ -174,6 +180,7 @@ impl Poller {
     }
 
     pub async fn stop(&self) {
+        self.stopping.store(true, SeqCst);
         self.pair.stop();
         self.supervisor.stop();
         if let Some(task) = lock(&self.systags_task).take() {

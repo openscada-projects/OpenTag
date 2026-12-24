@@ -3,7 +3,6 @@
 
 mod common;
 
-use std::net::TcpListener;
 use std::sync::atomic::Ordering;
 
 use common::{engine_with_olga, olga, serve, Server, ACCOUNTS, ENDED, FINE};
@@ -132,7 +131,6 @@ fn what_is_no_engine_is_called_that() {
         assert!(health == Health::Down && text.contains("no opentag engine"), "{text}");
         assert_eq!(server.asked(), ["/health"], "it does not get the password");
     }
-    let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-    let (health, text) = check_with(&format!("http://{free}"), "", Ok(None));
+    let (health, text) = check_with("http://127.0.0.1:1", "", Ok(None));
     assert!(health == Health::Down && text.starts_with("No answer"), "{text}");
 }

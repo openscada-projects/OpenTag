@@ -9,6 +9,8 @@
 //!   [`DeviceWriter`]. Registering the device again (config reload) makes every earlier
 //!   writer stale: its writes are ignored and publish nothing, so a channel worker that is
 //!   still stopping cannot write over its successor.
+//! - A value stays when its device is registered again, although its tag or the device can be somewhere else since then.
+//!   [`TagStore::get_current`] gives only what the present writer has read: a write to a PLC rests on that (D-754).
 //! - Readers use [`TagStore::get`] / [`TagStore::snapshot`]; a snapshot is a copy taken
 //!   under the device lock. The lock is a `std::sync::Mutex`, so it cannot be held across an
 //!   `.await` in a spawned task (the guard is not `Send`).
@@ -253,6 +255,8 @@ impl ChangeBatch {
 
 struct SlotState {
     values: Vec<TagValue>,
+    /// Which of the values the present writer has read. The others are from the one before it.
+    read: Vec<bool>,
     version: u64,
     last_good: Option<DateTime<Utc>>,
     /// Generation of the only writer allowed to write.
@@ -276,6 +280,14 @@ impl DeviceSlot {
     fn snapshot(&self) -> Snapshot {
         let st = self.lock();
         Snapshot { layout: self.layout.clone(), values: st.values.clone(), version: st.version }
+    }
+
+    /// [`TagStore::get_current`].
+    fn current(&self, tag: &str) -> Option<TagValue> {
+        let i = self.layout.index_of(tag)? as usize;
+        let st = self.lock();
+        // the values of a slot that was replaced are in the new one
+        st.values.get(i).filter(|_| st.read[i]).cloned()
     }
 }
 
@@ -382,6 +394,7 @@ impl TagStore {
             let mut st = old.lock();
             st.writer += 1;
             st.version += 1;
+            st.read.fill(false);
             return DeviceWriter { slot: old.clone(), gen: st.writer, bus: self.bus.clone() };
         }
         let (mut prev, version, last_good, writer) = match old {
@@ -399,7 +412,8 @@ impl TagStore {
             .iter()
             .map(|n| prev.remove(&**n).unwrap_or_else(|| TagValue::bad(Quality::Stale, None)))
             .collect();
-        let state = SlotState { values, version: version + 1, last_good, writer: writer + 1, retired: false };
+        let read = vec![false; values.len()];
+        let state = SlotState { values, read, version: version + 1, last_good, writer: writer + 1, retired: false };
         let slot = Arc::new(DeviceSlot { id, layout: Arc::new(layout), state: Mutex::new(state) });
         {
             let st = slot.lock();
@@ -478,6 +492,12 @@ impl TagStore {
         let i = slot.layout.index_of(tag)?;
         let tv = slot.lock().values.get(i as usize).cloned();
         tv
+    }
+
+    /// [`get`](Self::get) for a value that the device's present writer has read, with whatever quality it has since. `None` after a
+    /// reload has registered the device again, until the tag is read.
+    pub fn get_current(&self, device: &str, tag: &str) -> Option<TagValue> {
+        self.slot(device)?.current(tag)
     }
 
     pub fn version(&self, device: &str) -> u64 {
@@ -570,6 +590,7 @@ fn same_value(a: &Option<Value>, b: &Option<Value>) -> bool {
 
 impl Txn<'_> {
     fn good(&mut self, i: usize, value: Option<Value>, source_ts: Option<DateTime<Utc>>) {
+        self.st.read[i] = true;
         let e = &mut self.st.values[i];
         let changed = e.quality != Quality::Good || e.source_ts != source_ts || !same_value(&e.value, &value);
         e.value = value;
@@ -1103,6 +1124,48 @@ mod tests {
         c.register(&dev(&["A"], &[]));
         assert_eq!(c.version("S/D"), before + 1, "the version continues after unregister");
         assert_eq!(c.get("S/D", "A").unwrap(), TagValue::bad(Quality::Stale, None));
+    }
+
+    #[test]
+    fn a_value_from_before_a_reload_is_not_current_until_the_new_writer_has_read_the_tag() {
+        // the same tags, which keep their slot, and others
+        for tags in [&["A", "B"][..], &["B", "A", "C"]] {
+            let c = store();
+            let old = c.register(&dev(&["A", "B"], &[]));
+            assert_eq!(c.get_current("S/D", "A"), None, "nobody has read it yet");
+            upd(&old, &[("A", good(int(1), t0())), ("B", good(int(2), t0()))]);
+            same(c.get_current("S/D", "A"), good(int(1), t0()));
+            let new = c.register(&dev(tags, &[]));
+            same(c.get("S/D", "A"), good(int(1), t0())); // whoever shows it goes on
+            assert_eq!(c.get_current("S/D", "A"), None, "perhaps from another address or another PLC: {tags:?}");
+            assert!(!old.update([("A", &good(int(3), t0()))]), "what the old worker still had on the wire");
+            assert_eq!(c.get_current("S/D", "A"), None);
+            // a read that failed, and age: the value is still the old one
+            upd(&new, &[("A", tv(None, Quality::BadComm, None))]);
+            assert!(new.expire(secs(99), &ages(&[("B", 1.0)]), None));
+            assert_eq!((c.get_current("S/D", "A"), c.get_current("S/D", "B")), (None, None));
+            // each tag counts for itself, and from then on with whatever quality it has
+            upd(&new, &[("A", good(int(4), secs(1)))]);
+            same(c.get_current("S/D", "A"), good(int(4), secs(1)));
+            assert_eq!(c.get_current("S/D", "B"), None);
+            upd(&new, &[("A", tv(None, Quality::BadComm, None))]);
+            same(c.get_current("S/D", "A"), tv(Some(int(4)), Quality::BadComm, Some(secs(1))));
+            c.unregister("S/D");
+            assert_eq!(c.get_current("S/D", "A"), None);
+        }
+    }
+
+    /// A reload that changes the tags of a device replaces its slot, and that can come between the two steps of a reader.
+    #[test]
+    fn a_reader_with_the_slot_from_before_a_reload_finds_nothing_current_in_it() {
+        for tags in [&["A", "B"][..], &["A"], &["A", "B", "C"]] {
+            let c = store();
+            let old = c.register(&dev(&["A", "B"], &[]));
+            upd(&old, &[("A", good(int(1), t0())), ("B", good(int(2), t0()))]);
+            let slot = c.slot("S/D").unwrap();
+            c.register(&dev(tags, &[]));
+            assert_eq!((slot.current("A"), slot.current("B")), (None, None), "{tags:?}");
+        }
     }
 
     // --- writers, versions and the bus -----------------------------------------------

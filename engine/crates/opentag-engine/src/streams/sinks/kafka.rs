@@ -460,12 +460,9 @@ mod tests {
 
     #[test]
     fn brokers_that_are_away_are_a_retry_and_a_missing_login_variable_is_too() {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        drop(l);
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         let _guard = rt.enter();
-        let cfg = read(json!({"brokers": [format!("127.0.0.1:{port}")], "timeout_ms": 500}));
+        let cfg = read(json!({"brokers": ["127.0.0.1:1"], "timeout_ms": 500}));
         let e = KafkaSender::new(&cfg, Secrets::default()).send(&item(), &sink()).unwrap_err();
         assert!(matches!(&e, SendError::Retry(m) if m.contains("kafka")), "{e:?}");
         let cfg = read(json!({"brokers": ["127.0.0.1:1"],

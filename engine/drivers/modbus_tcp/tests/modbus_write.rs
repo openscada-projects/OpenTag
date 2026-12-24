@@ -194,6 +194,27 @@ async fn an_exception_is_a_rejection_and_the_slave_keeps_its_value() {
     assert_eq!(r.proxy.frames(), [6], "one attempt, never retried");
 }
 
+/// 05: the device has the request and is still at it. 0B: a gateway heard nothing of the device behind it.
+#[tokio::test]
+async fn an_exception_that_does_not_say_that_nothing_was_written_is_unknown() {
+    for code in [0x05, 0x0B] {
+        let mut r = rig(json!({})).await;
+        r.slave.set_behaviour(SlaveBehaviour::StoreAndAnswerWith(code));
+        let out = send(&mut r, "400007", DType::Int16, Value::Int(5)).await;
+        let text = format!("exception {code:02}");
+        assert!(matches!(&out, WriteOutcome::Unknown { reason } if reason.contains(&text)), "{out:?}");
+        assert_eq!(r.slave.holding(6), 5, "the slave did take it: the read-back is what tells");
+        assert_eq!(r.proxy.frames(), [6], "one attempt, never retried");
+        assert!(r.driver.connected(), "an exception is an answer: the connection is fine");
+    }
+    for code in [0x01, 0x02, 0x03, 0x04, 0x06, 0x08, 0x0A] {
+        let mut r = rig(json!({})).await;
+        r.slave.set_behaviour(SlaveBehaviour::RejectWrites(code));
+        let out = send(&mut r, "400007", DType::Int16, Value::Int(5)).await;
+        assert!(matches!(&out, WriteOutcome::Rejected { .. }), "{code:02x}: {out:?}");
+    }
+}
+
 #[tokio::test]
 async fn no_answer_or_a_lost_connection_after_sending_is_unknown_and_not_retried() {
     let mut r = rig(json!({})).await;

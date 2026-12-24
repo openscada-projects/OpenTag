@@ -117,6 +117,11 @@ impl Poller {
             self.activate().await;
             info!("node_active");
         } else {
+            // before all that takes its time: the other node writes from now on, and nobody was shown that here (D-754)
+            #[cfg(feature = "writes")]
+            if let Some(service) = self.write_service.get() {
+                service.failover();
+            }
             self.deactivate().await;
             info!("node_standby");
         }

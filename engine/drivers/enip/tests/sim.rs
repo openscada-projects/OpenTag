@@ -185,10 +185,7 @@ async fn a_closed_connection_is_a_lost_connection() {
 
 #[tokio::test]
 async fn nothing_listens_is_a_lost_connection() {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = l.local_addr().unwrap().port();
-    drop(l);
-    let mut d = EnipDriver::new(&device(port, vec![])).unwrap();
+    let mut d = EnipDriver::new(&device(1, vec![])).unwrap();
     assert!(matches!(d.connect().await, Err(DriverError::ConnectionLost(_))));
 }
 

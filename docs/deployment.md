@@ -72,6 +72,9 @@ docker run -d --name opentag --restart unless-stopped \
   by the container user: `sudo chown -R 10001:10001 config` and `-v "$PWD/config:/opentag/config"`
   (no `:ro`). With `:ro` the UI shows editing as off and config writes answer 503 with the path.
   The audit log of config changes goes to `data/audit.jsonl`, in the data volume.
+- **PLC writes:** the [kill switch](configuration/writes.md#4-the-kill-switch) is the file `writes.disabled` in the config folder. With `:ro` the
+  engine cannot create it, and a stop made over the API or in the web UI ends when the container is started again. Create the file on
+  the host for a stop that stays.
 - **Importing a KEPServerEX project in the web UI** needs the writable config mount too. It stages the importer's output in
   `<config dir>/.import-staging/` (0700) for up to an hour; the export itself is deleted as soon as it is read and
   credentials are never kept (D-087). If you keep the config directory in git, ignore that folder.
@@ -269,6 +272,8 @@ each kind, before the cut-over:
 - **Upgrade:** install the new package or MSI (both restart a running service and keep config, secrets and outboxes), pull the
   new image, or stop the engine and replace the binary. `opentag-engine check --config <dir>` with the new version shows
   whether it takes your configuration. Messages queued in an outbox are kept and sent after the restart.
+  **From release 1.0.1**, which was called opencap, the new version starts with an empty project in new folders. Copy your configuration
+  and data over once: [Upgrading from opencap](install.md#upgrading-from-opencap).
   **From a version with API tokens:** they become user accounts by themselves, and scripts need another `curl` call. What each kind of
   installation has to do, and how to go back: [From API tokens to user accounts](releases.md#from-api-tokens-to-user-accounts).
 - **Back up** the config directory: `project.json` holds your devices, tags and every edit you made in

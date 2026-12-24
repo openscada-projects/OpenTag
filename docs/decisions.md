@@ -7437,7 +7437,9 @@ network and `cfg` in it.
 - **The engine of this computer** is started with `run --child` (D-731). It stops when the app does, also when the app is killed;
   on Windows it stops cleanly instead of being killed. It is started again after a crash (1, 5, then every 30 s), not when its
   project does not load. It is no entry of the list any more, and its token is new for each start of the app and only in memory.
-  The entry and the token of release 1.0.1 are removed. The project, the outbox and the port stay.
+  The entry and the token of release 1.0.1 are removed. The project, the outbox and the port stay. *(Amended for 2.0.0: they stay when
+  the person copies them. The app and its folders have another name since 1.0.1, and it does not look at the old ones; what to copy is
+  in `desktop/README.md`, "Coming from release 1.0.1".)*
 - A new project gets the instance name `opentag-<computer>`, so that two computers with the app do not publish under one name.
 - **One app for each person.** A second start shows the first one. The first listens on a free port of 127.0.0.1 and accepts one
   line, with a secret from a file that only this person can read. A lock on a file decides who is first, not the port.
@@ -7811,3 +7813,164 @@ how the file ends: a last line that is no whole entry goes, and what it said is 
 that lacks only its newline stays. `import-kep --into` writes an entry too and keeps no log: it prints that line to the standard error.
 Nobody was told that such an entry was written, so nothing is lost that somebody relied on.
 `audit-verify` changes nothing, since it runs beside the engine.
+
+### D-752 The first release with a redundant pair says what the pair cannot do
+
+**Finding.** In a nightly run the broker was restarted with both nodes healthy, and the standby became the active node. While the witness is
+away the active node polls on, because the standby says that it does not reach the witness either. When the standby is the first to reach
+it again and says so, the active node stops, for its own last renewal was long ago, and the standby claims the free lease two heartbeats
+later. With the default times this happened in 35 of 500 simulated restarts, and nobody polled for about a second. The same rule lets
+both nodes poll for up to `takeover_ms` when they also stop hearing each other in those seconds.
+
+**What was tried.** A standby that says "I do not reach the witness" promised to claim nothing for `takeover_ms` and two heartbeats, and
+the active node counted on that. Two independent checks, a search through all short sequences of failures and runs of real engines, compared
+it with the rules as they are. The restarts moved the duty much less often, and random failures of cables and network cards made both nodes
+poll far less often. But there were sequences of two or three failures in which both nodes polled for up to 5.7 seconds and do
+not today, or do so less often: a node that is started while the active node does not reach the witness, a witness host that is back within a
+second and has forgotten who held the lease, and a node whose disk hangs.
+
+**Decision.** The rules stay as they are in 2.0.0, and `docs/configuration/redundancy.md` says what they do not cover. A change of the rules
+that decide who polls goes in only when no known sequence gets worse. It is worth making, with these corrections:
+
+- A node that has no answer from the witness yet does not say that it does not reach it, and one that starts waits as long as such a promise
+  lasts before it claims beside a peer that it does not hear.
+- The promise counts from when the heartbeat was sent, and the fence closes before the epoch goes to the disk.
+- A witness host that starts with an epoch in its file lets nobody claim for one lease time. A renewal by the last holder is still granted.
+- A `takeover_ms` below four heartbeats is refused; three do not work. A switchover and a give-back need a witness that both nodes reach.
+- The random test of the pair knows what it left out: a node that is started again, a witness that is back at once, a disk that hangs.
+
+### D-753 A write is checked once more when it has the wire
+
+**Finding.** A write was checked, its people were looked up, its line `write.sending` was written, and then it waited: for the state of its
+device and for the wire of its channel. A request that is not answered holds them for its timeout, a browse for up to 300 seconds. Nothing
+was asked again after that wait. So a write went out although the kill switch had been thrown meanwhile, writes had been switched off, a
+reload had changed the device or the grant, an interlock had become false, the value had become too old, the node had become the standby or
+its lease had run out. The threat model said that the wait is one request at most.
+
+**Decision.** Whoever has the wire takes a last look, directly before the frame and with no `await` in between (`WriteHost::send` is given
+it, a `Look`).
+
+- **It asks everything that needs no answer of the device,** in the order of the first checks and by the same function
+  (`WriteService::checks_now`). Not again: the rate limits, in which this write counts itself by then, the request's key and time, and the
+  identity.
+- **The device is the one that was checked:** the one that runs now and the one the worker was started with are both compared with it. A
+  worker that a reload replaced, one that was stopped, a node whose lease ran out (the fence that polls ask) and an engine that stops send
+  nothing.
+- **Then the accounts** of the requester and the approver.
+- **What stops every write comes last:** `writes.enabled`, the kill switch, the role of the node, whether the engine or the worker stops, and
+  the lease. They are asked at the beginning too, but a reload that is putting its devices in place holds the look up between the two: up to
+  0.4 s with 100,000 tags in a debug build, in which a kill switch was thrown and answered.
+- **What a driver has to wait for itself comes before the look** (`Writer::prepare`, which gives back what sends the frame). Modbus RTU has
+  one connection for each serial line in the whole process, so a device of another channel or a connection test can have it, and
+  `inter_frame_ms` can be up to ten seconds. The look is taken when the line is free and the gap is over. The core takes it for every
+  driver, so none can leave it out. The other drivers that write have nothing to wait for.
+- **A line that stays busy is "nothing was sent"** (`write.not_sent`), after the same time that an answer may take. `unknown` is only for a
+  frame that has begun to go out.
+- **What it refuses is "nothing was sent"** with the reason that is true, in the answer, in the record and in `write.done`, which has a
+  `reason` whenever nothing was sent. It comes after `write.sending`, so there is no `write.refused` beside it, and it does not count towards
+  the suspension of the client. The `Idempotency-Key` stays used: that is the safe side.
+- **A `writes.disabled` that cannot be looked at counts as there.** It was taken for absent.
+- **What was confirmed is bound to its preview until the write has the lock of its device.** The revision was compared before the wait for
+  that lock.
+
+**No deadlock, and no wait for the disk of the audit log.** The look takes the locks of the service, of the running project, of the values and
+of the accounts one after the other and never two of them at once. Nobody who holds one of these waits for a device, for a wire or for the
+audit log: the status of the writes asks how the log ends before it takes the lock of the service. And after the frame, or instead of it,
+whoever is next for the wire gets a turn before the line `write.done` waits for the disk. What a disk that hangs still takes, as before, is one
+thread of the engine for every write that waits to be recorded.
+
+**What it costs a write that went out before.** While a write waits, its device is not polled, so the value it was checked against ages, and
+at 2 x `scan_ms` it is too old. Measured against Modbus TCP and Modbus RTU simulators that answer after 2 to 100 ms, 1 to 8 devices on a
+channel, 40 to 45 seconds a setting, each write 0 to 1.5 scan periods after the one before:
+
+| Channel | Writes that passed the first checks | Refused as stale by the last look |
+|---|---|---|
+| needs 1 to 80 % of the scan period for its polls | 1529 | 0 |
+| needs 10 to 100 %, and one of its four devices does not answer (`timeout_ms` 1 to 2.5 x `scan_ms`) | 519 | 4 |
+| needs 91 to 114 %, for eight devices | 98 | 24 |
+| needs 133 %, for one device | 44 | 0 (41 more were refused by the first checks) |
+| needs 200 % or more | 0 | 0: the first checks refuse them all, as before |
+
+The limit stays as it is: the value is older than the RFC allows, and such a channel does not keep its scan times. A write that waits longer
+than two scan periods behind a browse is refused for the same reason.
+
+**What stays open.** A frame that has begun to go out finishes. A reload counts from the moment in which it is applied, not from the one in
+which its files are read. While the engine stops, a write can still go out until the API has ended, which is up to 5 seconds. The look
+compares the whole device: 0.2 ms with 1,000 tags, 18 ms with 100,000, in which the wire waits. It also looks for the file `writes.disabled`
+with the wire in its hand: when the configuration folder is on a network share that does not answer, the channel is not read until it does.
+The identity of the device is that of before the wait.
+
+### D-754 A write rests on what was read since its channel was started
+
+**Finding.** Two checks of D-753 found eight more faults. All of them are in 1.0.1 too, except the one of the failover: 1.0.1 has no pair.
+
+- **The store keeps the last values over a reload,** so that nobody sees a gap. A write took them as well. When the reload had moved an
+  interlock tag to another address, or the device to another PLC, the write went out on the value of the old place until the new one had
+  been read. With a real engine, simulators and a client that asked without a pause this happened after 19 of 20 reloads. `max_step` was
+  checked against the old value in the same way.
+- **A preview could show another address than the one that was written.** The revision to which a confirmation is bound was taken at the end
+  of the checks, and it was that of the loaded project. A reload that came while the request waited for the identity of the device, or that
+  had read its files and not put its devices in place yet, left a preview of the old address, scale or PLC with the new revision. It could
+  be confirmed, by the requester or by the second person. The revision was read apart from the files, too: when somebody saved the project
+  while the engine started or while a reload read it, the devices could run with the revision of the other content. A reload could then
+  change the devices and not the revision, and an old preview was still good. After such a start `GET /api/v1/project/pending` said that
+  nothing was waiting.
+- **The Modbus exceptions 05 and 0B were a rejection.** 05 says that the device has the request and is still at it, 0B that a gateway sent it
+  on and heard nothing. The answer said "refused" although the value could be in the PLC, and nobody read it back.
+- **A read-back that never took place was recorded.** When a reload came between the frame and the read-back, the value from before the
+  write was taken for the answer, or the value at the place to which the tag had moved.
+- **`write.no_writer`** (a device whose driver cannot be built, for example) was refused without a line in the audit log and was not counted.
+- **A device that is disabled in the project was written,** when an admin had read it once (`read-once`) a moment before: that gives good
+  values and leaves the connection open.
+- **A failover did not cancel what waited for a confirmation or an approval,** as RFC 0002 section 10 asks (D-190 left it open). When the node
+  was the active one again within the 60 s or 5 min, it could be confirmed and was written, whatever the other node had written meanwhile.
+- **The kill switch did not cancel a request that was in its checks,** which wait for the identity of the device and so for the wire of its
+  channel. It was stored after that, and could be confirmed when the switch was off again. So it was with `writes.enabled` turned off by a
+  reload.
+
+**Decision.**
+
+- **Only what the present writer of the device has read counts for a write.** The store marks each value that the writer of now has read
+  (`TagStore::get_current`), and a device that is registered again begins without marks. A read that failed sets none, because the value
+  is still the old one. Until its tag and its interlocks have been read, a write is refused with `write.stale` or
+  `write.interlock_unknown`. This is so for every reload that starts the channel again, also when nothing of the device changed: to
+  find out whether a value is still from the same place means to compare everything that leads there, for a gain of a moment. Everybody
+  else goes on to see the last values. A channel that the reload leaves alone keeps its writer and its marks.
+- **A preview has the revision of the devices that run:** the one from which they were built, set together with them. The engine gives the
+  device and its revision in one answer (`WriteHost::running`), so a reload comes before both or after both. With two questions and a
+  reload between them, a preview of the new address would be good for the old one as soon as that reload is undone. When a reload changes
+  the project after the answer, the confirmation is void. The lines of the audit log name the same revision, so the address in a line is
+  the one of its revision.
+- **A revision is made of the bytes that are loaded.** `load_revision` reads `project.json` and `node.yaml` once, for both. So one revision
+  is always one set of devices, whoever saves meanwhile, and what somebody was shown needs no other comparison.
+- **05 and 0B are `unknown`,** with Modbus TCP and RTU, and the read-back decides. The write is never repeated.
+- **A read-back counts when the device is still the one that was written,** and is `unavailable` otherwise.
+- **`write.no_writer` is audited and counted** like every other refusal, but not towards the suspension: the client can do nothing about it.
+- **A disabled device is not written:** `write.device_disabled`, as for one whose `writes.enabled` is off.
+- **The kill switch, `writes.enabled` turned off and a failover cancel all that waits for somebody, and what is in its checks.** The service
+  counts how often everything was cancelled. A request that finds another number when it is stored than before its checks is cancelled
+  too, also when the switch is off again by then. Its client gets 403 with `write.killswitch`, `write.node_disabled` or `write.standby`,
+  which does not count towards the suspension. A request that does not pass its checks is refused for what they found, as before: with a
+  pinned identity that is `write.identity` in a failover, because the connection to the device is closed. The log has `write.request` and `write.cancelled` for it, and no `write.refused` beside
+  them; so it is now for an account that went during the checks. A write that is confirmed, or needs no confirmation, is not cancelled:
+  the last look decides.
+- **The lines of a failover do not hold it up.** What waits is cancelled in memory, before the node stops anything, and another thread
+  writes the lines. Otherwise a disk that hangs would hold up the hand-over until the lease of this node runs out, and the node could not
+  take over again.
+- **The reason stays the true one.** When a reload changes something while a write waits for the wire, the last look says so
+  (`write.state`, or `write.not_sent` when only the worker is another one), and not that the values have not been read yet.
+
+**What it costs.** After a reload that starts a channel again, its writes are refused until the tags have been read: the first poll begins
+within 5 % of the scan period, after the connection is there. Another device of the channel that does not answer holds that up for its
+timeout, once or twice. These refusals count towards the suspension as before, so a client that asks twenty times in that moment is
+suspended. The store needs one byte more for each tag. Its benchmarks show no difference, and to register a device with 100,000 tags again
+takes as long as before (7 ms).
+
+**What stays open.** Exception 04 is still a rejection, although a device can have written some of several registers before it failed. So are
+the end codes of a MELSEC PLC and the CIP errors of a Logix controller, also that of a router that heard nothing from the controller behind
+it. After 05 the device can take the value after the read-back: the outcome is `unknown`, and only a look at the plant tells. A reload counts
+from the moment in which it is applied (D-753); until then a preview of the old devices can be confirmed, and that is what is written.
+A `writes.disabled` that somebody makes by hand refuses every write while it is there and cancels nothing. The engine sees it only when it
+looks, and it looks with the wire of a channel in its hand; besides, a file that cannot be looked at for a moment counts as there, and
+would cancel everything. All other lines of the audit log are written where they arise: while the disk hangs, a request for a write or a
+reload can hold up the API of the node and a hand-over with it, and the other node takes over when the lease has run out.

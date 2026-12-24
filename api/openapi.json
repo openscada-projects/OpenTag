@@ -18489,7 +18489,7 @@
                 }
               }
             },
-            "description": "the device did not take the write (`write.device_rejected`) or nothing could be sent (`write.not_sent`)"
+            "description": "the device did not take the write (`write.device_rejected`) or nothing could be sent (`write.not_sent`, `write.no_writer`)"
           },
           "503": {
             "content": {
@@ -18656,7 +18656,7 @@
                 }
               }
             },
-            "description": "the request is in another state (token used or void, expired, cancelled, replayed `Idempotency-Key`)"
+            "description": "the request is in another state (token used or void, expired, cancelled, a reload came after the preview), or there is none with this id (`write.state`)"
           },
           "422": {
             "content": {
@@ -18694,7 +18694,7 @@
                 }
               }
             },
-            "description": "the device did not take the write (`write.device_rejected`) or nothing could be sent (`write.not_sent`)"
+            "description": "the device did not take the write (`write.device_rejected`) or nothing could be sent (`write.not_sent`, `write.no_writer`)"
           },
           "503": {
             "content": {
@@ -18776,7 +18776,7 @@
                 }
               }
             },
-            "description": "the request is in another state (token used or void, expired, cancelled, replayed `Idempotency-Key`)"
+            "description": "the request is in another state (token used or void, expired, cancelled, a reload came after the preview), or there is none with this id (`write.state`)"
           },
           "422": {
             "content": {
@@ -18814,7 +18814,7 @@
                 }
               }
             },
-            "description": "the device did not take the write (`write.device_rejected`) or nothing could be sent (`write.not_sent`)"
+            "description": "the device did not take the write (`write.device_rejected`) or nothing could be sent (`write.not_sent`, `write.no_writer`)"
           },
           "503": {
             "content": {
@@ -18896,7 +18896,7 @@
                 }
               }
             },
-            "description": "the request is in another state (token used or void, expired, cancelled, replayed `Idempotency-Key`)"
+            "description": "the request is in another state (token used or void, expired, cancelled, a reload came after the preview), or there is none with this id (`write.state`)"
           },
           "422": {
             "content": {
@@ -18934,7 +18934,7 @@
                 }
               }
             },
-            "description": "the device did not take the write (`write.device_rejected`) or nothing could be sent (`write.not_sent`)"
+            "description": "the device did not take the write (`write.device_rejected`) or nothing could be sent (`write.not_sent`, `write.no_writer`)"
           },
           "503": {
             "content": {
@@ -18955,7 +18955,7 @@
         "tags": [
           "writes"
         ],
-        "summary": "The kill switch (operator or admin): creates `writes.disabled` next to the node's config, cancels everything waiting and refuses new requests. There is no route that turns writes back on: only the node can (delete the file).",
+        "summary": "The kill switch (operator or admin): creates `writes.disabled` next to the node's config, cancels everything waiting and refuses new requests. There is no route that turns writes back on: only the node can (delete the file). When the file cannot be created (a read-only config folder), writes are off until the engine restarts: `persistent` is false then, and `warning` says what to do.",
         "requestBody": {
           "required": false,
           "content": {
@@ -19130,7 +19130,7 @@
                 }
               }
             },
-            "description": "the device did not take the write (`write.device_rejected`) or nothing could be sent (`write.not_sent`)"
+            "description": "the device did not take the write (`write.device_rejected`) or nothing could be sent (`write.not_sent`, `write.no_writer`)"
           },
           "503": {
             "content": {
@@ -19258,7 +19258,7 @@
                 }
               }
             },
-            "description": "the device did not take the write (`write.device_rejected`) or nothing could be sent (`write.not_sent`)"
+            "description": "the device did not take the write (`write.device_rejected`) or nothing could be sent (`write.not_sent`, `write.no_writer`)"
           },
           "503": {
             "content": {
