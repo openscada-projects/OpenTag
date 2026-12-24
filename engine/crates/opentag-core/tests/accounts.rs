@@ -3,19 +3,21 @@
 //! `src/accounts/`.
 
 use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use chrono::DateTime;
 use opentag_core::accounts::{
-    Account, Accounts, By, Cost, Edited, NewAccount, Note, Patch, Place, Refused, ADMIN_PASSWORD_ENV,
+    tokens_left, Account, Accounts, By, Cost, Edited, NewAccount, Note, Patch, Place, Refused, ADMIN_PASSWORD_ENV,
 };
 use opentag_core::config::audit::{Actor, AuditLog, Change};
+use opentag_core::config::loader::load_node;
 use opentag_core::config::ui_env::UI_ENV_FILE;
 use opentag_core::config::{ApiCfg, ManageUsers, Role};
 use opentag_shared::lock::FileLock;
-use serde_json::json;
+use serde_json::{json, Value as Json};
 
 const CLI: By<'static> = By::CommandLine { user: "root", now: DateTime::UNIX_EPOCH };
 const DESKTOP: By<'static> = By::Desktop { via: "ui" };
@@ -890,10 +892,210 @@ fn accounts_that_are_in_the_file_are_not_called_in_memory_only() {
 
     node.make_read_only();
     let said = node.start(&node.open(), &no_tokens(), &[]);
-    assert!(said.contains("nobody can change the accounts in the web UI") && said.contains("api.users_file"), "{said}");
+    assert!(said.contains("the engine cannot write the accounts: cannot write"), "{said}");
+    assert!(said.contains("Set api.users_file in node.yaml to a file that the engine can write"), "{said}");
     assert!(!said.contains("in memory"), "{said}");
     let said = node.start(&node.open(), &no_tokens(), &[("OPENTAG_API_TOKEN", "the old token")]);
-    assert!(said.contains("the accounts made at the start are in memory only: "), "{said}");
+    let line = "the accounts made at the start are in memory only until the engine can keep them: cannot write";
+    assert!(said.contains(line) && said.contains("Set api.users_file"), "{said}");
+}
+
+const TOKEN: &str = "the old token";
+const FROM_ENV: &str = "from the environment";
+
+/// One API token: what `node.yaml` has of it, what it is called, and its variable.
+const TOKENS: [(&str, &str, &str); 3] = [
+    ("api: {token_env: T}\n", "default", "T"),
+    ("api: {tokens: [{name: Admin, role: operator, token_env: T}]}\n", "Admin", "T"),
+    ("", "default", "OPENTAG_API_TOKEN"),
+];
+
+/// What was done to a node before the start that the test looks at, with the variable of the token.
+type Before = fn(&Node, &ApiCfg, &str);
+const BEFORE: [(&str, Before); 8] = [
+    ("nothing", |_, _, _| {}),
+    ("anna by hand", |node, _, _| drop(node.add(&node.open(), &CLI, "anna", Role::Admin).unwrap())),
+    ("admin by hand", |node, _, _| drop(node.add(&node.open(), &CLI, "admin", Role::Admin).unwrap())),
+    ("a start with the token", |node, api, variable| drop(node.start(&node.open(), api, &[(variable, TOKEN)]))),
+    ("a start with the token, then anna by hand", |node, api, variable| {
+        node.start(&node.open(), api, &[(variable, TOKEN)]);
+        node.add(&node.open(), &CLI, "anna", Role::Admin).unwrap();
+    }),
+    ("a start with the token, whose account was deleted", |node, api, variable| {
+        node.start(&node.open(), api, &[(variable, TOKEN)]);
+        node.add(&node.open(), &DESKTOP, "anna", Role::Admin).unwrap();
+        node.delete(&node.open(), &DESKTOP, "admin").unwrap();
+    }),
+    ("a start without the token", |node, api, _| drop(node.start(&node.open(), api, &[]))),
+    ("a start without the token, then admin by hand", |node, api, _| {
+        node.start(&node.open(), api, &[]);
+        node.add(&node.open(), &CLI, "admin", Role::Admin).unwrap();
+    }),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum File {
+    CanBeWritten,
+    ReadOnly,
+    IsLocked,
+}
+
+#[derive(Debug)]
+struct Case {
+    /// Of [`TOKENS`].
+    token: (&'static str, &'static str, &'static str),
+    /// Of [`BEFORE`].
+    before: usize,
+    file: File,
+    audit_fails: bool,
+    /// The variable of the token.
+    is_set: bool,
+    /// `OPENTAG_ADMIN_PASSWORD`.
+    has_password: bool,
+    manage: ManageUsers,
+}
+
+/// Every sentence of the log and of `check` about the accounts is compared with what is so: with what is in force, with what is in the
+/// file, and with what a restart makes of that. Whoever adds a sentence adds what makes it true.
+#[test]
+fn what_a_start_says_is_so_whatever_it_finds_and_whatever_it_cannot_write() {
+    let mut compared = BTreeMap::<_, BTreeSet<bool>>::new();
+    for (token, before) in TOKENS.into_iter().flat_map(|token| (0..BEFORE.len()).map(move |before| (token, before))) {
+        for file in [File::CanBeWritten, File::ReadOnly, File::IsLocked] {
+            for switches in 0..16 {
+                let [audit_fails, is_set, has_password, by_hand] = [1, 2, 4, 8].map(|switch| switches & switch != 0);
+                let manage = if by_hand { ManageUsers::CommandLine } else { ManageUsers::Api };
+                let case = Case { token, before, file, audit_fails, is_set, has_password, manage };
+                for (sentence, is_so) in what_one_start_says_is_so(&case) {
+                    compared.entry(sentence).or_default().insert(is_so);
+                }
+            }
+        }
+    }
+    for (sentence, seen) in compared {
+        assert_eq!(seen.len(), 2, "{sentence:?} is said in no case, or in each");
+    }
+}
+
+/// Can somebody sign in with the token as the password?
+fn lets_the_token_in(accounts: &Accounts) -> bool {
+    accounts.list().iter().any(|account| accounts.check(&account.name, TOKEN).is_some())
+}
+
+/// Gives each sentence of the log and of `check`, and whether it was said.
+fn what_one_start_says_is_so(case: &Case) -> Vec<((&'static str, &'static str), bool)> {
+    let &Case { token: (yaml, token, variable), before, file, audit_fails, is_set, has_password, manage } = case;
+    let node = Node::new("said");
+    let node_yaml = node.dir.join("node.yaml");
+    fs::write(&node_yaml, format!("instance: plant-1\n{yaml}")).unwrap();
+    let api = load_node(&node_yaml).unwrap().api;
+    BEFORE[before].1(&node, &api, variable);
+    let text = || fs::read_to_string(node.file()).unwrap_or_default();
+    let (found, had_account) = (text(), lets_the_token_in(&node.open()));
+
+    *node.audit_fails.borrow_mut() = audit_fails;
+    let mut held = None;
+    match file {
+        File::CanBeWritten => {}
+        File::ReadOnly => node.make_read_only(),
+        File::IsLocked => held = FileLock::take(&node.dir.join("users.json.lock")).unwrap(),
+    }
+    let password = has_password.then_some((ADMIN_PASSWORD_ENV, FROM_ENV));
+    let env = |is_set: bool| Vec::from_iter(is_set.then_some((variable, TOKEN)).into_iter().chain(password));
+    let engine = node.open_as(manage);
+    let log = node.start(&engine, &api, &env(is_set));
+    let case = format!("{case:?} after {}. The log:\n{log}", BEFORE[before].0);
+
+    // what is so now
+    let (disk, on_disk) = (node.open(), text());
+    let is_kept = |account: &Account| disk.find(&account.name).is_some_and(|there| there.is_unchanged(account));
+    let (in_force, lets_in) = (engine.list(), lets_the_token_in(&engine));
+    let in_memory_only = !in_force.iter().all(is_kept);
+    let has_admin = in_force.iter().any(|account| account.enabled && account.role == Role::Admin);
+    let is_account = serde_json::from_str(&on_disk).is_ok_and(|disk: Json| disk["tokens"][token].is_string());
+    let has_entries = found.contains("done_by_command_line");
+    let unrecorded = audit_fails && file != File::IsLocked && (has_entries || in_memory_only);
+    let read_only = file == File::ReadOnly && !unrecorded;
+    let restart = |api: &ApiCfg, is_set: bool| {
+        let next = Node::new("said-next");
+        fs::copy(&node_yaml, next.dir.join("node.yaml")).unwrap();
+        fs::write(next.file(), text()).unwrap();
+        if text().is_empty() {
+            fs::remove_file(next.file()).unwrap();
+        }
+        let engine = next.open();
+        next.start(&engine, api, &env(is_set));
+        lets_the_token_in(&engine)
+    };
+    let restart_lets_in = restart(&api, true);
+
+    let var = |name: &str| env(is_set).iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string());
+    let check: String = tokens_left::all(&disk, &api, &var).into_iter().map(|line| line + "\n").collect();
+    let why_fixed = match () {
+        () if manage == ManageUsers::CommandLine => Some("command_line"),
+        () if unrecorded => Some("not_recorded"),
+        () if file == File::ReadOnly => Some("accounts_read_only"),
+        () => None,
+    };
+    let said_fixed = engine.why_fixed();
+    assert_eq!(said_fixed.as_ref().and_then(Refused::reason), why_fixed, "{case}");
+    // the page Users shows it to whoever only looks
+    assert!(!said_fixed.is_some_and(|why| why.to_string().contains("not made")), "{case}");
+    let look = || texts(&engine.refresh(&|a, c| node.record(a, c)).notes);
+    assert_eq!(look(), "", "it is said once: {case}");
+
+    // and once nothing is in the way any more
+    drop(held);
+    if file == File::ReadOnly {
+        node.make_writable();
+    }
+    *node.audit_fails.borrow_mut() = false;
+    let log_later = look();
+    let is_missing = text() != on_disk;
+    let restart_later_lets_in = if is_missing { restart(&api, true) } else { restart_lets_in };
+
+    let (is_named, was_started) = (!yaml.is_empty(), found.contains("\"tokens\""));
+    let no_account = (is_named || is_set && !was_started) && !lets_in && !is_account;
+    let of_the_log = [
+        ("its password is the token", lets_in && !had_account),
+        ("has the password of OPENTAG_ADMIN_PASSWORD now", engine.check("admin", FROM_ENV).is_some()),
+        ("what the command line did is not in the audit log yet", unrecorded && has_entries),
+        ("are in memory only until", in_memory_only),
+        ("until the engine can keep them: the audit log cannot be written", in_memory_only && unrecorded),
+        ("until the engine can keep them: another program holds", in_memory_only && file == File::IsLocked),
+        ("until the engine can keep them: cannot write", in_memory_only && read_only),
+        ("the engine cannot write the accounts: cannot write", !in_memory_only && read_only && is_missing),
+        ("Set api.users_file in node.yaml to a file that the engine can write", read_only && is_missing),
+        ("no account is an enabled admin", !in_force.is_empty() && !has_admin),
+        ("the API tokens are still needed", lets_in && !is_account),
+        ("are accounts now", is_account && (is_named || is_set)),
+        ("has no account. It gets one at the first start", no_account && restart_lets_in && restart_later_lets_in),
+        ("is not valid any more", no_account && !restart_lets_in && !restart_later_lets_in),
+        (" is not set", no_account && !is_set && restart_lets_in != restart_later_lets_in),
+    ];
+    let is_started = on_disk.contains("\"tokens\"");
+    let of_check = [
+        ("the API tokens are still needed", (is_named || is_set) && !is_started && restart_lets_in),
+        ("are accounts now", (is_named || is_set) && is_account),
+        ("has no account. It gets one at the first start", is_named && is_started && !is_account && restart_lets_in),
+        ("is not valid any more", is_named && !is_account && !restart_lets_in),
+    ];
+    let mut compared = Vec::new();
+    for (who, said, sentences) in [("log", &log, &of_the_log[..]), ("check", &check, &of_check[..])] {
+        for &(sentence, is_so) in sentences {
+            assert_eq!(said.contains(sentence), is_so, "{sentence:?} of {who}: {said}{case}");
+            compared.push(((who, sentence), is_so));
+        }
+        let is_compared = |line: &str| sentences.iter().any(|(sentence, _)| line.contains(sentence));
+        assert!(said.lines().all(is_compared), "a sentence of {who} is not in the table: {said}{case}");
+    }
+    let is_decided_now = log.contains(" is not set") && !restart_later_lets_in;
+    assert_eq!(log_later.contains("is not valid any more"), is_decided_now, "{log_later}{case}");
+    if check.contains("are accounts now") {
+        // whoever does what it asks for locks nobody out
+        assert_eq!(restart(&ApiCfg { tokens: Vec::new(), ..api.clone() }, false), lets_in, "{case}");
+    }
+    compared
 }
 
 /// The disk was full at the start, say, and has room again.

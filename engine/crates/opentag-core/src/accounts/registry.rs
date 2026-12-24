@@ -8,13 +8,14 @@ use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
 use super::edit::{still_there, By, Deed, NewAccount, Patch};
+use super::facts::Facts;
 use super::file::{Account, Done, Users};
 use super::name;
 use super::note::Note;
 use super::password::{self, Cost, Hash};
 use super::place::{Place, Seen};
 use super::refused::Refused;
-use super::start::{decided, not_in_the_file, Start};
+use super::start::{decided, Start};
 use super::tokens_left;
 use crate::config::audit::{Actor, Change};
 use crate::config::ui_env::forget_env;
@@ -142,19 +143,6 @@ impl Accounts {
         }
     }
 
-    /// Are the accounts made of the API tokens in the file? Only then can the tokens be taken away.
-    pub fn has_converted_tokens(&self) -> bool {
-        let state = self.state();
-        state.start.is_none() && state.users().tokens.is_some()
-    }
-
-    /// The account whose password still is the token of this variable.
-    pub(super) fn account_of_token(&self, variable: &str) -> Option<String> {
-        let state = self.state();
-        let account = state.users().accounts.iter().find(|a| a.token_env.as_deref() == Some(variable));
-        account.map(|a| a.name.clone())
-    }
-
     /// May the first login of the web UI make an account? Who asks and from where is for the caller to know.
     pub fn offers_first_login(&self) -> bool {
         let state = self.state();
@@ -199,12 +187,8 @@ impl Accounts {
     pub fn start(&self, api: &ApiCfg, env: &dyn Fn(&str) -> Option<String>, record: Record<'_>) -> Vec<Note> {
         let plan = Start::plan(api, env, &self.users(), self.place.config_dir(), self.cost);
         self.state().start = Some(plan);
-        let mut notes = self.settle(self.place.lock_wait(), record);
-        if self.overview().problem.is_none() {
-            // what has no account was said just now
-            notes.extend(tokens_left::sentence(self, api, env).map(Note::warning));
-        }
-        notes
+        let of_tokens = |facts: &Facts<'_>| tokens_left::sentences(facts, api, env);
+        self.settle(self.place.lock_wait(), record, &of_tokens)
     }
 
     /// Once a second: is there something new in the file? It costs one look at the file's date when there is not.
@@ -215,13 +199,13 @@ impl Accounts {
             seen.is_some() && seen == state.seen && !state.again
         };
         // no time to wait for a lock: the next look is in a second
-        let notes = if is_same { Vec::new() } else { self.settle(Duration::ZERO, record) };
+        let notes = if is_same { Vec::new() } else { self.settle(Duration::ZERO, record, &|_| Vec::new()) };
         Refreshed { changed: std::mem::take(&mut self.state().changed), notes }
     }
 
     /// Takes over what is in the file, and puts there and into the audit log what is not yet. While this object changes an account it
-    /// does nothing: the change takes over all there is.
-    fn settle(&self, wait: Duration, record: Record<'_>) -> Vec<Note> {
+    /// does nothing: the change takes over all there is. `more` is there to say once it is known what could be written.
+    fn settle(&self, wait: Duration, record: Record<'_>, more: &dyn Fn(&Facts<'_>) -> Vec<String>) -> Vec<Note> {
         let _turn = match self.turn.try_lock() {
             Ok(turn) => turn,
             Err(TryLockError::Poisoned(turn)) => turn.into_inner(),
@@ -252,7 +236,7 @@ impl Accounts {
             (state.start.clone(), state.recorded.clone(), state.taken.clone())
         };
         let (deeds, mut notes) = match &start {
-            Some(start) => start.apply(&mut users, self.place.config_dir()),
+            Some(start) => start.apply(&mut users),
             None => Default::default(),
         };
         let outcome = match held.as_ref().err() {
@@ -268,23 +252,26 @@ impl Accounts {
             }
         };
 
+        let (is_written, why_not) = (outcome.is_ok() && users != file, outcome.err());
+        let facts = Facts {
+            place: &self.place,
+            file: if is_written { &users } else { &file },
+            in_force: &users,
+            why_not: why_not.as_ref(),
+            is_unrecorded: !not_among(&file.done, &taken).is_empty(),
+        };
+        notes.extend(facts.notes());
+        notes.extend(start.iter().flat_map(|start| start.without_account(&facts)));
+        notes.extend(more(&facts).into_iter().map(Note::warning));
+
         let mut state = self.state();
-        let is_written = outcome.is_ok() && users != file;
         // whatever it was: a disk gets room again, and somebody may let the engine write there
-        state.again = outcome.is_err();
-        match outcome {
-            Ok(()) => state.is_saved(),
-            Err(why) => {
+        state.again = why_not.is_some();
+        match why_not {
+            None => state.is_saved(),
+            Some(why) => {
                 (state.recorded, state.taken) = (recorded, taken);
-                if let (true, Refused::NotRecorded(e)) = (deeds.is_empty(), &why) {
-                    let text =
-                        format!("what the command line did is not in the audit log yet, which cannot be written: {e}");
-                    notes.push(Note::warning(text));
-                }
-                if start.is_some() {
-                    notes.extend(not_in_the_file(&why, !deeds.is_empty(), !users.accounts.is_empty()));
-                    state.not_saved = Some(why);
-                }
+                state.not_saved = start.map(|_| why);
             }
         }
         let is_seen = !is_written && !state.again;
@@ -408,7 +395,7 @@ impl Accounts {
         };
         let mut deeds = Vec::new();
         if let Some(start) = start {
-            deeds = start.apply(&mut users, self.place.config_dir()).0;
+            deeds = start.apply(&mut users).0;
             deeds.retain(|deed| !recorded.contains(deed));
         }
         // before the change: whoever is somebody else by what the command line did changes nothing

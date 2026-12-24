@@ -2,18 +2,19 @@
 //! with the password of `OPENTAG_ADMIN_PASSWORD` (section 3).
 //!
 //! [`Start::plan`] takes the secrets out of the environment and hashes them, once. [`Start::apply`] makes the accounts of them,
-//! again and again when the file cannot be written: each time what is in the file has changed.
+//! again and again when the file cannot be written: each time what is in the file has changed. [`Start::without_account`]
+//! says of which tokens it made none.
 
 use std::path::Path;
 
 use serde_json::json;
 
 use super::edit::Deed;
+use super::facts::Facts;
 use super::file::{Account, Users};
 use super::note::Note;
 use super::password::{self, Cost, Hash};
-use super::refused::Refused;
-use super::{how_to_make_an_admin, name, tokens_left};
+use super::{name, tokens_left};
 use crate::config::{ApiCfg, Role};
 
 /// The password of the account `admin`, for a container.
@@ -70,7 +71,7 @@ impl Start {
     }
 
     /// Makes the accounts that are missing, and says what it did.
-    pub fn apply(&self, users: &mut Users, config_dir: &Path) -> (Vec<Deed>, Vec<Note>) {
+    pub fn apply(&self, users: &mut Users) -> (Vec<Deed>, Vec<Note>) {
         let (mut deeds, mut notes) = (Vec::new(), Vec::new());
         self.convert(users, &mut deeds, &mut notes);
         if !users.has_admin() {
@@ -89,14 +90,14 @@ impl Start {
                 None => {}
             }
         }
-        let without = self.tokens.iter().filter(|token| token.is_named || token.password.is_some());
-        let why = without.filter_map(|token| tokens_left::why_none(users, &token.name, &token.env, token.is_named));
-        notes.extend(why.map(Note::warning));
-        if !users.has_admin() && !users.accounts.is_empty() {
-            let how = how_to_make_an_admin(config_dir);
-            notes.push(Note::warning(format!("no account is an enabled admin, so nobody can change anything. {how}")));
-        }
         (deeds, notes)
+    }
+
+    /// Which tokens have no account, and why. It depends on what could be written.
+    pub fn without_account(&self, facts: &Facts<'_>) -> Vec<Note> {
+        let named = self.tokens.iter().filter(|token| token.is_named || token.password.is_some());
+        let why = named.filter_map(|token| tokens_left::why_none(facts, &token.name, &token.env, token.is_named));
+        why.map(Note::warning).collect()
     }
 
     /// Will the account `admin` get the password of the environment? Not when there is an enabled admin, or a token becomes one.
@@ -187,35 +188,9 @@ fn make_admin(users: &mut Users, password: &Hash) -> Deed {
     Deed::new("user.create", ADMIN, detail)
 }
 
-/// Why the file does not have what the start would write there, for the log. The engine goes on trying. `is_made`: there are accounts
-/// among it, which are in force all the same.
-pub(super) fn not_in_the_file(why: &Refused, is_made: bool, has_accounts: bool) -> Option<Note> {
-    let elsewhere = "api.users_file in node.yaml puts the accounts where the engine can write";
-    let passes = matches!(why, Refused::Busy(_) | Refused::NotRecorded(_));
-    // its own text is for a change that was not made
-    let why = match why {
-        Refused::NotRecorded(e) => format!("the audit log cannot be written: {e}"),
-        why => why.to_string(),
-    };
-    let text = match (is_made, passes) {
-        (true, true) => {
-            format!("the accounts made at the start are in memory only until the engine can keep them: {why}")
-        }
-        (true, false) => format!(
-            "the accounts made at the start are in memory only: until the engine can write them they are made again at each start, and \
-             nobody can change them. {why}. {elsewhere}"
-        ),
-        (false, true) => return None,
-        (false, false) if has_accounts => {
-            format!("nobody can change the accounts in the web UI until the engine can write them: {why}. {elsewhere}")
-        }
-        (false, false) => format!("nobody can make an account until the engine can write it: {why}. {elsewhere}"),
-    };
-    Some(Note::warning(text))
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::Place;
     use super::*;
     use std::collections::BTreeSet;
 
@@ -234,8 +209,17 @@ mod tests {
         plan(api, &|name| (!except.contains(&name)).then(|| name.to_string()), &Users::default())
     }
 
+    fn place() -> Place {
+        Place::new(Path::new("/etc/opentag"), None)
+    }
+
+    /// What it did, and what there is to say when that could be written.
     fn apply(start: &Start, users: &mut Users) -> (Vec<Deed>, String) {
-        let (deeds, notes) = start.apply(users, Path::new("/etc/opentag"));
+        let (deeds, mut notes) = start.apply(users);
+        let place = place();
+        let facts = Facts::of_file(&place, users);
+        notes.extend(facts.notes());
+        notes.extend(start.without_account(&facts));
         (deeds, notes.iter().map(|n| n.text.clone() + "\n").collect())
     }
 
@@ -436,8 +420,9 @@ mod tests {
         let mut users = Users::default();
         let without = ["OPENTAG_API_TOKEN", ADMIN_PASSWORD_ENV];
         let (_, said) = apply(&start(&api(&[("ops", "operator")]), &without), &mut users);
-        let how = "opentag-engine user add <name> --role admin --config /etc/opentag";
-        assert!(said.contains("no account is an enabled admin") && said.contains(how), "{said}");
+        let place = place();
+        let how = format!("opentag-engine user add <name> --role admin --config {}", place.config_dir().display());
+        assert!(said.contains("no account is an enabled admin") && said.contains(&how), "{said}");
     }
 
     #[test]
