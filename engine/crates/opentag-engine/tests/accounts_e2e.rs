@@ -65,12 +65,28 @@ fn an_engine_on_the_network_without_an_account_runs_and_is_locked() {
     assert_eq!((said.len(), &said[0]["level"], &said[0]["bind"]), (1, &json!("warning"), &json!("0.0.0.0")));
     let how = said[0]["detail"].as_str().unwrap();
     assert!(how.contains("the API is locked") && how.contains("opentag-engine user add <name> --role admin"), "{how}");
+    assert!(how.contains(&format!("or open the web UI there at http://localhost:{}", node.port)), "{how}");
     let started = &node.logged("api_started")[0];
     assert_eq!((&started["open_mode"], &started["accounts"]), (&json!(false), &json!(0)));
 
     // an account that the command line makes opens it, without a restart
     user(&node, &["add", "anna", "--role", "admin", "--password-stdin"], "a long password");
     until("the engine to know anna", 10, || login(&node, "anna", "a long password").0 == 200);
+
+    // where only the command line makes accounts, nobody is sent to the web UI
+    let mut node = nobody("locked-by-hand");
+    node.change_yaml("bind: 127.0.0.1", "bind: 0.0.0.0\n  manage_users: command_line");
+    node.start();
+    let said = node.logged("api.no_accounts")[0]["detail"].to_string();
+    assert!(said.contains("opentag-engine user add <name> --role admin") && !said.contains("web UI"), "{said}");
+
+    // nor where it cannot be recorded who made one
+    let mut node = nobody("locked-no-audit");
+    node.change_yaml("bind: 127.0.0.1", "bind: 0.0.0.0");
+    std::fs::create_dir(node.dir.join("audit.jsonl")).unwrap();
+    node.start();
+    let said = node.logged("api.no_accounts")[0]["detail"].to_string();
+    assert!(said.contains("opentag-engine user add <name> --role admin") && !said.contains("web UI"), "{said}");
 }
 
 #[test]
@@ -208,7 +224,7 @@ fn what_the_command_line_does_ends_sessions_and_is_audited_by_the_engine() {
     );
     assert!(node.audit_verify(), "one chain, whoever changed the accounts");
     let users: Value = serde_json::from_str(&std::fs::read_to_string(node.dir.join(USERS)).unwrap()).unwrap();
-    assert!(users.get("done").is_none_or(|done| done.as_array().is_some_and(Vec::is_empty)), "{users}");
+    assert!(users.get("done_by_command_line").is_none(), "{users}");
 
     // also what it did while there was no engine
     node.stop();

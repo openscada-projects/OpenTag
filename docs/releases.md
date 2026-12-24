@@ -58,7 +58,8 @@ password of your own when it suits you.
 The new version answers a `Bearer` with 401 and `"reason": "tokens_are_gone"`. A change of a password ends a script that uses the old one, so
 give each script [an account of its own](configuration/users.md#scripts).
 
-**Names.** A character that a user name cannot have becomes `-`, and a name that is reserved gets `user-` in front. The log names the old and the
+**Names.** A character that a user name cannot have becomes `-`, and a name that is reserved gets `user-` in front. A token called `admin`
+that is no admin becomes `admin-2` when `OPENTAG_ADMIN_PASSWORD` makes the account `admin` at the same start. The log names the old and the
 new one.
 
 **When you are sure of the update,** take the tokens away: they are the passwords of accounts in the clear. `opentag-engine check` and the

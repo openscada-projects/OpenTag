@@ -4,8 +4,8 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use opentag_api::{ApiOptions, Auth, Reach};
-use opentag_core::accounts::USERS_FILE;
-use opentag_core::config::Role;
+use opentag_core::accounts::{Accounts, Cost, Place, USERS_FILE};
+use opentag_core::config::{ApiCfg, ManageUsers, Role};
 use serde_json::json;
 
 use crate::client::{
@@ -175,6 +175,36 @@ async fn without_any_account_the_network_gets_the_open_routes_and_nothing_else()
         (&json!(false), &json!(false), &json!("elsewhere"))
     );
     assert_eq!(info("127.0.0.1").await.expect(200)["first_login"], "here");
+}
+
+#[tokio::test]
+async fn without_any_account_nobody_is_sent_to_the_web_ui_where_that_cannot_make_one() {
+    let ask = |manage: ManageUsers, can_write: bool, reach: Reach| async move {
+        let d = Dir::with_project(&empty_project(), "instance: t\n");
+        if !can_write {
+            std::fs::create_dir(d.join(format!("{USERS_FILE}.lock"))).unwrap();
+        }
+        let accounts = Accounts::open(Place::new(&d, None), manage, Cost::FOR_TESTS);
+        let api: ApiCfg = serde_json::from_value(json!({})).unwrap();
+        accounts.start(&api, &|_| None, &|_, _| Ok(()));
+        let a = Api::with(Arc::new(Engine::default()), Arc::new(Auth::new(Arc::new(accounts), reach)), &d);
+        let mut said = vec![detail(&a.get("/api/v1/users").await.expect(403)).to_string()];
+        if reach == Reach::ThisComputer {
+            let me = a.get("/api/v1/whoami").await.expect(200);
+            said.push(me["config_writable_reason"].as_str().unwrap().to_string());
+        }
+        said
+    };
+    for reach in [Reach::ThisComputer, Reach::Network] {
+        for (manage, can_write, web_ui) in
+            [(ManageUsers::Api, true, true), (ManageUsers::CommandLine, true, false), (ManageUsers::Api, false, false)]
+        {
+            for said in ask(manage, can_write, reach).await {
+                assert!(said.contains("`opentag-engine user add <name> --role admin`"), "{said}");
+                assert_eq!(said.contains("web UI"), web_ui, "{manage:?}, {can_write}: {said}");
+            }
+        }
+    }
 }
 
 /// "No accounts" and "nobody knows" are not the same: an unreadable file opens nothing, and nobody makes a first account.

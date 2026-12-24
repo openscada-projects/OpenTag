@@ -6,11 +6,12 @@
 //! - `name` and `password` have the rules for the two, `edit` those for changing an account: what a change does and who may do it.
 //! - `file` is what `users.json` says, `place` where it is and whose.
 //! - `start` makes accounts of the API tokens of before and of `OPENTAG_ADMIN_PASSWORD`; `tokens_left` is what to say about a token
-//!   that is still in `node.yaml` or in the environment.
+//!   that is still in `node.yaml` or in the environment, and `facts` what decides which of the sentences are true.
 //!
 //! Sessions, the waiting after wrong passwords and the routes belong to the API and are not here.
 
 mod edit;
+mod facts;
 mod file;
 pub mod name;
 mod note;

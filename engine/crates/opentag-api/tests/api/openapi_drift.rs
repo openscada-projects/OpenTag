@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use opentag_core::accounts::Refused;
 use opentag_core::config::{DType, Scale, Tag};
 use serde_json::{json, Value};
 
@@ -223,4 +224,13 @@ fn a_tag_of_the_contract_has_the_keys_of_the_model() {
         }
     }
     assert_eq!(schemas["DriverEntry"]["properties"]["arrays"]["type"], "boolean");
+}
+
+#[test]
+fn the_contract_has_every_reason_why_no_account_can_be_changed() {
+    let why = String::new;
+    let all =
+        [Refused::CommandLineOnly, Refused::ReadOnly(why()), Refused::Unreadable(why()), Refused::NotRecorded(why())];
+    let of_the_list = &contract()["components"]["schemas"]["UserList"]["properties"]["reason"]["enum"];
+    assert_eq!(*of_the_list, json!(all.map(|refused| refused.reason())));
 }

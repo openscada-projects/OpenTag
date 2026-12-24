@@ -204,6 +204,14 @@ impl AuditLog {
         head.as_ref().map(|h| (h.seq, h.hash.clone()))
     }
 
+    /// Can a line be appended? This opens the file and writes nothing, so only [`Self::record`] finds out that the disk is full.
+    pub fn check(&self) -> io::Result<()> {
+        let Some(path) = &self.path else { return Ok(()) };
+        // not while the file is moved aside
+        let _st = lock(&self.state);
+        open(path).map(drop)
+    }
+
     /// Append one line and return it. An error means the line is not on disk: the caller must
     /// not report the change as done.
     pub fn record(&self, actor: &Actor, c: &Change) -> io::Result<Value> {
@@ -243,13 +251,10 @@ impl AuditLog {
         e.insert("prev".into(), prev.into());
         let entry = Value::Object(e);
         let text = entry.to_string();
-        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-            fs::create_dir_all(dir)?;
-        }
         if fs::metadata(path).is_ok_and(|m| m.len() + text.len() as u64 + 1 > self.max_bytes) {
             self.rotate(path)?;
         }
-        let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+        let mut file = open(path)?;
         let length = file.metadata()?.len();
         if let Err(e) = (self.write)(&mut file, format!("{text}\n").as_bytes()).and_then(|()| file.sync_all()) {
             if cut(path, length).is_err() {
@@ -379,6 +384,14 @@ impl AuditLog {
     }
 }
 
+/// The file to append to. It is made when there is none, and so is its folder.
+fn open(path: &Path) -> io::Result<File> {
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        fs::create_dir_all(dir)?;
+    }
+    OpenOptions::new().create(true).append(true).open(path)
+}
+
 /// Where the last line begins, if it is not a whole one. A whole one may lack its newline.
 fn unfinished(text: &[u8]) -> Option<usize> {
     let start = text.iter().rposition(|b| *b == b'\n').map_or(0, |at| at + 1);
@@ -476,6 +489,23 @@ mod tests {
         assert_eq!((page.len(), &page[0]["action"]), (1, &json!("device.update")));
         let asked = AuditFilter { action: Some("channel".into()), ..hidden };
         assert!(log.tail(10, 0, &asked).is_empty());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn whether_a_line_can_be_written_is_told_without_one() {
+        let d = dir("check");
+        let path = d.join("data/audit.jsonl");
+        let log = AuditLog::new(Some(path.clone()));
+        log.check().unwrap();
+        assert_eq!((fs::read_to_string(&path).unwrap().as_str(), log.head()), ("", None));
+        log.record(&actor("alice"), &change("device.update", "Site 001/PUMP")).unwrap();
+        log.check().unwrap();
+        assert!(log.verify().ok() && log.head().is_some_and(|(seq, _)| seq == 1));
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(log.check().is_err());
+        assert!(AuditLog::new(None).check().is_ok(), "a node without an audit log records nothing");
         fs::remove_dir_all(&d).unwrap();
     }
 

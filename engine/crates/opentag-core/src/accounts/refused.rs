@@ -75,8 +75,9 @@ impl fmt::Display for Refused {
             Self::Busy(lock) => {
                 write!(f, "another program has been changing the accounts for some seconds ({lock}): try again")
             }
+            // also for who only looks whether they could be changed
             Self::NotRecorded(why) => {
-                write!(f, "the audit log cannot be written, so the change was not made: {why}")
+                write!(f, "the accounts cannot be changed while the audit log cannot be written: {why}")
             }
         }
     }

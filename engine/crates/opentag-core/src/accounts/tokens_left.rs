@@ -8,7 +8,7 @@ use std::path::Path;
 
 use serde_json::Value as Json;
 
-use super::file::Users;
+use super::facts::Facts;
 use super::start::{account_of, DEFAULT_TOKEN};
 use super::Accounts;
 use crate::config::loader::{read_yaml, NODE_FILE};
@@ -24,34 +24,72 @@ type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 /// Everything there is to say about them, for `check`: the engine that made the accounts is another program.
 pub fn all(accounts: &Accounts, api: &ApiCfg, env: Env<'_>) -> Vec<String> {
-    let mut said = Vec::from_iter(sentence(accounts, api, env));
     let users = accounts.users();
-    if accounts.has_converted_tokens() {
-        let named = named_of(api, accounts.place().config_dir());
-        said.extend(named.filter_map(|(token, variable)| why_none(&users, token, variable, true)));
-    }
+    let facts = Facts::of_file(accounts.place(), &users);
+    let mut said = sentences(&facts, api, env);
+    let named = named_of(api, accounts.place().config_dir());
+    said.extend(named.filter_map(|(token, variable)| why_none(&facts, token, variable, true)));
     said
 }
 
-/// Why no account was made of this API token, for the log and for `check`. `None` when one was, and when the variable of the default
-/// token is set and nobody ever named it.
-pub(super) fn why_none(users: &Users, token: &str, variable: &str, is_named: bool) -> Option<String> {
+/// What became of an API token.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Became {
+    /// The file has the account that was made of it, or had it until somebody deleted it.
+    Account,
+    /// Its account is in memory only, or no engine has started with this file yet: without the token there would be none.
+    Unwritten,
+    /// It gets no account, by what is in the file: the name was somebody's already.
+    Nothing,
+    /// It gets one at the first start with its variable.
+    Waits,
+    /// The engine has just made one of that name itself. As long as that is in memory only, the next start can go either way.
+    Undecided,
+}
+
+impl Became {
+    fn needs_its_token(self) -> bool {
+        match self {
+            Self::Account | Self::Nothing => false,
+            Self::Unwritten | Self::Waits | Self::Undecided => true,
+        }
+    }
+}
+
+/// `None` for the default token when `node.yaml` does not name it and no start looks at its variable any more.
+fn became(facts: &Facts<'_>, token: &str, is_named: bool) -> Option<Became> {
+    let (file, in_force) = (facts.file, facts.in_force);
+    let is_name_taken = file.awaits(token, is_named) && file.is_somebodys(&account_of(token));
+    match () {
+        () if file.is_account(token) => Some(Became::Account),
+        () if file.is_without_account(token) || is_name_taken => Some(Became::Nothing),
+        () if in_force.is_account(token) || in_force.tokens.is_none() => Some(Became::Unwritten),
+        () if in_force.awaits(token, is_named) => Some(Became::Waits),
+        () if in_force.is_without_account(token) => Some(Became::Undecided),
+        () => None,
+    }
+}
+
+/// Why this API token has no account, for the log and for `check`. `None` when there is one.
+pub(super) fn why_none(facts: &Facts<'_>, token: &str, variable: &str, is_named: bool) -> Option<String> {
     let it = if token == DEFAULT_TOKEN { TOKEN_ENV } else { "it" };
-    if users.awaits(token, is_named) {
-        return Some(format!(
+    match became(facts, token, is_named)? {
+        Became::Account | Became::Unwritten => None,
+        Became::Nothing => {
+            let wanted = account_of(token);
+            let there = facts.file.find(&wanted).map_or(wanted.as_str(), |account| &account.name);
+            let what_to_do = if is_named { format!("take {it} out of {NODE_FILE}") } else { format!("unset {variable}") };
+            Some(format!(
+                "the API token {token:?} is not valid any more: there was an account {there} already, so none is made of the token: \
+                 {what_to_do}"
+            ))
+        }
+        Became::Waits => Some(format!(
             "the API token {token:?} has no account. It gets one at the first start of the engine with {variable} set; if nobody \
              needs it, take {it} out of {NODE_FILE}"
-        ));
+        )),
+        Became::Undecided => Some(format!("the API token {token:?} has no account: {variable} is not set")),
     }
-    if !users.is_without_account(token) {
-        return None;
-    }
-    let wanted = account_of(token);
-    let there = users.find(&wanted).map_or(wanted.as_str(), |account| &account.name);
-    let what_to_do = if is_named { format!("take {it} out of {NODE_FILE}") } else { format!("unset {variable}") };
-    Some(format!(
-        "the API token {token:?} is not valid any more: there was an account {there} already, so none is made of the token: {what_to_do}"
-    ))
 }
 
 /// Is `api.token_env` written in `node.yaml`? The variable has a name also when it is not.
@@ -84,38 +122,47 @@ fn is_set(env: Env<'_>, variable: &str) -> bool {
     env(variable).is_some_and(|value| !value.is_empty())
 }
 
-/// The sentence about those that became accounts, `None` when nothing is left of them.
-pub(super) fn sentence(accounts: &Accounts, api: &ApiCfg, env: Env<'_>) -> Option<String> {
-    let place = accounts.place();
+/// About those that became accounts: which of them are needed all the same, and what is left to do about the others.
+pub(super) fn sentences(facts: &Facts<'_>, api: &ApiCfg, env: Env<'_>) -> Vec<String> {
+    let place = facts.place;
     let written = settings(place.config_dir());
-    if !accounts.has_converted_tokens() {
-        // the variables may be set for the service only, so the settings alone are reason enough
-        let all: Vec<&str> = written.iter().copied().chain(variables(tokens(api), env)).collect();
-        return (!all.is_empty()).then(|| {
-            format!(
-                "the API tokens are still needed ({}): the accounts made of them are not in {} yet. The engine writes them there at \
-                 its start; where it cannot, set api.users_file to a file that it can write",
-                list(&all),
-                place.file().display()
-            )
-        });
-    }
-    let users = accounts.users();
-    let is_account = |name: &str| users.is_account(name);
+    let became = |name: &str| became(facts, name, name != DEFAULT_TOKEN || written.contains(&TOKEN_ENV));
+    let is = |what: Became, name: &str| became(name) == Some(what);
     let quoted = |names: Vec<&str>| names.iter().map(|name| format!("{name:?}")).collect::<Vec<_>>();
-    let mut settings: Vec<String> = Vec::new();
-    if written.contains(&TOKEN_ENV) && is_account(DEFAULT_TOKEN) {
-        settings.push(TOKEN_ENV.into());
-    }
-    if written.contains(&TOKENS) {
-        let gone: Vec<&str> = api.tokens.iter().map(|t| t.name.as_str()).filter(|name| is_account(name)).collect();
-        if gone.len() == api.tokens.len() {
-            settings.push(TOKENS.into());
-        } else if !gone.is_empty() {
-            settings.push(format!("{} of {TOKENS}", list(&quoted(gone))));
+    // where `node.yaml` names those of them, and their variables that are set
+    let found = |what: Became| {
+        let mut settings: Vec<String> = Vec::new();
+        if written.contains(&TOKEN_ENV) && is(what, DEFAULT_TOKEN) {
+            settings.push(TOKEN_ENV.into());
         }
-    }
-    let variables = variables(tokens(api).filter(|(name, _)| is_account(name)), env);
+        let these: Vec<&str> = api.tokens.iter().map(|t| t.name.as_str()).filter(|name| is(what, name)).collect();
+        if written.contains(&TOKENS) && !these.is_empty() {
+            let is_all = these.len() == api.tokens.len();
+            settings.push(if is_all { TOKENS.into() } else { format!("{} of {TOKENS}", list(&quoted(these))) });
+        }
+        (settings, variables(tokens(api).filter(|(name, _)| is(what, name)), env))
+    };
+
+    // the variables may be set for the service only, so the settings alone are reason enough
+    let (mut needed, their_variables) = found(Became::Unwritten);
+    needed.extend(their_variables.into_iter().map(String::from));
+    let needed = (!needed.is_empty()).then(|| {
+        let what = format!(
+            "the API tokens are still needed ({}): the accounts made of them are not in {} yet",
+            list(&needed),
+            place.file().display()
+        );
+        // the engine has tried, and says itself why it could not
+        let is_tried = facts.in_force.tokens.is_some();
+        let how = "The engine writes them there at its start; where it cannot, set api.users_file to a file that it can write";
+        if is_tried { what } else { format!("{what}. {how}{}", facts.take_along()) }
+    });
+
+    let (settings, mut variables) = found(Became::Account);
+    // two tokens can have the same one
+    let is_needed =
+        |(name, its): (&str, &str), variable| its == variable && became(name).is_some_and(Became::needs_its_token);
+    variables.retain(|variable| !tokens(api).any(|token| is_needed(token, *variable)));
     // what the web UI of an older version stored is in a file of the engine, and nobody finds it in the environment
     let stored = ui_env::stored(place.config_dir()).unwrap_or_default();
     let is_stored = |name: &&str| secrets::of_environment(name).is_none() && stored.get(*name) == env(name).as_ref();
@@ -131,7 +178,8 @@ pub(super) fn sentence(accounts: &Accounts, api: &ApiCfg, env: Env<'_>) -> Optio
     }
     for name in stored {
         let file = place.config_dir().join(UI_ENV_FILE);
-        to_do.push(match accounts.account_of_token(name) {
+        let account = facts.file.accounts.iter().find(|a| a.token_env.as_deref() == Some(name));
+        to_do.push(match account.map(|a| &a.name) {
             Some(account) => {
                 format!("give {account} a new password, which takes {name} out of {} as well", file.display())
             }
@@ -139,11 +187,12 @@ pub(super) fn sentence(accounts: &Accounts, api: &ApiCfg, env: Env<'_>) -> Optio
         });
     }
     let named = named_of(api, place.config_dir()).map(|(name, _)| name);
-    let others: Vec<&str> = named.filter(|name| !is_account(name)).collect();
+    let others: Vec<&str> = named.filter(|name| !is(Became::Account, name)).collect();
     let but = if others.is_empty() { String::new() } else { format!(", but for {},", list(&quoted(others))) };
-    (!to_do.is_empty()).then(|| {
+    let gone = (!to_do.is_empty()).then(|| {
         format!("the API tokens{but} are accounts now. When you are sure of the update, {}", to_do.join(", and "))
-    })
+    });
+    needed.into_iter().chain(gone).collect()
 }
 
 /// The variables of these tokens that are set, each once.

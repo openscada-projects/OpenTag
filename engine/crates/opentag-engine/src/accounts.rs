@@ -46,15 +46,16 @@ pub async fn make_those_of_the_start(accounts: &Arc<Accounts>, api: &ApiCfg, aud
 }
 
 /// An API on the network that nobody can sign in to answers next to nothing. The engine reads its PLCs all the same.
-pub fn warn_when_locked(accounts: &Accounts, address: SocketAddr, config: &Path) {
+pub fn warn_when_locked(accounts: &Accounts, auth: &Auth, audit: &AuditLog, address: SocketAddr, config: &Path) {
     let now = accounts.overview();
     if Reach::of(address) == Reach::Network && now.accounts == 0 && now.problem.is_none() {
         let how = how_to_make_an_admin(config);
-        let detail = format!(
-            "there is no user account, so the API is locked: over the network it answers /health and /metrics only. {how}, or open \
-             the web UI there at http://localhost:{}",
-            address.port()
+        let mut detail = format!(
+            "there is no user account, so the API is locked: over the network it answers /health and /metrics only. {how}"
         );
+        if auth.why_fixed(audit).is_none() {
+            detail += &format!(", or open the web UI there at http://localhost:{}", address.port());
+        }
         warn!(bind = %address.ip(), detail, "api.no_accounts");
     }
 }

@@ -54,14 +54,7 @@ pub const DESKTOP: &str = "desktop";
 /// How often a live feed asks whether it may go on, besides being told.
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
 
-/// Why the API changes nothing while there is no account.
-pub(crate) const OPEN_READ_ONLY: &str =
-    "there is no account yet, so the API is read-only: make the first one in the web UI on the \
-     computer of the engine, or there with `opentag-engine user add <name> --role admin`";
 const LOOPBACK_NAMES_ONLY: &str = "there is no account yet: only requests to localhost are answered";
-const LOCKED: &str =
-    "there is no account yet, so nothing is answered over the network: make the first one in the web UI on the \
-     computer of the engine, or there with `opentag-engine user add <name> --role admin`";
 
 /// The time since some moment, which only goes forward.
 pub type Clock = Arc<dyn Fn() -> Duration + Send + Sync>;
@@ -225,12 +218,33 @@ impl Auth {
         self.desktop.is_none() && self.accounts.offers_first_login()
     }
 
+    /// Why the API changes nothing while there is no account.
+    pub(crate) fn open_read_only(&self) -> String {
+        self.no_account_yet("the API is read-only")
+    }
+
+    fn locked(&self) -> Problem {
+        no_accounts(&self.no_account_yet("nothing is answered over the network"))
+    }
+
+    /// What follows from that, and how to make the first one. The web UI is named only where it can do that, as far as is known.
+    fn no_account_yet(&self, so: &str) -> String {
+        let how = if self.accounts.can_make_the_first_login() {
+            "in the web UI on the computer of the engine, or there with"
+        } else {
+            "on the computer of the engine with"
+        };
+        format!(
+            "there is no account yet, so {so}: make the first one {how} `opentag-engine user add <name> --role admin`"
+        )
+    }
+
     /// 503 when nobody can sign in because `users.json` cannot be read, 403 when there is nobody yet.
     pub(crate) fn can_sign_in(&self) -> Result<(), Problem> {
         match self.doors() {
             Doors::SignIn => Ok(()),
             Doors::Unreadable(problem) => Err(Refused::Unreadable(problem).into()),
-            Doors::OpenHere | Doors::Closed => Err(no_accounts(LOCKED)),
+            Doors::OpenHere | Doors::Closed => Err(self.locked()),
         }
     }
 
@@ -252,9 +266,9 @@ impl Auth {
         match self.doors() {
             Doors::SignIn => {}
             Doors::Unreadable(problem) => return Err(Refused::Unreadable(problem).into()),
-            Doors::Closed => return Err(no_accounts(LOCKED)),
+            Doors::Closed => return Err(self.locked()),
             Doors::OpenHere if !is_for_this_computer(headers) => return Err(no_accounts(LOOPBACK_NAMES_ONLY)),
-            Doors::OpenHere if !is_open_read => return Err(no_accounts(OPEN_READ_ONLY)),
+            Doors::OpenHere if !is_open_read => return Err(no_accounts(&self.open_read_only())),
             Doors::OpenHere => return Ok(Who::Anonymous),
         }
         match credentials {
