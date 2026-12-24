@@ -51,6 +51,8 @@ struct Fake {
     reloads_during_the_checks: Mutex<bool>,
     /// A reload takes place between the frame and the read-back, and moves the tag.
     reloads_before_the_read_back: Mutex<bool>,
+    /// A reload takes place right after the pipeline has asked what runs for this many times, and moves the tag.
+    reloads_after_asking: AtomicUsize,
     /// The driver of the device cannot write, or cannot be built.
     no_writer: Mutex<bool>,
     /// The device as the one who sends knows it, when it is not the one that runs.
@@ -90,11 +92,17 @@ impl Fake {
 
 #[async_trait]
 impl WriteHost for Fake {
-    fn device(&self, id: &str) -> Option<Device> {
+    fn running(&self, id: &str) -> (String, Option<Device>) {
         let held = std::mem::take(&mut *self.held_by_a_reload.lock().unwrap());
         *self.clock.lock().unwrap() += Duration::milliseconds(held);
         self.values.lock().unwrap().values_mut().for_each(|(_, _, age)| *age += held);
-        (id == DEV).then(|| self.device.lock().unwrap().clone())
+        let device = (id == DEV).then(|| self.device.lock().unwrap().clone());
+        let answer = (self.revision.lock().unwrap().clone(), device);
+        let count = |left: usize| left.checked_sub(1);
+        if self.reloads_after_asking.fetch_update(Ordering::SeqCst, Ordering::SeqCst, count) == Ok(1) {
+            self.reload(|tag| tag.address = "40005".into());
+        }
+        answer
     }
     fn tag_value(&self, device: &str, tag: &str) -> Option<TagValue> {
         (device == DEV).then(|| self.tv(tag)).flatten()
@@ -103,10 +111,7 @@ impl WriteHost for Fake {
         *self.active.lock().unwrap()
     }
     fn config_revision(&self) -> String {
-        self.loading.lock().unwrap().clone().unwrap_or_else(|| self.running_revision())
-    }
-    fn running_revision(&self) -> String {
-        self.revision.lock().unwrap().clone()
+        self.loading.lock().unwrap().clone().unwrap_or_else(|| self.revision.lock().unwrap().clone())
     }
     fn address_refusal(&self, _: &Device, _: &Tag) -> Option<Refusal> {
         self.no_writer.lock().unwrap().then(|| Refusal::new(Code::NoWriter, "the device's driver cannot be built"))
@@ -134,9 +139,11 @@ impl WriteHost for Fake {
     }
 }
 
-/// Where a frame is held up.
+/// Where a write is held up.
 #[derive(Clone, Copy, PartialEq)]
 enum Held {
+    /// In its checks, which wait for the identity of the device.
+    InItsChecks,
     /// The wire is busy with a request of somebody else: the write waits for it.
     BeforeTheWire,
     /// The frame has gone out, and the device takes its time to answer.
@@ -146,7 +153,7 @@ enum Held {
 /// The device takes its time: `entered` says that a write is [`Held`], and it goes on after `release`.
 struct Slow {
     inner: Arc<Fake>,
-    held: Held,
+    held: Mutex<Option<Held>>,
     /// The next one waits for it as the next poll of the device does.
     wire: tokio::sync::Mutex<()>,
     entered: tokio::sync::Notify,
@@ -154,16 +161,18 @@ struct Slow {
 }
 
 impl Slow {
-    async fn hold(&self) {
-        self.entered.notify_one();
-        self.release.notified().await;
+    async fn hold(&self, at: Held) {
+        if *self.held.lock().unwrap() == Some(at) {
+            self.entered.notify_one();
+            self.release.notified().await;
+        }
     }
 }
 
 #[async_trait]
 impl WriteHost for Slow {
-    fn device(&self, id: &str) -> Option<Device> {
-        self.inner.device(id)
+    fn running(&self, id: &str) -> (String, Option<Device>) {
+        self.inner.running(id)
     }
     fn tag_value(&self, d: &str, t: &str) -> Option<TagValue> {
         self.inner.tag_value(d, t)
@@ -174,23 +183,17 @@ impl WriteHost for Slow {
     fn config_revision(&self) -> String {
         self.inner.config_revision()
     }
-    fn running_revision(&self) -> String {
-        self.inner.running_revision()
-    }
     async fn identity(&self, d: &str) -> Option<Map<String, Json>> {
+        self.hold(Held::InItsChecks).await;
         self.inner.identity(d).await
     }
     async fn send(&self, _: &str, f: &WriteFrame, look: Look<'_>) -> Result<WriteOutcome, Refusal> {
         // the worker knows the device since it was started
         let device = self.inner.device.lock().unwrap().clone();
         let _wire = self.wire.lock().await;
-        if self.held == Held::BeforeTheWire {
-            self.hold().await;
-        }
+        self.hold(Held::BeforeTheWire).await;
         look.take(&device)?;
-        if self.held == Held::OnTheWire {
-            self.hold().await;
-        }
+        self.hold(Held::OnTheWire).await;
         Ok(self.inner.sent(f))
     }
     async fn read_back(&self, d: &str, t: &str) -> Option<TagValue> {
@@ -278,6 +281,7 @@ fn rig_with(name: &str, confirm: Confirm, node: WritesCfg, with_audit: bool) -> 
         goes_during_the_checks: Mutex::default(),
         reloads_during_the_checks: Mutex::default(),
         reloads_before_the_read_back: Mutex::default(),
+        reloads_after_asking: AtomicUsize::default(),
         no_writer: Mutex::default(),
         of_the_sender: Mutex::default(),
         held_by_a_reload: Mutex::default(),
@@ -299,7 +303,8 @@ fn rig(name: &str, confirm: Confirm) -> Rig {
 
 fn people(gone: &Gone) -> People {
     let gone = gone.clone();
-    Arc::new(move |who| !gone.lock().unwrap().contains(&who.name))
+    // everybody is person 1 at first
+    Arc::new(move |who| who.person != 1 || !gone.lock().unwrap().contains(&who.name))
 }
 
 impl Rig {
@@ -312,7 +317,7 @@ impl Rig {
     }
     fn slowly_with(&self, held: Held, node: WritesCfg) -> (Arc<Slow>, Arc<WriteService>) {
         let (wire, entered, release) = Default::default();
-        let slow = Arc::new(Slow { inner: self.host.clone(), held, wire, entered, release });
+        let slow = Arc::new(Slow { inner: self.host.clone(), held: Mutex::new(Some(held)), wire, entered, release });
         let clock = self.clock.clone();
         let clock: Clock = Arc::new(move || *clock.lock().unwrap());
         let (audit, kill_file) = (self.audit.clone(), self.dir.join("writes.disabled"));
@@ -1209,7 +1214,8 @@ async fn a_request_that_begins_to_wait_after_its_account_went_is_cancelled_too()
         assert_eq!(code(r.svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await), Code::Account);
         assert!(r.svc.list(Some("pending")).is_empty());
         assert_eq!(r.svc.list(None)[0]["state"], "cancelled");
-        assert_eq!(r.actions(), ["write.request", "write.cancelled", "write.refused"]);
+        assert_eq!(r.actions(), ["write.request", "write.cancelled"]);
+        assert_eq!(r.svc.status()["counters"]["refused"], 1);
     }
 }
 
@@ -1241,10 +1247,166 @@ async fn a_device_without_a_writer_is_refused_on_the_record_and_counts_against_n
     assert_eq!(next.unwrap()["state"], "written", "olga is not suspended");
 }
 
+// --- what cancels everything that waits (D-754) -------------------------------------------------------------
+
+/// Whoever has to confirm or approve this answer to a request of `olga` does.
+async fn confirmed(svc: &WriteService, asked: &Json) -> Result<Json, Refusal> {
+    let id = asked["request_id"].as_str().unwrap();
+    if asked["preview"]["confirm"] == "two_person" {
+        return svc.approve(&admin("ada"), id).await;
+    }
+    svc.confirm(&operator("olga"), id, asked["token"].as_str().unwrap_or("-"), &asked["preview"]["requested"]).await
+}
+
+/// The reason in the log, the one in the answer, what stops all writes, and what lets them go again.
+const STOPS: [(&str, Code, Meanwhile, Meanwhile); 3] = [
+    (
+        "killswitch",
+        Code::Killswitch,
+        |_, svc| drop(svc.kill(&admin("ada"), "test").unwrap()),
+        |r, _| std::fs::remove_file(r.dir.join("writes.disabled")).unwrap(),
+    ),
+    (
+        "writes.enabled turned off",
+        Code::NodeDisabled,
+        |_, svc| svc.reconfigure(WritesCfg { enabled: false, ..one_refusal() }),
+        |_, svc| svc.reconfigure(one_refusal()),
+    ),
+    (
+        "failover",
+        Code::Standby,
+        |r, svc| {
+            *r.host.active.lock().unwrap() = false;
+            svc.failover();
+        },
+        |r, _| *r.host.active.lock().unwrap() = true,
+    ),
+];
+
+/// Whoever is refused once is suspended.
+fn one_refusal() -> WritesCfg {
+    WritesCfg { limits: WriteLimits { refusals_before_suspension: 1, ..WriteLimits::default() }, ..cfg() }
+}
+
+/// A request in its checks is not stored yet, so whoever cancels what waits does not find it. It can be for a long time: the device is
+/// asked for its identity, and the wire of its channel can be busy.
+#[tokio::test]
+async fn a_request_that_was_in_its_checks_when_everything_was_cancelled_does_not_begin_to_wait() {
+    for (n, (why, reason, stop, end)) in STOPS.into_iter().enumerate() {
+        for confirm in [Confirm::Single, Confirm::TwoPerson] {
+            for is_over in [false, true] {
+                let what = format!("{why}, {confirm:?}, over when the checks are: {is_over}");
+                let r = rig(&format!("late-stop-{n}-{confirm:?}-{is_over}"), confirm);
+                let (slow, svc) = r.slowly_with(Held::InItsChecks, one_refusal());
+                // it is not the first stop of this node
+                stop(&r, &svc);
+                end(&r, &svc);
+                let ask = |value: i64| {
+                    let (svc, req) = (svc.clone(), r.req("SETPOINT", json!(value)));
+                    tokio::spawn(async move { svc.request(&operator("olga"), req).await })
+                };
+                let asked = ask(70);
+                slow.entered.notified().await;
+                stop(&r, &svc);
+                if is_over {
+                    end(&r, &svc);
+                }
+                slow.release.notify_one();
+                let refusal = asked.await.unwrap().expect_err(&what);
+                assert_eq!(refusal.code, reason, "{what}");
+
+                // one request, which was cancelled: the record, the status and the log say the same
+                let record = svc.list(None).remove(0);
+                assert_eq!((&record["state"], &svc.status()["waiting"]), (&json!("cancelled"), &json!(0)), "{what}");
+                let counted = json!({"requests": 1, "written": 0, "refused": 1, "unknown": 0, "failed": 0});
+                assert_eq!(svc.status()["counters"], counted, "{what}");
+                let mut lines = r.audit.tail(9, 0, &AuditFilter::default());
+                lines.retain(|l| l["who"] == "olga");
+                let said = |l: &Json| json!([l["action"], l["detail"]["request_id"], l["detail"]["reason"]]);
+                let id = &record["request_id"];
+                assert_eq!(
+                    lines.iter().map(said).collect::<Vec<_>>(),
+                    [json!(["write.cancelled", id, why]), json!(["write.request", id, null])],
+                    "{what}"
+                );
+
+                // nobody brings it back when the stop is over, and it is no fault of olga, who may ask again
+                if !is_over {
+                    end(&r, &svc);
+                }
+                let next = ask(71);
+                slow.entered.notified().await;
+                slow.release.notify_one();
+                next.await.unwrap().expect(&what);
+                assert_eq!(code(confirmed(&svc, &record).await), Code::State, "{what}");
+                assert_eq!(r.sends(), 0, "{what}");
+            }
+        }
+    }
+}
+
+/// Only the late one: whoever asks when the stop is over, or with a new account of the name, waits for a confirmation as always.
+#[tokio::test]
+async fn a_request_that_is_cancelled_after_its_checks_takes_no_other_one_with_it() {
+    let account: (&str, Code, Meanwhile, Meanwhile) = ("account", Code::Account, |r, _| r.goes("olga"), |_, _| ());
+    for (n, (why, reason, stop, end)) in STOPS.into_iter().chain([account]).enumerate() {
+        let r = rig(&format!("late-alone-{n}"), Confirm::Single);
+        let (slow, svc) = r.slowly(Held::InItsChecks);
+        let late = tokio::spawn({
+            let (svc, req) = (svc.clone(), r.req("SETPOINT", json!(70)));
+            async move { svc.request(&operator("olga"), req).await }
+        });
+        slow.entered.notified().await;
+        stop(&r, &svc);
+        end(&r, &svc);
+        *slow.held.lock().unwrap() = None;
+        let olga = Principal { person: 2, ..operator("olga") };
+        let next = svc.request(&olga, r.req("SETPOINT", json!(71))).await.expect(why);
+        slow.release.notify_one();
+        assert_eq!(late.await.unwrap().expect_err(why).code, reason);
+        let (id, token) = (next["request_id"].as_str().unwrap(), next["token"].as_str().unwrap());
+        assert_eq!(svc.confirm(&olga, id, token, &json!(71)).await.expect(why)["state"], "written", "{why}");
+        assert_eq!(r.sends(), 1, "{why}");
+    }
+}
+
+/// It waits for nobody's word, so there is nothing to cancel: what is true when it goes decides.
+#[tokio::test]
+async fn a_write_that_needs_no_confirmation_goes_when_the_stop_is_over_by_the_end_of_its_checks() {
+    for (n, (why, reason, stop, end)) in STOPS.into_iter().enumerate() {
+        for is_over in [false, true] {
+            let r = rig(&format!("none-stop-{n}-{is_over}"), Confirm::None);
+            let (slow, svc) = r.slowly(Held::InItsChecks);
+            let asked = tokio::spawn({
+                let (svc, req) = (svc.clone(), r.req("SETPOINT", json!(70)));
+                async move { svc.request(&operator("olga"), req).await }
+            });
+            slow.entered.notified().await;
+            stop(&r, &svc);
+            if is_over {
+                end(&r, &svc);
+                slow.release.notify_one();
+                slow.entered.notified().await; // the checks before the frame
+            }
+            slow.release.notify_one();
+            let answer = asked.await.unwrap();
+            let mut actions = r.actions();
+            actions.retain(|a| !["write.killswitch", "write.node_state"].contains(&a.as_str()));
+            if is_over {
+                assert_eq!((answer.unwrap()["state"].as_str(), r.sends()), (Some("written"), 1), "{why}");
+                assert_eq!(actions, ["write.request", "write.sending", "write.done"], "{why}");
+            } else {
+                assert_eq!((code(answer), r.sends()), (reason, 0), "{why}");
+                assert_eq!(actions, ["write.request", "write.refused"], "{why}");
+            }
+        }
+    }
+}
+
 // --- the last look (D-753) ----------------------------------------------------------------------------------
 
 /// Something that happens while an approved write waits for the wire.
-type Meanwhile = fn(&Rig, &WriteService);
+type Meanwhile = fn(&Rig, &Arc<WriteService>);
 
 /// The wire of a channel can be busy for a long time, with the timeout of a poll or with a browse. Whatever is true when it is
 /// free decides, and not what was true when the write began to wait.
@@ -1498,6 +1660,36 @@ async fn a_confirmed_write_is_void_when_a_reload_begins_during_its_checks() {
     let (id, token) = (p["request_id"].as_str().unwrap(), p["token"].as_str().unwrap());
     assert_eq!(code(r.svc.confirm(&operator("olga"), id, token, &json!(70)).await), Code::Token);
     assert_eq!(r.sends(), 0);
+}
+
+/// The host says in one answer what runs and of which revision it is, so a reload comes before that or after it: whenever it comes, a
+/// line has the address of its revision, and the address that somebody confirms is the one that is written.
+#[tokio::test]
+async fn an_address_and_its_revision_belong_together_whenever_a_reload_comes() {
+    let lines = |r: &Rig| -> Vec<(Json, Json)> {
+        let lines = r.audit.tail(9, 0, &AuditFilter::default());
+        lines.iter().map(|l| (l["revision"].clone(), l["detail"]["address"].clone())).collect()
+    };
+    for asked in 1..=4 {
+        let r = rig(&format!("one-moment-{asked}"), Confirm::None);
+        r.host.reloads_after_asking.store(asked, Ordering::SeqCst);
+        // the last look refuses it when the reload came between its checks and that
+        let _ = r.svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await;
+        assert_eq!(*r.host.revision.lock().unwrap(), "rev2", "the reload came after question {asked}");
+        for (revision, address) in lines(&r) {
+            assert_eq!(address, if revision == "rev1" { "40001" } else { "40005" }, "{revision}, question {asked}");
+        }
+    }
+    for confirm in [Confirm::Single, Confirm::TwoPerson] {
+        let r = rig(&format!("one-moment-{confirm:?}"), confirm);
+        r.host.reloads_after_asking.store(1, Ordering::SeqCst);
+        let p = r.svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await.unwrap();
+        // the reload is undone: the same project has the same revision, and what was shown of it is good again
+        r.host.reload(|tag| tag.address = "40001".into());
+        *r.host.revision.lock().unwrap() = "rev1".into();
+        confirmed(&r.svc, &p).await.unwrap();
+        assert_eq!(lines(&r), vec![(json!("rev1"), p["preview"]["address"].clone()); 3], "{confirm:?}");
+    }
 }
 
 /// The look can be held up itself, by a reload that is putting its devices in place. What stops every write is asked at its end.

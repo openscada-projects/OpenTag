@@ -270,13 +270,18 @@ no answer after sending is **unknown**, settled by the read-back, never retried.
 ## 4. The kill switch
 
 `POST /api/v1/writes/off` (any write role or admin) creates `writes.disabled` next to `node.yaml`, cancels
-everything waiting, refuses new requests and raises an error event. A confirmed write that still waits for its turn on the
-channel is refused by [the last look](#the-last-look). Only a request that is already on its way to the PLC finishes, and is
-audited: look at `write.done` after a stop. A `writes.disabled` that the engine cannot look at, because the folder or the disk
-does not let it, counts as there. **Keep the configuration folder of a node that writes on a local disk, not on a network share:** the
-engine looks for the file directly before each value is sent, and while the share does not answer, the channel of that write is not read.
+everything waiting for a confirmation or an approval, also what is still being checked and would wait then, refuses new requests and
+raises an error event. A confirmed write that still waits for its turn on the channel is refused by [the last look](#the-last-look). Only a
+request that is already on its way to the PLC finishes, and is audited: look at `write.done` after a stop. A `writes.disabled` that the
+engine cannot look at, because the folder or the disk does not let it, counts as there. **Keep the configuration folder of a node that
+writes on a local disk, not on a network share:** the engine looks for the file directly before each value is sent, and while the share
+does not answer, the channel of that write is not read.
 **The file survives restarts and reloads, and no API turns writes back on:** the operator deletes the file
 on the node.
+
+**A `writes.disabled` that you make by hand cancels nothing.** It refuses every write while it is there, but what waited can be confirmed or
+approved again if the file is removed before the request expires (60 s, with `two_person` 5 minutes). Leave the file there for longer, or
+cancel the requests.
 
 **If the engine cannot write its configuration folder, the stop ends with the next restart.** That is so in a container with the folder
 mounted `:ro`, and for a service that may not write there. The switch is in memory only then; the answer has `"persistent": false` and a
@@ -284,9 +289,9 @@ mounted `:ro`, and for a service that may not write there. The switch is in memo
 restart, and stays.
 
 **In a [redundant pair](redundancy.md) each node has its own kill switch, and it is not copied.** After a takeover or a
-switchover the other node accepts writes if they are switched on there. So pull it on both nodes: a standby takes
-`POST /api/v1/writes/off` too. Runbook after a stop: export the audit log, compare written values with the plant historian, look through the
-accounts and give new passwords where needed, review grants, then delete the file.
+switchover the other node accepts writes if they are switched on there; what waited for a confirmation or an approval is cancelled. So
+pull it on both nodes: a standby takes `POST /api/v1/writes/off` too. Runbook after a stop: export the audit log, compare written values
+with the plant historian, look through the accounts and give new passwords where needed, review grants, then delete the file.
 
 ## 5. The audit log
 

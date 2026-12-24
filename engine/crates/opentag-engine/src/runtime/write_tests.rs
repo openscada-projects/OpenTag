@@ -570,3 +570,92 @@ async fn a_read_back_that_a_reload_overtook_does_not_give_the_value_from_before_
     assert_eq!(overtaken.await.unwrap(), None);
     p.rig.finish().await;
 }
+
+// --- a change of the role cancels what waits for somebody (D-754) -------------------------------------------
+
+/// Who has to say yes: whoever asked, or somebody else.
+const ASKED: [&str; 2] = ["single", "two_person"];
+
+/// The node is the standby, and then the active one again: nothing waits any more, nobody can bring the request back, also not with its
+/// `token`, and the log says why.
+async fn is_cancelled_by_the_failover(p: Plant, token: &Value) {
+    assert_eq!(p.writes.status()["waiting"], 0, "on the standby");
+    let mut record = p.writes.list(None).remove(0);
+    assert_eq!(record["state"], "cancelled");
+    record["token"] = token.clone();
+    p.rig.poller.set_active(true).await;
+    eventually("the tags are read", 30, || p.value("SP").is_some() && p.value("REMOTE") == Some(1)).await;
+    let answer = p.confirm(&record).await;
+    assert!(p.wire.non_read_frames().is_empty(), "{answer:?}");
+    assert_eq!(answer.unwrap_err().code.as_str(), "write.state");
+    let cancelled = AuditFilter { action: Some("write.cancelled".into()), ..Default::default() };
+    let lines = || p.audit.tail(9, 0, &cancelled);
+    eventually("the log says so", 30, || !lines().is_empty()).await;
+    let said: Vec<_> = lines().iter().map(|l| json!([l["detail"]["request_id"], l["detail"]["reason"]])).collect();
+    assert_eq!(said, [json!([record["request_id"], "failover"])]);
+    p.rig.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_waits_for_somebody_is_cancelled_when_the_node_becomes_the_standby() {
+    for confirm in ASKED {
+        let p = Plant::start("role-waits", everybody(), |project| project.confirm = confirm).await;
+        let asked = p.ask(500).await.unwrap();
+        assert_eq!(p.writes.status()["waiting"], 1);
+        p.rig.poller.set_active(false).await;
+        is_cancelled_by_the_failover(p, &asked["token"]).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_request_that_is_in_its_checks_when_the_node_becomes_the_standby_does_not_begin_to_wait() {
+    for confirm in ASKED {
+        let p = Plant::start("role-checks", everybody(), |project| project.confirm = confirm).await;
+        p.neighbour.hold();
+        eventually("a poll of the neighbour holds the wire", 30, || p.neighbour.waiting() > 0).await;
+        let (asked, waits) = watched(p.ask(500), Arc::new(AtomicBool::new(true)));
+        eventually("the request waits for the device", 30, || waits.load(SeqCst)).await;
+        p.rig.poller.set_active(false).await;
+        p.neighbour.release();
+        assert_eq!(asked.await.unwrap().unwrap_err().code.as_str(), "write.standby");
+        // nobody was given a token
+        is_cancelled_by_the_failover(p, &json!((confirm == "single").then_some("-"))).await;
+    }
+}
+
+/// The other node waits for this one, and this one can have to take over again: neither may depend on the disk of the log.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_node_changes_its_role_while_the_disk_of_the_log_hangs() {
+    use std::io::Read as _;
+    use std::os::unix::fs::OpenOptionsExt;
+    const O_NONBLOCK: i32 = 0o4000;
+    let p = Plant::start("role-disk", everybody(), |project| project.confirm = "single").await;
+    p.ask(500).await.unwrap();
+    // a pipe that nobody reads: whoever writes a line into the log waits
+    let log = p.rig.dir().join("audit.jsonl");
+    std::fs::remove_file(&log).unwrap();
+    assert!(std::process::Command::new("mkfifo").arg(&log).status().unwrap().success());
+    let there_and_back = tokio::spawn({
+        let (poller, writes) = (p.rig.poller.clone(), p.writes.clone());
+        async move {
+            poller.set_active(false).await;
+            let waiting = writes.list(Some("pending")).len();
+            poller.set_active(true).await;
+            waiting
+        }
+    });
+    let waiting = tokio::time::timeout(std::time::Duration::from_secs(30), there_and_back).await;
+    // the disk answers again, whatever came of it
+    let mut pipe = std::fs::OpenOptions::new().read(true).write(true).custom_flags(O_NONBLOCK).open(&log).unwrap();
+    assert_eq!(waiting.expect("the change of the role does not wait for the disk").unwrap(), 0);
+    let (mut line, mut part) = (String::new(), [0; 4096]);
+    eventually("the line that waited for the disk", 30, || {
+        let read = pipe.read(&mut part).unwrap_or(0);
+        line += &String::from_utf8_lossy(&part[..read]);
+        line.ends_with('\n')
+    })
+    .await;
+    assert!(line.contains("write.cancelled") && line.contains("failover"), "{line}");
+    p.rig.finish().await;
+}

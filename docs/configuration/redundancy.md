@@ -121,7 +121,7 @@ button on the active node when the pair has a witness and the other node is read
 | MQTT data, Sparkplug B | yes | not running: a standby publishes no data and Sparkplug does not connect (the node's own `.../poller/<instance>/status` topic still says the process is up) |
 | OPC UA server | yes, `ServiceLevel` 200 | running, `ServiceLevel` 100 (isolated: 0), tags Bad (see below) |
 | alarms, data logger, streams, derived tags | yes | not running |
-| writes | accepted | refused (`write.standby`, or `write.unknown_device` when the node has not been active since its start) |
+| writes | accepted | refused (`write.standby`, or `write.unknown_device` when the node has not been active since its start). What waited for a confirmation or an approval is cancelled when the node stops being the active one: ask again on the other node |
 | web UI, API, `/health` | yes | yes (`/health/ready` is 200 and says `role: standby`) |
 
 A standby that becomes active starts all of this from its own copy of the project; its tag values are stale for one scan. A

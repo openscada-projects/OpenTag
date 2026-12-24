@@ -7902,7 +7902,7 @@ The identity of the device is that of before the wait.
 
 ### D-754 A write rests on what was read since its channel was started
 
-**Finding.** A check of D-753 found six more faults. All of them are in 1.0.1 too.
+**Finding.** Two checks of D-753 found eight more faults. All of them are in 1.0.1 too, except the one of the failover: 1.0.1 has no pair.
 
 - **The store keeps the last values over a reload,** so that nobody sees a gap. A write took them as well. When the reload had moved an
   interlock tag to another address, or the device to another PLC, the write went out on the value of the old place until the new one had
@@ -7922,6 +7922,11 @@ The identity of the device is that of before the wait.
 - **`write.no_writer`** (a device whose driver cannot be built, for example) was refused without a line in the audit log and was not counted.
 - **A device that is disabled in the project was written,** when an admin had read it once (`read-once`) a moment before: that gives good
   values and leaves the connection open.
+- **A failover did not cancel what waited for a confirmation or an approval,** as RFC 0002 section 10 asks (D-190 left it open). When the node
+  was the active one again within the 60 s or 5 min, it could be confirmed and was written, whatever the other node had written meanwhile.
+- **The kill switch did not cancel a request that was in its checks,** which wait for the identity of the device and so for the wire of its
+  channel. It was stored after that, and could be confirmed when the switch was off again. So it was with `writes.enabled` turned off by a
+  reload.
 
 **Decision.**
 
@@ -7931,15 +7936,27 @@ The identity of the device is that of before the wait.
   `write.interlock_unknown`. This is so for every reload that starts the channel again, also when nothing of the device changed: to
   find out whether a value is still from the same place means to compare everything that leads there, for a gain of a moment. Everybody
   else goes on to see the last values. A channel that the reload leaves alone keeps its writer and its marks.
-- **A preview has the revision of the devices that run** (`WriteHost::running_revision`): the one from which the running devices were built,
-  set together with them, and taken before the device is looked up. When a reload changes the project at any moment after that, the
-  confirmation is void. The lines of the audit log name the same revision, so the address in a line is the one of its revision.
+- **A preview has the revision of the devices that run:** the one from which they were built, set together with them. The engine gives the
+  device and its revision in one answer (`WriteHost::running`), so a reload comes before both or after both. With two questions and a
+  reload between them, a preview of the new address would be good for the old one as soon as that reload is undone. When a reload changes
+  the project after the answer, the confirmation is void. The lines of the audit log name the same revision, so the address in a line is
+  the one of its revision.
 - **A revision is made of the bytes that are loaded.** `load_revision` reads `project.json` and `node.yaml` once, for both. So one revision
   is always one set of devices, whoever saves meanwhile, and what somebody was shown needs no other comparison.
 - **05 and 0B are `unknown`,** with Modbus TCP and RTU, and the read-back decides. The write is never repeated.
 - **A read-back counts when the device is still the one that was written,** and is `unavailable` otherwise.
 - **`write.no_writer` is audited and counted** like every other refusal, but not towards the suspension: the client can do nothing about it.
 - **A disabled device is not written:** `write.device_disabled`, as for one whose `writes.enabled` is off.
+- **The kill switch, `writes.enabled` turned off and a failover cancel all that waits for somebody, and what is in its checks.** The service
+  counts how often everything was cancelled. A request that finds another number when it is stored than before its checks is cancelled
+  too, also when the switch is off again by then. Its client gets 403 with `write.killswitch`, `write.node_disabled` or `write.standby`,
+  which does not count towards the suspension. A request that does not pass its checks is refused for what they found, as before: with a
+  pinned identity that is `write.identity` in a failover, because the connection to the device is closed. The log has `write.request` and `write.cancelled` for it, and no `write.refused` beside
+  them; so it is now for an account that went during the checks. A write that is confirmed, or needs no confirmation, is not cancelled:
+  the last look decides.
+- **The lines of a failover do not hold it up.** What waits is cancelled in memory, before the node stops anything, and another thread
+  writes the lines. Otherwise a disk that hangs would hold up the hand-over until the lease of this node runs out, and the node could not
+  take over again.
 - **The reason stays the true one.** When a reload changes something while a write waits for the wire, the last look says so
   (`write.state`, or `write.not_sent` when only the worker is another one), and not that the values have not been read yet.
 
@@ -7953,3 +7970,7 @@ takes as long as before (7 ms).
 the end codes of a MELSEC PLC and the CIP errors of a Logix controller, also that of a router that heard nothing from the controller behind
 it. After 05 the device can take the value after the read-back: the outcome is `unknown`, and only a look at the plant tells. A reload counts
 from the moment in which it is applied (D-753); until then a preview of the old devices can be confirmed, and that is what is written.
+A `writes.disabled` that somebody makes by hand refuses every write while it is there and cancels nothing. The engine sees it only when it
+looks, and it looks with the wire of a channel in its hand; besides, a file that cannot be looked at for a moment counts as there, and
+would cancel everything. All other lines of the audit log are written where they arise: while the disk hangs, a request for a write or a
+reload can hold up the API of the node and a hand-over with it, and the other node takes over when the lease has run out.

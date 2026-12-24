@@ -269,7 +269,7 @@ mod tests {
 
     #[async_trait]
     impl WriteHost for Slow {
-        fn device(&self, _: &str) -> Option<Device> {
+        fn running(&self, _: &str) -> (String, Option<Device>) {
             // from JSON, as every grant comes
             let confirm = if self.two_person { "two_person" } else { "none" };
             let grant = json!({"roles": ["operator", "admin"], "interfaces": ["rest"], "min": 0, "max": 100,
@@ -277,16 +277,13 @@ mod tests {
             let tag = json!({"name": "SETPOINT", "address": "400001", "dtype": "int16", "write": grant});
             let device = json!({"id": PLC, "channel": "Plant", "name": "PLC1", "driver": "simulator", "host": "192.0.2.10",
                                 "port": 502, "writes": {"enabled": true, "identity": "none"}, "tags": [tag]});
-            Some(serde_json::from_value(device).unwrap())
+            (self.config_revision(), serde_json::from_value(device).unwrap())
         }
         fn tag_value(&self, _: &str, _: &str) -> Option<TagValue> {
             Some(TagValue::new(Some(Value::Int(50)), Quality::Good, Some(now_utc())))
         }
         fn config_revision(&self) -> String {
             "one".into()
-        }
-        fn running_revision(&self) -> String {
-            self.config_revision()
         }
         async fn identity(&self, _: &str) -> Option<Map<String, Json>> {
             self.answer().await;

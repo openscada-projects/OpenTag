@@ -135,7 +135,8 @@ in here too.
 - **A tag that stays NaN** is not a change at every scan any more.
 - **PLC writes:** a write that waited behind a slow read or a browse went to the PLC although the kill switch had been pulled in the
   meantime, or an interlock no longer held. [Everything is checked once more](configuration/writes.md#the-last-look) now, directly before
-  the value is sent. On a channel that is too slow for its scan times more writes are refused, with `write.stale`.
+  the value is sent. On a channel that is too slow for its scan times more writes are refused, with `write.stale`. The kill switch also
+  cancels a request that is still being checked, which could be confirmed before when the switch was off again.
 - **PLC writes and a reload:** right after a reload that had moved a tag or a device, a write could go out on an interlock that was read at the
   old place, and a preview could show another address than the one that was written. After a reload that starts a channel again, its
   writes are refused until [its tags have been read](configuration/writes.md#the-last-look), and such a preview cannot be confirmed. The

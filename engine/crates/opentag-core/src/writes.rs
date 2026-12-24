@@ -182,7 +182,7 @@ impl Code {
 pub struct Refusal {
     pub code: Code,
     pub message: String,
-    /// It came after `write.sending`, so `write.done` has its line in the audit log.
+    /// The audit log has its line already: `write.done`, after `write.sending`, or `write.cancelled`.
     recorded: bool,
 }
 
@@ -307,8 +307,13 @@ pub trait Writer: Send {
 /// What the pipeline needs from the engine around it (implemented by the engine, and by tests).
 #[async_trait]
 pub trait WriteHost: Send + Sync + 'static {
-    /// The running config of a device, grants included.
-    fn device(&self, id: &str) -> Option<Device>;
+    /// The running config of a device, grants included, and the revision of the project it is from, both of one moment: a reload comes
+    /// before that or after it (D-754). While one is being applied this is what runs before it.
+    fn running(&self, id: &str) -> (String, Option<Device>);
+    /// The device alone, for whoever does not name its revision.
+    fn device(&self, id: &str) -> Option<Device> {
+        self.running(id).1
+    }
     /// The tag's current value in the store, if whoever polls the device now has read it. After a reload the store still has what was
     /// read before, perhaps at another address or from another PLC, and no write may rest on that (D-754).
     fn tag_value(&self, device: &str, tag: &str) -> Option<TagValue>;
@@ -318,8 +323,6 @@ pub trait WriteHost: Send + Sync + 'static {
     }
     /// The revision of the project that is loaded.
     fn config_revision(&self) -> String;
-    /// The revision that [`device`](Self::device) answers from. While a reload is being applied that is still the one before.
-    fn running_revision(&self) -> String;
     /// The identity the device reports now over its open connection; `None` = not connected.
     async fn identity(&self, device: &str) -> Option<Map<String, Json>>;
     /// A reason the driver cannot write this tag's address (`BitInWord`: a bit inside a word, an array, a read-only

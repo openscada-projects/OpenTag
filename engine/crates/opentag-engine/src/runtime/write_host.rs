@@ -34,8 +34,10 @@ impl WriteHost for Poller {
         Poller::is_active(self)
     }
 
-    fn device(&self, id: &str) -> Option<Device> {
-        rlock(&self.channels).registry.device(id).cloned()
+    fn running(&self, id: &str) -> (String, Option<Device>) {
+        // a reload puts both in place under this lock
+        let channels = rlock(&self.channels);
+        (channels.revision.clone(), channels.registry.device(id).cloned())
     }
 
     fn tag_value(&self, device: &str, tag: &str) -> Option<TagValue> {
@@ -44,10 +46,6 @@ impl WriteHost for Poller {
 
     fn config_revision(&self) -> String {
         self.loaded_revision()
-    }
-
-    fn running_revision(&self) -> String {
-        rlock(&self.channels).revision.clone()
     }
 
     async fn identity(&self, device: &str) -> Option<Map<String, Value>> {

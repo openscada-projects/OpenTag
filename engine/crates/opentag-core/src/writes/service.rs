@@ -64,6 +64,12 @@ pub type People = Arc<dyn Fn(&Principal) -> bool + Send + Sync>;
 /// Why the waiting requests of somebody were cancelled whose account was deleted or changed by somebody else.
 pub const ACCOUNT_CHANGED: &str = "the account was changed or deleted";
 
+/// Why everything that waits is cancelled: the reason in the log, and the one in the answer to a request that is in its checks then.
+type Stop = (&'static str, Code);
+const KILLSWITCH: Stop = ("killswitch", Code::Killswitch);
+const TURNED_OFF: Stop = ("writes.enabled turned off", Code::NodeDisabled);
+const FAILOVER: Stop = ("failover", Code::Standby);
+
 /// A new request.
 #[derive(Debug, Clone)]
 pub struct NewRequest {
@@ -146,12 +152,33 @@ struct Counters {
     failed: u64,
 }
 
+/// Of a request that was cancelled: who asked, its id, its device and its tag.
+type Cancelled = (Principal, String, String, String);
+
 struct Inner {
     records: Vec<Record>,
+    /// How often everything that waited was cancelled, and why the last time. A request that finds another number after its checks
+    /// than before them was not stored yet when that happened (D-754).
+    stopped: Option<(u64, Stop)>,
     limiter: Limiter,
     windows: HashMap<String, Window>,
     idem: HashMap<String, DateTime<Utc>>,
     counters: Counters,
+}
+
+impl Inner {
+    /// What is meant and waits is cancelled.
+    fn cancel(&mut self, is_meant: impl Fn(&Record) -> bool) -> Vec<Cancelled> {
+        self.records
+            .iter_mut()
+            .filter(|r| r.state.waiting() && is_meant(r))
+            .map(|r| {
+                r.state = State::Cancelled;
+                r.token = None;
+                (r.principal.clone(), r.id.clone(), r.device.clone(), r.tag.clone())
+            })
+            .collect()
+    }
 }
 
 /// What the checks found, for the preview, the audit line and the frame.
@@ -225,6 +252,7 @@ impl WriteService {
             clock,
             inner: Mutex::new(Inner {
                 records: Vec::new(),
+                stopped: None,
                 limiter: Limiter::default(),
                 windows: HashMap::new(),
                 idem: HashMap::new(),
@@ -251,7 +279,7 @@ impl WriteService {
         let enabled = cfg.enabled;
         let was = std::mem::replace(&mut *wlock(&self.cfg), cfg).enabled;
         if !enabled {
-            self.cancel_all("writes.enabled turned off");
+            self.cancel_all(TURNED_OFF);
         }
         if was != enabled {
             self.audit_node_state("reload");
@@ -388,9 +416,8 @@ impl WriteService {
         if !self.cfg().interfaces.iter().any(|i| i == "rest") {
             return refuse(Code::Interface, "REST is not in this node's writes.interfaces");
         }
-        // before the device: when a reload comes in between, this is the revision before it, and a preview is void
-        let revision = self.host.running_revision();
-        let Some(device) = self.host.device(device_id) else {
+        let (revision, device) = self.host.running(device_id);
+        let Some(device) = device else {
             return refuse(Code::UnknownDevice, format!("unknown device {device_id:?}"));
         };
         // a reload can have held that up, and the values have aged meanwhile
@@ -621,7 +648,7 @@ impl WriteService {
 
     /// A refusal: counted for the suspension, audited (best effort), returned.
     fn refused_by(&self, p: &Principal, device: &str, tag: &str, r: Refusal) -> Refusal {
-        // what came after `write.sending` was audited by `write.done` already, and says nothing about the client
+        // it has its line already, and says nothing about the client
         if r.recorded || matches!(r.code, Code::NotSent | Code::DeviceRejected | Code::UnknownOutcome) {
             return r;
         }
@@ -661,6 +688,8 @@ impl WriteService {
     }
 
     async fn request_inner(&self, who: &Principal, req: &NewRequest) -> Result<Json, Refusal> {
+        // before the first check: what stops all writes says so first, and cancels after that
+        let stopped = lock(&self.inner).stopped;
         let now = self.now();
         if !matches!(who.role.as_str(), "operator" | "admin") {
             return refuse(Code::Role, format!("role {} may not write", who.role));
@@ -712,7 +741,7 @@ impl WriteService {
             Refusal::new(Code::AuditUnavailable, format!("the audit line could not be written: {e}"))
         })?;
         let token = (confirm == Confirm::Single).then(|| random_hex(32));
-        let mut rec = Record {
+        let rec = Record {
             id: id.clone(),
             principal: who.clone(),
             device: req.device.clone(),
@@ -731,42 +760,35 @@ impl WriteService {
             pin: c.device.writes.as_ref().and_then(|w| w.identity.clone()),
             confirm,
             idem: req.idempotency_key.clone(),
-            preview: preview.clone(),
+            preview,
             result: None,
         };
-        {
+        let answer = Self::reply(&rec, token.map(|token| json!({"token": token})));
+        // whoever cancelled everything during these checks did not find this one
+        let missed = {
             let mut inner = lock(&self.inner);
-            if confirm == Confirm::None {
-                rec.state = State::Sending;
-            }
             inner.records.push(rec);
+            let since = inner.stopped.filter(|_| inner.stopped != stopped);
+            let missed = since.map(|(_, stop)| (stop, inner.cancel(|r| r.id == id)));
             Self::trim(&mut inner);
+            missed
+        };
+        if confirm == Confirm::None {
+            return self.execute(&id, who, None).await;
         }
-        // whoever took the account away during these checks has already looked for its waiting requests
-        if confirm != Confirm::None {
-            if let Err(gone) = self.have_accounts([who]) {
-                // only this one: there can be a new account of the name, with requests of its own
-                self.cancel_where(ACCOUNT_CHANGED, |record| record.id == id);
-                return Err(gone);
-            }
-        }
-        match confirm {
-            Confirm::Single => {
-                let rec = lock(&self.inner)
-                    .records
-                    .iter()
-                    .find(|r| r.id == id)
-                    .map(|r| Self::reply(r, Some(json!({"token": token}))));
-                Ok(rec.expect("just stored"))
-            }
-            Confirm::TwoPerson => Ok(lock(&self.inner)
-                .records
-                .iter()
-                .find(|r| r.id == id)
-                .map(|r| Self::reply(r, None))
-                .expect("just stored")),
-            Confirm::None => self.execute(&id, who, None).await,
-        }
+        let refusal = if let Some(((why, code), cancelled)) = missed {
+            self.log_cancelled(&cancelled, why);
+            Refusal::new(code, format!("everything that waited was cancelled during the checks of this request: {why}"))
+        } else if let Err(gone) = self.have_accounts([who]) {
+            // whoever took the account away during these checks has already looked for its waiting requests too. Only this one:
+            // there can be a new account of the name, with requests of its own
+            self.cancel_where(ACCOUNT_CHANGED, |r| r.id == id);
+            gone
+        } else {
+            return Ok(answer);
+        };
+        lock(&self.inner).counters.refused += 1;
+        Err(Refusal { recorded: true, ..refusal })
     }
 
     fn with_record<T>(&self, id: &str, f: impl FnOnce(&mut Record, &mut Inner) -> T) -> Option<T> {
@@ -971,8 +993,8 @@ impl WriteService {
         // what somebody confirmed is bound to the config and the identity pin of its preview
         let bound = || {
             let same = || {
-                self.host.running_revision() == revision
-                    && self.host.device(&device_id).and_then(|d| d.writes.and_then(|w| w.identity)) == pin
+                let (now, device) = self.host.running(&device_id);
+                now == revision && device.and_then(|d| d.writes.and_then(|w| w.identity)) == pin
             };
             match confirm {
                 Confirm::Single if !same() => {
@@ -1183,9 +1205,27 @@ impl WriteService {
 
     // --- kill switch and maintenance --------------------------------------------
 
-    /// Cancel everything waiting (the kill switch, a failover, `writes.enabled` turning off).
-    pub fn cancel_all(&self, why: &str) -> usize {
-        self.cancel_where(why, |_| true)
+    /// Cancel everything that waits for a confirmation or an approval, and what is in its checks and would wait after them (the kill
+    /// switch, `writes.enabled` turning off; [`failover`](Self::failover)). What is confirmed is not touched: its last look decides. A
+    /// `writes.disabled` that somebody makes by hand cancels nothing, it only refuses.
+    fn cancel_all(&self, stop: Stop) -> usize {
+        let cancelled = self.stop_waiting(stop);
+        self.log_cancelled(&cancelled, stop.0);
+        cancelled.len()
+    }
+
+    /// This node is not the active one any more: [`cancel_all`](Self::cancel_all), and another thread writes the lines. Neither the
+    /// hand-over nor this node, when it has to take over again, may wait for the disk.
+    pub fn failover(self: &Arc<Self>) {
+        let cancelled = self.stop_waiting(FAILOVER);
+        let service = self.clone();
+        tokio::task::spawn_blocking(move || service.log_cancelled(&cancelled, FAILOVER.0));
+    }
+
+    fn stop_waiting(&self, stop: Stop) -> Vec<Cancelled> {
+        let mut inner = lock(&self.inner);
+        inner.stopped = Some((inner.stopped.map_or(1, |(times, _)| times + 1), stop));
+        inner.cancel(|_| true)
     }
 
     /// Cancel what somebody asked for that is still waiting, because their account is gone or another one by now.
@@ -1194,26 +1234,18 @@ impl WriteService {
     }
 
     fn cancel_where(&self, why: &str, is_meant: impl Fn(&Record) -> bool) -> usize {
-        let cancelled: Vec<(Principal, String, String, String)> = {
-            let mut inner = lock(&self.inner);
-            inner
-                .records
-                .iter_mut()
-                .filter(|r| r.state.waiting() && is_meant(r))
-                .map(|r| {
-                    r.state = State::Cancelled;
-                    r.token = None;
-                    (r.principal.clone(), r.id.clone(), r.device.clone(), r.tag.clone())
-                })
-                .collect()
-        };
-        for (p, id, device, tag) in &cancelled {
+        let cancelled = lock(&self.inner).cancel(is_meant);
+        self.log_cancelled(&cancelled, why);
+        cancelled.len()
+    }
+
+    fn log_cancelled(&self, cancelled: &[Cancelled], why: &str) {
+        for (p, id, device, tag) in cancelled {
             let mut d = Map::new();
             d.insert("request_id".into(), json!(id));
             d.insert("reason".into(), json!(why));
             self.audit_best_effort(p, "write.cancelled", &format!("{device}#{tag}"), d);
         }
-        cancelled.len()
     }
 
     /// The kill switch (RFC 0002 §13): creates `writes.disabled`, cancels what is waiting, refuses new requests.
@@ -1230,7 +1262,7 @@ impl WriteService {
                 false
             }
         };
-        let cancelled = self.cancel_all("killswitch");
+        let cancelled = self.cancel_all(KILLSWITCH);
         let mut d = Map::new();
         d.insert("reason".into(), json!(reason));
         d.insert("cancelled".into(), json!(cancelled));
