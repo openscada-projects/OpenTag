@@ -112,6 +112,9 @@ async function main() {
     await inPseudo();
     await asViewer();
     check(problems.length === 0, "no console errors, page errors or CSP violations: " + problems.join("; "));
+  } catch (e) {
+    await w.keepFailure();
+    throw e;
   } finally {
     await browser.close();
   }
@@ -146,6 +149,17 @@ async function main() {
     await page.keyboard.press("Escape");
     await d.box.waitFor({ state: "hidden" });
     await d.keyboard("connections-first", "at the button again after Escape closed the dialog");
+
+    // ---- the only connection, which somebody else made, is deleted by keyboard alone: the list is empty again
+    await somebodyElse("POST", "", { name: "only", type: "file", directory: "data/exports" });
+    await row("only").waitFor();
+    await row("only").locator("button.cn-delete").focus();
+    await page.keyboard.press("Enter");
+    await d.keyboard("connections-confirm", "in the question before a delete");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await row("only").waitFor({ state: "detached" });
+    await d.keyboard("connections-first", "at the button of the empty list when the only connection is gone");
     await page.evaluate(() => window.drawInTime());
 
     // ---- files: a folder that is not allowed is refused at its field, before and with a test
@@ -335,13 +349,14 @@ async function main() {
     check(merged.client_id === "theirs" && merged.username === "line", "and the second save undoes nothing of theirs: " + JSON.stringify(merged));
     // somebody who is in another field as soon as the form is there. The page looks for its first field with a timer that is set
     // by then, and a timer that is set later and runs longer comes after it on any computer
-    const isAt = await row("plant-broker").locator("button.cn-edit").evaluate((edit) => new Promise((done) => {
+    const isAt = await row("plant-broker").locator("button.cn-edit").evaluate((edit) => new Promise((done, failed) => {
       const early = setInterval(() => {
         const user = document.querySelector("#cn-dlg [name=cn-username]");
         if (!user || !user.getClientRects().length) return;
         clearInterval(early); user.focus();
         setTimeout(() => done(document.activeElement.name), 100);
       }, 1);
+      setTimeout(() => { clearInterval(early); failed(new Error("timed out waiting for the form of plant-broker")); }, 15000);
       edit.click();
     }));
     check(isAt === "cn-username", "the keyboard stays with somebody who was faster than the page: " + isAt);

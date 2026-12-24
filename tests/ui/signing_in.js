@@ -46,7 +46,9 @@ async function loginPage(browser, pseudo) {
     await page.click("#view-login button[type=submit]");
     return (await answer).status() === 429;
   }, "the engine to make otto wait");
-  await waitFor(async () => /\d+/.test(await page.innerText("#login-wait")), "the seconds", 15000);
+  // the page draws with its clock: a few frames pass, and no second does
+  await waitFor(async () => { await page.clock.runFor(20); return page.isVisible("#login-wait"); }, "the sentence with the seconds", 15000);
+  check(/[1-9]/.test(await page.innerText("#login-wait")), "the page says how long to wait: " + await page.innerText("#login-wait"));
   await shows(page, "#login-error", "login.too_many");
   check(await page.isDisabled("#view-login button[type=submit]"), "nobody can press the button while the page counts the seconds");
   await page.translated("#view-login", "waiting");

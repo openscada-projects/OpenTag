@@ -143,9 +143,10 @@
       // ---- delete, with a question; one that a stream sends over is not deleted, and the page says so before the engine does
       cnAskDelete: function (name) { this._cnAsked = document.activeElement; this.cn.error = ""; this.cn.ask = name; ui.focusDialog("connections-confirm"); },
       cnKeep: function () { this.cn.ask = ""; this.cnBack(); },
-      // the keyboard goes back to the button that asked, or to the one for a new connection when that one went with its row
+      // the keyboard goes back to the button that asked, or to the one for a new connection when that one went with its row. The
+      // list says which one that is: the other one is drawn a moment longer
       cnBack: function () {
-        if (this._cnAsked && this._cnAsked.isConnected) this._cnAsked.focus(); else focusOn("#connections-new, #connections-first");
+        if (this._cnAsked && this._cnAsked.isConnected) this._cnAsked.focus(); else focusOn(this.cn.list.length ? "#connections-new" : "#connections-first");
       },
       cnAsked: function () { var ask = this.cn.ask; return this.cn.list.filter(function (c) { return c.name === ask; })[0] || { used_by: [] }; },
       cnInUse: function () { return this.cnAsked().used_by.length > 0; },

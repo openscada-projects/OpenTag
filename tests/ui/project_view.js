@@ -44,7 +44,8 @@ async function main() {
     watch(page, "en");
     await w.login(page, base);
     const paneTitle = async () => (await page.locator("#view-tree .ws-pane-title").first().innerText()).replace(/\s+/g, " ");
-    const opens = async (name, what) => { await waitFor(async () => (await paneTitle()).includes(name), what, 15000); check(true, what); };
+    // the whole title: that of a device has the name of its channel in it
+    const opens = async (title, what) => { await waitFor(async () => (await paneTitle()).trim() === title, what, 15000); check(true, what); };
     // the settings of the device that is open have arrived: the scale of a tag comes with them
     const scales = () => page.evaluate(() => [...document.querySelectorAll("#ws-tags tbody tr")].map((r) => r.children[5].innerText));
     const hasSettings = () => waitFor(async () => ((await scales())[0] || "").startsWith("linear"), "the settings of the device", 15000);
@@ -62,9 +63,9 @@ async function main() {
     for (const tab of ["Alarms & Events", "Quick Client", "Data Logger", "OPC UA Server", "Dashboard", "Streams"]) {
       await nav("Project"); await nav(tab); await nav("Project");
       await row("Pump2").click();
-      await opens("Pump2", `Project, ${tab}, Project: clicking a device shows that device`);
+      await opens("Device Water Plant/Pump2", `Project, ${tab}, Project: clicking a device shows that device`);
       await row("Water Plant").click();
-      await opens("Water Plant", `Project, ${tab}, Project: clicking the channel shows the channel`);
+      await opens("Channel Water Plant", `Project, ${tab}, Project: clicking the channel shows the channel`);
     }
 
     // ---- the first save of a new alarm begun on the Current tab is accepted
@@ -177,7 +178,7 @@ async function main() {
     await waitFor(async () => !/Pump1_copy/.test(await tree()), "the deleted device to leave the tree", 8000);
     check(true, "the deleted device is gone from the tree while the engine still polls it");
     await row("Pump2").click();
-    await opens("Pump2", "clicking another device shows that device");
+    await opens("Device Water Plant/Pump2", "clicking another device shows that device");
     await page.locator("#view-tree .tb-btn[aria-label='Diagnostics']").click();
     await page.waitForSelector("#ws-dlg");
     check(/Pump2/.test(await page.locator("#ws-dlg .ws-dlg-head").innerText()), "Diagnostics opens the device that is selected");
