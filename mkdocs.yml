@@ -83,6 +83,7 @@ nav:
   - Build from source: build.md
   - Install on Windows: install-windows.md
   - Configuration: configuration/index.md
+  - Finding devices: configuration/discovery.md
   - User accounts: configuration/users.md
   - PLC writes (off by default): configuration/writes.md
   - Alarms: configuration/alarms.md

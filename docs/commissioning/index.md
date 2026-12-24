@@ -3,7 +3,8 @@
 ## Commissioning a new PLC
 
 1. **Describe it.** Add the device in the [web UI](../web-ui.md) or in `project.json`, with the driver's `params` from its
-   [driver page](../drivers/index.md), and one or two tags whose value you know from the PLC.
+   [driver page](../drivers/index.md), and one or two tags whose value you know from the PLC. If you do not know the address of an
+   EtherNet/IP device (an Allen-Bradley controller, a drive), [look for it](../configuration/discovery.md).
 2. **Check.** `opentag-engine check --config DIR -v` validates everything, prints the read plan and an estimated cycle time,
    and reports tags the driver cannot read (`bad_config`) before anything touches the network. Compare the estimate with
    `scan_ms`; `check.est_rtt_ms` sets the assumed round trip.
@@ -39,6 +40,7 @@
 ./opentag-engine identity "Plant/PLC1" --config DIR
 ./opentag-engine field-check "Plant/PLC1" --config DIR  # every step with a verdict, and a report (field-check.md)
 ./opentag-engine browse "Plant/PLC1" --config DIR  # the device's tag list (Logix, OPC UA)
+./opentag-engine discover --driver ab_logix --range 192.0.2.0/28  # which EtherNet/IP devices are there? (../configuration/discovery.md)
 ./opentag-engine info                           # support summary
 ./opentag-engine drivers                        # which drivers this build has
 curl localhost:8080/health/ready                # 503 lists the devices still waiting

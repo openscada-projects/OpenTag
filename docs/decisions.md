@@ -7980,3 +7980,44 @@ A `writes.disabled` that somebody makes by hand refuses every write while it is 
 looks, and it looks with the wire of a channel in its hand; besides, a file that cannot be looked at for a moment counts as there, and
 would cancel everything. All other lines of the audit log are written where they arise: while the disk hangs, a request for a write or a
 reload can hold up the API of the node and a hand-over with it, and the other node takes over when the lease has run out.
+
+### D-755 Devices are looked for address by address, slowly, and only when a person asks
+
+**The question** of `plan/features/04-channels.md` (CH-16, issue 110): KEPServerEX finds devices with a broadcast into the plant network. May
+OpenTag offer that at all, and behind which role?
+
+**Decision.** Yes, without the broadcast. A person names a range of addresses, and OpenTag asks each of them "who are you?" with one datagram:
+EtherNet/IP List Identity over UDP 44818, 24 bytes, always the same. An admin may do it over the API, and whoever is signed in on the computer
+with the command line. It never runs by itself, and it adds nothing to the project. This entry comes with the command,
+`opentag-engine discover`. Its loop, in `crates/opentag-engine/src/discover.rs`, has the only socket of a search and is made for the API too.
+
+- **UDP and not TCP.** A question needs no connection and no session, of which a small PLC has few. An address where nobody is costs one packet
+  and not several that a firewall takes for a scan of ports. A plant that lets only TCP 44818 through adds its devices by hand.
+- **One question each 300 ms, and nobody can choose a shorter time.** For each address of its own network that nobody has, the operating system
+  sends ARP requests, which are broadcasts: three, one second apart, on Linux. With a question each 300 ms that makes 10 a second. A switch that inspects ARP shuts the port of a
+  computer that sends too many (Cisco: 15 a second by default), and OpenTag would lose every PLC behind it. The time to the next
+  question goes from run to run, so many short runs are no faster than a long one.
+- **At most 256 addresses a run and two questions to each,** only addresses that cannot belong to somebody else (private, link-local,
+  loopback, those for documentation). 100.64.0.0/10 is refused: it belongs to providers. To allow more later breaks nothing; to allow
+  less would.
+- **What is not promised:** a network behind a router can be divided in a way that the range does not show, and an address like `.63` is
+  a broadcast address there. The socket may not send broadcasts, so the system refuses those of its own networks. The page for the people
+  who own the network says both.
+- **The end is an end.** A cancel, or a node that may not send any more, is looked at directly before each question, and the socket sends at once or
+  not at all. When the loop has returned, nothing goes out any more, and a run does not wait and go on.
+
+**A value and not a method of the driver.** The issue asks for a method `discover(options)`. A `Driver` is made from one saved device, and a method would
+let each driver have a loop, a pace and a range of its own. A driver gives a `Search`: the port, the question, and how to read an answer.
+Whom to ask and when is one pure machine in the core (`Range`, `Sweep`), and a test for each rule needs no socket and no waiting.
+
+**`enip` looks for devices through the registry.** `ab_logix` and `enip` find the same devices with the same question. The crate `enip` must not
+depend on `ab_logix`, which can write (ADR-0022), so `opentag_drivers::discovery` gives both names the question of `ab_logix`. A build
+without that driver cannot look for devices.
+
+**A search from the command line leaves no entry in the audit log.** The issue asks for an entry for every run. The owner answered on 2026-12-24: "Allow
+without entry". A running engine keeps the end of the chain in its memory, so an entry that another program writes breaks the chain that
+`audit-verify` proves. `read`, `browse`, `identity` and `field-check` ask a device without an entry too. The page for the plant's IT says it.
+
+**What stays open.** The engine and a command do not know of each other, nor do two commands: their paces add up. No lock file, because programs of
+different users, services with a temporary folder of their own and containers have no common place for one. No real device and no real
+switch has been asked; the ARP requests of Windows and macOS were not measured.

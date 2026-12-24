@@ -27,6 +27,7 @@ What is planned is on the [roadmap](roadmap.md).
 |---|---|---|
 | **`check`** | Validates the configuration and prints each device's read plan and estimated cycle time without opening a socket | [Install and run](install.md) |
 | **`read`, `identity`, `drivers`, `info`** | Read one device once, ask it who it is, list the drivers in the build | [Troubleshooting](commissioning/index.md) |
+| **`discover`** | Asks each address of a range who it is, slowly and without a broadcast, and lists the EtherNet/IP devices that answer | [Finding devices](configuration/discovery.md) |
 | **`field-check`** | A read-only first check of a driver against a real device, with Markdown and JSON reports | [Field check](commissioning/field-check.md) |
 
 ## Publish

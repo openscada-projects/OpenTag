@@ -47,6 +47,10 @@ contained, and tell the maintainers so the history can be cleaned.
   without the cargo feature `writes` has no write path at all. Any other way to make OpenTag write to a PLC is a
   vulnerability: report it. What was looked at, and which test holds each point: the [threat
   model](docs/plan/writes-threat-model.md).
+- **Looking for devices** ([how, and what the network sees](docs/configuration/discovery.md)). `opentag-engine discover` sends one question of 24
+  bytes, EtherNet/IP List Identity over UDP 44818, to each address of a range that a person names: private networks only, at most 256
+  addresses in a run, one question each 300 ms. It opens no connection, sends no broadcast into the networks of its own computer and changes
+  nothing in a device. Whoever can start programs on that computer can run it, and it leaves no entry in the audit log.
 - **Secrets stay out of files.** Config files hold only the *names* of environment
   variables (`mqtt.password_env`, OPC UA `username_env` / `password_env`).
   Two files beside them are private (mode 0600; on Windows the permissions of the folder protect them): `users.json` has the user accounts,

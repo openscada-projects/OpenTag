@@ -2,8 +2,8 @@
 //! says. There is no socket in here: the engine asks, and decides whom and how fast.
 //!
 //! List Identity needs no connection and no session, changes nothing in a device, and has no field a value could stand in. Every
-//! device that speaks EtherNet/IP answers it, also a drive, a switch or the PLC of another maker. So an answer says as well
-//! which driver can read the device (`driver_for`).
+//! device that speaks EtherNet/IP is expected to answer it, also a drive, a switch or the PLC of another maker. So an answer says
+//! as well which driver can read the device (`driver_for`).
 
 use serde_json::{json, Map, Value as Json};
 

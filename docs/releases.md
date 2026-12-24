@@ -5,6 +5,11 @@ archives and packages, the desktop installers, the container image and `SHA256SU
 an incompatible change to the config files, the MQTT payload or the admin API needs a new major version.
 Pre-releases (`1.1.0-rc.1`) are marked as such and are not `:latest`.
 
+## Unreleased
+
+- `opentag-engine discover` asks a range of addresses who is there and lists the EtherNet/IP devices that answer
+  ([Finding devices](configuration/discovery.md)). Show the page to the people who own the network before the first search.
+
 ## 2.0.1
 
 The release after 1.0.1. The tags `v1.1.0` of 17 December 2026 and `v2.0.0` of 24 December 2026 were never published, because the checks of

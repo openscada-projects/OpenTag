@@ -7,6 +7,7 @@
 //! opentag-engine read "Site 008/Device1" [--tag FLOW_1]    # one read, print values, no MQTT
 //! opentag-engine identity "Site 008/Device1"               # vendor/model if the device reports it
 //! opentag-engine field-check "Site 008/Device1"            # first check against a real device, with a report
+//! opentag-engine discover --driver ab_logix --range 192.0.2.0/28   # which addresses of a range have a device
 //! opentag-engine run [--config DIR] [--site NAME ...]      # poll, publish, serve the API
 //! opentag-engine modbus-map generate [--config DIR] ...   # a register map for the Modbus server from the tags
 //! opentag-engine user list|add|password|role|...           # the accounts of the web UI and the API
@@ -22,6 +23,7 @@
 
 mod accounts;
 mod check;
+mod discover;
 mod fieldcheck;
 mod healthcheck;
 mod logging;
@@ -227,6 +229,11 @@ enum Cmd {
         #[arg(long, conflicts_with = "no_redact")]
         redact_names: bool,
     },
+    /// Look for devices (docs/configuration/discovery.md): asks each address of a range who it is, at most twice and one address each
+    /// 300 ms, and lists who answers. Changes nothing in a device and adds nothing to a project. Needs neither a project nor a
+    /// running engine. Exit 0 when the search came to its end, also when nothing was found, 2 when it could not run or its result
+    /// could not be written, 130 after Ctrl-C.
+    Discover(discover::Args),
     /// Run the engine: poll the PLCs, serve their values to the north interfaces, and serve the web UI and the API.
     Run(run::Args),
     /// The accounts that sign in to the web UI and the API of this node. A running engine sees a change within a second.
@@ -812,6 +819,7 @@ fn main() {
                 };
                 cmd_field_check(opts, report.as_deref(), json.as_deref()).await
             }
+            Cmd::Discover(args) => Ok(discover::command(args).await),
             Cmd::User(args) => Ok(user::command(&args.config, args.cmd)),
             Cmd::Healthcheck => healthcheck::run(),
             Cmd::Witness { listen, pair, secret_env, state_dir } => {

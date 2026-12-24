@@ -44,6 +44,7 @@ Without an MQTT broker the messages wait in the outbox, `data/saf.sqlite` in the
 | `run` | Polls, publishes and serves the API until it is stopped. `--site NAME` polls only that channel (repeatable) |
 | `read "<channel>/<device>"` | Reads a device once and prints the values; exit code 3 when a tag is not good. `--tag NAME` prints one tag |
 | `browse`, `identity` | What a device has in it (`--parent`, `--depth`, `--out`); its vendor, model and firmware, if the protocol tells |
+| `discover` | Asks each address of a range who it is and lists the EtherNet/IP devices that answer; needs no project ([finding devices](../docs/configuration/discovery.md)) |
 | `field-check` | The first check against a real device, with a report ([field check](../docs/commissioning/field-check.md)) |
 | `init` | Writes an empty project into an empty folder |
 | `import-kep`, `tags import`, `tags export`, `tags generate` | KEPServerEX projects and tag lists ([import](../docs/import/index.md)), tags from a template |

@@ -252,7 +252,8 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
   settings (range, timeout, scope), lists name, id and description, and adds the chosen ones.
 - **Decision:** Defer — M5, with the first driver that has a discovery service (BACnet Who-Is,
   EtherNet/IP List Identity); read-only services only, and only on operator request.
-- **Status:** Not started (the bacnet_ip driver sends Who-Is for one configured device, D-302; no scan dialog or `discover` method yet)
+- **Status:** In progress: `opentag-engine discover` looks for EtherNet/IP devices (D-755); no route of the API and no dialog yet. The bacnet_ip
+  driver sends Who-Is for one configured device (D-302)
 - **Requirements:**
   - Optional driver method `discover(options) -> list[DeviceCandidate]` (ADR-0004), using only
     identity/list services; a driver without it answers "not supported".
@@ -271,7 +272,8 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
 - Drivers with native float types (`ab_logix`, `ab_pccc`, `opcua_client`) pass NaN/Inf through today
   (SubDevice JSON then marks the tag bad): should they also honour `nonnormal_float` (CH-04)?
 - Device discovery sends broadcast traffic onto plant networks: may OpenTag offer it at all, and
-  behind which role?
+  behind which role? Answered by D-755: yes, without a broadcast: one question to each address of a range, slowly and with a limit,
+  for an admin and for whoever is signed in on the computer.
 - Per-channel concurrency (FR-3, ADR-0004 `max_inflight`) is the opposite of CH-14; confirm both
   can be options on the same `Channel` model.
 
