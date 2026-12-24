@@ -8,8 +8,9 @@ use serde_json::{json, Map, Value};
 
 use opentag_alarms::Service as Alarms;
 use opentag_api::{
-    BrowseFailure, BrowseTarget, CertAction, CertFailure, DerivedFailure, EngineView, FieldCheckFailure,
-    FieldCheckRequest, HistoryFailure, HistoryRequest, OutboxFailure, OutboxOp, ReadOnceError, StreamFailure, StreamOp,
+    BrowseFailure, BrowseTarget, CertAction, CertFailure, DerivedFailure, DiscoveryFailure, DiscoveryRequest,
+    DiscoveryRun, EngineView, FieldCheckFailure, FieldCheckRequest, HistoryFailure, HistoryRequest, OutboxFailure,
+    OutboxOp, ReadOnceError, StreamFailure, StreamOp,
 };
 use opentag_core::config::connection_edit::Trial;
 use opentag_core::config::loader::from_json;
@@ -121,6 +122,22 @@ impl EngineView for Poller {
 
     async fn browse_device(&self, target: BrowseTarget, request: BrowseRequest) -> Result<BrowseResult, BrowseFailure> {
         self.browse(target, request).await
+    }
+
+    fn discovery_start(
+        &self,
+        request: DiscoveryRequest,
+        record: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<DiscoveryRun, DiscoveryFailure> {
+        self.start_discovery(request, record)
+    }
+
+    fn discovery_state(&self, channel: &str) -> Option<DiscoveryRun> {
+        self.discovery.state(channel)
+    }
+
+    async fn discovery_cancel(&self, channel: &str, who: &str) -> Option<DiscoveryRun> {
+        self.discovery.cancel(channel, who).await
     }
 
     // --- the devices that run ---------------------------------------------------

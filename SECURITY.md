@@ -50,7 +50,9 @@ contained, and tell the maintainers so the history can be cleaned.
 - **Looking for devices** ([how, and what the network sees](docs/configuration/discovery.md)). `opentag-engine discover` sends one question of 24
   bytes, EtherNet/IP List Identity over UDP 44818, to each address of a range that a person names: private networks only, at most 256
   addresses in a run, one question each 300 ms. It opens no connection, sends no broadcast into the networks of its own computer and changes
-  nothing in a device. Whoever can start programs on that computer can run it, and it leaves no entry in the audit log.
+  nothing in a device. Whoever can start programs on that computer can run it, and it leaves no entry in the audit log. The engine does the
+  same search over the API, one at a time and for an administrator only, who alone can also read what was found. Its start is written to the audit
+  log before the first question goes out, and without that entry nothing is sent.
 - **Secrets stay out of files.** Config files hold only the *names* of environment
   variables (`mqtt.password_env`, OPC UA `username_env` / `password_env`).
   Two files beside them are private (mode 0600; on Windows the permissions of the folder protect them): `users.json` has the user accounts,

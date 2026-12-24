@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use opentag_testkit::ModbusSlave;
+use opentag_testkit::{EnipOptions, EnipSim, ModbusSlave, UdpBehaviour};
 use serde_json::json;
 
 mod common;
@@ -107,7 +107,7 @@ fn witness(port: u16, dir: &std::path::Path) -> Proc {
 }
 
 struct Pair {
-    _rt: tokio::runtime::Runtime,
+    rt: tokio::runtime::Runtime,
     slave: ModbusSlave,
     a: Node,
     b: Node,
@@ -154,7 +154,7 @@ fn pair(name: &str, extra: &str) -> Pair {
     let host = |relay: &Relay| format!("{{kind: host, host: '127.0.0.1:{}'}}", relay.port);
     let a = node(&format!("{name}-a"), 1, modbus, pa, ab.port, &host(&aw), extra);
     let b = node(&format!("{name}-b"), 2, modbus, pb, ba.port, &host(&bw), extra);
-    Pair { _rt: rt, slave, a, b, ab, ba, aw, bw, w, wdir, wport }
+    Pair { rt, slave, a, b, ab, ba, aw, bw, w, wdir, wport }
 }
 
 fn polls_since(slave: &ModbusSlave, unit: u8, since: Instant) -> usize {
@@ -193,6 +193,41 @@ fn with_a_witness_only_the_active_polls_and_a_planned_switchover_hands_over_with
     assert_eq!(role(&p.a), "standby", "the node that handed over does not take the duty back");
     // a node without a pair or with the witness off says no (the API of a viewer is read only)
     assert_eq!(p.a.try_http("POST", "/api/v1/redundancy/switchover", Some("vera"), &[], None).unwrap().0, 403);
+}
+
+/// The device does not answer, so the search would ask it again 5 s after the first time.
+#[test]
+fn a_search_for_devices_ends_when_the_node_hands_over_and_the_other_one_can_make_the_next() {
+    let mut p = pair("search", "");
+    let silent = || {
+        let device = p.rt.block_on(EnipSim::start(EnipOptions::compact_logix())).unwrap();
+        device.set_udp_behaviour(UdpBehaviour::Silent);
+        device
+    };
+    let (first, second) = (silent(), silent());
+    start(&mut p.a, &mut p.b);
+    const SEARCH: &str = "/api/v1/channels/Plant/discover";
+    let search = |node: &Node, device: &EnipSim, timeout_ms: u64| {
+        let range = format!("127.0.0.1:{}", device.port());
+        let asked = json!({"driver": "enip", "range": range, "timeout_ms": timeout_ms});
+        node.http("POST", SEARCH, "ada", Some(&asked)).0
+    };
+    let state = |node: &Node| node.http("GET", SEARCH, "ada", None).1["state"].clone();
+
+    assert_eq!((search(&p.a, &first, 5000), search(&p.b, &first, 5000)), (202, 409));
+    until("the first question", 10, || !first.datagrams().is_empty());
+    let asked = first.datagrams()[0].at;
+    assert_eq!(p.a.http("POST", "/api/v1/redundancy/switchover", "ada", None).0, 200);
+    until("b to be active", 10, || role(&p.b) == "active");
+    assert_eq!(state(&p.a), "cancelled");
+    let ended = p.a.logged("discovery.cancelled");
+    assert_eq!((ended.len(), &ended[0]["by"]), (1, &json!("standby")), "{ended:?}");
+    let questions = first.datagrams().len();
+
+    assert_eq!((search(&p.b, &second, 3000), search(&p.a, &second, 3000)), (202, 409));
+    until("the search of b to end", 30, || state(&p.b) == "done");
+    assert!(asked.elapsed() > Duration::from_secs(5));
+    assert_eq!((first.datagrams().len(), second.datagrams().len()), (questions, 2));
 }
 
 #[test]

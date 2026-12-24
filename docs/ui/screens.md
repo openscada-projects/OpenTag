@@ -254,7 +254,7 @@ admin starts it, it sends read-only identity requests, then lists candidates to 
 - ✗ `POST /api/v1/project/validate` on a draft change, so the summary step can show the plan (blocks, cycle estimate) of
   an unsaved channel. Today `GET /project/validate` checks only the files on disk, so the summary shows what will be
   written and the test result, not the estimate.
-- ✗ `POST /api/v1/channels/{c}/discover` (CH-16, #110).
+- ✓ `POST/GET/DELETE /api/v1/channels/{c}/discover` (D-755); ✗ the dialog (CH-16, #110).
 
 **Roles.** viewer (see); admin (edit, wizard, discover).
 
@@ -937,7 +937,7 @@ an open issue covers it; the unfiled rows are for the lead to file (#26 asks for
 | Group routes `GET /devices/{id}/groups`, `PATCH/DELETE …/groups/{path}`; `POST …/tags:generate` | 1, 4 | API-24, TAG-09 | #117 |
 | `GET …/tags?format=csv`, `POST …/tags:import?dry_run=` | 4 | SYS-01/02 | #10 |
 | `POST /api/v1/devices/{id}/browse` | 3 | API-29 | #11 |
-| `POST /api/v1/channels/{c}/discover` | 2 | CH-16 | #110 |
+| `POST/GET/DELETE /api/v1/channels/{c}/discover` | 2 | CH-16 | done (D-755) |
 | `GET /api/v1/system/tags`, `include_system` on values and the feed | 1, 5 | SYS-* | #127, #22 |
 | Subscription cap, error frames for unknown devices; `/api/v1/ws` in Rust | 5 | UI-16 | #164 |
 | `POST/GET/DELETE /api/v1/diagnostics/channels/{c}/capture` | 6 | DIAG-11 | #138 |

@@ -67,6 +67,17 @@ With `--json` one document is printed at the end:
 Add a device from the list as any other one, in the [web UI](../web-ui.md) or in `project.json`, then try it with **Test connection** or
 [`opentag-engine read`](../commissioning/index.md).
 
+## Over the API
+
+An administrator can start the same search on a running engine, for a channel of the project:
+[`POST /api/v1/channels/{channel}/discover`](../api/index.md#looking-for-devices). The engine does the search itself, so it goes on when you close the
+connection or sign out, and it keeps the result until the next search starts or the engine stops. It does one search at a time, whatever the
+channel. Every start goes to the audit log, with your name and the range, before the first question is sent: a node that keeps no audit log, or cannot
+write it, does not look for devices. `DELETE` ends a search, and so does the stop of the engine. In a [redundant pair](redundancy.md)
+only the active node looks for devices, and a search ends when its node is no longer the active one. What has ended does not go on by itself. The
+log of the engine has a line for the start of each search (`discovery.started`) and one for its end (`discovery.completed`,
+`discovery.cancelled` or `discovery.failed`), without the addresses that answered.
+
 ## Which addresses are asked
 
 | You write | OpenTag asks |
@@ -94,24 +105,25 @@ Add a device from the list as any other one, in the [web UI](../web-ui.md) or in
 - It is slow or busy: try a longer `--timeout-ms`.
 - Its address ends in `.0` or `.255`, or is behind the first 256 of the range.
 - The summary says *not every question could be sent*, with the reason the system gave: there is no way to that network, a firewall on this computer
-  stops the question, or the address is a broadcast address of one of this computer's networks.
+  stops the question, or the address is a broadcast address of one of this computer's networks. Over the API, `asked` is then less than
+  `addresses`.
 
 ## For the plant's IT
 
-OpenTag can look for EtherNet/IP devices in a range of addresses. It does so only when a person starts it: somebody who is signed in on a
-computer that has OpenTag, with the command line. It never does so by itself or on a schedule.
+OpenTag can look for EtherNet/IP devices in a range of addresses. It does so only when a person starts it: an administrator of OpenTag
+over the API, or somebody who is signed in on a computer that has OpenTag, with the command line. It never does so by itself or on a schedule.
 
 | | |
 |---|---|
 | What is sent | one UDP datagram with 24 bytes to port 44818: the EtherNet/IP command List Identity (0x0063). It carries the text `OpnTag` |
-| From | the computer on which it is started, any free UDP port |
+| From | the computer of the engine, or the one on which the command is started; any free UDP port |
 | To | the addresses that were typed in, one after the other; at most 256 in a run; private networks only |
-| How often | one each 300 ms, at most twice to an address; a run takes at most 3 minutes. A second command at the same time has its own pace |
+| How often | one each 300 ms, at most twice to an address; a run takes at most 3 minutes. The engine makes one run at a time. A command beside it, or a second command, has its own pace |
 | What comes back | about 100 bytes from each EtherNet/IP device: maker, model, firmware, serial number |
 | What it changes | nothing. No connection is opened, and no value is read or written |
 | **ARP** | for addresses of its own network that nobody uses, the operating system sends ARP requests: up to **10 a second** for as long as the run takes (Linux; Windows was not measured). If a switch inspects ARP and limits it (Dynamic ARP Inspection at Cisco: 15 a second by default, then the port is shut), check the limit of the port of that computer before the first run, and never run two searches at once |
 | Broadcasts | OpenTag sends none into its own networks. It cannot know how a network behind a router is divided: an address like `.63` can be a broadcast address there. A router with *directed broadcast* switched on makes a broadcast of it; it should be off |
-| Recorded | nowhere in OpenTag: a run from the command line leaves no entry in the audit log |
+| Recorded | a run over the API: who started it, when and for which range, in the audit log of OpenTag. A run from the command line is not recorded |
 
 A monitoring system may report an "EtherNet/IP List Identity scan". Engineering tools for these devices send the same question. Agree on a
 time with whoever watches the network before the first run.

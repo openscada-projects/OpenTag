@@ -360,13 +360,18 @@ repeated.
 - **Severities:** Error, Informational.
 - **Decision:** Defer (M5, not filed). Discovery must be read-only, rate-limited and opt-in,
   because sites sit behind a VPN (C-6).
-- **Status:** Not started
-- **OpenTag event(s):** proposed `discovery.started`, `discovery.completed` (`found`),
-  `discovery.cancelled`, `discovery.failed` (`reason`), `discovery.limit_reached`.
+- **Status:** Done for a run that the API starts (D-755). `opentag-engine discover` has no log:
+  it prints how it ended.
+- **OpenTag event(s):** `discovery.started` (INFO: `who`, `channel`, `driver`, `range`,
+  `addresses`), `discovery.limit_reached` (INFO: `channel`, `range`, `limit`), and one line for
+  the end: `discovery.completed` (INFO: `channel`, `asked`, `found`, `elapsed_ms`),
+  `discovery.cancelled` (INFO: `channel`, `asked`, `found`, `by`: a name, `engine_stopping` or
+  `standby`) or `discovery.failed` (ERROR: `channel`, `error`, `reason`). The addresses that
+  answered are not logged. Audit actions `discovery.start` and `discovery.cancel`.
 - **Requirements / Acceptance:**
   - A discovery run on a range larger than the cap stops at the cap, logs
-    `discovery.limit_reached`, and returns what it found. Every run writes an audit entry
-    naming who started it.
+    `discovery.limit_reached`, and returns what it found. Every run over the API writes an audit
+    entry naming who started it. A run from the command line writes none (the owner's answer, D-755).
 
 ### LOG-15 Modem and telephony lines (manual pp. 252, 257–259, 261–266)
 - **Covers:** opening, dialling, connecting and dropping modem lines; telephony service
@@ -912,7 +917,7 @@ JSON with `event` and `level`.
 | LOG-11 | Auto-demotion and promotion | Adopt | Done | — | M2 |
 | LOG-12 | Data collection enabled/disabled | Adapt | Done | — | M2 |
 | LOG-13 | Simulation mode | Defer | Planned (#12) | #12 | — |
-| LOG-14 | Device discovery | Defer | Planned (#110) | #110 | M5 |
+| LOG-14 | Device discovery | Defer | Done | #110 | M5 |
 | LOG-15 | Modem and telephony lines | Out of scope | Out of scope | — | — |
 | LOG-16 | Network adapter selection | Defer | Planned (#106) | #106 | M5 |
 | LOG-17 | Serial over TCP (Ethernet encapsulation) | Adapt | Done | — | M3 |

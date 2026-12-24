@@ -8,6 +8,7 @@ mod agent;
 mod alarms;
 mod channels;
 mod derived;
+mod discovery;
 mod health;
 mod logger;
 mod mqtt;
@@ -91,6 +92,8 @@ pub struct Poller {
     /// The devices the north agents serve ([`Poller::publish_devices`]).
     publish_set: Mutex<Arc<Vec<Device>>>,
     supervisor: supervisor::Supervisor,
+    /// The searches for devices that the API starts (D-755).
+    discovery: discovery::Discovery,
 
     pair: pair::Pair,
     /// False on the standby of a pair (RFC 0003).
@@ -140,6 +143,7 @@ impl Poller {
             servers: servers::all(),
             publish_set: Default::default(),
             supervisor: Default::default(),
+            discovery: Default::default(),
             pair: Default::default(),
             active: AtomicBool::new(true),
             fence: open_fence(),
@@ -181,6 +185,7 @@ impl Poller {
 
     pub async fn stop(&self) {
         self.stopping.store(true, SeqCst);
+        self.close_discovery().await;
         self.pair.stop();
         self.supervisor.stop();
         if let Some(task) = lock(&self.systags_task).take() {
@@ -215,6 +220,8 @@ impl Poller {
 
     /// Stop all that a standby does not do. The API, the system tags and the link to the broker stay.
     async fn deactivate(&self) {
+        // the first: it takes no time, and from now on it is the other node that asks devices
+        self.discovery.stop().await;
         self.derived.stop().await;
         for agent in self.agents().into_iter().filter(|agent| !agent.on_standby()) {
             agent.stop().await;

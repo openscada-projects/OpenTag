@@ -145,6 +145,8 @@ pub async fn run(args: &Args, stop: impl Future<Output = &'static str>, ready: i
 
     let signal = until(stop, &poller).await;
     info!(signal, "poller_stopping");
+    // before the API gets the time to end its requests: nothing goes out to the network of the plant in these seconds
+    poller.close_discovery().await;
     #[cfg(unix)]
     {
         crate::sdnotify::notify("STOPPING=1");

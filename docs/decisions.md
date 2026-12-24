@@ -7988,8 +7988,8 @@ OpenTag offer that at all, and behind which role?
 
 **Decision.** Yes, without the broadcast. A person names a range of addresses, and OpenTag asks each of them "who are you?" with one datagram:
 EtherNet/IP List Identity over UDP 44818, 24 bytes, always the same. An admin may do it over the API, and whoever is signed in on the computer
-with the command line. It never runs by itself, and it adds nothing to the project. This entry comes with the command,
-`opentag-engine discover`. Its loop, in `crates/opentag-engine/src/discover.rs`, has the only socket of a search and is made for the API too.
+with the command line. It never runs by itself, and it adds nothing to the project. Two things start a search: the command
+`opentag-engine discover`, and the engine for the API. Both use the loop in `crates/opentag-engine/src/discover.rs`, which has the only socket.
 
 - **UDP and not TCP.** A question needs no connection and no session, of which a small PLC has few. An address where nobody is costs one packet
   and not several that a firewall takes for a scan of ports. A plant that lets only TCP 44818 through adds its devices by hand.
@@ -8005,6 +8005,10 @@ with the command line. It never runs by itself, and it adds nothing to the proje
   who own the network says both.
 - **The end is an end.** A cancel, or a node that may not send any more, is looked at directly before each question, and the socket sends at once or
   not at all. When the loop has returned, nothing goes out any more, and a run does not wait and go on.
+- **The engine does one run at a time** (`crates/opentag-engine/src/runtime/discovery.rs`), and the run needs neither the person who started it nor the
+  project that was loaded then. A cancel, the stop of the engine and the change to standby go on only when the loop has ended, which takes
+  milliseconds. A run has its place from before its audit entry is written, so two starts cannot both get in. No lock is held meanwhile: whoever
+  ends a run then does not wait for a disk that hangs (D-754), and the run asks nobody.
 
 **A value and not a method of the driver.** The issue asks for a method `discover(options)`. A `Driver` is made from one saved device, and a method would
 let each driver have a loop, a pace and a range of its own. A driver gives a `Search`: the port, the question, and how to read an answer.

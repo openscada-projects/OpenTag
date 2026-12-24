@@ -9,6 +9,8 @@ Pre-releases (`1.1.0-rc.1`) are marked as such and are not `:latest`.
 
 - `opentag-engine discover` asks a range of addresses who is there and lists the EtherNet/IP devices that answer
   ([Finding devices](configuration/discovery.md)). Show the page to the people who own the network before the first search.
+- The API has the same search for an administrator, with an entry in the audit log: `POST`, `GET` and `DELETE` on
+  `/api/v1/channels/{channel}/discover` ([Looking for devices](api/index.md#looking-for-devices)). The contract is 3.1.0.
 
 ## 2.0.1
 
