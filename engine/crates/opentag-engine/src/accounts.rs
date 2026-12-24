@@ -50,11 +50,12 @@ pub fn warn_when_locked(accounts: &Accounts, address: SocketAddr, config: &Path)
     let now = accounts.overview();
     if Reach::of(address) == Reach::Network && now.accounts == 0 && now.problem.is_none() {
         let how = how_to_make_an_admin(config);
-        let detail = format!(
-            "there is no user account, so the API is locked: over the network it answers /health and /metrics only. {how}, or open \
-             the web UI there at http://localhost:{}",
-            address.port()
+        let mut detail = format!(
+            "there is no user account, so the API is locked: over the network it answers /health and /metrics only. {how}"
         );
+        if accounts.why_fixed().is_none() {
+            detail += &format!(", or open the web UI there at http://localhost:{}", address.port());
+        }
         warn!(bind = %address.ip(), detail, "api.no_accounts");
     }
 }
