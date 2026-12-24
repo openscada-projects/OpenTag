@@ -129,6 +129,10 @@ in here too.
 - **Omron FINS:** an array of index registers read one register only.
 - **OPC UA server:** finding 200 tags by their path in a folder of 100,000 took more than 13 seconds and takes about a tenth of one.
 - **A tag that stays NaN** is not a change at every scan any more.
+- **PLC writes:** a write that waited behind a slow read or a browse went to the PLC although the kill switch had been pulled in the
+  meantime, or an interlock no longer held. [Everything is checked once more](configuration/writes.md#the-last-look) now, directly before
+  the value is sent. On a channel that is too slow for its scan times more writes are refused, with `write.stale`. A write that never left
+  because its serial line stayed busy was reported as `unknown`; it is refused with `write.not_sent`.
 - **Audit log:** a full disk or a power failure could leave half an entry, and `audit-verify` then called the log broken.
 - **System tags:** `_ProjectName` and `_ProjectTitle` show the name and the title in `project.json`, where they showed the name of the folder and
   nothing. `_Running` and `_Clients` of the OPC UA server did not follow the server.

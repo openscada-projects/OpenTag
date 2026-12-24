@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::lock;
@@ -40,11 +41,14 @@ struct State {
     identity: Vec<(u8, String)>,
     /// Every request: when it arrived and the unit id it asked for (a test gives each client its own unit id).
     log: Vec<(std::time::Instant, u8)>,
+    /// How many of them wait for [`ModbusSlave::release`].
+    waiting: usize,
 }
 
 pub struct ModbusSlave {
     addr: SocketAddr,
     state: Arc<Mutex<State>>,
+    held: watch::Sender<bool>,
     task: JoinHandle<()>,
 }
 
@@ -58,11 +62,12 @@ impl ModbusSlave {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let addr = listener.local_addr()?;
         let state = Arc::new(Mutex::new(State::default()));
+        let (held, holds) = watch::channel(false);
         let st = state.clone();
         let task = tokio::spawn(async move {
             loop {
                 let Ok((mut sock, _)) = listener.accept().await else { break };
-                let st = st.clone();
+                let (st, mut holds) = (st.clone(), holds.clone());
                 tokio::spawn(async move {
                     loop {
                         let mut head = [0u8; 7];
@@ -74,11 +79,10 @@ impl ModbusSlave {
                         if sock.read_exact(&mut pdu).await.is_err() || pdu.is_empty() {
                             return;
                         }
-                        let (reply, close) = {
-                            let mut s = lock(&st);
-                            s.log.push((std::time::Instant::now(), head[6]));
-                            handle(&mut s, &pdu)
-                        };
+                        if !arrived(&st, head[6], &mut holds).await {
+                            return;
+                        }
+                        let (reply, close) = handle(&mut lock(&st), &pdu);
                         let Some(reply) = reply else {
                             if close {
                                 return;
@@ -97,7 +101,7 @@ impl ModbusSlave {
                 });
             }
         });
-        Ok(Self { addr, state, task })
+        Ok(Self { addr, state, held, task })
     }
 
     /// A Modbus RTU slave on a free loopback port: RTU frames on a TCP socket. It answers the unit ids in `units` and
@@ -108,14 +112,15 @@ impl ModbusSlave {
         let addr = listener.local_addr()?;
         let state = Arc::new(Mutex::new(State::default()));
         let units: Arc<Vec<u8>> = Arc::new(units.to_vec());
+        let (held, holds) = watch::channel(false);
         let st = state.clone();
         let task = tokio::spawn(async move {
             loop {
                 let Ok((sock, _)) = listener.accept().await else { break };
-                tokio::spawn(serve_rtu(sock, st.clone(), units.clone()));
+                tokio::spawn(serve_rtu(sock, st.clone(), units.clone(), holds.clone()));
             }
         });
-        Ok(Self { addr, state, task })
+        Ok(Self { addr, state, held, task })
     }
 
     pub fn addr(&self) -> SocketAddr {
@@ -124,6 +129,18 @@ impl ModbusSlave {
 
     fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
         f(&mut lock(&self.state))
+    }
+
+    /// The device takes its time from now on: a request that arrives is carried out and answered after [`release`](Self::release).
+    pub fn hold(&self) {
+        self.with(|_| self.held.send_replace(true));
+    }
+    pub fn release(&self) {
+        self.held.send_replace(false);
+    }
+    /// How many requests wait for [`release`](Self::release).
+    pub fn waiting(&self) -> usize {
+        self.with(|s| s.waiting)
     }
 
     /// Every request so far: its time and unit id.
@@ -166,9 +183,29 @@ impl Drop for ModbusSlave {
     }
 }
 
+/// Logs a request, and waits while the slave is held; false when the slave is gone.
+async fn arrived(st: &Mutex<State>, unit: u8, holds: &mut watch::Receiver<bool>) -> bool {
+    {
+        let mut s = lock(st);
+        s.log.push((std::time::Instant::now(), unit));
+        if !*holds.borrow() {
+            return true;
+        }
+        s.waiting += 1;
+    }
+    let there = holds.wait_for(|held| !held).await.is_ok();
+    lock(st).waiting -= 1;
+    there
+}
+
 /// One RTU-over-TCP connection: whole frames are taken off the stream by their function code, checked by CRC and
 /// answered with the registers shared by every connection.
-async fn serve_rtu(mut sock: tokio::net::TcpStream, st: Arc<Mutex<State>>, units: Arc<Vec<u8>>) {
+async fn serve_rtu(
+    mut sock: tokio::net::TcpStream,
+    st: Arc<Mutex<State>>,
+    units: Arc<Vec<u8>>,
+    mut holds: watch::Receiver<bool>,
+) {
     let mut buf: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 256];
     loop {
@@ -188,9 +225,11 @@ async fn serve_rtu(mut sock: tokio::net::TcpStream, st: Arc<Mutex<State>>, units
                 continue; // line noise: silence
             }
             let unit = body[0];
+            if !arrived(&st, unit, &mut holds).await {
+                return;
+            }
             let (reply, close) = {
                 let mut s = lock(&st);
-                s.log.push((std::time::Instant::now(), unit));
                 if unit != 0 && !units.contains(&unit) {
                     (None, false) // nobody there: silence, like a serial bus
                 } else {
@@ -225,6 +264,7 @@ impl State {
             behaviour: SlaveBehaviour::Normal,
             identity: Vec::new(),
             log: Vec::new(),
+            waiting: 0,
         }
     }
 }

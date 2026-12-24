@@ -101,7 +101,7 @@ mod tests {
     use opentag_core::config::{Device, ManageUsers, Role};
     use opentag_core::value::{now_utc, Quality, TagValue, Value};
     use opentag_core::writes::service::{NewRequest, Principal, WriteService};
-    use opentag_core::writes::{Code, Refusal, WriteFrame, WriteHost, WriteOutcome};
+    use opentag_core::writes::{Code, Look, Refusal, WriteFrame, WriteHost, WriteOutcome};
     use serde_json::{json, Map, Value as Json};
     use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
     use tokio::sync::oneshot;
@@ -289,10 +289,11 @@ mod tests {
             self.answer().await;
             None
         }
-        async fn send(&self, _: &str, _: &WriteFrame) -> WriteOutcome {
+        async fn send(&self, device: &str, _: &WriteFrame, look: Look<'_>) -> Result<WriteOutcome, Refusal> {
+            look.take(&self.device(device).unwrap())?;
             self.answer().await;
             self.sent.fetch_add(1, Ordering::SeqCst);
-            WriteOutcome::Written { wire: "ok".into() }
+            Ok(WriteOutcome::Written { wire: "ok".into() })
         }
         async fn read_back(&self, _: &str, _: &str) -> Option<TagValue> {
             None

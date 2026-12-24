@@ -139,8 +139,9 @@ curl -s -u olga -XPOST localhost:8080/api/v1/writes/$ID/confirm -d '{"token":"..
 ```
 
 **A write needs its people until it is sent.** When an account is deleted, disabled, or gets another role or a password from somebody else, its
-waiting requests are cancelled. Right before a value goes to the PLC, requester and approver are looked up once more; a write whose people are
-not what they were is refused with `write.account`, also when an account of the same name and role is there again.
+waiting requests are cancelled. Right before a value goes to the PLC, requester and approver are looked up once more
+([the last look](#the-last-look)); a write whose people are not what they were is refused with `write.account`, also when an account of the
+same name and role is there again.
 
 | `confirm` | What happens |
 |---|---|
@@ -160,12 +161,35 @@ allowed set, bit-in-a-word, the **current value must be good and fresh** (at mos
 `max_step`, **interlocks** (`TAG == value && OTHER != value`, on good and fresh values; unknown means refused),
 the maintenance window, rate limits (per tag, device, principal and node), replay (`Idempotency-Key`, `Date`),
 the pinned device identity, and the confirmation. Then the audit line `write.sending` is written (if that fails, nothing
-is sent), the driver sends **one** frame (never retried), the tag is read back, and `write.done` is written.
+is sent), the write waits for its turn on the channel, [the last look](#the-last-look) is taken, the driver sends **one** frame
+(never retried), the tag is read back, and `write.done` is written.
 A timeout after sending is **unknown**, not failed: the read-back decides. A read-back that differs from the
 requested value is reported as `read_back_mismatch`.
 
 Reason codes (`reason` in the answer and the audit line) are the closed list `write.*` in `reasons.rs`. Repeated
 refusals (20 in a minute by default) suspend that client for 10 minutes.
+
+### The last look
+
+A channel carries one request at a time, so a write waits for the reads in front of it. That is short on most channels. Behind a PLC that
+does not answer it is the timeout of that request, and behind a browse of the tags it can be five minutes. With Modbus RTU it also waits
+until the serial line is free and `inter_frame_ms` have passed. When its turn has come, directly before the value is sent, the engine asks
+once more for everything in the list above that it can answer without the PLC: all of it but the rate limits, the request's key and time,
+the identity and the confirmation. It also asks whether this node still holds the lease of its [pair](redundancy.md), whether a reload has
+changed the device or a grant, and whether the engine is being stopped. The kill switch is among the last things it asks.
+
+If anything is not as it has to be, **nothing is sent.** The answer begins with `nothing was sent:` and has the reason of the check, for
+example `write.killswitch`, `write.interlock` or `write.stale` (`write.state` when a reload changed something). `write.done` in the audit
+log has it too. It does not count towards the suspension. The write is not tried again: look at the plant, and ask again if you still want
+the value, with a new `Idempotency-Key`. The old one is used up, and the answer to it would be `write.replay`.
+
+**When `write.stale` comes often,** the channel is too slow for its scan times. While a write waits, its device is not read, and after 2 ×
+the scan period the current value is too old. Raise `scan_ms`, or put devices that do not answer on a channel of their own. Against
+simulators, a channel that needed up to 80 % of the scan period to read all its devices refused no write for this. While somebody browses
+the tags of a PLC on the same channel, a write that has to wait longer than that is refused too: ask again when the browse has ended.
+
+**When the serial line stays busy** for longer than an answer may take (1.25 × `timeout_ms` + 0.1 s), because a device of another channel or a
+connection test has it, the write is refused with `write.not_sent`. It has not left the engine, and does not go out later.
 
 ### Maintenance windows
 
@@ -233,8 +257,12 @@ no answer after sending is **unknown**, settled by the read-back, never retried.
 ## 4. The kill switch
 
 `POST /api/v1/writes/off` (any write role or admin) creates `writes.disabled` next to `node.yaml`, cancels
-everything waiting, refuses new requests and raises an error event. A write already on the wire finishes and is
-audited. **The file survives restarts and reloads, and no API turns writes back on:** the operator deletes the file
+everything waiting, refuses new requests and raises an error event. A confirmed write that still waits for its turn on the
+channel is refused by [the last look](#the-last-look). Only a request that is already on its way to the PLC finishes, and is
+audited: look at `write.done` after a stop. A `writes.disabled` that the engine cannot look at, because the folder or the disk
+does not let it, counts as there. **Keep the configuration folder of a node that writes on a local disk, not on a network share:** the
+engine looks for the file directly before each value is sent, and while the share does not answer, the channel of that write is not read.
+**The file survives restarts and reloads, and no API turns writes back on:** the operator deletes the file
 on the node. Runbook after a stop: export the audit log, compare written values with the plant historian, look through the
 accounts and give new passwords where needed, review grants, then delete the file.
 

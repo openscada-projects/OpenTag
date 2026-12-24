@@ -1839,32 +1839,43 @@ impl Runner {
     }
 
     /// One approved frame through the device's driver `Writer` (RFC 0002): under the device's state lock and the
-    /// channel's wire lock, once, never retried. A timeout after the frame went out is `Unknown`, and the
-    /// connection is closed so the next cycle starts from a clean one.
+    /// channel's wire lock, once, never retried. Both can be a long time coming (a browse holds them), and the driver may have to
+    /// wait for a line of its own, so `look` decides when all of that is there (D-753). A timeout after the frame went out is
+    /// `Unknown`, and the connection is closed so the next cycle starts from a clean one; one before it is `NotSent`.
     #[cfg(feature = "writes")]
-    async fn write_frame(&self, w: &Shared, frame: &crate::writes::WriteFrame) -> crate::writes::WriteOutcome {
+    async fn write_frame(
+        &self,
+        w: &Shared,
+        frame: &crate::writes::WriteFrame,
+        look: crate::writes::Look<'_>,
+    ) -> Result<crate::writes::WriteOutcome, crate::writes::Refusal> {
         use crate::writes::WriteOutcome;
+        let not_sent = |reason: &str| Ok(WriteOutcome::NotSent { reason: reason.into() });
+        let limit = Duration::from_secs_f64(self.safety_s);
         let mut st = self.state.lock().await;
         if !st.connected {
-            return WriteOutcome::NotSent { reason: "the device is not connected".into() };
+            return not_sent("the device is not connected");
         }
         let outcome = {
-            let Some(drv) = st.driver.as_mut() else {
-                return WriteOutcome::NotSent { reason: "the device has no driver".into() };
-            };
-            let Some(writer) = drv.as_writer() else {
-                return WriteOutcome::NotSent { reason: "the driver cannot write".into() };
-            };
+            let Some(drv) = st.driver.as_mut() else { return not_sent("the device has no driver") };
+            let Some(writer) = drv.as_writer() else { return not_sent("the driver cannot write") };
             let _wire = w.wire().await;
-            tokio::time::timeout(Duration::from_secs_f64(self.safety_s), writer.write(frame)).await
+            let send = match tokio::time::timeout(limit, writer.prepare(frame)).await {
+                Ok(Ok(send)) => send,
+                Ok(Err(reason)) => return not_sent(&reason),
+                Err(_) => return not_sent(&format!("the line of the device was busy for {:.1} s", self.safety_s)),
+            };
+            // no `await` between this look and the frame
+            look.take(&self.device)?;
+            tokio::time::timeout(limit, send).await
         };
         match outcome {
-            Ok(o) => o,
+            Ok(o) => Ok(o),
             Err(_) => {
                 st.connected = false;
                 self.close_driver(&mut st, w).await;
                 self.refresh_status(&st, w);
-                WriteOutcome::Unknown { reason: format!("no answer within {:.1} s", self.safety_s) }
+                Ok(WriteOutcome::Unknown { reason: format!("no answer within {:.1} s", self.safety_s) })
             }
         }
     }
@@ -2058,20 +2069,37 @@ impl ChannelWorker {
     }
 
     /// Send one approved frame (RFC 0002): see `Runner::write_frame`. Nothing on the wire comes back as
-    /// `NotSent`. No [`one_shot`](Self::one_shot): `stop()` waits for a write that is on the wire, and whoever asks for one
-    /// waits for its outcome.
+    /// `NotSent`, or as an `Err` from the last look: `look`, and what only this worker knows. No
+    /// [`one_shot`](Self::one_shot): `stop()` waits for a write that is on the wire, and whoever asks for one waits for its
+    /// outcome.
     #[cfg(feature = "writes")]
-    pub async fn write(&self, device_id: &str, frame: &crate::writes::WriteFrame) -> crate::writes::WriteOutcome {
-        use crate::writes::WriteOutcome;
-        if self.stopped.load(Ordering::SeqCst) {
-            return WriteOutcome::NotSent { reason: STOPPED.into() };
+    pub async fn write(
+        &self,
+        device_id: &str,
+        frame: &crate::writes::WriteFrame,
+        look: crate::writes::Look<'_>,
+    ) -> Result<crate::writes::WriteOutcome, crate::writes::Refusal> {
+        use crate::writes::{Code, Look, Refusal, WriteOutcome};
+        let stopped = || self.stopped.load(Ordering::SeqCst);
+        if stopped() {
+            return Ok(WriteOutcome::NotSent { reason: STOPPED.into() });
         }
         let Some(runner) = self.runners.get(device_id).cloned() else {
-            return WriteOutcome::NotSent {
+            return Ok(WriteOutcome::NotSent {
                 reason: format!("device {device_id} is not in channel {}", self.shared.channel),
-            };
+            });
         };
-        runner.write_frame(&self.shared, frame).await
+        let switches = || {
+            (look.switches)()?;
+            if stopped() {
+                return Err(Refusal::new(Code::NotSent, STOPPED));
+            }
+            if self.shared.fenced() {
+                return Err(Refusal::new(Code::Standby, "this node does not hold the lease of its pair now"));
+            }
+            Ok(())
+        };
+        runner.write_frame(&self.shared, frame, Look { switches: &switches, ..look }).await
     }
 
     /// True while the device is polled but has not finished a poll cycle and is not demoted:

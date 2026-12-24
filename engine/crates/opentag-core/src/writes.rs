@@ -18,6 +18,9 @@ pub mod limits;
 pub mod service;
 pub mod validate;
 
+use std::future::Future;
+use std::pin::Pin;
+
 use async_trait::async_trait;
 use serde_json::{Map, Value as Json};
 
@@ -179,11 +182,13 @@ impl Code {
 pub struct Refusal {
     pub code: Code,
     pub message: String,
+    /// It came after `write.sending`, so `write.done` has its line in the audit log.
+    recorded: bool,
 }
 
 impl Refusal {
     pub fn new(code: Code, message: impl Into<String>) -> Self {
-        Self { code, message: message.into() }
+        Self { code, message: message.into(), recorded: false }
     }
 }
 
@@ -249,11 +254,33 @@ pub enum WriteOutcome {
     Written { wire: String },
     /// The device answered with an error (an exception code, a CIP status): it did not write.
     Rejected { wire: String },
-    /// Nothing went on the wire (not connected, the frame could not be built).
+    /// Nothing went on the wire (not connected, the frame could not be built, the line stayed busy).
     NotSent { reason: String },
     /// The frame went out and no answer came, or the connection was lost after sending.
     Unknown { reason: String },
 }
+
+/// The last look (D-753): whoever has the wire of the device asks once more whether the write may go out, directly before the
+/// frame and with no `await` in between. An `Err` says that nothing may be sent, and why.
+#[derive(Clone, Copy)]
+pub struct Look<'a> {
+    /// Everything that can be asked without the device, which is given as its sender knows it. A reload that is putting its devices in
+    /// place can hold this up.
+    pub checks: &'a (dyn Fn(&Device) -> Result<(), Refusal> + Send + Sync),
+    /// What stops every write from one moment to the next: a switch, the role of the node, its lease. It waits for nobody.
+    pub switches: &'a (dyn Fn() -> Result<(), Refusal> + Send + Sync),
+}
+
+impl Look<'_> {
+    /// The switches come last: whatever held the checks up, a switch that was thrown by then counts.
+    pub fn take(&self, device: &Device) -> Result<(), Refusal> {
+        (self.checks)(device)?;
+        (self.switches)()
+    }
+}
+
+/// A frame that is ready to go out: nothing of it has been sent, and nothing is when this is dropped.
+pub type Sending<'a> = Pin<Box<dyn Future<Output = WriteOutcome> + Send + 'a>>;
 
 /// The write capability of a driver (RFC 0002 §10): separate from `Driver`, whose trait has no write method.
 /// A driver exposes it through `Driver::as_writer` in a build with the `writes` feature.
@@ -268,6 +295,13 @@ pub trait Writer: Send {
     /// One attempt, never retried. The frame carries the address of a tag the pipeline approved; anything else is
     /// refused before the socket.
     async fn write(&mut self, frame: &WriteFrame) -> WriteOutcome;
+
+    /// Wait for everything the frame has to wait for before it can go out; what is returned sends it at once. The last look is
+    /// taken in between ([`Look`]), so a driver whose [`write`](Self::write) waits for something first, such as a serial line that it
+    /// shares, does that here. `Err`: it cannot be sent, and why.
+    async fn prepare<'a>(&'a mut self, frame: &'a WriteFrame) -> Result<Sending<'a>, String> {
+        Ok(self.write(frame))
+    }
 }
 
 /// What the pipeline needs from the engine around it (implemented by the engine, and by tests).
@@ -289,8 +323,9 @@ pub trait WriteHost: Send + Sync + 'static {
     fn address_refusal(&self, _device: &Device, _tag: &crate::config::Tag) -> Option<Refusal> {
         None
     }
-    /// Send one approved frame through the device's channel (the wire lock) and its driver's [`Writer`].
-    async fn send(&self, device: &str, frame: &WriteFrame) -> WriteOutcome;
+    /// Send one approved frame through the device's channel (the wire lock) and its driver's [`Writer`]. It takes `look` when
+    /// it has the wire, directly before the frame ([`Look`]). `Err`: the look, or something else it knows of, was against it.
+    async fn send(&self, device: &str, frame: &WriteFrame, look: Look<'_>) -> Result<WriteOutcome, Refusal>;
     /// Read the tag right now (an immediate read of the device); `None` = could not.
     async fn read_back(&self, device: &str, tag: &str) -> Option<TagValue>;
 }

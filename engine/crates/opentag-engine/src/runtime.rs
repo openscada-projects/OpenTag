@@ -26,6 +26,8 @@ mod tests;
 mod view;
 #[cfg(feature = "writes")]
 mod write_host;
+#[cfg(all(test, feature = "writes"))]
+mod write_tests;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -95,6 +97,8 @@ pub struct Poller {
     active: AtomicBool,
     /// The deadline of the pair's lease (RFC 0003 §10): the workers send no request after it. Without a pair there is none.
     fence: Fence,
+    /// From the moment [`stop`](Self::stop) begins: no write goes out any more, whoever still waits for the wire (D-753).
+    stopping: AtomicBool,
 
     /// The write pipeline (RFC 0002), set once by `main` after the audit log is open.
     #[cfg(feature = "writes")]
@@ -138,6 +142,7 @@ impl Poller {
             pair: Default::default(),
             active: AtomicBool::new(true),
             fence: open_fence(),
+            stopping: AtomicBool::new(false),
             #[cfg(feature = "writes")]
             write_service: OnceLock::new(),
         })
@@ -174,6 +179,7 @@ impl Poller {
     }
 
     pub async fn stop(&self) {
+        self.stopping.store(true, SeqCst);
         self.pair.stop();
         self.supervisor.stop();
         if let Some(task) = lock(&self.systags_task).take() {

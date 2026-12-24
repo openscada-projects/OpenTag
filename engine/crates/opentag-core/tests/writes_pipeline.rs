@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
@@ -16,7 +16,9 @@ use opentag_core::config::grants::{Confirm, DeviceWrites, TagWrite, WriteLimits,
 use opentag_core::config::{DType, Device, Tag};
 use opentag_core::value::{Clock, Quality, TagValue, Value};
 use opentag_core::writes::service::{NewRequest, People, Principal, WriteService, ACCOUNT_CHANGED};
-use opentag_core::writes::{Code, WriteFrame, WriteHost, WriteOutcome};
+use opentag_core::writes::{Code, Look, Refusal, WriteFrame, WriteHost, WriteOutcome};
+#[cfg(target_os = "linux")]
+use opentag_testkit::wait::until;
 use serde_json::{json, Map, Value as Json};
 
 const DEV: &str = "plant/pump";
@@ -43,6 +45,12 @@ struct Fake {
     gone: Gone,
     /// Whose account goes while the device is asked for its identity, which is what the checks wait for.
     goes_during_the_checks: Mutex<Option<String>>,
+    /// A reload takes place during the same wait.
+    reloads_during_the_checks: Mutex<bool>,
+    /// The device as the one who sends knows it, when it is not the one that runs.
+    of_the_sender: Mutex<Option<Device>>,
+    /// For how many ms a reload that puts its devices in place holds up whoever asks for the device next.
+    held_by_a_reload: Mutex<i64>,
 }
 
 impl Fake {
@@ -56,11 +64,24 @@ impl Fake {
     fn set(&self, name: &str, v: Value) {
         self.values.lock().unwrap().insert(name.into(), (Some(v), Quality::Good, 0));
     }
+    /// The frame goes out.
+    fn sent(&self, frame: &WriteFrame) -> WriteOutcome {
+        self.sends.fetch_add(1, Ordering::SeqCst);
+        self.frames.lock().unwrap().push((frame.tag().to_string(), frame.raw().clone()));
+        let out = self.outcome.lock().unwrap().clone();
+        if matches!(out, WriteOutcome::Written { .. }) {
+            self.set(frame.tag(), frame.raw().clone());
+        }
+        out
+    }
 }
 
 #[async_trait]
 impl WriteHost for Fake {
     fn device(&self, id: &str) -> Option<Device> {
+        let held = std::mem::take(&mut *self.held_by_a_reload.lock().unwrap());
+        *self.clock.lock().unwrap() += Duration::milliseconds(held);
+        self.values.lock().unwrap().values_mut().for_each(|(_, _, age)| *age += held);
         (id == DEV).then(|| self.device.lock().unwrap().clone())
     }
     fn tag_value(&self, device: &str, tag: &str) -> Option<TagValue> {
@@ -74,16 +95,15 @@ impl WriteHost for Fake {
     }
     async fn identity(&self, _device: &str) -> Option<Map<String, Json>> {
         self.gone.lock().unwrap().extend(self.goes_during_the_checks.lock().unwrap().take());
+        if *self.reloads_during_the_checks.lock().unwrap() {
+            *self.revision.lock().unwrap() = "rev2".into();
+        }
         self.identity.lock().unwrap().clone()
     }
-    async fn send(&self, _device: &str, frame: &WriteFrame) -> WriteOutcome {
-        self.sends.fetch_add(1, Ordering::SeqCst);
-        self.frames.lock().unwrap().push((frame.tag().to_string(), frame.raw().clone()));
-        let out = self.outcome.lock().unwrap().clone();
-        if matches!(out, WriteOutcome::Written { .. }) {
-            self.set(frame.tag(), frame.raw().clone());
-        }
-        out
+    async fn send(&self, _device: &str, frame: &WriteFrame, look: Look<'_>) -> Result<WriteOutcome, Refusal> {
+        let device = self.of_the_sender.lock().unwrap().clone();
+        look.take(&device.unwrap_or_else(|| self.device.lock().unwrap().clone()))?;
+        Ok(self.sent(frame))
     }
     async fn read_back(&self, _device: &str, tag: &str) -> Option<TagValue> {
         if let Some(v) = self.read_back_override.lock().unwrap().clone() {
@@ -93,11 +113,30 @@ impl WriteHost for Fake {
     }
 }
 
-/// The device takes its time: `entered` says that a frame is on its way, and it arrives after `release`.
+/// Where a frame is held up.
+#[derive(Clone, Copy, PartialEq)]
+enum Held {
+    /// The wire is busy with a request of somebody else: the write waits for it.
+    BeforeTheWire,
+    /// The frame has gone out, and the device takes its time to answer.
+    OnTheWire,
+}
+
+/// The device takes its time: `entered` says that a write is [`Held`], and it goes on after `release`.
 struct Slow {
     inner: Arc<Fake>,
+    held: Held,
+    /// The next one waits for it as the next poll of the device does.
+    wire: tokio::sync::Mutex<()>,
     entered: tokio::sync::Notify,
     release: tokio::sync::Notify,
+}
+
+impl Slow {
+    async fn hold(&self) {
+        self.entered.notify_one();
+        self.release.notified().await;
+    }
 }
 
 #[async_trait]
@@ -108,16 +147,27 @@ impl WriteHost for Slow {
     fn tag_value(&self, d: &str, t: &str) -> Option<TagValue> {
         self.inner.tag_value(d, t)
     }
+    fn is_active(&self) -> bool {
+        self.inner.is_active()
+    }
     fn config_revision(&self) -> String {
         self.inner.config_revision()
     }
     async fn identity(&self, d: &str) -> Option<Map<String, Json>> {
         self.inner.identity(d).await
     }
-    async fn send(&self, d: &str, f: &WriteFrame) -> WriteOutcome {
-        self.entered.notify_one();
-        self.release.notified().await;
-        self.inner.send(d, f).await
+    async fn send(&self, _: &str, f: &WriteFrame, look: Look<'_>) -> Result<WriteOutcome, Refusal> {
+        // the worker knows the device since it was started
+        let device = self.inner.device.lock().unwrap().clone();
+        let _wire = self.wire.lock().await;
+        if self.held == Held::BeforeTheWire {
+            self.hold().await;
+        }
+        look.take(&device)?;
+        if self.held == Held::OnTheWire {
+            self.hold().await;
+        }
+        Ok(self.inner.sent(f))
     }
     async fn read_back(&self, d: &str, t: &str) -> Option<TagValue> {
         self.inner.read_back(d, t).await
@@ -201,6 +251,9 @@ fn rig_with(name: &str, confirm: Confirm, node: WritesCfg, with_audit: bool) -> 
         revision: Mutex::new("rev1".into()),
         gone: Gone::default(),
         goes_during_the_checks: Mutex::default(),
+        reloads_during_the_checks: Mutex::default(),
+        of_the_sender: Mutex::default(),
+        held_by_a_reload: Mutex::default(),
     });
     host.set("SETPOINT", Value::Int(50));
     host.set("REMOTE", Value::Bool(true));
@@ -227,13 +280,16 @@ impl Rig {
         people(&self.host.gone)
     }
     /// Another service of the same node, whose device is a [`Slow`] one.
-    fn slowly(&self) -> (Arc<Slow>, Arc<WriteService>) {
-        let slow =
-            Arc::new(Slow { inner: self.host.clone(), entered: Default::default(), release: Default::default() });
+    fn slowly(&self, held: Held) -> (Arc<Slow>, Arc<WriteService>) {
+        self.slowly_with(held, cfg())
+    }
+    fn slowly_with(&self, held: Held, node: WritesCfg) -> (Arc<Slow>, Arc<WriteService>) {
+        let (wire, entered, release) = Default::default();
+        let slow = Arc::new(Slow { inner: self.host.clone(), held, wire, entered, release });
         let clock = self.clock.clone();
         let clock: Clock = Arc::new(move || *clock.lock().unwrap());
         let (audit, kill_file) = (self.audit.clone(), self.dir.join("writes.disabled"));
-        let svc = WriteService::new(slow.clone(), self.people(), audit, cfg(), kill_file, Some(clock));
+        let svc = WriteService::new(slow.clone(), self.people(), audit, node, kill_file, Some(clock));
         (slow, svc)
     }
     fn goes(&self, name: &str) {
@@ -268,7 +324,7 @@ impl Rig {
     }
 }
 
-fn code<T: std::fmt::Debug>(r: Result<T, opentag_core::writes::Refusal>) -> Code {
+fn code<T: std::fmt::Debug>(r: Result<T, Refusal>) -> Code {
     r.unwrap_err().code
 }
 
@@ -691,10 +747,15 @@ async fn replays_are_refused_and_survive_a_restart() {
 
 #[tokio::test]
 async fn outcomes_unknown_rejected_not_sent_and_never_retried() {
-    for (outcome, state, expect_err) in [
-        (WriteOutcome::Unknown { reason: "no answer".into() }, "unknown", None),
-        (WriteOutcome::Rejected { wire: "exception 02".into() }, "failed", Some(Code::DeviceRejected)),
-        (WriteOutcome::NotSent { reason: "not connected".into() }, "refused", Some(Code::NotSent)),
+    for (outcome, state, expect_err, reason) in [
+        (WriteOutcome::Unknown { reason: "no answer".into() }, "unknown", None, Json::Null),
+        (WriteOutcome::Rejected { wire: "exception 02".into() }, "failed", Some(Code::DeviceRejected), Json::Null),
+        (
+            WriteOutcome::NotSent { reason: "not connected".into() },
+            "refused",
+            Some(Code::NotSent),
+            json!("write.not_sent"),
+        ),
     ] {
         let r = rig("outcome", Confirm::None);
         *r.host.outcome.lock().unwrap() = outcome;
@@ -705,10 +766,11 @@ async fn outcomes_unknown_rejected_not_sent_and_never_retried() {
         }
         assert_eq!(r.sends(), 1, "one attempt, no retry ({state})");
         let id = r.svc.list(None)[0]["request_id"].as_str().unwrap().to_string();
-        assert_eq!(r.svc.get(&id).unwrap()["state"], state);
+        let record = r.svc.get(&id).unwrap();
+        assert_eq!((&record["state"], &record["result"]["reason"]), (&json!(state), &reason));
         let lines = r.audit.tail(10, 0, &AuditFilter::default());
         assert_eq!(lines[0]["action"], "write.done");
-        assert_eq!(lines[0]["detail"]["outcome"], state);
+        assert_eq!((&lines[0]["detail"]["outcome"], &lines[0]["detail"]["reason"]), (&json!(state), &reason));
     }
 }
 
@@ -762,7 +824,7 @@ async fn the_kill_switch_cancels_pending_survives_a_restart_and_has_no_off_call(
 #[tokio::test]
 async fn a_write_in_flight_when_the_switch_is_thrown_finishes_and_the_next_is_refused() {
     let r = rig("inflight", Confirm::None);
-    let (slow, svc) = r.slowly();
+    let (slow, svc) = r.slowly(Held::OnTheWire);
     let op = operator("olga");
     let first = {
         let (svc, op, req) = (svc.clone(), op.clone(), r.req("SETPOINT", json!(70)));
@@ -1033,19 +1095,20 @@ async fn a_write_is_not_sent_when_an_account_goes_while_the_audit_line_is_writte
     let kill_file = r.dir.join("writes.disabled");
     let svc = WriteService::new(r.host.clone(), there_once, r.audit.clone(), cfg(), kill_file, Some(clock));
     let refused = svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await.unwrap_err();
-    assert_eq!(refused.code, Code::NotSent);
-    assert!(refused.message.contains("olga has no enabled account"), "{refused}");
+    assert_eq!(refused.code, Code::Account);
+    assert!(refused.message.starts_with("nothing was sent: olga has no enabled account"), "{refused}");
     assert_eq!(
         (r.sends(), r.actions()),
         (0, ["write.request", "write.sending", "write.done"].map(String::from).into())
     );
-    assert_eq!(r.audit.tail(1, 0, &AuditFilter::default())[0]["detail"]["wire_status"], "not sent");
+    let detail = &r.audit.tail(1, 0, &AuditFilter::default())[0]["detail"];
+    assert_eq!((&detail["wire_status"], &detail["reason"]), (&json!("not sent"), &json!("write.account")));
 }
 
 #[tokio::test]
 async fn a_write_that_waits_for_the_device_is_not_sent_when_its_account_goes_meanwhile() {
     let r = rig("gone-waiting", Confirm::None);
-    let (slow, svc) = r.slowly();
+    let (slow, svc) = r.slowly(Held::OnTheWire);
     let ask = |name: &str, value: i64| {
         let (svc, who, req) = (svc.clone(), operator(name), r.req("SETPOINT", json!(value)));
         tokio::spawn(async move { svc.request(&who, req).await })
@@ -1110,4 +1173,317 @@ async fn an_account_that_is_gone_counts_against_nobody() {
     r.goes("olga");
     assert_eq!(code(r.svc.approve(&admin("ada"), p["request_id"].as_str().unwrap()).await), Code::Account);
     assert!(r.svc.request(&admin("ada"), r.req("SETPOINT", json!(70))).await.is_ok(), "ada may still ask");
+}
+
+// --- the last look (D-753) ----------------------------------------------------------------------------------
+
+/// Something that happens while an approved write waits for the wire.
+type Meanwhile = fn(&Rig, &WriteService);
+
+/// `SETPOINT` of the device that runs, for a reload that changes it or its grant.
+fn reload_the_tag(r: &Rig, change: impl FnOnce(&mut Tag)) {
+    change(&mut r.host.device.lock().unwrap().tags[0]);
+    *r.host.revision.lock().unwrap() = "rev2".into();
+}
+
+/// The wire of a channel can be busy for a long time, with the timeout of a poll or with a browse. Whatever is true when it is
+/// free decides, and not what was true when the write began to wait.
+#[tokio::test]
+async fn a_write_that_waited_for_the_wire_goes_out_only_if_it_would_still_be_allowed() {
+    let cases: &[(&str, Meanwhile, Option<Code>)] = &[
+        ("nothing", |_, _| (), None),
+        ("a fresh value came in", |r, _| r.host.set("SETPOINT", Value::Int(51)), None),
+        ("the kill switch", |_, svc| drop(svc.kill(&operator("olga"), "test").unwrap()), Some(Code::Killswitch)),
+        (
+            "its file made by hand",
+            |r, _| std::fs::write(r.dir.join("writes.disabled"), "").unwrap(),
+            Some(Code::Killswitch),
+        ),
+        (
+            "writes.enabled off",
+            |_, svc| svc.reconfigure(WritesCfg { enabled: false, ..cfg() }),
+            Some(Code::NodeDisabled),
+        ),
+        ("no interface", |_, svc| svc.reconfigure(WritesCfg { interfaces: vec![], ..cfg() }), Some(Code::Interface)),
+        ("the node a standby", |r, _| *r.host.active.lock().unwrap() = false, Some(Code::Standby)),
+        ("an interlock false", |r, _| r.host.set("REMOTE", Value::Bool(false)), Some(Code::Interlock)),
+        (
+            "an interlock tag bad",
+            |r, _| r.host.values.lock().unwrap().get_mut("FAULT").unwrap().1 = Quality::BadComm,
+            Some(Code::InterlockUnknown),
+        ),
+        (
+            "the value too old",
+            |r, _| r.host.values.lock().unwrap().get_mut("SETPOINT").unwrap().2 = 2001,
+            Some(Code::Stale),
+        ),
+        (
+            "the value too old when a reload lets the look go on",
+            |r, _| *r.host.held_by_a_reload.lock().unwrap() = 2001,
+            Some(Code::Stale),
+        ),
+        ("the step too big", |r, _| r.host.set("SETPOINT", Value::Int(5)), Some(Code::Step)),
+        ("the account gone", |r, _| r.goes("olga"), Some(Code::Account)),
+        (
+            "the device switched off",
+            |r, _| r.host.device.lock().unwrap().writes.as_mut().unwrap().enabled = false,
+            Some(Code::DeviceDisabled),
+        ),
+        ("the grant gone", |r, _| reload_the_tag(r, |t| t.write = None), Some(Code::NoGrant)),
+        (
+            "the grant narrower",
+            |r, _| reload_the_tag(r, |t| t.write.as_mut().unwrap().max = Some(60.0)),
+            Some(Code::Range),
+        ),
+        (
+            "the grant without the role",
+            |r, _| reload_the_tag(r, |t| t.write.as_mut().unwrap().roles = vec!["admin".into()]),
+            Some(Code::Role),
+        ),
+        (
+            "another confirmation",
+            |r, _| reload_the_tag(r, |t| t.write.as_mut().unwrap().confirm = Confirm::TwoPerson),
+            Some(Code::State),
+        ),
+        ("another address", |r, _| reload_the_tag(r, |t| t.address = "40002".into()), Some(Code::State)),
+        ("another host", |r, _| r.host.device.lock().unwrap().host = "192.0.2.11".into(), Some(Code::State)),
+        (
+            "another pin",
+            |r, _| r.host.device.lock().unwrap().writes.as_mut().unwrap().identity = Some(json!({"model": "x"})),
+            Some(Code::State),
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (n, (what, meanwhile, refused)) in cases.iter().enumerate() {
+        let r = rig(&format!("look-{n}"), Confirm::None);
+        let (slow, svc) = r.slowly(Held::BeforeTheWire);
+        let asked = {
+            let (svc, req) = (svc.clone(), r.req("SETPOINT", json!(70)));
+            tokio::spawn(async move { svc.request(&operator("olga"), req).await })
+        };
+        slow.entered.notified().await;
+        meanwhile(&r, &svc);
+        slow.release.notify_one();
+        let answer = asked.await.unwrap();
+        if r.sends() != usize::from(refused.is_none()) || answer.as_ref().err().map(|e| e.code) != *refused {
+            let answer = answer.map(|done| done["state"].to_string()).map_err(|refusal| refusal.to_string());
+            wrong.push(format!("{what}: {} frame(s), {answer:?}, expected {refused:?}", r.sends()));
+        }
+    }
+    assert!(wrong.is_empty(), "after the wait:\n{}", wrong.join("\n"));
+}
+
+/// Nothing was sent, and why: the answer, the record and the log say the same. It is one refused request, and it is no fault of
+/// the client, who would be suspended for some of these reasons before the wait.
+#[tokio::test]
+async fn what_the_last_look_refuses_is_recorded_once_and_counts_against_nobody() {
+    let limits = WriteLimits { refusals_before_suspension: 1, ..WriteLimits::default() };
+    let r = rig("look-record", Confirm::None);
+    let (slow, svc) = r.slowly_with(Held::BeforeTheWire, WritesCfg { limits, ..cfg() });
+    let ask = |value: i64| {
+        let (svc, req) = (svc.clone(), r.req("SETPOINT", json!(value)));
+        tokio::spawn(async move { svc.request(&operator("olga"), req).await })
+    };
+    let refused = ask(70);
+    slow.entered.notified().await;
+    r.host.set("REMOTE", Value::Bool(false));
+    slow.release.notify_one();
+    let refused = refused.await.unwrap().unwrap_err();
+    assert_eq!(refused.code, Code::Interlock);
+    let why = refused.message.strip_prefix("nothing was sent: ").expect("it says that nothing was sent").to_string();
+    assert!(why.contains("REMOTE is False"), "{why}");
+
+    assert_eq!(
+        (r.sends(), r.actions()),
+        (0, ["write.request", "write.sending", "write.done"].map(String::from).into())
+    );
+    let done = r.audit.tail(1, 0, &AuditFilter::default())[0]["detail"].clone();
+    let record = svc.list(None)[0].clone();
+    assert_eq!(record["state"], "refused");
+    for (what, said) in [("the log", &done), ("the record", &record["result"])] {
+        assert_eq!(
+            (&said["outcome"], &said["wire_status"], &said["reason"], &said["note"]),
+            (&json!("refused"), &json!("not sent"), &json!("write.interlock"), &json!(why)),
+            "{what}"
+        );
+    }
+    let counted = |requests: u64, written: u64| json!({"requests": requests, "written": written, "refused": 1, "unknown": 0, "failed": 0});
+    assert_eq!(svc.status()["counters"], counted(1, 0));
+
+    r.host.set("REMOTE", Value::Bool(true));
+    let next = ask(71);
+    slow.release.notify_one();
+    assert_eq!(next.await.unwrap().unwrap()["state"], "written", "olga is not suspended");
+    assert_eq!(svc.status()["counters"], counted(2, 1));
+    assert!(r.audit.verify().ok());
+}
+
+/// The checks look at the devices that run, and a worker sends to the device it was started with.
+#[tokio::test]
+async fn a_write_is_not_sent_by_a_worker_that_knows_another_device_than_the_one_that_was_checked() {
+    let r = rig("look-sender", Confirm::None);
+    let mut other = device(Confirm::None);
+    other.host = "192.0.2.11".into();
+    *r.host.of_the_sender.lock().unwrap() = Some(other);
+    assert_eq!(code(r.svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await), Code::State);
+    assert_eq!(r.sends(), 0);
+}
+
+/// What somebody confirmed is the preview, so a reload voids it as long as the write waits for its turn at the device too.
+#[tokio::test]
+async fn a_confirmed_write_that_waits_its_turn_is_void_when_the_configuration_changes_meanwhile() {
+    for (confirm, void) in [(Confirm::Single, Code::Token), (Confirm::TwoPerson, Code::State)] {
+        let r = rig(&format!("void-{confirm:?}"), confirm);
+        let (slow, svc) = r.slowly(Held::OnTheWire);
+        let mut ids = Vec::new();
+        let mut asked = Vec::new();
+        for value in [70, 71] {
+            let p = svc.request(&operator("olga"), r.req("SETPOINT", json!(value))).await.unwrap();
+            let id = p["request_id"].as_str().unwrap().to_string();
+            ids.push(id.clone());
+            let (me, token) = (svc.clone(), p["token"].as_str().map(String::from));
+            asked.push(tokio::spawn(async move {
+                match token {
+                    Some(token) => me.confirm(&operator("olga"), &id, &token, &json!(value)).await,
+                    None => me.approve(&admin("ada"), &id).await,
+                }
+            }));
+            while svc.get(ids.last().unwrap()).unwrap()["state"] != "sending" {
+                tokio::task::yield_now().await;
+            }
+        }
+        slow.entered.notified().await; // the first is on the wire, and the second waits for it
+        r.host.device.lock().unwrap().host = "192.0.2.11".into();
+        *r.host.revision.lock().unwrap() = "rev2".into();
+        slow.release.notify_one();
+        let second = asked.pop().unwrap();
+        assert_eq!(asked.pop().unwrap().await.unwrap().unwrap()["state"], "written", "the one on the wire finishes");
+        slow.release.notify_one();
+        assert_eq!(code(second.await.unwrap()), void, "{confirm:?}");
+        assert_eq!((r.sends(), svc.get(&ids[1]).unwrap()["state"].clone()), (1, json!("refused")), "{confirm:?}");
+    }
+}
+
+/// Nobody can say whether the switch is off when its file cannot be looked at, so it counts as on.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_kill_switch_file_that_cannot_be_looked_at_counts_as_there() {
+    let r = rig("unseen", Confirm::None);
+    let kill_file = r.dir.join("writes.disabled");
+    std::os::unix::fs::symlink(&kill_file, &kill_file).unwrap(); // a loop
+    let refused = r.svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await;
+    assert_eq!((code(refused), r.sends()), (Code::Killswitch, 0));
+    assert_eq!(r.svc.status()["kill_switch"], json!(true));
+}
+
+/// The files are read before the devices change, so a revision that is another one after the checks tells of a reload that has
+/// begun during them.
+#[tokio::test]
+async fn a_confirmed_write_is_void_when_a_reload_begins_during_its_checks() {
+    let r = rig("void-checks", Confirm::Single);
+    let p = r.svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await.unwrap();
+    *r.host.reloads_during_the_checks.lock().unwrap() = true;
+    let (id, token) = (p["request_id"].as_str().unwrap(), p["token"].as_str().unwrap());
+    assert_eq!(code(r.svc.confirm(&operator("olga"), id, token, &json!(70)).await), Code::Token);
+    assert_eq!(r.sends(), 0);
+}
+
+/// The look can be held up itself, by a reload that is putting its devices in place. What stops every write is asked at its end.
+#[tokio::test]
+async fn what_is_switched_off_during_the_last_look_still_stops_the_write() {
+    let cases: [(&str, Meanwhile, Code); 3] = [
+        ("the kill switch", |_, svc| drop(svc.kill(&admin("ada"), "test").unwrap()), Code::Killswitch),
+        ("writes.enabled off", |_, svc| svc.reconfigure(WritesCfg { enabled: false, ..cfg() }), Code::NodeDisabled),
+        ("the node a standby", |r, _| *r.host.active.lock().unwrap() = false, Code::Standby),
+    ];
+    for (n, (what, meanwhile, reason)) in cases.into_iter().enumerate() {
+        let r = Arc::new(rig(&format!("look-end-{n}"), Confirm::None));
+        let this: Arc<OnceLock<Arc<WriteService>>> = Arc::default();
+        // the accounts come after everything else that is asked of the write: at first before `write.sending`, then in the look
+        let looks = AtomicUsize::new(0);
+        let people: People = Arc::new({
+            let (r, this) = (r.clone(), this.clone());
+            move |_| {
+                if looks.fetch_add(1, Ordering::SeqCst) == 1 {
+                    meanwhile(&r, this.get().unwrap());
+                }
+                true
+            }
+        });
+        let (clock, kill_file) = (r.clock.clone(), r.dir.join("writes.disabled"));
+        let clock: Clock = Arc::new(move || *clock.lock().unwrap());
+        let svc = WriteService::new(r.host.clone(), people, r.audit.clone(), cfg(), kill_file, Some(clock));
+        let _ = this.set(svc.clone());
+        let answer = svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await;
+        assert_eq!(
+            (r.sends(), answer.as_ref().err().map(|refusal| refusal.code)),
+            (0, Some(reason)),
+            "{what}: {answer:?}"
+        );
+    }
+}
+
+/// The line `write.done` waits for the disk with the thread it runs on, and whoever was next for the wire was woken on that same
+/// thread: it has to get its turn before.
+#[tokio::test]
+async fn the_next_in_line_for_the_wire_does_not_wait_for_the_disk_of_the_log() {
+    let r = Arc::new(rig("look-next", Confirm::None));
+    let (slow, svc) = r.slowly(Held::BeforeTheWire);
+    let asked = {
+        let (svc, req) = (svc.clone(), r.req("SETPOINT", json!(70)));
+        tokio::spawn(async move { svc.request(&operator("olga"), req).await })
+    };
+    slow.entered.notified().await;
+    let next = tokio::spawn({
+        let (r, slow) = (r.clone(), slow.clone());
+        async move {
+            let _wire = slow.wire.lock().await;
+            r.actions()
+        }
+    });
+    tokio::task::yield_now().await; // it is in the queue
+    r.host.set("REMOTE", Value::Bool(false));
+    slow.release.notify_one();
+    assert_eq!(
+        next.await.unwrap(),
+        ["write.request", "write.sending"],
+        "it had the wire before `write.done` was written"
+    );
+    assert_eq!(code(asked.await.unwrap()), Code::Interlock);
+    assert_eq!(r.actions().last().unwrap(), "write.done");
+}
+
+/// The status says how the audit log ends, and whoever asks for that waits while the disk does not answer. They must not have the
+/// lock of the pipeline then: the last look takes it, with the wire of the channel in its hand.
+#[cfg(target_os = "linux")]
+#[test]
+fn whoever_asks_for_the_status_while_the_disk_hangs_holds_up_nobody_else() {
+    use std::os::unix::fs::OpenOptionsExt;
+    const O_NONBLOCK: i32 = 0o4000;
+    let r = rig("look-status", Confirm::None);
+    // a pipe that nobody writes to: whoever reads the log waits
+    let pipe = r.dir.join("audit.jsonl");
+    assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    let status = std::thread::spawn({
+        let svc = r.svc.clone();
+        move || svc.status()
+    });
+    // it can be opened for writing like this only when somebody reads it, who then waits for what comes or for its end
+    let open = || std::fs::OpenOptions::new().write(true).custom_flags(O_NONBLOCK).open(&pipe).ok();
+    let mut writer = None;
+    until("the status waits for the disk", 30, || {
+        writer = open();
+        writer.is_some()
+    });
+    let (tx, rx) = std::sync::mpsc::channel();
+    let other = std::thread::spawn({
+        let svc = r.svc.clone();
+        move || tx.send(svc.list(None).len())
+    });
+    let answered = rx.recv_timeout(std::time::Duration::from_secs(10));
+    assert!(!status.is_finished());
+    drop(writer);
+    assert_eq!(status.join().unwrap()["counters"]["requests"], 0);
+    other.join().unwrap().unwrap();
+    assert_eq!(answered, Ok(0), "the other one waited for the disk too");
 }

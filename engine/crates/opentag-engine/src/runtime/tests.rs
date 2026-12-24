@@ -425,9 +425,19 @@ impl Rig {
         Self::start(name, &project, |dir| if servers { node(dir) } else { String::new() }).await
     }
 
+    #[cfg(feature = "writes")]
+    pub(super) fn dir(&self) -> &std::path::Path {
+        &self.dir
+    }
+
+    /// The project on the disk, for the next reload.
+    pub(super) fn write_project(&self, project: &Value) {
+        std::fs::write(self.dir.join("config/project.json"), project.to_string()).unwrap();
+    }
+
     /// Edit the project on disk and reload it: what the reload says it did with the channels.
     async fn edit(&self, description: &str, params: Value) -> Value {
-        std::fs::write(self.dir.join("config/project.json"), rig_project(description, params).to_string()).unwrap();
+        self.write_project(&rig_project(description, params));
         self.poller.reload().await.expect("reload")
     }
 

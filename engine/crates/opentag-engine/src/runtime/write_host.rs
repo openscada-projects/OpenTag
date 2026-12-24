@@ -1,6 +1,7 @@
 //! What the write pipeline (RFC 0002, feature `writes`) needs of the engine: the config that runs, the tag store and the wire of
 //! the device's channel.
 
+use std::sync::atomic::Ordering::SeqCst;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -11,7 +12,7 @@ use opentag_core::config::{Device, Tag};
 use opentag_core::sync::rlock;
 use opentag_core::value::TagValue;
 use opentag_core::writes::service::WriteService;
-use opentag_core::writes::{Code, Refusal, WriteFrame, WriteHost, WriteOutcome};
+use opentag_core::writes::{Code, Look, Refusal, WriteFrame, WriteHost, WriteOutcome};
 
 use super::Poller;
 
@@ -63,11 +64,22 @@ impl WriteHost for Poller {
         writer.refusal(tag).map(|why| Refusal::new(Code::BitInWord, why))
     }
 
-    async fn send(&self, device: &str, frame: &WriteFrame) -> WriteOutcome {
-        match self.worker_for(device) {
-            Some(worker) => worker.write(device, frame).await,
-            None => WriteOutcome::NotSent { reason: format!("device {device} is not polled") },
-        }
+    async fn send(&self, device: &str, frame: &WriteFrame, look: Look<'_>) -> Result<WriteOutcome, Refusal> {
+        let Some(worker) = self.worker_for(device) else {
+            return Ok(WriteOutcome::NotSent { reason: format!("device {device} is not polled") });
+        };
+        let not_sent = |why: &str| Err(Refusal::new(Code::NotSent, why));
+        let running = || if self.stopping.load(SeqCst) { not_sent("the engine is stopping") } else { Ok(()) };
+        let checks = |known: &Device| {
+            (look.checks)(known)?;
+            running()?; // it has no workers any more when it stops
+            if !self.worker_for(device).is_some_and(|now| Arc::ptr_eq(&now, &worker)) {
+                return not_sent("a reload started the channel again while the write waited");
+            }
+            Ok(())
+        };
+        let switches = || (look.switches)().and_then(|()| running());
+        worker.write(device, frame, Look { checks: &checks, switches: &switches }).await
     }
 
     async fn read_back(&self, device: &str, tag: &str) -> Option<TagValue> {

@@ -7813,3 +7813,64 @@ how the file ends: a last line that is no whole entry goes, and what it said is 
 that lacks only its newline stays. `import-kep --into` writes an entry too and keeps no log: it prints that line to the standard error.
 Nobody was told that such an entry was written, so nothing is lost that somebody relied on.
 `audit-verify` changes nothing, since it runs beside the engine.
+
+### D-753 A write is checked once more when it has the wire
+
+**Finding.** A write was checked, its people were looked up, its line `write.sending` was written, and then it waited: for the state of its
+device and for the wire of its channel. A request that is not answered holds them for its timeout, a browse for up to 300 seconds. Nothing
+was asked again after that wait. So a write went out although the kill switch had been thrown meanwhile, writes had been switched off, a
+reload had changed the device or the grant, an interlock had become false, the value had become too old, the node had become the standby or
+its lease had run out. The threat model said that the wait is one request at most.
+
+**Decision.** Whoever has the wire takes a last look, directly before the frame and with no `await` in between (`WriteHost::send` is given
+it, a `Look`).
+
+- **It asks everything that needs no answer of the device,** in the order of the first checks and by the same function
+  (`WriteService::checks_now`). Not again: the rate limits, in which this write counts itself by then, the request's key and time, and the
+  identity.
+- **The device is the one that was checked:** the one that runs now and the one the worker was started with are both compared with it. A
+  worker that a reload replaced, one that was stopped, a node whose lease ran out (the fence that polls ask) and an engine that stops send
+  nothing.
+- **Then the accounts** of the requester and the approver.
+- **What stops every write comes last:** `writes.enabled`, the kill switch, the role of the node, whether the engine or the worker stops, and
+  the lease. They are asked at the beginning too, but a reload that is putting its devices in place holds the look up between the two: up to
+  0.4 s with 100,000 tags in a debug build, in which a kill switch was thrown and answered.
+- **What a driver has to wait for itself comes before the look** (`Writer::prepare`, which gives back what sends the frame). Modbus RTU has
+  one connection for each serial line in the whole process, so a device of another channel or a connection test can have it, and
+  `inter_frame_ms` can be up to ten seconds. The look is taken when the line is free and the gap is over. The core takes it for every
+  driver, so none can leave it out. The other drivers that write have nothing to wait for.
+- **A line that stays busy is "nothing was sent"** (`write.not_sent`), after the same time that an answer may take. `unknown` is only for a
+  frame that has begun to go out.
+- **What it refuses is "nothing was sent"** with the reason that is true, in the answer, in the record and in `write.done`, which has a
+  `reason` whenever nothing was sent. It comes after `write.sending`, so there is no `write.refused` beside it, and it does not count towards
+  the suspension of the client. The `Idempotency-Key` stays used: that is the safe side.
+- **A `writes.disabled` that cannot be looked at counts as there.** It was taken for absent.
+- **What was confirmed is bound to its preview until the write has the lock of its device.** The revision was compared before the wait for
+  that lock.
+
+**No deadlock, and no wait for the disk of the audit log.** The look takes the locks of the service, of the running project, of the values and
+of the accounts one after the other and never two of them at once. Nobody who holds one of these waits for a device, for a wire or for the
+audit log: the status of the writes asks how the log ends before it takes the lock of the service. And after the frame, or instead of it,
+whoever is next for the wire gets a turn before the line `write.done` waits for the disk. What a disk that hangs still takes, as before, is one
+thread of the engine for every write that waits to be recorded.
+
+**What it costs a write that went out before.** While a write waits, its device is not polled, so the value it was checked against ages, and
+at 2 x `scan_ms` it is too old. Measured against Modbus TCP and Modbus RTU simulators that answer after 2 to 100 ms, 1 to 8 devices on a
+channel, 40 to 45 seconds a setting, each write 0 to 1.5 scan periods after the one before:
+
+| Channel | Writes that passed the first checks | Refused as stale by the last look |
+|---|---|---|
+| needs 1 to 80 % of the scan period for its polls | 1529 | 0 |
+| needs 10 to 100 %, and one of its four devices does not answer (`timeout_ms` 1 to 2.5 x `scan_ms`) | 519 | 4 |
+| needs 91 to 114 %, for eight devices | 98 | 24 |
+| needs 133 %, for one device | 44 | 0 (41 more were refused by the first checks) |
+| needs 200 % or more | 0 | 0: the first checks refuse them all, as before |
+
+The limit stays as it is: the value is older than the RFC allows, and such a channel does not keep its scan times. A write that waits longer
+than two scan periods behind a browse is refused for the same reason.
+
+**What stays open.** A frame that has begun to go out finishes. A reload counts from the moment in which it is applied, not from the one in
+which its files are read. While the engine stops, a write can still go out until the API has ended, which is up to 5 seconds. The look
+compares the whole device: 0.2 ms with 1,000 tags, 18 ms with 100,000, in which the wire waits. It also looks for the file `writes.disabled`
+with the wire in its hand: when the configuration folder is on a network share that does not answer, the channel is not read until it does.
+The identity of the device is that of before the wait.

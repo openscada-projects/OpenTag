@@ -9,8 +9,12 @@
 //!  -> rate limits -> idempotency key and request time -> identity pin
 //!  -> confirmation (single: token; two_person: a second principal; none)
 //!  -> requester and approver still have their accounts and roles
-//!  -> audit "sending" (fail closed) -> the accounts once more -> Writer::write, once -> read-back -> audit "done"
+//!  -> audit "sending" (fail closed) -> the wire of the device -> the last look -> Writer::write, once -> read-back
+//!  -> audit "done"
 //! ```
+//!
+//! The last look (D-753) asks again for everything above that needs no answer of the device, the rate limits aside. The wire can
+//! be busy for a long time, and a write goes out only if it would still be allowed when the wire is free.
 //!
 //! State is in memory: a restart cancels everything pending, and a write is sent only from a request that went
 //! through confirmation, as one step under the device's lock. A timeout after sending is `unknown`, never
@@ -30,7 +34,7 @@ use serde_json::{json, Map, Value as Json};
 use super::interlock::{evaluate, fresh_good, max_age_s};
 use super::limits::Limiter;
 use super::validate::{validate, Validated};
-use super::{Code, Refusal, WriteFrame, WriteHost, WriteOutcome};
+use super::{Code, Look, Refusal, WriteFrame, WriteHost, WriteOutcome};
 use crate::config::audit::{Actor, AuditFilter, AuditLog, Change};
 use crate::config::grants::{Confirm, TagWrite, WritesCfg};
 use crate::config::{Device, Tag};
@@ -338,37 +342,52 @@ impl WriteService {
     // --- the checks -------------------------------------------------------------
 
     fn kill_file_exists(&self) -> bool {
-        // a `stat` on every request, never cached (RFC 0002 §13)
-        self.killed.load(std::sync::atomic::Ordering::SeqCst) || self.kill_file.exists()
+        // a `stat` on every request, never cached (RFC 0002 §13); a file that cannot be looked at may be there
+        self.killed.load(std::sync::atomic::Ordering::SeqCst) || self.kill_file.try_exists().unwrap_or(true)
     }
 
-    /// Everything before confirmation. `roles` are the roles that must all be listed by the tag (the requester's,
-    /// and the approver's at approval time); `rate_who` is the principal whose buckets count.
-    async fn checks(
+    /// Writes are on, on this node and at this moment.
+    fn switched_on(&self) -> Result<(), Refusal> {
+        if !self.cfg().enabled {
+            return refuse(Code::NodeDisabled, "writes are not enabled on this node (writes.enabled)");
+        }
+        if self.kill_file_exists() {
+            return refuse(
+                Code::Killswitch,
+                "the kill switch is on (writes.disabled exists or cannot be looked at); \
+                 only the node can turn writes back on",
+            );
+        }
+        Ok(())
+    }
+
+    fn active(&self) -> Result<(), Refusal> {
+        if self.host.is_active() {
+            Ok(())
+        } else {
+            refuse(Code::Standby, "this node is not the active node")
+        }
+    }
+
+    /// The checks that need no answer of the device, for the last look too. `roles` are the roles that must all be listed by the tag
+    /// (the requester's, and the approver's at approval time); `rate_who` is the principal who may be suspended.
+    fn checks_now(
         &self,
         roles: &[&str],
         rate_who: &str,
         device_id: &str,
         tag_name: &str,
         value: &Json,
-        now: DateTime<Utc>,
     ) -> Result<Checked, Refusal> {
-        let cfg = self.cfg();
-        if !cfg.enabled {
-            return refuse(Code::NodeDisabled, "writes are not enabled on this node (writes.enabled)");
-        }
-        if self.kill_file_exists() {
-            return refuse(
-                Code::Killswitch,
-                "the kill switch is on (writes.disabled exists); only the node can turn writes back on",
-            );
-        }
-        if !cfg.interfaces.iter().any(|i| i == "rest") {
+        self.switched_on()?;
+        if !self.cfg().interfaces.iter().any(|i| i == "rest") {
             return refuse(Code::Interface, "REST is not in this node's writes.interfaces");
         }
         let Some(device) = self.host.device(device_id) else {
             return refuse(Code::UnknownDevice, format!("unknown device {device_id:?}"));
         };
+        // a reload can have held that up, and the values have aged meanwhile
+        let now = self.now();
         let Some(tag) = device.tags.iter().find(|t| t.name == tag_name && t.enabled).cloned() else {
             return refuse(Code::UnknownTag, format!("{device_id} has no enabled tag {tag_name:?}"));
         };
@@ -392,9 +411,7 @@ impl WriteService {
                 format!("{rate_who} is suspended until {} after repeated refusals", iso(until)),
             );
         }
-        if !self.host.is_active() {
-            return refuse(Code::Standby, "this node is not the active node");
-        }
+        self.active()?;
         if self.audit.path().is_none() {
             return refuse(
                 Code::AuditUnavailable,
@@ -439,20 +456,35 @@ impl WriteService {
                 );
             }
         }
+        Ok(Checked { device, tag, grant, validated, current, interlocks, identity: None })
+    }
+
+    /// Everything before confirmation: [`checks_now`](Self::checks_now), the rate limits (`rate_who` is the principal whose buckets
+    /// count) and the identity of the device.
+    async fn checks(
+        &self,
+        roles: &[&str],
+        rate_who: &str,
+        device_id: &str,
+        tag_name: &str,
+        value: &Json,
+        now: DateTime<Utc>,
+    ) -> Result<Checked, Refusal> {
+        let checked = self.checks_now(roles, rate_who, device_id, tag_name, value)?;
         let limited = lock(&self.inner).limiter.exceeded(
             now,
             rate_who,
             device_id,
             &format!("{device_id}/{tag_name}"),
-            grant.max_per_minute,
-            &cfg.limits,
+            checked.grant.max_per_minute,
+            &self.cfg().limits,
         );
         if let Some(code) = limited {
             return refuse(code, "rate limit reached, try again in a minute");
         }
         // the identity: pinned by the engineer, read from the device now
         let identity = self.host.identity(device_id).await;
-        match device.writes.as_ref().and_then(|w| w.identity.as_ref()) {
+        match checked.device.writes.as_ref().and_then(|w| w.identity.as_ref()) {
             Some(Json::String(s)) if s == "none" => {}
             Some(Json::Object(pin)) => {
                 let Some(seen) = &identity else {
@@ -472,7 +504,7 @@ impl WriteService {
             }
             _ => return refuse(Code::Identity, "the device has no pinned identity"),
         }
-        Ok(Checked { device, tag, grant, validated, current, interlocks, identity })
+        Ok(Checked { identity, ..checked })
     }
 
     // --- shaping ----------------------------------------------------------------
@@ -566,8 +598,9 @@ impl WriteService {
 
     /// A refusal: counted for the suspension, audited (best effort), returned.
     fn refused_by(&self, p: &Principal, device: &str, tag: &str, r: Refusal) -> Refusal {
-        // a failure on the wire was audited by `write.done` already, and says nothing about the client
-        if matches!(r.code, Code::NoWriter | Code::NotSent | Code::DeviceRejected | Code::UnknownOutcome) {
+        // what came after `write.sending` was audited by `write.done` already, and says nothing about the client
+        if r.recorded || matches!(r.code, Code::NoWriter | Code::NotSent | Code::DeviceRejected | Code::UnknownOutcome)
+        {
             return r;
         }
         let now = self.now();
@@ -784,17 +817,10 @@ impl WriteService {
             }
             r.token = None;
             r.state = State::Sending;
-            Ok((r.revision.clone(), r.pin.clone(), r.device.clone()))
+            Ok(())
         });
         let Some(taken) = taken else { return refuse(Code::State, format!("unknown request {id:?}")) };
-        let (revision, pin, device) = taken?;
-        // the token is bound to the config and the identity pin it was issued under
-        let bound = self.host.config_revision() == revision
-            && self.host.device(&device).and_then(|d| d.writes.and_then(|w| w.identity)) == pin;
-        if !bound {
-            self.set_state(id, State::Refused, Some(json!({"reason": Code::Token.as_str()})));
-            return refuse(Code::Token, "the configuration changed since the preview, so the token is void");
-        }
+        taken?;
         self.execute(id, who, None).await
     }
 
@@ -830,17 +856,10 @@ impl WriteService {
             }
             r.state = State::Sending;
             r.approver = Some(who.name.clone());
-            Ok((r.principal.clone(), r.value.clone(), r.revision.clone(), r.pin.clone(), r.device.clone()))
+            Ok(r.principal.clone())
         });
         let Some(taken) = taken else { return refuse(Code::State, format!("unknown request {id:?}")) };
-        let (requester, _value, revision, pin, device) = taken?;
-        let bound = self.host.config_revision() == revision
-            && self.host.device(&device).and_then(|d| d.writes.and_then(|w| w.identity)) == pin;
-        if !bound {
-            self.set_state(id, State::Refused, Some(json!({"reason": Code::State.as_str()})));
-            return refuse(Code::State, "the configuration changed since the request");
-        }
-        self.execute(id, &requester, Some(who)).await
+        self.execute(id, &taken?, Some(who)).await
     }
 
     /// The requester (or an admin) cancels a waiting request.
@@ -904,13 +923,15 @@ impl WriteService {
         lock(&self.device_locks).entry(device.to_string()).or_default().clone()
     }
 
-    /// Checks again, the accounts of the people, the audit's "sending" line, the one attempt on the wire, the read-back
-    /// and the audit's "done" line, all under the device's lock so writes to one device go out one at a time, in order.
+    /// Checks again, the accounts of the people, the audit's "sending" line, the one attempt on the wire with the last look before
+    /// it, the read-back and the audit's "done" line, all under the device's lock so writes to one device go out one at a time,
+    /// in order.
     async fn execute(&self, id: &str, requester: &Principal, approver: Option<&Principal>) -> Result<Json, Refusal> {
-        let (device_id, tag_name, value, idem) = {
+        let (device_id, tag_name, value, idem, confirm, revision, pin) = {
             let inner = lock(&self.inner);
             let r = inner.records.iter().find(|r| r.id == id).expect("the record exists");
-            (r.device.clone(), r.tag.clone(), r.value.clone(), r.idem.clone())
+            let (value, revision, pin) = (r.value.clone(), r.revision.clone(), r.pin.clone());
+            (r.device.clone(), r.tag.clone(), value, r.idem.clone(), r.confirm, revision, pin)
         };
         let guard = self.device_lock(&device_id);
         let _held = guard.lock().await;
@@ -920,9 +941,26 @@ impl WriteService {
             roles.push(a.role.as_str());
         }
         let have_accounts = || self.have_accounts([requester].into_iter().chain(approver));
-        let checked = self.checks(&roles, &requester.name, &device_id, &tag_name, &value, now).await;
+        // what somebody confirmed is bound to the config and the identity pin of its preview
+        let bound = || {
+            let same = || {
+                self.host.config_revision() == revision
+                    && self.host.device(&device_id).and_then(|d| d.writes.and_then(|w| w.identity)) == pin
+            };
+            match confirm {
+                Confirm::Single if !same() => {
+                    refuse(Code::Token, "the configuration changed since the preview, so the token is void")
+                }
+                Confirm::TwoPerson if !same() => refuse(Code::State, "the configuration changed since the request"),
+                _ => Ok(()),
+            }
+        };
+        let checked = match bound() {
+            Ok(()) => self.checks(&roles, &requester.name, &device_id, &tag_name, &value, now).await,
+            Err(void) => Err(void),
+        };
         // after the checks, which wait for the device
-        let c = match checked.and_then(|c| have_accounts().map(|()| c)) {
+        let c = match checked.and_then(|c| bound().and_then(|()| have_accounts()).map(|()| c)) {
             Ok(c) => c,
             Err(r) => {
                 self.set_state(id, State::Refused, Some(json!({"reason": r.code.as_str(), "message": r.message})));
@@ -940,19 +978,32 @@ impl WriteService {
         lock(&self.inner).limiter.count(now, &requester.name, &device_id, &format!("{device_id}/{tag_name}"));
         let frame = WriteFrame::new(&c.device, &c.tag, c.validated.raw.clone());
         let started = Instant::now();
-        // the line above waited for the disk, and nothing comes between this look and the sending
-        let outcome = match have_accounts() {
-            Ok(()) => self.host.send(&device_id, &frame).await,
-            Err(gone) => WriteOutcome::NotSent { reason: gone.message },
+        // everything that can have changed while the write waited for the disk and for the wire
+        let checks = |device: &Device| {
+            let running = self.checks_now(&roles, &requester.name, &device_id, &tag_name, &value)?;
+            if running.device != c.device || *device != c.device {
+                return refuse(
+                    Code::State,
+                    "a reload changed the device, a tag of it or a grant while the write waited",
+                );
+            }
+            have_accounts()
         };
+        let switches = || self.switched_on().and_then(|()| self.active());
+        let outcome = self.host.send(&device_id, &frame, Look { checks: &checks, switches: &switches }).await;
         let latency_ms = started.elapsed().as_secs_f64() * 1000.0;
+        // whoever was next for the wire was woken on this thread, which the line `write.done` keeps until the disk has it
+        tokio::task::yield_now().await;
+        // why nothing was sent, when nothing was
+        let unsent = match &outcome {
+            Err(refusal) => Some((refusal.code, refusal.message.as_str())),
+            Ok(WriteOutcome::NotSent { reason }) => Some((Code::NotSent, reason.as_str())),
+            Ok(_) => None,
+        };
         // what the device holds now, to decide an unknown outcome and to compare a written one
+        let may_be_there = matches!(outcome, Ok(WriteOutcome::Written { .. } | WriteOutcome::Unknown { .. }));
         let read_back =
-            if c.grant.read_back && !matches!(outcome, WriteOutcome::NotSent { .. } | WriteOutcome::Rejected { .. }) {
-                self.host.read_back(&device_id, &tag_name).await
-            } else {
-                None
-            };
+            if c.grant.read_back && may_be_there { self.host.read_back(&device_id, &tag_name).await } else { None };
         let matches_request = read_back.as_ref().is_some_and(|tv| self.read_back_matches(&c, tv));
         let read_back_json = match (&read_back, c.grant.read_back) {
             (_, false) => json!("not requested"),
@@ -962,7 +1013,7 @@ impl WriteService {
             (None, _) => json!("unavailable"),
         };
         let (state, wire, note): (State, String, Option<String>) = match &outcome {
-            WriteOutcome::Written { wire } => {
+            Ok(WriteOutcome::Written { wire }) => {
                 if c.grant.read_back
                     && read_back.as_ref().is_some_and(|tv| tv.quality == Quality::Good)
                     && !matches_request
@@ -973,9 +1024,11 @@ impl WriteService {
                     (State::Written, wire.clone(), None)
                 }
             }
-            WriteOutcome::Rejected { wire } => (State::Failed, wire.clone(), None),
-            WriteOutcome::NotSent { reason } => (State::Refused, "not sent".into(), Some(reason.clone())),
-            WriteOutcome::Unknown { reason } => {
+            Ok(WriteOutcome::Rejected { wire }) => (State::Failed, wire.clone(), None),
+            Ok(WriteOutcome::NotSent { .. }) | Err(_) => {
+                (State::Refused, "not sent".into(), unsent.map(|(_, why)| why.to_string()))
+            }
+            Ok(WriteOutcome::Unknown { reason }) => {
                 if matches_request {
                     (State::Written, "unknown, confirmed by the read-back".into(), Some(reason.clone()))
                 } else {
@@ -983,6 +1036,7 @@ impl WriteService {
                 }
             }
         };
+        let reason = unsent.map(|(code, _)| code.as_str());
         let mut done = detail;
         done.insert("outcome".into(), json!(state.as_str()));
         done.insert("wire_status".into(), json!(wire));
@@ -991,20 +1045,30 @@ impl WriteService {
         if let Some(n) = &note {
             done.insert("note".into(), json!(n));
         }
+        if let Some(reason) = reason {
+            done.insert("reason".into(), json!(reason));
+        }
         if let Err(e) = self.audit_line(requester, "write.done", &target, done) {
-            // the write happened; it is recorded in the next line that can be written
+            // how it ended is recorded in the next line that can be written
             lock(&self.unlogged).push(format!("{id}: {} ({wire})", state.as_str()));
             tracing::error!(event = "write.audit_failed", error = %e, request = id, "the outcome of a write could not be audited");
         }
-        let result = json!({"outcome": state.as_str(), "wire_status": wire, "read_back": read_back_json, "latency_ms": (latency_ms * 10.0).round() / 10.0, "note": note});
+        let mut result = json!({"outcome": state.as_str(), "wire_status": wire, "read_back": read_back_json, "latency_ms": (latency_ms * 10.0).round() / 10.0, "note": note});
+        if let Some(reason) = reason {
+            result["reason"] = json!(reason);
+        }
         self.set_state(id, state, Some(result));
-        let rec = self.get(id).unwrap_or(Json::Null);
+        if state == State::Refused {
+            lock(&self.inner).counters.refused += 1;
+        }
+        if let Some((code, why)) = unsent {
+            return Err(Refusal { recorded: true, ..Refusal::new(code, format!("nothing was sent: {why}")) });
+        }
         match &outcome {
-            WriteOutcome::NotSent { reason } => Err(Refusal::new(Code::NotSent, format!("nothing was sent: {reason}"))),
-            WriteOutcome::Rejected { wire } => {
+            Ok(WriteOutcome::Rejected { wire }) => {
                 Err(Refusal::new(Code::DeviceRejected, format!("the device refused the write: {wire}")))
             }
-            _ => Ok(rec),
+            _ => Ok(self.get(id).unwrap_or(Json::Null)),
         }
     }
 
@@ -1065,6 +1129,8 @@ impl WriteService {
     pub fn status(&self) -> Json {
         let cfg = self.cfg();
         let now = self.now();
+        // both ask the disk, so not while this has the lock that the last look takes with the wire of a channel in its hand
+        let (kill_switch, audit_head) = (self.kill_file_exists(), self.audit.head());
         let inner = lock(&self.inner);
         let windows: Vec<Json> = inner
             .windows
@@ -1075,11 +1141,11 @@ impl WriteService {
         json!({
             "built": true,
             "enabled": cfg.enabled,
-            "kill_switch": self.kill_file_exists(),
+            "kill_switch": kill_switch,
             "interfaces": cfg.interfaces,
             "audit_available": self.audit.path().is_some(),
             // the newest audit line's seq and hash: keep it off the node to detect a removed last line
-            "audit_head": self.audit.head().map(|(seq, hash)| json!({"seq": seq, "hash": hash})),
+            "audit_head": audit_head.map(|(seq, hash)| json!({"seq": seq, "hash": hash})),
             "waiting": inner.records.iter().filter(|r| r.state.waiting()).count(),
             "maintenance_windows": windows,
             "counters": {"requests": inner.counters.requests, "written": inner.counters.written,
@@ -1124,7 +1190,8 @@ impl WriteService {
     }
 
     /// The kill switch (RFC 0002 §13): creates `writes.disabled`, cancels what is waiting, refuses new requests.
-    /// A write that is already on the wire finishes and is audited. There is no call that turns writes back on.
+    /// A frame that is already on the wire finishes and is audited; a write that still waits for the wire is refused by its last
+    /// look. There is no call that turns writes back on.
     pub fn kill(&self, who: &Principal, reason: &str) -> Result<Json, Refusal> {
         let text = format!("{} at {} : {}\n", who.name, iso(self.now()), reason);
         let persistent = match engage(&self.kill_file, &text) {

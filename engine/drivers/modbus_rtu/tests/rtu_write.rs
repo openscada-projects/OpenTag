@@ -11,6 +11,7 @@ use opentag_core::driver::Driver;
 use opentag_core::value::Value;
 use opentag_core::writes::{WriteFrame, WriteOutcome};
 use opentag_driver_modbus_rtu::ModbusRtuDriver;
+use opentag_testkit::wait::eventually;
 use opentag_testkit::{CountingProxy, ModbusSlave, SlaveBehaviour};
 use serde_json::json;
 
@@ -259,4 +260,34 @@ fn the_refusal_the_pipeline_asks_for_comes_from_the_driver() {
     let bad = device(1, json!({"write_use_fc15": "yes"}));
     let why = ModbusRtuDriver::new(&bad).unwrap().as_writer().unwrap().refusal(&Tag::new("A", "400001", DType::Uint16));
     assert!(why.is_some_and(|m| m.starts_with("modbus_rtu param write_use_fc15")), "the text names this driver");
+}
+
+/// The last look is taken between `prepare` and what it returns (D-753), so everything that the frame has to wait for is over by
+/// then, and a frame that may not go out after all leaves nothing behind.
+#[tokio::test]
+async fn a_frame_is_ready_when_the_line_is_free_and_the_gap_is_over_and_goes_out_when_it_is_sent() {
+    let gap = Duration::from_millis(300);
+    let mut r = rig(&[1, 2], json!({"inter_frame_ms": 300})).await;
+    let mut elsewhere = device(r.proxy.addr().port(), json!({"unit_id": 2}));
+    elsewhere.timeout_ms = 30_000;
+    let mut other = ModbusRtuDriver::new(&elsewhere).unwrap();
+    other.connect().await.unwrap();
+    r.slave.hold();
+    let asked = tokio::spawn(async move { other.identity().await });
+    eventually("the other unit has the line", 30, || r.slave.waiting() == 1).await;
+
+    let f = frame(&r.device, "400007", DType::Int16, Value::Int(5));
+    {
+        let mut ready = std::pin::pin!(r.driver.as_writer().unwrap().prepare(&f));
+        assert!(tokio::time::timeout(Duration::ZERO, &mut ready).await.is_err(), "the line is busy");
+        let released = Instant::now();
+        r.slave.release();
+        asked.await.unwrap();
+        let send = ready.await.unwrap();
+        assert!(released.elapsed() >= gap, "{:?}", released.elapsed());
+        drop(send);
+    }
+    assert_eq!((r.proxy.count(6), r.slave.holding(6)), (0, 0), "it was not sent");
+    assert!(matches!(send(&mut r, "400007", DType::Int16, Value::Int(5)).await, WriteOutcome::Written { .. }));
+    assert_eq!((r.proxy.count(6), r.slave.holding(6)), (1, 5), "the line is free");
 }
