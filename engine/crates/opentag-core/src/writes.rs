@@ -252,11 +252,11 @@ impl WriteFrame {
 pub enum WriteOutcome {
     /// The device acknowledged. `wire` is the protocol's status (`ok`, a function code, a CIP status).
     Written { wire: String },
-    /// The device answered with an error (an exception code, a CIP status): it did not write.
+    /// The device answered with an error (an exception code, a CIP status) that says that it did not write.
     Rejected { wire: String },
     /// Nothing went on the wire (not connected, the frame could not be built, the line stayed busy).
     NotSent { reason: String },
-    /// The frame went out and no answer came, or the connection was lost after sending.
+    /// The frame went out and no answer came, the connection was lost after sending, or the answer leaves it open.
     Unknown { reason: String },
 }
 
@@ -309,13 +309,17 @@ pub trait Writer: Send {
 pub trait WriteHost: Send + Sync + 'static {
     /// The running config of a device, grants included.
     fn device(&self, id: &str) -> Option<Device>;
-    /// The tag's current value in the store.
+    /// The tag's current value in the store, if whoever polls the device now has read it. After a reload the store still has what was
+    /// read before, perhaps at another address or from another PLC, and no write may rest on that (D-754).
     fn tag_value(&self, device: &str, tag: &str) -> Option<TagValue>;
     /// False on a standby node (ADR-0012).
     fn is_active(&self) -> bool {
         true
     }
+    /// The revision of the project that is loaded.
     fn config_revision(&self) -> String;
+    /// The revision that [`device`](Self::device) answers from. While a reload is being applied that is still the one before.
+    fn running_revision(&self) -> String;
     /// The identity the device reports now over its open connection; `None` = not connected.
     async fn identity(&self, device: &str) -> Option<Map<String, Json>>;
     /// A reason the driver cannot write this tag's address (`BitInWord`: a bit inside a word, an array, a read-only

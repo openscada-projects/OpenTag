@@ -285,6 +285,9 @@ mod tests {
         fn config_revision(&self) -> String {
             "one".into()
         }
+        fn running_revision(&self) -> String {
+            self.config_revision()
+        }
         async fn identity(&self, _: &str) -> Option<Map<String, Json>> {
             self.answer().await;
             None

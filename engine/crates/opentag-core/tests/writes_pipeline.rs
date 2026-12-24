@@ -42,11 +42,17 @@ struct Fake {
     active: Mutex<bool>,
     identity: Mutex<Option<Map<String, Json>>>,
     revision: Mutex<String>,
+    /// The revision of a reload that has read its files and not put its devices in place yet.
+    loading: Mutex<Option<String>>,
     gone: Gone,
     /// Whose account goes while the device is asked for its identity, which is what the checks wait for.
     goes_during_the_checks: Mutex<Option<String>>,
-    /// A reload takes place during the same wait.
+    /// A reload takes place during the same wait, and moves the tag.
     reloads_during_the_checks: Mutex<bool>,
+    /// A reload takes place between the frame and the read-back, and moves the tag.
+    reloads_before_the_read_back: Mutex<bool>,
+    /// The driver of the device cannot write, or cannot be built.
+    no_writer: Mutex<bool>,
     /// The device as the one who sends knows it, when it is not the one that runs.
     of_the_sender: Mutex<Option<Device>>,
     /// For how many ms a reload that puts its devices in place holds up whoever asks for the device next.
@@ -63,6 +69,12 @@ impl Fake {
     }
     fn set(&self, name: &str, v: Value) {
         self.values.lock().unwrap().insert(name.into(), (Some(v), Quality::Good, 0));
+    }
+    /// The devices of a reload are in place: it has changed `SETPOINT` or its grant.
+    fn reload(&self, change: impl FnOnce(&mut Tag)) {
+        change(&mut self.device.lock().unwrap().tags[0]);
+        *self.revision.lock().unwrap() = "rev2".into();
+        *self.loading.lock().unwrap() = None;
     }
     /// The frame goes out.
     fn sent(&self, frame: &WriteFrame) -> WriteOutcome {
@@ -91,12 +103,18 @@ impl WriteHost for Fake {
         *self.active.lock().unwrap()
     }
     fn config_revision(&self) -> String {
+        self.loading.lock().unwrap().clone().unwrap_or_else(|| self.running_revision())
+    }
+    fn running_revision(&self) -> String {
         self.revision.lock().unwrap().clone()
+    }
+    fn address_refusal(&self, _: &Device, _: &Tag) -> Option<Refusal> {
+        self.no_writer.lock().unwrap().then(|| Refusal::new(Code::NoWriter, "the device's driver cannot be built"))
     }
     async fn identity(&self, _device: &str) -> Option<Map<String, Json>> {
         self.gone.lock().unwrap().extend(self.goes_during_the_checks.lock().unwrap().take());
         if *self.reloads_during_the_checks.lock().unwrap() {
-            *self.revision.lock().unwrap() = "rev2".into();
+            self.reload(|tag| tag.address = "40005".into());
         }
         self.identity.lock().unwrap().clone()
     }
@@ -106,6 +124,9 @@ impl WriteHost for Fake {
         Ok(self.sent(frame))
     }
     async fn read_back(&self, _device: &str, tag: &str) -> Option<TagValue> {
+        if *self.reloads_before_the_read_back.lock().unwrap() {
+            self.reload(|tag| tag.address = "40005".into());
+        }
         if let Some(v) = self.read_back_override.lock().unwrap().clone() {
             return Some(TagValue::new(Some(v), Quality::Good, Some(self.now())));
         }
@@ -152,6 +173,9 @@ impl WriteHost for Slow {
     }
     fn config_revision(&self) -> String {
         self.inner.config_revision()
+    }
+    fn running_revision(&self) -> String {
+        self.inner.running_revision()
     }
     async fn identity(&self, d: &str) -> Option<Map<String, Json>> {
         self.inner.identity(d).await
@@ -249,9 +273,12 @@ fn rig_with(name: &str, confirm: Confirm, node: WritesCfg, with_audit: bool) -> 
         active: Mutex::new(true),
         identity: Mutex::new(Some(Map::new())),
         revision: Mutex::new("rev1".into()),
+        loading: Mutex::default(),
         gone: Gone::default(),
         goes_during_the_checks: Mutex::default(),
         reloads_during_the_checks: Mutex::default(),
+        reloads_before_the_read_back: Mutex::default(),
+        no_writer: Mutex::default(),
         of_the_sender: Mutex::default(),
         held_by_a_reload: Mutex::default(),
     });
@@ -498,6 +525,8 @@ async fn every_layer_alone_stops_the_write_with_zero_frames() {
             }),
         ),
         ("device has no writes block", Code::DeviceDisabled, Box::new(|r| r.host.device.lock().unwrap().writes = None)),
+        // it is not polled, but an admin can read it once: its values can be good and fresh all the same
+        ("device disabled", Code::DeviceDisabled, Box::new(|r| r.host.device.lock().unwrap().enabled = false)),
         (
             "tag grant",
             Code::NoGrant,
@@ -784,6 +813,26 @@ async fn an_unknown_outcome_is_settled_by_the_read_back() {
     assert_eq!(done["state"], "written");
     assert_eq!(done["result"]["wire_status"], "unknown, confirmed by the read-back");
     assert_eq!(r.sends(), 1);
+}
+
+/// Whatever is there says nothing about the write: neither that it took place nor that the device holds something else.
+#[tokio::test]
+async fn a_read_back_from_where_a_reload_moved_the_tag_does_not_count() {
+    let unknown = WriteOutcome::Unknown { reason: "no answer".into() };
+    for (outcome, state) in [(unknown, "unknown"), (WriteOutcome::Written { wire: "ok".into() }, "written")] {
+        for held_there in [70, 12] {
+            let r = rig(&format!("moved-read-back-{state}-{held_there}"), Confirm::None);
+            *r.host.outcome.lock().unwrap() = outcome.clone();
+            *r.host.reloads_before_the_read_back.lock().unwrap() = true;
+            *r.host.read_back_override.lock().unwrap() = Some(Value::Int(held_there));
+            let done = r.svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await.unwrap();
+            assert_eq!(
+                (&done["state"], &done["result"]["read_back"]),
+                (&json!(state), &json!("unavailable")),
+                "{outcome:?}, {held_there} at the other address"
+            );
+        }
+    }
 }
 
 #[tokio::test]
@@ -1175,16 +1224,27 @@ async fn an_account_that_is_gone_counts_against_nobody() {
     assert!(r.svc.request(&admin("ada"), r.req("SETPOINT", json!(70))).await.is_ok(), "ada may still ask");
 }
 
+/// Nothing can be sent in this state, and the client can do nothing about it. It is an attempt all the same.
+#[tokio::test]
+async fn a_device_without_a_writer_is_refused_on_the_record_and_counts_against_nobody() {
+    let limits = WriteLimits { refusals_before_suspension: 1, ..WriteLimits::default() };
+    let r = rig_with("no-writer", Confirm::None, WritesCfg { limits, ..cfg() }, true);
+    *r.host.no_writer.lock().unwrap() = true;
+    for value in [70, 71] {
+        assert_eq!(code(r.svc.request(&operator("olga"), r.req("SETPOINT", json!(value))).await), Code::NoWriter);
+    }
+    assert_eq!((r.sends(), r.actions()), (0, vec!["write.refused".to_string(); 2]));
+    assert_eq!(r.audit.tail(1, 0, &AuditFilter::default())[0]["detail"]["reason"], "write.no_writer");
+    assert_eq!(r.svc.status()["counters"]["refused"], 2);
+    *r.host.no_writer.lock().unwrap() = false;
+    let next = r.svc.request(&operator("olga"), r.req("SETPOINT", json!(72))).await;
+    assert_eq!(next.unwrap()["state"], "written", "olga is not suspended");
+}
+
 // --- the last look (D-753) ----------------------------------------------------------------------------------
 
 /// Something that happens while an approved write waits for the wire.
 type Meanwhile = fn(&Rig, &WriteService);
-
-/// `SETPOINT` of the device that runs, for a reload that changes it or its grant.
-fn reload_the_tag(r: &Rig, change: impl FnOnce(&mut Tag)) {
-    change(&mut r.host.device.lock().unwrap().tags[0]);
-    *r.host.revision.lock().unwrap() = "rev2".into();
-}
 
 /// The wire of a channel can be busy for a long time, with the timeout of a poll or with a browse. Whatever is true when it is
 /// free decides, and not what was true when the write began to wait.
@@ -1229,23 +1289,34 @@ async fn a_write_that_waited_for_the_wire_goes_out_only_if_it_would_still_be_all
             |r, _| r.host.device.lock().unwrap().writes.as_mut().unwrap().enabled = false,
             Some(Code::DeviceDisabled),
         ),
-        ("the grant gone", |r, _| reload_the_tag(r, |t| t.write = None), Some(Code::NoGrant)),
-        (
-            "the grant narrower",
-            |r, _| reload_the_tag(r, |t| t.write.as_mut().unwrap().max = Some(60.0)),
-            Some(Code::Range),
-        ),
+        ("the device disabled", |r, _| r.host.device.lock().unwrap().enabled = false, Some(Code::DeviceDisabled)),
+        ("the grant gone", |r, _| r.host.reload(|t| t.write = None), Some(Code::NoGrant)),
+        ("the grant narrower", |r, _| r.host.reload(|t| t.write.as_mut().unwrap().max = Some(60.0)), Some(Code::Range)),
         (
             "the grant without the role",
-            |r, _| reload_the_tag(r, |t| t.write.as_mut().unwrap().roles = vec!["admin".into()]),
+            |r, _| r.host.reload(|t| t.write.as_mut().unwrap().roles = vec!["admin".into()]),
             Some(Code::Role),
         ),
         (
             "another confirmation",
-            |r, _| reload_the_tag(r, |t| t.write.as_mut().unwrap().confirm = Confirm::TwoPerson),
+            |r, _| r.host.reload(|t| t.write.as_mut().unwrap().confirm = Confirm::TwoPerson),
             Some(Code::State),
         ),
-        ("another address", |r, _| reload_the_tag(r, |t| t.address = "40002".into()), Some(Code::State)),
+        ("another address", |r, _| r.host.reload(|t| t.address = "40002".into()), Some(Code::State)),
+        (
+            "another address, and nothing read there yet",
+            |r, _| {
+                r.host.reload(|t| t.address = "40002".into());
+                r.host.values.lock().unwrap().clear();
+            },
+            Some(Code::State),
+        ),
+        ("nothing read yet since a reload", |r, _| r.host.values.lock().unwrap().clear(), Some(Code::Stale)),
+        (
+            "an interlock tag not read yet since a reload",
+            |r, _| drop(r.host.values.lock().unwrap().remove("REMOTE")),
+            Some(Code::InterlockUnknown),
+        ),
         ("another host", |r, _| r.host.device.lock().unwrap().host = "192.0.2.11".into(), Some(Code::State)),
         (
             "another pin",
@@ -1376,8 +1447,49 @@ async fn a_kill_switch_file_that_cannot_be_looked_at_counts_as_there() {
     assert_eq!(r.svc.status()["kill_switch"], json!(true));
 }
 
-/// The files are read before the devices change, so a revision that is another one after the checks tells of a reload that has
-/// begun during them.
+/// Somebody saw an address, a scale and a host, and only that may be confirmed. A reload can come while the request still waits for
+/// the device, and it has read its files some time before its devices are in place.
+#[tokio::test]
+async fn a_preview_of_the_configuration_before_a_reload_is_void_after_it() {
+    for (confirm, void) in [(Confirm::Single, Code::Token), (Confirm::TwoPerson, Code::State)] {
+        for during_the_checks in [true, false] {
+            let what = format!("{confirm:?}, during its checks: {during_the_checks}");
+            let r = rig(&format!("void-preview-{confirm:?}-{during_the_checks}"), confirm);
+            if during_the_checks {
+                *r.host.reloads_during_the_checks.lock().unwrap() = true;
+            } else {
+                *r.host.loading.lock().unwrap() = Some("rev2".into());
+            }
+            let p = r.svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await.unwrap();
+            assert_eq!(p["preview"]["address"], "40001", "{what}");
+            r.host.reload(|tag| tag.address = "40005".into());
+            let id = p["request_id"].as_str().unwrap();
+            let answer = match p["token"].as_str() {
+                Some(token) => r.svc.confirm(&operator("olga"), id, token, &json!(70)).await,
+                None => r.svc.approve(&admin("ada"), id).await,
+            };
+            assert_eq!((answer.map_err(|refusal| refusal.code), r.sends()), (Err(void), 0), "{what}");
+            // and the log says of which revision the address was
+            let filter = AuditFilter { action: Some("write.request".into()), ..Default::default() };
+            let line = r.audit.tail(1, 0, &filter).remove(0);
+            assert_eq!((&line["detail"]["address"], &line["revision"]), (&json!("40001"), &json!("rev1")), "{what}");
+        }
+    }
+}
+
+/// One reload has read its files when the write is asked for, and its devices come before the outcome is recorded.
+#[tokio::test]
+async fn every_line_about_a_write_has_the_revision_whose_address_it_names() {
+    let r = rig("revision-of-the-lines", Confirm::None);
+    *r.host.loading.lock().unwrap() = Some("rev2".into());
+    *r.host.reloads_before_the_read_back.lock().unwrap() = true;
+    r.svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await.unwrap();
+    let lines = r.audit.tail(9, 0, &AuditFilter::default()); // the newest first
+    let said: Vec<_> = lines.iter().map(|l| json!([l["action"], l["revision"], l["detail"]["address"]])).collect();
+    assert_eq!(said, ["write.done", "write.sending", "write.request"].map(|line| json!([line, "rev1", "40001"])));
+}
+
+/// A revision that is another one after the checks tells of a reload during them.
 #[tokio::test]
 async fn a_confirmed_write_is_void_when_a_reload_begins_during_its_checks() {
     let r = rig("void-checks", Confirm::Single);

@@ -119,8 +119,8 @@ The example makes one Modbus TCP holding register, `40121`, a speed setpoint tha
 
 5. **Write**: request, then confirm (§3). Each layer you leave out refuses with its own reason: no `writes.enabled` on the
    node `write.node_disabled`, no device switch `write.device_disabled`, no grant `write.no_grant`, a role not in `roles`
-   `write.role`. To take a grant away, delete the `write` block from the file and reload. To stop everything at once, use the
-   [kill switch](#4-the-kill-switch).
+   `write.role`. A device with `enabled: false` is `write.device_disabled` too. To take a grant away, delete the `write` block
+   from the file and reload. To stop everything at once, use the [kill switch](#4-the-kill-switch).
 
 Keep `project.json` under version control or back it up before editing: the node keeps the file as it was before each
 API change in `project.json.bak`, but not before your own edit.
@@ -184,6 +184,11 @@ example `write.killswitch`, `write.interlock` or `write.stale` (`write.state` wh
 log has it too. It does not count towards the suspension. The write is not tried again: look at the plant, and ask again if you still want
 the value, with a new `Idempotency-Key`. The old one is used up, and the answer to it would be `write.replay`.
 
+**After a reload** that starts a channel again, its tags are read first. Until then a write to its devices is refused with `write.stale` or
+`write.interlock_unknown`: the values from before can be from another address or another PLC. Wait for the new value before you ask again,
+because these refusals count towards the suspension. A channel in which nothing changed is not started again, and its writes go on. But a
+preview is for the configuration that it shows: when the reload changed anything, also on another channel, ask again.
+
 **When `write.stale` comes often,** the channel is too slow for its scan times. While a write waits, its device is not read, and after 2 ×
 the scan period the current value is too old. Raise `scan_ms`, or put devices that do not answer on a channel of their own. Against
 simulators, a channel that needed up to 80 % of the scan period to read all its devices refused no write for this. While somebody browses
@@ -207,6 +212,10 @@ in between). Devices that lack FC05 or FC06 can set `write_use_fc15` or `write_u
 registers, 64-bit types, strings and arrays are never written. The write is sent once; no answer after sending is
 **unknown**, settled by the read-back, never retried. Modbus has no device identity to pin: use `identity: "none"`.
 
+An exception answer is a rejection (`write.device_rejected`), except two that do not say that the device did not write: 05 (it has the
+request and is still working on it) and 0B (a gateway heard nothing from the device behind it). They are **unknown** too, and the read-back
+decides.
+
 ### Modbus RTU
 
 Modbus RTU (a serial line, or RTU frames over a TCP socket to a serial gateway) is written the way Modbus TCP is: the same
@@ -214,7 +223,7 @@ address forms (`0xxxxx` coils, `4xxxxx` holding registers), the same function co
 `params.write_mask_register`; `write_use_fc15` and `write_use_fc16` for devices that lack the single writes), the same value
 encodings (word and byte order as for reads), and the same refusals: discrete inputs, input registers, 64-bit types, strings,
 arrays, BCD and a bit inside a register without FC22 are never written. The write is sent once; no answer after sending is
-**unknown**, settled by the read-back, never retried. What a serial line changes:
+**unknown**, settled by the read-back, never retried, and so are the exceptions 05 and 0B. What a serial line changes:
 
 - **The unit id is checked first.** `unit_id` must be 1 to 247. Unit 0 is the broadcast address: every device on the line would
   carry out the write and none would answer, so a device with `unit_id` 0 (the default) or above 247 is refused before anything is

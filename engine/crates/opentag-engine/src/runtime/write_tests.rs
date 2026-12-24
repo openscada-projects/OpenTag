@@ -1,22 +1,24 @@
-//! A write that waits for the wire of a channel (D-753), with everything real but the PLCs: the engine, its Modbus TCP and RTU
-//! drivers and the write pipeline, over slaves on loopback that answer when the test lets them.
+//! A write that waits for the wire of a channel (D-753), and one that meets a reload (D-754), with everything real but the PLCs: the
+//! engine, its Modbus TCP and RTU drivers and the write pipeline, over slaves on loopback that answer when the test lets them.
 
 use std::future::Future;
 use std::sync::atomic::AtomicI64;
 use std::sync::mpsc;
 use std::sync::Mutex as StdMutex;
+use std::time::Instant;
 
 use opentag_core::config::audit::{AuditFilter, AuditLog};
 use opentag_core::value::{now_utc, Clock, Quality};
 use opentag_core::writes::service::{NewRequest, People, Principal, WriteService};
-use opentag_core::writes::Refusal;
-use opentag_testkit::wait::eventually;
+use opentag_core::writes::{Refusal, WriteHost};
+use opentag_testkit::wait::{eventually, until};
 use opentag_testkit::{CountingProxy, ModbusSlave};
 
 use super::tests::Rig;
 use super::*;
 
 const DEV: &str = "Plant/PLC1";
+const OTHER: &str = "Other/PLC3";
 
 /// The two devices of the channel, the one that is written and the one whose answers hold the wire, and a device of another
 /// channel.
@@ -24,7 +26,13 @@ const DEV: &str = "Plant/PLC1";
 struct Project {
     port: u16,
     scan_ms: u64,
+    /// The address of the tag that is written, and its confirmation.
+    sp: &'static str,
+    confirm: &'static str,
     max: i64,
+    /// The address of its interlock, and how often that is read.
+    remote: &'static str,
+    remote_scan_ms: u64,
     neighbour: u16,
     neighbour_scan_ms: u64,
     other: u16,
@@ -41,15 +49,15 @@ impl Project {
                 "driver": "modbus_tcp", "host": "127.0.0.1", "port": port, "scan_ms": scan_ms, "min_scan_ms": 100,
                 "timeout_ms": 30000, "retries": 0, "publish": {"sub_device_id": name}, "tags": tags}]})
         };
-        let grant = json!({"roles": ["operator"], "interfaces": ["rest"], "confirm": "none", "min": 0, "max": self.max,
+        let grant = json!({"roles": ["operator"], "interfaces": ["rest"], "confirm": self.confirm, "min": 0, "max": self.max,
                            "interlocks": ["REMOTE == 1"]});
         let mut plant = device(
             "Plant",
             "PLC1",
             self.port,
             self.scan_ms,
-            json!([{"name": "SP", "address": "400001", "dtype": "uint16", "write": grant},
-                   {"name": "REMOTE", "address": "400002", "dtype": "uint16"}]),
+            json!([{"name": "SP", "address": self.sp, "dtype": "uint16", "write": grant},
+                   {"name": "REMOTE", "address": self.remote, "dtype": "uint16", "scan_ms": self.remote_scan_ms}]),
         );
         plant["devices"][0]["writes"] = json!({"enabled": true, "identity": "none"});
         let plain = json!([{"name": "T", "address": "400001", "dtype": "uint16"}]);
@@ -67,19 +75,162 @@ impl Project {
     }
 }
 
-/// An engine whose write to `SP` waits: its checks have passed, and a request of somebody else is on the wire.
-struct Waiting {
+/// Holds a reload up when it has read its files, before its devices are in place: it asks the driver of every device for its plan.
+#[derive(Default)]
+struct Gate {
+    closed: AtomicBool,
+    reached: AtomicBool,
+}
+
+impl Gate {
+    fn factory(self: &Arc<Self>) -> DriverFactory {
+        let (gate, drivers) = (self.clone(), opentag_drivers::default_factory());
+        Arc::new(move |device| {
+            if device.id == OTHER && gate.closed.load(SeqCst) {
+                gate.reached.store(true, SeqCst);
+                until("the reload may go on", 60, || !gate.closed.load(SeqCst));
+            }
+            drivers(device)
+        })
+    }
+}
+
+/// An engine that has read its devices, and its write pipeline.
+struct Plant {
     rig: Rig,
     writes: Arc<WriteService>,
+    audit: Arc<AuditLog>,
     /// By how many seconds the clock of the write pipeline is ahead.
     ahead: Arc<AtomicI64>,
+    gate: Arc<Gate>,
     project: Project,
     plc: ModbusSlave,
     /// Counts what the engine sends to the device.
     wire: CountingProxy,
     neighbour: ModbusSlave,
     _other: ModbusSlave,
-    asked: JoinHandle<Result<Value, Refusal>>,
+}
+
+type Answer = Result<Value, Refusal>;
+
+fn person(name: &str) -> Principal {
+    Principal { name: name.into(), person: 1, role: "operator".into(), client: "192.0.2.50".into() }
+}
+
+/// Runs a write, and says when it has to wait for something, once `from` is set.
+fn watched(
+    write: impl Future<Output = Answer> + Send + 'static,
+    from: Arc<AtomicBool>,
+) -> (JoinHandle<Answer>, Arc<AtomicBool>) {
+    let waits = Arc::new(AtomicBool::new(false));
+    let seen = waits.clone();
+    let task = tokio::spawn(async move {
+        let mut write = std::pin::pin!(write);
+        std::future::poll_fn(|cx| {
+            let answer = write.as_mut().poll(cx);
+            seen.fetch_or(answer.is_pending() && from.load(SeqCst), SeqCst);
+            answer
+        })
+        .await
+    });
+    (task, waits)
+}
+
+impl Plant {
+    /// `people`: whoever looks the accounts up.
+    async fn start(name: &str, people: People, change: impl FnOnce(&mut Project)) -> Self {
+        let mut project = Project {
+            port: 0,
+            scan_ms: 10_000,
+            sp: "400001",
+            confirm: "none",
+            max: 1000,
+            remote: "400002",
+            remote_scan_ms: 10_000,
+            neighbour: 0,
+            neighbour_scan_ms: 100,
+            other: 0,
+            other_scan_ms: 500,
+            timeout_ms: 30_000,
+            one_line: false,
+        };
+        change(&mut project);
+        let one_line = project.one_line;
+        let plc = if one_line { ModbusSlave::start_rtu(&[1, 2]).await } else { ModbusSlave::start().await }.unwrap();
+        let (neighbour, other) = (ModbusSlave::start().await.unwrap(), ModbusSlave::start().await.unwrap());
+        plc.set_holding(0, 100);
+        plc.set_holding(1, 1); // REMOTE
+        let at = plc.addr();
+        let wire = if one_line { CountingProxy::start_rtu(at).await } else { CountingProxy::start(at).await }.unwrap();
+        project.port = wire.addr().port();
+        project.neighbour = neighbour.addr().port();
+        project.other = if one_line { wire.addr().port() } else { other.addr().port() };
+        let node = |_: &str| {
+            "writes: {enabled: true, interfaces: [rest], limits: {refusals_before_suspension: 100000}}\n".to_string()
+        };
+        let gate = Arc::new(Gate::default());
+        let rig = Rig::start_with(name, &project.json(), node, gate.factory()).await;
+        let poller = rig.poller.clone();
+        let audit = Arc::new(AuditLog::new(Some(rig.dir().join("audit.jsonl"))));
+        let kill_file = rig.dir().join("config/writes.disabled");
+        let ahead = Arc::new(AtomicI64::new(0));
+        let clock: Clock = Arc::new({
+            let ahead = ahead.clone();
+            move || now_utc() + chrono::Duration::seconds(ahead.load(SeqCst))
+        });
+        let node = poller.writes_cfg();
+        let writes = WriteService::new(poller.clone(), people, audit.clone(), node, kill_file, Some(clock));
+        poller.set_write_service(writes.clone());
+        eventually("the devices are polled", 30, || {
+            let good = |tag: &str| poller.store.get(DEV, tag).is_some_and(|v| v.quality == Quality::Good);
+            good("SP") && good("REMOTE") && !neighbour.requests().is_empty()
+        })
+        .await;
+        Self { rig, writes, audit, ahead, gate, project, plc, wire, neighbour, _other: other }
+    }
+
+    /// An operator asks for a write of `SP`.
+    fn ask(&self, value: i64) -> impl Future<Output = Answer> + Send + 'static {
+        let (device, tag, value) = (DEV.into(), "SP".into(), json!(value));
+        let idempotency_key = opentag_core::text::hex(&rand::random::<[u8; 8]>());
+        let request = NewRequest { device, tag, value, idempotency_key, client_time: now_utc() };
+        let writes = self.writes.clone();
+        async move { writes.request(&person("olga"), request).await }
+    }
+
+    /// What was asked for is confirmed, by whoever has to.
+    async fn confirm(&self, asked: &Value) -> Answer {
+        let id = asked["request_id"].as_str().unwrap();
+        match asked["token"].as_str() {
+            Some(token) => self.writes.confirm(&person("olga"), id, token, &asked["preview"]["requested"]).await,
+            None => self.writes.approve(&person("omar"), id).await,
+        }
+    }
+
+    async fn reload(&self, project: &Project) {
+        self.rig.write_project(&project.json());
+        self.rig.poller.reload().await.expect("reload");
+    }
+
+    /// What the engine has read since the last reload.
+    fn value(&self, tag: &str) -> Option<i64> {
+        let read = self.rig.poller.store.get_current(DEV, tag).filter(|v| v.quality == Quality::Good)?;
+        read.value?.as_f64().map(|v| v as i64)
+    }
+}
+
+/// A plant whose write to `SP` waits: its checks have passed, and a request of somebody else is on the wire.
+struct Waiting {
+    plant: Plant,
+    asked: JoinHandle<Answer>,
+}
+
+impl std::ops::Deref for Waiting {
+    type Target = Plant;
+
+    fn deref(&self) -> &Plant {
+        &self.plant
+    }
 }
 
 /// Who holds the wire up.
@@ -100,29 +251,6 @@ impl Waiting {
 
     /// `timeout_ms`: of the device that is written.
     async fn start_with(name: &str, busy: Busy, timeout_ms: u64) -> Self {
-        let one_line = busy == Busy::Line;
-        let plc = if one_line { ModbusSlave::start_rtu(&[1, 2]).await } else { ModbusSlave::start().await }.unwrap();
-        let (neighbour, other) = (ModbusSlave::start().await.unwrap(), ModbusSlave::start().await.unwrap());
-        plc.set_holding(0, 100);
-        plc.set_holding(1, 1); // REMOTE
-        let at = plc.addr();
-        let wire = if one_line { CountingProxy::start_rtu(at).await } else { CountingProxy::start(at).await }.unwrap();
-        let project = Project {
-            port: wire.addr().port(),
-            // a poll of the device has to come soon, or none at all
-            scan_ms: if busy == Busy::Device { 1000 } else { 10_000 },
-            max: 1000,
-            neighbour: neighbour.addr().port(),
-            neighbour_scan_ms: if one_line { 10_000 } else { 100 },
-            other: if one_line { wire.addr().port() } else { other.addr().port() },
-            other_scan_ms: if one_line { 100 } else { 500 },
-            timeout_ms,
-            one_line,
-        };
-        let node = |_: &str| "writes: {enabled: true, interfaces: [rest]}\n".to_string();
-        let rig = Rig::start(name, &project.json(), node).await;
-        let poller = rig.poller.clone();
-
         // the accounts are looked at after the checks and before the line `write.sending`: there the test takes the wire
         let ((passed, checks), (go, taken)) = (mpsc::channel(), mpsc::channel::<()>());
         let taken = StdMutex::new(Some(taken));
@@ -141,40 +269,20 @@ impl Waiting {
                 true
             }
         });
-        let audit = Arc::new(AuditLog::new(Some(rig.dir().join("audit.jsonl"))));
-        let kill_file = rig.dir().join("config/writes.disabled");
-        let ahead = Arc::new(AtomicI64::new(0));
-        let clock: Clock = Arc::new({
-            let ahead = ahead.clone();
-            move || now_utc() + chrono::Duration::seconds(ahead.load(SeqCst))
-        });
-        let node = poller.writes_cfg();
-        let writes = WriteService::new(poller.clone(), people, audit.clone(), node, kill_file, Some(clock));
-        poller.set_write_service(writes.clone());
-
-        eventually("the devices are polled", 30, || {
-            let good = |tag: &str| poller.store.get(DEV, tag).is_some_and(|v| v.quality == Quality::Good);
-            good("SP") && good("REMOTE") && !neighbour.requests().is_empty()
+        let plant = Plant::start(name, people, |project| {
+            project.timeout_ms = timeout_ms;
+            if busy == Busy::Device {
+                // a poll of the device has to come soon, or none at all
+                (project.scan_ms, project.remote_scan_ms) = (1000, 1000);
+            }
+            if busy == Busy::Line {
+                project.one_line = true;
+                (project.neighbour_scan_ms, project.other_scan_ms) = (10_000, 100);
+            }
         })
         .await;
-        let waits = Arc::new(AtomicBool::new(false));
-        let asked = tokio::spawn({
-            let (writes, waits) = (writes.clone(), waits.clone());
-            let who =
-                Principal { name: "olga".into(), person: 1, role: "operator".into(), client: "192.0.2.50".into() };
-            let (device, tag, value) = (DEV.into(), "SP".into(), json!(500));
-            let request = NewRequest { device, tag, value, idempotency_key: "one".into(), client_time: now_utc() };
-            async move {
-                let mut write = std::pin::pin!(writes.request(&who, request));
-                // from there the write goes on without a break until it has to wait for the device or its wire
-                std::future::poll_fn(|cx| {
-                    let answer = write.as_mut().poll(cx);
-                    waits.fetch_or(answer.is_pending() && past_the_gate.load(SeqCst), SeqCst);
-                    answer
-                })
-                .await
-            }
-        });
+        // past the gate the write goes on without a break until it has to wait for the device or its wire
+        let (asked, waits) = watched(plant.ask(500), past_the_gate);
         let mut there = false;
         eventually("the checks have passed", 30, || {
             there = checks.try_recv().is_ok();
@@ -182,34 +290,30 @@ impl Waiting {
         })
         .await;
         assert!(there, "the write did not get as far as the wire: {:?}", asked.await.unwrap());
-        let slave = if busy == Busy::Neighbour { &neighbour } else { &plc };
+        let slave = if busy == Busy::Neighbour { &plant.neighbour } else { &plant.plc };
         slave.hold();
         eventually("another request holds the wire", 30, || slave.waiting() > 0).await;
         go.send(()).unwrap();
         eventually("the write waits for the wire", 30, || waits.load(SeqCst)).await;
         let sending = AuditFilter { action: Some("write.sending".into()), ..Default::default() };
-        assert_eq!(audit.tail(9, 0, &sending).len(), 1);
-        Self { rig, writes, ahead, project, plc, wire, neighbour, _other: other, asked }
+        assert_eq!(plant.audit.tail(9, 0, &sending).len(), 1);
+        Self { plant, asked }
     }
 
     /// Let the wire go. The answer of the write, and how many frames that write something reached the device.
-    async fn go(self) -> (Result<Value, Refusal>, usize) {
-        self.plc.release();
-        self.neighbour.release();
-        let answer = self.asked.await.unwrap();
-        self.rig.finish().await;
-        (answer, self.wire.non_read_frames().len())
-    }
-
-    async fn reload(&self, project: &Project) {
-        self.rig.write_project(&project.json());
-        self.rig.poller.reload().await.expect("reload");
+    async fn go(self) -> (Answer, usize) {
+        let Self { plant, asked } = self;
+        plant.plc.release();
+        plant.neighbour.release();
+        let answer = asked.await.unwrap();
+        plant.rig.finish().await;
+        (answer, plant.wire.non_read_frames().len())
     }
 }
 
 /// The write was not sent, for this reason.
 #[track_caller]
-fn refused((answer, frames): (Result<Value, Refusal>, usize), reason: &str, text: &str) {
+fn refused((answer, frames): (Answer, usize), reason: &str, text: &str) {
     assert_eq!(frames, 0, "{reason}: {answer:?}");
     let refusal = answer.unwrap_err();
     assert_eq!(refusal.code.as_str(), reason, "{refusal}");
@@ -245,12 +349,12 @@ async fn a_write_is_not_sent_when_the_kill_switch_is_thrown_while_it_waits() {
 /// The write had to wait for longer than an answer may take. No frame has gone out by then, so it is not `unknown`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_write_whose_serial_line_stays_busy_was_not_sent() {
-    let w = Waiting::start_with("look-line", Busy::Line, 400).await;
-    let answer = w.asked.await.unwrap();
-    refused((answer, w.wire.non_read_frames().len()), "write.not_sent", "busy for 0.6 s");
-    w.plc.release();
-    w.rig.finish().await;
-    assert!(w.wire.non_read_frames().is_empty(), "nor does it go out later");
+    let Waiting { plant, asked } = Waiting::start_with("look-line", Busy::Line, 400).await;
+    let answer = asked.await.unwrap();
+    refused((answer, plant.wire.non_read_frames().len()), "write.not_sent", "busy for 0.6 s");
+    plant.plc.release();
+    plant.rig.finish().await;
+    assert!(plant.wire.non_read_frames().is_empty(), "nor does it go out later");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -328,4 +432,141 @@ async fn a_write_is_not_sent_when_the_engine_stops_while_it_waits() {
     let w = Waiting::start("look-stop", Busy::Neighbour).await;
     w.rig.poller.stop().await;
     refused(w.go().await, "write.not_sent", "the engine is stopping");
+}
+
+// --- a write that meets a reload (D-754) --------------------------------------------------------------------
+
+fn everybody() -> People {
+    Arc::new(|_| true)
+}
+
+/// The store keeps the last values over a reload, and the interlock was true where the engine read it before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn after_a_reload_no_write_goes_out_on_an_interlock_that_was_read_at_its_old_place() {
+    let elsewhere = ModbusSlave::start().await.unwrap();
+    elsewhere.set_holding(0, 100);
+    let there = CountingProxy::start(elsewhere.addr()).await.unwrap();
+    for what in ["the tag", "the device"] {
+        // SP is read again soon, and its interlock up to half a second later
+        let p = Plant::start("reload-interlock", everybody(), |project| project.scan_ms = 1000).await;
+        let mut project = p.project.clone();
+        if what == "the tag" {
+            project.remote = "400003";
+        } else {
+            project.port = there.addr().port();
+        }
+        p.reload(&project).await;
+        let started = Instant::now();
+        loop {
+            let asked = tokio::spawn(p.ask(500));
+            eventually("an answer", 30, || asked.is_finished()).await;
+            let answer = asked.await.unwrap();
+            let frames = [p.wire.non_read_frames(), there.non_read_frames()].concat();
+            assert!(frames.is_empty(), "{what} moved, and the interlock is false there: {answer:?}");
+            match answer.unwrap_err().code.as_str() {
+                "write.interlock" => break, // it has been read there
+                "write.stale" | "write.interlock_unknown" => assert!(started.elapsed().as_secs() < 30, "{what}"),
+                other => panic!("{what}: {other}"),
+            }
+        }
+        assert_eq!(p.value("REMOTE"), Some(0), "{what}");
+        p.rig.finish().await;
+    }
+}
+
+/// Nothing of the device changed here. Nobody looks whether that is so, because its values are there a moment later.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn after_a_reload_that_starts_its_channel_again_a_write_is_refused_at_once_until_its_tags_have_been_read() {
+    let p = Plant::start("reload-read", everybody(), |_| ()).await;
+    p.plc.hold();
+    p.reload(&Project { neighbour_scan_ms: 200, ..p.project.clone() }).await;
+    let asked = tokio::spawn(p.ask(500));
+    eventually("the write is refused, whatever the device does", 30, || asked.is_finished()).await;
+    let refusal = asked.await.unwrap().unwrap_err();
+    assert_eq!(refusal.code.as_str(), "write.stale", "{refusal}");
+    assert!(refusal.message.contains("SP has not been read since its channel was started"), "{refusal}");
+    p.plc.release();
+    eventually("the tags are read", 30, || p.value("SP").is_some() && p.value("REMOTE").is_some()).await;
+    assert_eq!(p.ask(500).await.unwrap()["state"], "written");
+    assert_eq!(p.wire.non_read_frames().len(), 1);
+    p.rig.finish().await;
+}
+
+/// Its tags are read every ten seconds here, and the write does not wait for that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_reload_that_leaves_its_channel_alone_does_not_hold_a_write_up() {
+    let p = Plant::start("reload-other", everybody(), |_| ()).await;
+    p.reload(&Project { other_scan_ms: 700, ..p.project.clone() }).await;
+    assert_eq!(p.ask(500).await.unwrap()["state"], "written");
+    assert_eq!(p.wire.non_read_frames().len(), 1);
+    p.rig.finish().await;
+}
+
+/// The code of a confirmation that is void, by the way to confirm.
+const VOID: [(&str, &str); 2] = [("single", "write.token"), ("two_person", "write.state")];
+
+/// `SP` was at 400001 when somebody was shown the preview, and is at 400005 when it is confirmed.
+async fn is_void(p: Plant, asked: Value, code: &str) {
+    assert_eq!(asked["preview"]["address"], "400001");
+    eventually("the tag is read at its new address", 30, || p.value("SP") == Some(101) && p.value("REMOTE") == Some(1))
+        .await;
+    let answer = p.confirm(&asked).await;
+    assert!(p.wire.non_read_frames().is_empty(), "nobody was shown this address: {answer:?}");
+    assert_eq!(answer.unwrap_err().code.as_str(), code);
+    p.rig.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_somebody_was_shown_is_void_when_a_reload_came_while_the_request_waited_for_the_device() {
+    for (confirm, code) in VOID {
+        let p = Plant::start("reload-preview", everybody(), |project| project.confirm = confirm).await;
+        p.plc.set_holding(4, 101);
+        p.neighbour.hold();
+        eventually("a poll of the neighbour holds the wire", 30, || p.neighbour.waiting() > 0).await;
+        let (asked, waits) = watched(p.ask(500), Arc::new(AtomicBool::new(true)));
+        eventually("the request waits for the device", 30, || waits.load(SeqCst)).await;
+        p.reload(&Project { sp: "400005", ..p.project.clone() }).await;
+        p.neighbour.release();
+        let asked = asked.await.unwrap().unwrap();
+        is_void(p, asked, code).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_somebody_was_shown_while_a_reload_had_not_put_its_devices_in_place_is_void_after_it() {
+    for (confirm, code) in VOID {
+        let p = Plant::start("reload-gap", everybody(), |project| project.confirm = confirm).await;
+        p.plc.set_holding(4, 101);
+        p.gate.closed.store(true, SeqCst);
+        p.rig.write_project(&Project { sp: "400005", ..p.project.clone() }.json());
+        let poller = p.rig.poller.clone();
+        let reload = tokio::spawn(async move { poller.reload().await });
+        eventually("the reload has read its files", 30, || p.gate.reached.load(SeqCst)).await;
+        let asked = p.ask(500).await.unwrap();
+        p.gate.closed.store(false, SeqCst);
+        reload.await.unwrap().expect("reload");
+        is_void(p, asked, code).await;
+    }
+}
+
+/// A reload registers the device for its new worker and stops the old one after that, so a read of the old one can still come to its
+/// end. The store does not take what it read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_read_back_that_a_reload_overtook_does_not_give_the_value_from_before_the_write() {
+    let p = Plant::start("reload-read-back", everybody(), |_| ()).await;
+    let poller = p.rig.poller.clone();
+    let read_back = || {
+        let poller = poller.clone();
+        tokio::spawn(async move { poller.read_back(DEV, "SP").await.and_then(|v| v.value?.as_f64()) })
+    };
+    p.plc.set_holding(0, 500);
+    assert_eq!(read_back().await.unwrap(), Some(500.0));
+    p.plc.set_holding(0, 600);
+    p.plc.hold();
+    let overtaken = read_back();
+    eventually("the device is asked", 30, || p.plc.waiting() > 0).await;
+    let _new = poller.store.register(&poller.device(DEV).unwrap());
+    p.plc.release();
+    assert_eq!(overtaken.await.unwrap(), None);
+    p.rig.finish().await;
 }

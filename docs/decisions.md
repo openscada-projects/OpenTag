@@ -7899,3 +7899,57 @@ which its files are read. While the engine stops, a write can still go out until
 compares the whole device: 0.2 ms with 1,000 tags, 18 ms with 100,000, in which the wire waits. It also looks for the file `writes.disabled`
 with the wire in its hand: when the configuration folder is on a network share that does not answer, the channel is not read until it does.
 The identity of the device is that of before the wait.
+
+### D-754 A write rests on what was read since its channel was started
+
+**Finding.** A check of D-753 found six more faults. All of them are in 1.0.1 too.
+
+- **The store keeps the last values over a reload,** so that nobody sees a gap. A write took them as well. When the reload had moved an
+  interlock tag to another address, or the device to another PLC, the write went out on the value of the old place until the new one had
+  been read. With a real engine, simulators and a client that asked without a pause this happened after 19 of 20 reloads. `max_step` was
+  checked against the old value in the same way.
+- **A preview could show another address than the one that was written.** The revision to which a confirmation is bound was taken at the end
+  of the checks, and it was that of the loaded project. A reload that came while the request waited for the identity of the device, or that
+  had read its files and not put its devices in place yet, left a preview of the old address, scale or PLC with the new revision. It could
+  be confirmed, by the requester or by the second person. The revision was read apart from the files, too: when somebody saved the project
+  while the engine started or while a reload read it, the devices could run with the revision of the other content. A reload could then
+  change the devices and not the revision, and an old preview was still good. After such a start `GET /api/v1/project/pending` said that
+  nothing was waiting.
+- **The Modbus exceptions 05 and 0B were a rejection.** 05 says that the device has the request and is still at it, 0B that a gateway sent it
+  on and heard nothing. The answer said "refused" although the value could be in the PLC, and nobody read it back.
+- **A read-back that never took place was recorded.** When a reload came between the frame and the read-back, the value from before the
+  write was taken for the answer, or the value at the place to which the tag had moved.
+- **`write.no_writer`** (a device whose driver cannot be built, for example) was refused without a line in the audit log and was not counted.
+- **A device that is disabled in the project was written,** when an admin had read it once (`read-once`) a moment before: that gives good
+  values and leaves the connection open.
+
+**Decision.**
+
+- **Only what the present writer of the device has read counts for a write.** The store marks each value that the writer of now has read
+  (`TagStore::get_current`), and a device that is registered again begins without marks. A read that failed sets none, because the value
+  is still the old one. Until its tag and its interlocks have been read, a write is refused with `write.stale` or
+  `write.interlock_unknown`. This is so for every reload that starts the channel again, also when nothing of the device changed: to
+  find out whether a value is still from the same place means to compare everything that leads there, for a gain of a moment. Everybody
+  else goes on to see the last values. A channel that the reload leaves alone keeps its writer and its marks.
+- **A preview has the revision of the devices that run** (`WriteHost::running_revision`): the one from which the running devices were built,
+  set together with them, and taken before the device is looked up. When a reload changes the project at any moment after that, the
+  confirmation is void. The lines of the audit log name the same revision, so the address in a line is the one of its revision.
+- **A revision is made of the bytes that are loaded.** `load_revision` reads `project.json` and `node.yaml` once, for both. So one revision
+  is always one set of devices, whoever saves meanwhile, and what somebody was shown needs no other comparison.
+- **05 and 0B are `unknown`,** with Modbus TCP and RTU, and the read-back decides. The write is never repeated.
+- **A read-back counts when the device is still the one that was written,** and is `unavailable` otherwise.
+- **`write.no_writer` is audited and counted** like every other refusal, but not towards the suspension: the client can do nothing about it.
+- **A disabled device is not written:** `write.device_disabled`, as for one whose `writes.enabled` is off.
+- **The reason stays the true one.** When a reload changes something while a write waits for the wire, the last look says so
+  (`write.state`, or `write.not_sent` when only the worker is another one), and not that the values have not been read yet.
+
+**What it costs.** After a reload that starts a channel again, its writes are refused until the tags have been read: the first poll begins
+within 5 % of the scan period, after the connection is there. Another device of the channel that does not answer holds that up for its
+timeout, once or twice. These refusals count towards the suspension as before, so a client that asks twenty times in that moment is
+suspended. The store needs one byte more for each tag. Its benchmarks show no difference, and to register a device with 100,000 tags again
+takes as long as before (7 ms).
+
+**What stays open.** Exception 04 is still a rejection, although a device can have written some of several registers before it failed. So are
+the end codes of a MELSEC PLC and the CIP errors of a Logix controller, also that of a router that heard nothing from the controller behind
+it. After 05 the device can take the value after the read-back: the outcome is `unknown`, and only a look at the plant tells. A reload counts
+from the moment in which it is applied (D-753); until then a preview of the old devices can be confirmed, and that is what is written.

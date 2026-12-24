@@ -387,6 +387,15 @@ pub(super) struct Rig {
 impl Rig {
     /// `node`: what `node.yaml` has besides, made from the path of the directory.
     pub(super) async fn start(name: &str, project: &Value, node: impl FnOnce(&str) -> String) -> Self {
+        Self::start_with(name, project, node, opentag_drivers::default_factory()).await
+    }
+
+    pub(super) async fn start_with(
+        name: &str,
+        project: &Value,
+        node: impl FnOnce(&str) -> String,
+        factory: DriverFactory,
+    ) -> Self {
         // never the directory of an earlier engine of this test: Windows does not remove a file that is still open
         static STARTED: AtomicUsize = AtomicUsize::new(0);
         let nth = STARTED.fetch_add(1, SeqCst);
@@ -403,7 +412,7 @@ impl Rig {
         );
         std::fs::write(cfg.join("node.yaml"), text).unwrap();
         let loaded = load_revision(&cfg).expect("config");
-        let poller = Poller::new(cfg, loaded, None, opentag_drivers::default_factory());
+        let poller = Poller::new(cfg, loaded, None, factory);
         poller.start().await.expect("start");
         Self { dir, poller }
     }

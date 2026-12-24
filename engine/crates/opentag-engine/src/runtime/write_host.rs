@@ -39,11 +39,15 @@ impl WriteHost for Poller {
     }
 
     fn tag_value(&self, device: &str, tag: &str) -> Option<TagValue> {
-        self.store.get(device, tag)
+        self.store.get_current(device, tag)
     }
 
     fn config_revision(&self) -> String {
         self.loaded_revision()
+    }
+
+    fn running_revision(&self) -> String {
+        rlock(&self.channels).revision.clone()
     }
 
     async fn identity(&self, device: &str) -> Option<Map<String, Value>> {
@@ -71,9 +75,15 @@ impl WriteHost for Poller {
         let not_sent = |why: &str| Err(Refusal::new(Code::NotSent, why));
         let running = || if self.stopping.load(SeqCst) { not_sent("the engine is stopping") } else { Ok(()) };
         let checks = |known: &Device| {
-            (look.checks)(known)?;
+            let allowed = (look.checks)(known);
+            let replaced = !self.worker_for(device).is_some_and(|now| Arc::ptr_eq(&now, &worker));
+            match allowed {
+                // the worker of the reload has not read these values yet: the reload is the reason
+                Err(why) if replaced && matches!(why.code, Code::Stale | Code::InterlockUnknown) => {}
+                allowed => allowed?,
+            }
             running()?; // it has no workers any more when it stops
-            if !self.worker_for(device).is_some_and(|now| Arc::ptr_eq(&now, &worker)) {
+            if replaced {
                 return not_sent("a reload started the channel again while the write waited");
             }
             Ok(())
@@ -85,6 +95,7 @@ impl WriteHost for Poller {
     async fn read_back(&self, device: &str, tag: &str) -> Option<TagValue> {
         let worker = self.worker_for(device)?;
         worker.read_once(device).await.ok()?;
-        self.store.get(device, tag)
+        // a reload in this moment has kept the value from before the write
+        self.store.get_current(device, tag)
     }
 }

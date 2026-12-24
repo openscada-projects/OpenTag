@@ -5,6 +5,8 @@
 
 use std::path::Path;
 
+use chrono::{DateTime, Utc};
+use opentag_testkit::wait::until;
 use serde_json::{json, Value};
 
 mod common;
@@ -304,8 +306,13 @@ fn editing_a_device_over_the_api_keeps_its_grants_and_cannot_change_them() {
     assert_eq!((code, out.to_string().contains("grant")), (422, true), "a grant cannot be dropped over the API: {out}");
     assert_eq!(std::fs::read(&file).unwrap(), snapshot, "nothing was written by a refused edit");
 
-    // the node still runs on the grants: reload, then a write goes through
+    // the node still runs on the grants: reload, then a write goes through, on a value that was read after the reload
     assert_eq!(n.http("POST", "/api/v1/reload", "ada", None).0, 200);
+    let reloaded = Utc::now();
+    until("the tank is read again", 30, || {
+        let read = n.http("GET", &format!("{dev_path}/values"), "vera", None).1["Setpoint_pct"]["source_ts"].clone();
+        read.as_str().is_some_and(|ts| ts.parse::<DateTime<Utc>>().unwrap() > reloaded)
+    });
     let (code, p) = n.request("olga", "e1", TANK, "Setpoint_pct", json!(75));
     assert_eq!((code, p["state"].clone()), (200, json!("previewed")), "{p}");
     n.stop();

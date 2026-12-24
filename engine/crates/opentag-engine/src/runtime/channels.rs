@@ -19,6 +19,9 @@ use super::Poller;
 
 pub(super) struct Channels {
     pub registry: Registry,
+    /// The revision of the project that the registry was built from.
+    #[cfg(feature = "writes")]
+    pub revision: String,
     pub workers: IndexMap<String, Arc<ChannelWorker>>,
     digests: HashMap<String, ChannelDigest>,
     /// Store ids of the devices of the channels that run (all registered, disabled ones too).
@@ -62,6 +65,8 @@ impl Channels {
     pub fn none(factory: &DriverFactory) -> Self {
         Self {
             registry: Registry::build([], factory),
+            #[cfg(feature = "writes")]
+            revision: String::new(),
             workers: IndexMap::new(),
             digests: HashMap::new(),
             device_ids: HashSet::new(),
@@ -104,6 +109,11 @@ impl Poller {
         let registry = Registry::build(wanted.values(), &self.factory);
         let mut running = wlock(&self.channels);
         running.registry = registry;
+        #[cfg(feature = "writes")]
+        {
+            // one reload at a time: still that of the channels above
+            running.revision = self.loaded_revision();
+        }
         // the devices that have dynamic tags, before any worker starts: a worker follows the registry's entry for its device
         self.dynamic.configure(
             running.registry.plans.values().filter(|p| p.ok() && p.device.enabled).map(|p| p.device.clone()),
