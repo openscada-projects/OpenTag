@@ -149,6 +149,12 @@ impl Accounts {
         state.problem.is_none() && state.known.accounts.is_empty() && self.manage == ManageUsers::Api
     }
 
+    /// And can it make one? Without a try it is only known when the start could not write what it made.
+    pub fn can_make_the_first_login(&self) -> bool {
+        let is_kept = matches!(self.state().not_saved, None | Some(Refused::Busy(_)));
+        is_kept && self.offers_first_login()
+    }
+
     /// Why the API can change no account, `None` when it can. It makes a new file beside the one there is to find out, and takes it
     /// away again.
     pub fn why_fixed(&self) -> Option<Refused> {
