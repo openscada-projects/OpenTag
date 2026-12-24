@@ -18,11 +18,13 @@ How OpenTag is versioned, how a release is cut, and what is published where. The
 
 ## Cutting a release
 
-1. Open a PR that sets the version in `engine/Cargo.toml` and `desktop/Cargo.toml` (and both `Cargo.lock`) to the new one, and
-   nothing else that needs review. A test of the desktop app compares the two. The number is also in
+1. Open a PR that sets the version in `engine/Cargo.toml` and `desktop/Cargo.toml` to the new one, and
+   nothing else that needs review. A test of the desktop app compares the two. Three lock files have the number too, those of `engine/`,
+   `desktop/` and `engine/peers/bacnet/` (`cargo metadata` in each folder writes it), and so has
    `engine/crates/opentag-north/tests/golden/payload_cases.json`, because `FirmVersion` is in every message: replace it everywhere in
    that file. In [`docs/releases.md`](releases.md) the heading *Unreleased* becomes the version.
-   Its CI is the last check before the tag. Merge it.
+   Merge it when its CI is green. Then start a full [dry run](#dry-runs) on `main`, directly before the tag: runner images, the images of the
+   databases and brokers, and the list of known vulnerabilities change without a commit of ours.
 2. Tag the merge commit on `main` and push the tag:
    ```bash
    git switch main && git pull --ff-only

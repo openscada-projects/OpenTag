@@ -41,7 +41,7 @@ tests, the whole Linux test step is 1.6 min and that binary is most of it; `open
 | `release.yml` dry run | only when `release.yml`, `Dockerfile`, `.dockerignore` or `engine/Cargo.toml` change, and then **only** the Linux binary and the amd64 image (no engine-check repeat, no desktop, no arm64, no Windows binary) | not run | **every night** (`schedule`, 03:17 UTC) and on every tag: the full set (engine checks on both platforms, both binaries, both image architectures, all installers) |
 | `licenses.yml` | always (required check: `Rust licence gate (cargo-deny)`; a path-filtered required check would block merges) | always | nightly (advisories) |
 | `docs.yml` | when `docs/**`, `mkdocs.yml`, `README.md`, `CONTRIBUTING.md`, `scripts/mkdocs_hooks.py` or the workflow change | same | |
-| `ci.yml` action pins | always (seconds) | always | |
+| `ci.yml` every action pinned by commit SHA, one Rust version in all workflows | always (seconds) | always | |
 | `snmp-peer.yml` the SNMP driver against net-snmp `snmpd` (D-362) | only when the SNMP driver, the testkit agent, `driver.rs`, `deny.toml` or the workflow change | same paths | |
 | `ads-peer.yml` the ADS driver against the pyads test server and ads-rs (D-383), and the date and time types against pyads' constants and the ads-client library (D-509) | only when the ADS driver, the testkit device, `driver.rs`, `deny.toml`, the ADS vectors or the workflow change | same paths | |
 | `logix-peer.yml` the Logix driver against pycomm3: the request path of an element-addressed read of a 2-D array tag and the `date` reading of a LINT (D-509) | only when the Logix driver, the testkit controller, `driver.rs`, `deny.toml` or the workflow change | same paths | |
@@ -56,6 +56,11 @@ tests, the whole Linux test step is 1.6 min and that binary is most of it; `open
 `cancel-in-progress` is on for every pull-request run of every workflow (concurrency groups in each file). `rust-engine.yml`
 no longer has its own schedule: the nightly release run calls it. A PR that gets a Windows job it did not need can be fixed
 by nothing; a PR that needs one the filter missed gets the label `windows` (the workflow reruns on `labeled`).
+
+**The Rust version is written down:** every workflow has the same `toolchain: 1.101.0`, and `ci.yml` checks it. With `stable`, a new Rust
+that came out between the last check and the tag stopped the release run of 2.0.0: it had a new lint. To take a newer one, change the
+number in all workflows in a pull request of its own and repair what its Clippy finds. The image is built with the `rust:1` image of the day
+([`Dockerfile`](https://github.com/openscada-projects/OpenTag/blob/main/Dockerfile)); it runs no Clippy.
 
 Unchanged on purpose: `Swatinem/rust-cache` in every job, `CARGO_INCREMENTAL=0` everywhere, `--locked`. `cargo nextest` was
 not adopted: the Linux test step is 1.6 min and one 65 s binary dominates it, so parallel binaries would save well under a

@@ -5,10 +5,10 @@ archives and packages, the desktop installers, the container image and `SHA256SU
 an incompatible change to the config files, the MQTT payload or the admin API needs a new major version.
 Pre-releases (`1.1.0-rc.1`) are marked as such and are not `:latest`.
 
-## 2.0.0
+## 2.0.1
 
-The release after 1.0.1. The tag `v1.1.0` of 17 December 2026 was never published, because two tests of its release run failed; its changes are
-in here too.
+The release after 1.0.1. The tags `v1.1.0` of 17 December 2026 and `v2.0.0` of 24 December 2026 were never published, because the checks of
+their release runs failed; their changes are in here.
 
 **Check this before you update: the new name.** opencap is OpenTag now, and nothing is taken over by itself.
 
