@@ -1031,7 +1031,7 @@ impl StoreAndForward {
                 .map(|d| d.as_secs_f64()),
             rate_messages_s: rate_m,
             rate_bytes_s: rate_b,
-            outage_covered_s: (rate_b > 0.0).then(|| capacity as f64 / rate_b),
+            outage_covered_s: (rate_b > 0.0).then_some(capacity as f64 / rate_b),
         }
     }
 
