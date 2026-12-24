@@ -8,7 +8,7 @@ use opcua::types::{AttributeId, NodeId, ReadValueId, StatusCode, TimestampsToRet
 use serde_json::{json, Value};
 
 mod common;
-use common::pair::{free_udp, start, Member};
+use common::pair::{free_link_port, start, Member};
 use common::{free_port, opcua::connect, until, Node};
 
 fn project() -> Value {
@@ -47,7 +47,7 @@ async fn read(port: u16) -> Option<(u8, StatusCode)> {
 #[test]
 fn both_nodes_serve_and_the_service_level_says_which_one_is_active() {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let (pa, pb, oa, ob) = (free_udp(), free_udp(), free_port(), free_port());
+    let (pa, pb, oa, ob) = (free_link_port(), free_link_port(), free_port(), free_port());
     let mut a = node("ua-a", true, pa, pb, oa);
     let mut b = node("ua-b", false, pb, pa, ob);
     start(&mut a, &mut b);

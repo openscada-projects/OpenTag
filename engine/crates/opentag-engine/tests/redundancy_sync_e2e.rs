@@ -9,7 +9,7 @@ use opentag_testkit::ModbusSlave;
 use serde_json::{json, Value};
 
 mod common;
-use common::pair::{free_udp, modbus_project, polls, role, start, status, Member};
+use common::pair::{free_link_port, modbus_project, polls, role, start, status, Member};
 use common::{until, Node};
 
 fn project_file(n: &Node) -> String {
@@ -37,7 +37,7 @@ fn the_standby_copies_the_project_of_the_active_follows_its_edits_and_refuses_it
     let rt = tokio::runtime::Runtime::new().unwrap();
     let slave = rt.block_on(ModbusSlave::start()).unwrap();
     let modbus = slave.addr().port();
-    let (pa, pb) = (free_udp(), free_udp());
+    let (pa, pb) = (free_link_port(), free_link_port());
     // different projects at the start: a has unit 1 and the tag LEVEL, b has unit 2 and the tag OTHER
     let (project, other) = (modbus_project(modbus, 1, "LEVEL"), modbus_project(modbus, 2, "OTHER"));
     let mut a = Member { project, listen: pa, peer: pb, ..Default::default() }.prepare("sync-a");

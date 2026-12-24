@@ -15,7 +15,7 @@ use opentag_testkit::ModbusSlave;
 use serde_json::json;
 
 mod common;
-use common::pair::{epoch, free_udp, modbus_project, polls, role, start, status, Member};
+use common::pair::{epoch, free_link_port, modbus_project, polls, role, start, status, Member};
 use common::{until, Node};
 
 /// A node of a pair without a witness: `mine` is its redundancy port, `theirs` the other node's.
@@ -30,7 +30,7 @@ fn only_the_active_node_polls_a_killed_active_is_replaced_in_time_and_the_return
     let rt = tokio::runtime::Runtime::new().unwrap();
     let slave = rt.block_on(ModbusSlave::start()).unwrap();
     let modbus = slave.addr().port();
-    let (pa, pb) = (free_udp(), free_udp());
+    let (pa, pb) = (free_link_port(), free_link_port());
     let mut a = node("pair-a", 1, modbus, pa, pb);
     let mut b = node("pair-b", 2, modbus, pb, pa);
     a.start();
@@ -74,7 +74,7 @@ fn a_frozen_active_that_wakes_up_finds_the_higher_epoch_and_stops_polling() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let slave = rt.block_on(ModbusSlave::start()).unwrap();
     let modbus = slave.addr().port();
-    let (pa, pb) = (free_udp(), free_udp());
+    let (pa, pb) = (free_link_port(), free_link_port());
     let mut a = node("pair-frozen-a", 1, modbus, pa, pb);
     let mut b = node("pair-frozen-b", 2, modbus, pb, pa);
     start(&mut a, &mut b);
@@ -103,7 +103,7 @@ fn a_datagram_that_is_not_signed_with_the_pairs_secret_changes_nothing() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let slave = rt.block_on(ModbusSlave::start()).unwrap();
     let modbus = slave.addr().port();
-    let (pa, pb) = (free_udp(), free_udp());
+    let (pa, pb) = (free_link_port(), free_link_port());
     let mut a = node("pair-forged-a", 1, modbus, pa, pb);
     // the peer of a has another secret: its heartbeats are refused, so a is alone and goes active by itself
     let mut b = node("pair-forged-b", 2, modbus, pb, pa);
