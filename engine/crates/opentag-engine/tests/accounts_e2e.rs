@@ -216,7 +216,7 @@ fn what_the_command_line_does_ends_sessions_and_is_audited_by_the_engine() {
     );
     assert!(node.audit_verify(), "one chain, whoever changed the accounts");
     let users: Value = serde_json::from_str(&std::fs::read_to_string(node.dir.join(USERS)).unwrap()).unwrap();
-    assert!(users.get("done").is_none_or(|done| done.as_array().is_some_and(Vec::is_empty)), "{users}");
+    assert!(users.get("done_by_command_line").is_none(), "{users}");
 
     // also what it did while there was no engine
     node.stop();
