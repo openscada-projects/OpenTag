@@ -8,6 +8,7 @@ pub mod accounts;
 pub mod config;
 pub mod decode;
 pub mod device_time;
+pub mod discover;
 pub mod driver;
 pub mod dtypes;
 pub mod dynamic;
