@@ -55,8 +55,18 @@ impl<'a> Facts<'a> {
             (false, true) => "the engine cannot write the accounts",
             (false, false) => return None,
         };
-        let elsewhere =
-            if is_place { ". Set api.users_file in node.yaml to a file that the engine can write" } else { "" };
-        Some(format!("{what}: {why}{elsewhere}"))
+        if !is_place {
+            return Some(format!("{what}: {why}"));
+        }
+        let along = self.take_along();
+        Some(format!("{what}: {why}. Set api.users_file in node.yaml to a file that the engine can write{along}"))
+    }
+
+    /// What else to do for whoever is told to name another file: it is empty, and nobody could sign in with an account of this one.
+    pub fn take_along(&self) -> String {
+        if self.file.accounts.is_empty() {
+            return String::new();
+        }
+        format!(", and move {} there so that no account is lost", self.place.file().display())
     }
 }

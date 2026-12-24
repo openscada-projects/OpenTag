@@ -155,7 +155,7 @@ pub(super) fn sentences(facts: &Facts<'_>, api: &ApiCfg, env: Env<'_>) -> Vec<St
         // the engine has tried, and says itself why it could not
         let is_tried = facts.in_force.tokens.is_some();
         let how = "The engine writes them there at its start; where it cannot, set api.users_file to a file that it can write";
-        if is_tried { what } else { format!("{what}. {how}") }
+        if is_tried { what } else { format!("{what}. {how}{}", facts.take_along()) }
     });
 
     let (settings, mut variables) = found(Became::Account);

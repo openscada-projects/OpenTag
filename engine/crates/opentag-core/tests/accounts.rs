@@ -882,6 +882,31 @@ fn what_the_engine_makes_of_an_account_at_its_start_is_not_told_as_a_change_from
     assert_eq!(node.refresh(&engine), ["admin"]);
 }
 
+/// Whoever only sets `api.users_file` starts with an empty file.
+#[test]
+fn who_is_told_to_put_the_accounts_elsewhere_is_told_to_take_those_of_the_file_along() {
+    let node = Node::new("take-along");
+    let api = api(json!({"tokens": [{"name": "ops", "role": "operator", "token_env": "OPS"}]}));
+    let file = node.file().display().to_string();
+    let to_do = format!(" can write, and move {file} there so that no account is lost");
+    // the log, and `check` with the same environment
+    let said_now = || {
+        let env = |name: &str| (name == "OPS").then(|| "of ops".to_string());
+        let check = tokens_left::all(&node.open(), &api, &env).join("\n");
+        [node.start(&node.open(), &api, &[("OPS", "of ops")]), check]
+    };
+    node.make_read_only();
+    for said in said_now() {
+        assert!(said.contains("et api.users_file") && !said.contains(&to_do), "there is nothing to move: {said}");
+    }
+    node.make_writable();
+    node.add(&node.open(), &CLI, "anna", Role::Admin).unwrap();
+    node.make_read_only();
+    for said in said_now() {
+        assert!(said.contains("et api.users_file") && said.contains(&to_do), "{said}");
+    }
+}
+
 /// They were made with the command line, from where the configuration can be written. The start has nothing of its own but what it
 /// would note in the file.
 #[test]

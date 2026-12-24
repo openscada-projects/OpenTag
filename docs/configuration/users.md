@@ -192,7 +192,8 @@ page take effect at the next start of the engine.
 The accounts are in `users.json` beside `node.yaml`, readable by the user of the engine only. On Windows whoever may read the folder can
 read the file: `C:\ProgramData\opentag` is closed to ordinary users, a folder you made elsewhere may not be.
 
-- `api.users_file` puts it elsewhere: a whole path, or one relative to the configuration folder.
+- `api.users_file` puts it elsewhere: a whole path, or one relative to the configuration folder. Move a `users.json` that is there already
+  to the new place yourself: the engine starts without accounts otherwise.
 - It belongs to this node. It is not in the project, its download or an import. Back it up with the configuration folder, and treat
   the copy as a secret.
 - **Each node of a [redundant pair](redundancy.md) has its own accounts.** Make a change on both. The standby can change its own.
