@@ -7,7 +7,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use opentag_api::EngineView;
-use opentag_core::config::load_config;
+use opentag_core::config::load_revision;
 use opentag_core::value::Value as V;
 use opentag_testkit::wait::eventually;
 
@@ -74,7 +74,7 @@ async fn system_tags_follow_a_killed_device() {
 
     let stop = Arc::new(AtomicBool::new(false));
     let server = fake_modbus(port, stop.clone()).await;
-    let loaded = load_config(&cfg).expect("config");
+    let loaded = load_revision(&cfg).expect("config");
     let poller = Poller::new(cfg.clone(), loaded, None, opentag_drivers::default_factory());
     poller.start().await.expect("start");
 
@@ -164,7 +164,7 @@ async fn dynamic_tags_are_read_by_the_channel_without_an_opc_ua_client() {
         ),
     )
     .unwrap();
-    let loaded = load_config(&cfg).expect("config");
+    let loaded = load_revision(&cfg).expect("config");
     let poller = Poller::new(cfg.clone(), loaded, None, opentag_drivers::default_factory());
     poller.start().await.expect("start");
     let reg = poller.dynamic.clone();
@@ -223,7 +223,7 @@ async fn test_device_reads_a_device_that_is_not_in_the_project() {
     drop(probe);
     let stop = Arc::new(AtomicBool::new(false));
     let server = fake_modbus(port, stop.clone()).await;
-    let loaded = load_config(&cfg).expect("config");
+    let loaded = load_revision(&cfg).expect("config");
     let poller = Poller::new(cfg.clone(), loaded, None, opentag_drivers::default_factory());
     let device = |port: u16| {
         json!({"id": "X/Y", "channel": "X", "name": "Y", "driver": "modbus_tcp", "host": "127.0.0.1",
@@ -271,7 +271,7 @@ async fn field_check_runs_for_a_device_of_the_project() {
     std::fs::write(cfg.join("node.yaml"), "instance: t\nlog_level: WARNING\n").unwrap();
     let stop = Arc::new(AtomicBool::new(false));
     let server = fake_modbus(port, stop.clone()).await;
-    let loaded = load_config(&cfg).expect("config");
+    let loaded = load_revision(&cfg).expect("config");
     let poller = Poller::new(cfg.clone(), loaded, None, opentag_drivers::default_factory());
     let request =
         |expect: Option<&str>| FieldCheckRequest { cycles: 3, expect: expect.map(str::to_string), redact_names: false };
@@ -320,7 +320,7 @@ async fn config_status_tells_what_a_reload_would_change() {
     };
     std::fs::write(dir.join("node.yaml"), "instance: t\nlog_level: WARNING\n").unwrap();
     write(&["A"]);
-    let loaded = load_config(&dir).expect("config");
+    let loaded = load_revision(&dir).expect("config");
     let poller = Poller::new(dir.clone(), loaded, None, opentag_drivers::default_factory());
     let s = poller.config_status();
     assert_eq!((s["pending_reload"].clone(), s["disk_valid"].clone()), (json!(false), json!(true)), "{s}");
@@ -402,7 +402,7 @@ impl Rig {
             node(&path)
         );
         std::fs::write(cfg.join("node.yaml"), text).unwrap();
-        let loaded = load_config(&cfg).expect("config");
+        let loaded = load_revision(&cfg).expect("config");
         let poller = Poller::new(cfg, loaded, None, opentag_drivers::default_factory());
         poller.start().await.expect("start");
         Self { dir, poller }
@@ -597,7 +597,7 @@ fn the_system_tags_have_the_name_and_the_title_of_the_project() {
     std::fs::write(dir.join("node.yaml"), "instance: t\n").unwrap();
     let shown = |project: Value| {
         std::fs::write(dir.join("project.json"), project.to_string()).unwrap();
-        let loaded = load_config(&dir).expect("config");
+        let loaded = load_revision(&dir).expect("config");
         let poller = Poller::new(dir.clone(), loaded, None, opentag_drivers::default_factory());
         let node = Source::static_state(&*poller).node;
         (node.project_name, node.project_title.unwrap_or_default())
@@ -607,6 +607,25 @@ fn the_system_tags_have_the_name_and_the_title_of_the_project() {
     // a project without a name goes by the name of its directory
     let folder = dir.file_name().unwrap().to_string_lossy().into_owned();
     assert_eq!(shown(json!({"version": 2, "channels": []})), (folder, String::new()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What runs is what was read, and a reload is what brings the other one.
+#[test]
+fn a_project_that_is_saved_while_the_engine_starts_is_a_pending_change() {
+    let dir = std::env::temp_dir().join(format!("opentag-saved-at-start-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("node.yaml"), "instance: t\n").unwrap();
+    let save =
+        |x: i64| std::fs::write(dir.join("project.json"), rig_project("a", json!({ "a": x })).to_string()).unwrap();
+    save(1);
+    let loaded = load_revision(&dir).expect("config");
+    save(2);
+    let poller = Poller::new(dir.clone(), loaded, None, opentag_drivers::default_factory());
+    assert_eq!(poller.config_status_json()["pending_reload"], true);
+    save(1);
+    assert_eq!(poller.config_status_json()["pending_reload"], false);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -648,7 +667,7 @@ async fn reload_unregisters_the_devices_it_removes() {
     )
     .unwrap();
     write(vec![("A", vec!["S", "S2"]), ("B", vec!["S"])]);
-    let loaded = load_config(&dir).expect("config");
+    let loaded = load_revision(&dir).expect("config");
     let poller = Poller::new(dir.clone(), loaded, None, opentag_drivers::default_factory());
     poller.start().await.expect("start");
     for d in ["A/S", "A/S2", "B/S"] {

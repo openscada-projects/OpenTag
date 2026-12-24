@@ -43,7 +43,7 @@ use tokio::task::{spawn_blocking, JoinHandle};
 use tracing::{error, info, warn};
 
 use opentag_core::config::ui_env::load_ui_env;
-use opentag_core::config::{config_revision, read_config, Device, LoadedConfig};
+use opentag_core::config::{read_config, Device, LoadedConfig};
 use opentag_core::driver::DriverFactory;
 use opentag_core::dynamic::DynamicTags;
 use opentag_core::store::TagStore;
@@ -106,9 +106,10 @@ pub struct Poller {
 }
 
 impl Poller {
+    /// `loaded`: the configuration with its revision ([`read_config`]).
     pub fn new(
         config_dir: PathBuf,
-        loaded: LoadedConfig,
+        (revision, loaded): (String, LoadedConfig),
         only: Option<Vec<String>>,
         factory: DriverFactory,
     ) -> Arc<Self> {
@@ -118,7 +119,7 @@ impl Poller {
             only: only.map(|names| names.into_iter().collect()),
             started_utc: Utc::now(),
             loaded: RwLock::new(loaded),
-            revision: Mutex::new(config_revision(&config_dir)),
+            revision: Mutex::new(revision),
             config_dir,
             pending: Default::default(),
             reload_lock: Default::default(),

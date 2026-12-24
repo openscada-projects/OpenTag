@@ -9,6 +9,7 @@
 //! what a change through the API is checked with before it is written.
 
 use std::fmt;
+use std::io;
 use std::path::Path;
 
 use serde::de::DeserializeOwned;
@@ -16,7 +17,7 @@ use serde_json::{Map, Value as Json};
 
 use super::drivers::driver_info;
 use super::models::*;
-use super::{config_revision, default_topic, ids_text};
+use super::{default_topic, ids_text, read_files, revision_of, Files};
 use crate::pyfmt::py_repr_str as r;
 use crate::sync::lock;
 
@@ -104,13 +105,22 @@ fn invalid(msg: impl Into<String>) -> ConfigError {
     ConfigError::Invalid(msg.into())
 }
 
+fn cannot_read(path: &Path, e: io::Error) -> ConfigError {
+    invalid(format!("{}: cannot read: {e}", path.display()))
+}
+
 /// Missing file -> `{}`; empty file -> `{}`; the top level must be a mapping.
 pub fn read_yaml(path: &Path) -> Result<Map<String, Json>, ConfigError> {
-    if !path.exists() {
-        return Ok(Map::new());
-    }
-    let text = std::fs::read_to_string(path).map_err(|e| invalid(format!("{}: cannot read: {e}", path.display())))?;
-    yaml_from(path, &text)
+    yaml_of(path, std::fs::read(path))
+}
+
+/// [`read_yaml`] of a file that `read` came from.
+fn yaml_of(path: &Path, read: io::Result<Vec<u8>>) -> Result<Map<String, Json>, ConfigError> {
+    let text = match read {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
+        read => read.and_then(|raw| io::read_to_string(&raw[..])),
+    };
+    yaml_from(path, &text.map_err(|e| cannot_read(path, e))?)
 }
 
 /// `text` as a mapping; `path` is how a message names the file.
@@ -301,8 +311,24 @@ pub(super) const LEGACY_FILES: [&str; 4] = ["poller.yaml", "devices.json", "devi
 /// Load the config directory: a project v2 (`project.json` + `node.yaml`). A directory with the files of the old
 /// layout, or with no configuration at all, is refused with one message that says what to do.
 pub fn load_config(config_dir: &Path) -> Result<LoadedConfig, ConfigError> {
+    load_files(config_dir, read_files(config_dir))
+}
+
+/// [`load_config`], and the revision of what it loaded. Both are made of the same bytes, so whoever saves a file in this moment
+/// cannot give the devices that run the revision of others (D-754).
+pub fn load_revision(config_dir: &Path) -> Result<(String, LoadedConfig), ConfigError> {
+    let files = read_files(config_dir);
+    let revision = revision_of(config_dir, &files);
+    load_files(config_dir, files).map(|loaded| (revision, loaded))
+}
+
+/// [`load_config`] of the directory with `files` in it.
+fn load_files(config_dir: &Path, [project, node]: Files) -> Result<LoadedConfig, ConfigError> {
     if is_v2(config_dir) {
-        return load_v2(config_dir);
+        let path = config_dir.join(NODE_FILE);
+        let node = node_model(&path, yaml_of(&path, node)?)?;
+        let path = config_dir.join(PROJECT_FILE);
+        return load_from(config_dir, node, || project_from(&path, &project.map_err(|e| cannot_read(&path, e))?));
     }
     let dir = config_dir.display();
     let old: Vec<&str> = LEGACY_FILES.iter().copied().filter(|f| config_dir.join(f).exists()).collect();
@@ -321,13 +347,10 @@ pub fn load_config(config_dir: &Path) -> Result<LoadedConfig, ConfigError> {
     }))
 }
 
-/// The configuration of `config_dir` and its revision, read apart from the async threads: a large one takes seconds (D-656).
+/// [`load_revision`], apart from the async threads: a large one takes seconds (D-656).
 pub async fn read_config(config_dir: &Path) -> Result<(String, LoadedConfig), ConfigError> {
     let dir = config_dir.to_path_buf();
-    let read = tokio::task::spawn_blocking(move || {
-        let revision = config_revision(&dir); // before the read: an edit in between shows as pending
-        load_config(&dir).map(|loaded| (revision, loaded))
-    });
+    let read = tokio::task::spawn_blocking(move || load_revision(&dir));
     read.await.unwrap_or_else(|e| Err(invalid(format!("the configuration cannot be read: {e}"))))
 }
 
@@ -335,7 +358,7 @@ pub async fn read_config(config_dir: &Path) -> Result<(String, LoadedConfig), Co
 
 /// Parse and validate `project.json`.
 pub fn load_project(path: &Path) -> Result<ProjectV2, ConfigError> {
-    let raw = std::fs::read(path).map_err(|e| invalid(format!("{}: cannot read: {e}", path.display())))?;
+    let raw = std::fs::read(path).map_err(|e| cannot_read(path, e))?;
     project_from(path, &raw)
 }
 
@@ -357,12 +380,6 @@ fn project_from(path: &Path, raw: &[u8]) -> Result<ProjectV2, ConfigError> {
     let project: ProjectV2 = model(path, data)?;
     project.validate().map_err(|e| invalid(format!("{}: {e}", path.display())))?;
     Ok(project)
-}
-
-/// Project v2: `project.json` as written plus `node.yaml`, then the finalize steps.
-pub fn load_v2(config_dir: &Path) -> Result<LoadedConfig, ConfigError> {
-    let node = load_node(&config_dir.join(NODE_FILE))?;
-    load_from(config_dir, node, || load_project(&config_dir.join(PROJECT_FILE)))
 }
 
 /// The directory as [`load_config`] would load it with `project` as the text of its `project.json`. Nothing is written;
@@ -516,6 +533,7 @@ pub fn finalize_project(
 
 #[cfg(test)]
 mod tests {
+    use super::super::config_revision;
     use super::*;
     use serde_json::json;
     use std::path::PathBuf;
@@ -545,6 +563,34 @@ mod tests {
 
     fn write(d: &Path, name: &str, text: &str) {
         std::fs::write(d.join(name), text).unwrap();
+    }
+
+    /// Somebody saves two projects in turn without a pause: whichever is loaded, it goes by the revision of its own.
+    #[test]
+    fn a_project_that_is_saved_while_it_is_loaded_never_goes_by_the_revision_of_another_one() {
+        let d = dir("revision-of-its-own");
+        let save = |name: &str| {
+            write(&d, "next.json", &json!({"version": 2, "name": name, "channels": channels()}).to_string());
+            std::fs::rename(d.join("next.json"), d.join(PROJECT_FILE))
+        };
+        let right = ["one", "other"].map(|name| {
+            save(name).unwrap();
+            (config_revision(&d), Some(name.to_string()))
+        });
+        let loaded = std::thread::scope(|threads| {
+            // Windows does not replace a file that is open: then it stays as it is
+            let saving = threads.spawn(|| (0..1000).for_each(|n| drop(save(["one", "other"][n % 2]))));
+            let mut loaded = Vec::new();
+            loop {
+                let last = saving.is_finished();
+                loaded.extend(load_revision(&d).ok().map(|(revision, l)| (revision, l.project_name)));
+                if last {
+                    break loaded;
+                }
+            }
+        });
+        let wrong = loaded.iter().filter(|one| !right.contains(one)).count();
+        assert!(!loaded.is_empty() && wrong == 0, "{wrong} wrong of {}", loaded.len());
     }
 
     #[test]
