@@ -19,7 +19,9 @@ How OpenTag is versioned, how a release is cut, and what is published where. The
 ## Cutting a release
 
 1. Open a PR that sets the version in `engine/Cargo.toml` and `desktop/Cargo.toml` (and both `Cargo.lock`) to the new one, and
-   nothing else that needs review. A test of the desktop app compares the two.
+   nothing else that needs review. A test of the desktop app compares the two. The number is also in
+   `engine/crates/opentag-north/tests/golden/payload_cases.json`, because `FirmVersion` is in every message: replace it everywhere in
+   that file. In [`docs/releases.md`](releases.md) the heading *Unreleased* becomes the version.
    Its CI is the last check before the tag. Merge it.
 2. Tag the merge commit on `main` and push the tag:
    ```bash
