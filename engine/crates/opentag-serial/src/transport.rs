@@ -96,10 +96,7 @@ mod tests {
 
     #[tokio::test]
     async fn tcp_open_errors_say_why() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        drop(listener);
-        let ep = Endpoint { kind: Kind::Tcp, host: "127.0.0.1".into(), port, settings: SerialSettings::default() };
+        let ep = Endpoint { kind: Kind::Tcp, host: "127.0.0.1".into(), port: 1, settings: SerialSettings::default() };
         // Windows retries a refused loopback connect for about a second before it gives up.
         let err = open_stream(&ep, Duration::from_secs(2)).await.unwrap_err();
         assert!(err.starts_with("refused or unreachable") || err.starts_with("no answer within"), "{err}");

@@ -104,8 +104,7 @@ mod tests {
 
     #[test]
     fn a_closed_port_and_a_bad_url_are_errors() {
-        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        assert!(status_of(&format!("http://127.0.0.1:{free}/")).is_err());
+        assert!(status_of("http://127.0.0.1:1/").is_err());
         assert!(status_of("https://127.0.0.1/").unwrap_err().contains("only http://"));
         assert_eq!(split("http://localhost/x/y").unwrap(), ("localhost:80".to_string(), "/x/y".to_string()));
         assert_eq!(split("http://[::1]:8080").unwrap(), ("[::1]:8080".to_string(), "/".to_string()));

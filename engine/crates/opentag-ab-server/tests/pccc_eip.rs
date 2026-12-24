@@ -278,7 +278,7 @@ async fn bad_params_and_refused_gateway() {
     let mut dev = device(1, vec![], 500);
     dev.params.insert("plc".into(), serde_json::json!("s7"));
     assert!(AbPcccEipDriver::new(&dev).err().unwrap().contains("must be slc500, micrologix or plc5"));
-    let mut d = AbPcccEipDriver::new(&device(free_port(), vec![], 500)).unwrap();
+    let mut d = AbPcccEipDriver::new(&device(1, vec![], 500)).unwrap();
     assert!(matches!(d.connect().await, Err(DriverError::ConnectionLost(_))));
     assert!(!d.connected());
 }

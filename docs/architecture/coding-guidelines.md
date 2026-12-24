@@ -282,7 +282,8 @@ cannot grant a write. They exist because "nobody would do that" does not hold fo
 - A driver is tested against a server that somebody else's client talks to unmodified, over a real socket.
 - No sleeps to wait for something. `wait::until` and `wait::eventually` name what they wait for and give up; wait for the very
   thing the test asserts, not for something that usually comes earlier.
-- Port 0, a temporary folder of the test's own, no order between tests, no network.
+- Port 0 to listen on, port 1 where nobody is to answer (a free port that was closed again can be another test's by then), a
+  temporary folder of the test's own, no order between tests, no network.
 - What is there to build on:
 
 | To test | Use |

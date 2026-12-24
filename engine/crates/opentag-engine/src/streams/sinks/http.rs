@@ -242,10 +242,7 @@ mod tests {
 
     #[test]
     fn a_connection_refused_is_a_retry() {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        drop(l);
-        let sender = sender(&format!("http://127.0.0.1:{port}"));
+        let sender = sender("http://127.0.0.1:1");
         assert!(matches!(sender.send(&Item::sample("p", b"x"), &sink()), Err(SendError::Retry(_))));
     }
 
