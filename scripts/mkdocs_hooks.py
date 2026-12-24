@@ -6,7 +6,8 @@ site, so a relative link to them would 404 there. This hook rewrites such a link
 GitHub (`blob/main/...`, or `tree/main/...` for a directory), but **only when the target exists
 in the repository**. A link to a missing file is left alone, so `mkdocs build --strict` still
 fails on it as on any other broken link. Links inside docs/ are left to mkdocs, except that a
-link to a docs directory becomes a link to its README.md or index.md, as GitHub shows it.
+link to a docs directory becomes a link to its README.md or index.md, as GitHub shows it, and
+that a link to a page which `exclude_docs` keeps out of the site goes to GitHub as well.
 
 Same-page anchors in included text: README.md is split over several pages, so its
 `[see](#deployment)` may point at a heading that is now on another page. The hook reads the
@@ -100,7 +101,7 @@ def _same_page_anchor(target: str, page_uri: str, page_slugs: set[str]) -> str:
     return _anchor_elsewhere.get(slug, target)
 
 
-def _rewrite(target: str, src_dir: Path, docs_dir: Path, root: Path) -> str:
+def _rewrite(target: str, src_dir: Path, docs_dir: Path, root: Path, files) -> str:
     if SCHEME.match(target) or target.startswith(("#", "/")):
         return target
     path, sep, anchor = target.partition("#")
@@ -112,8 +113,11 @@ def _rewrite(target: str, src_dir: Path, docs_dir: Path, root: Path) -> str:
         if resolved.is_dir():
             for index in ("index.md", "README.md"):
                 if (resolved / index).is_file():
-                    return f"{path.rstrip('/')}/{index}{sep}{anchor}"
-        return target
+                    path, resolved = f"{path.rstrip('/')}/{index}", resolved / index
+                    break
+        file = files.get_file_from_path(resolved.relative_to(docs_dir).as_posix())
+        if file is None or not file.inclusion.is_excluded():
+            return f"{path}{sep}{anchor}"
     if not resolved.is_relative_to(root) or not resolved.exists():
         return target
     kind = "tree" if resolved.is_dir() else "blob"
@@ -130,10 +134,10 @@ def on_page_markdown(markdown: str, page, config, files) -> str:
         target = m.group(2)
         if target.startswith("#"):
             return m.group(1) + _same_page_anchor(target, page.file.src_uri, page_slugs) + m.group(3)
-        return m.group(1) + _rewrite(target, src_dir, docs_dir, root) + m.group(3)
+        return m.group(1) + _rewrite(target, src_dir, docs_dir, root, files) + m.group(3)
 
     def fix_refdef(m: re.Match) -> str:
-        return m.group(1) + _rewrite(m.group(2), src_dir, docs_dir, root)
+        return m.group(1) + _rewrite(m.group(2), src_dir, docs_dir, root, files)
 
     out, pos = [], 0
     for fence in FENCE.finditer(markdown):                 # leave code blocks untouched
