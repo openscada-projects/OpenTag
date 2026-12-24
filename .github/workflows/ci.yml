@@ -41,11 +41,13 @@ jobs:
             exit 1
           fi
       - name: Every workflow names the same Rust version (docs/ci.md)
-        # `toolchain: 1.101.0`, never `stable`: a new Rust has new lints, and must not stop the release run of a commit that passed.
+        # `toolchain: 1.101.0`, never `stable`, which the action also takes when nothing is named: a new Rust has new lints, and must
+        # not stop the release run of a commit that passed.
         run: |
-          versions="$(grep -hE '^[[:space:]]*toolchain:' .github/workflows/*.yml | sed -E 's/^[[:space:]]*//' | sort | uniq -c)"
+          uses="$(cat .github/workflows/*.yml | grep -cE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]+dtolnay/rust-toolchain@' || true)"
+          versions="$(cat .github/workflows/*.yml | grep -E '^[[:space:]]*toolchain:' | sed -E 's/^[[:space:]]*//' | sort | uniq -c || true)"
           echo "$versions"
-          if [ "$(wc -l <<< "$versions")" != 1 ] || ! grep -qE ' toolchain: [0-9]+\.[0-9]+\.[0-9]+$' <<< "$versions"; then
-            echo "::error::the workflows have to name one Rust version, as 1.101.0"
+          if ! grep -qE "^ *$uses toolchain: [0-9]+\.[0-9]+\.[0-9]+$" <<< "$versions"; then
+            echo "::error::each of the $uses uses of dtolnay/rust-toolchain has to name the same Rust version, as 1.101.0"
             exit 1
           fi
