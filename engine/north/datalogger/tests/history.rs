@@ -2,7 +2,7 @@
 //! answer is known, paging by cursor, and a writer that goes on while history is read.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -366,12 +366,18 @@ async fn logging_continues_while_history_is_read() {
         .collect();
     fill(&db, &base).await;
 
+    // a reader that does not come to its end: whoever waited for readers would never get to write
+    let mut reader = rusqlite::Connection::open(&db).unwrap();
+    let reading = reader.transaction().unwrap();
+    let seen = || reading.query_row("SELECT count(*) FROM plant", [], |row| row.get::<_, i64>(0)).unwrap();
+    assert_eq!(seen(), 2000);
+
     let stop = Arc::new(AtomicBool::new(false));
+    let reads = Arc::new(AtomicUsize::new(0));
     let readers: Vec<_> = (0..3)
         .map(|n| {
-            let (stop, db) = (stop.clone(), db.clone());
+            let (stop, reads, db) = (stop.clone(), reads.clone(), db.clone());
             std::thread::spawn(move || {
-                let mut reads = 0;
                 let mut last_count = 0;
                 while !stop.load(Ordering::Relaxed) {
                     let mut q = query(&db, at(0, 0, 0), at(23, 0, 0));
@@ -387,32 +393,27 @@ async fn logging_continues_while_history_is_read() {
                         q.limit = 5000;
                         history::read(&q).unwrap();
                     }
-                    reads += 1;
+                    reads.fetch_add(1, Ordering::Relaxed);
                 }
-                reads
             })
         })
         .collect();
 
+    // for two seconds, and longer where the disk takes long for each commit
     let mut sink = SqliteSink::new(db.clone());
-    let mut slowest = Duration::ZERO;
     let started = Instant::now();
-    let mut id = 10_000;
-    while started.elapsed() < Duration::from_secs(2) {
+    let mut written = 0;
+    while started.elapsed() < Duration::from_secs(2) || written < 20 || reads.load(Ordering::Relaxed) < 3 {
+        assert!(started.elapsed() < Duration::from_secs(120), "{written} rows, {reads:?} reads");
+        let id = 10_000 + written;
         let t = at(12, 0, 0) + chrono::Duration::milliseconds(id);
         let e = entry(id, &[(t, "P/D/LEVEL", Some(1.0), None, "good")]);
-        let t0 = Instant::now();
         sink.write("w2", &[e]).await.expect("a write is never refused because of a reader");
-        slowest = slowest.max(t0.elapsed());
-        id += 1;
+        written += 1;
     }
+    assert_eq!(seen(), 2000, "this one still reads what was there when it began");
     stop.store(true, Ordering::Relaxed);
-    let reads: i32 = readers.into_iter().map(|h| h.join().unwrap()).sum();
-    let written = id - 10_000;
-    assert!(written > 20, "wrote only {written} rows in 2 s");
-    assert!(reads > 3, "read only {reads} times");
-    // synchronous=FULL commits are a few ms each; a writer that waited for a reader would show it as seconds
-    assert!(slowest < Duration::from_secs(2), "one write took {slowest:?}");
+    readers.into_iter().for_each(|h| h.join().unwrap());
     let total = history::read(&{
         let mut q = query(&db, at(0, 0, 0), at(23, 0, 0));
         q.limit = 10_000;
