@@ -14,9 +14,10 @@ other driver is read-only: a grant on it is refused when the project loads. The 
        tested first; use the same steps for another driver) and send back what you saw.
     2. **Two nodes that are not a pair do not know of each other.** If both have writes on and a grant for the same tag, both
        can write it: enable writes on one of them only. In a [redundant pair](redundancy.md) the standby refuses every write
-       (`write.standby`); a pair without a witness on a third host can still have two active nodes while they are cut off
+       (`write.standby`, or `write.unknown_device` when it has not been active since its start); a pair without a witness on a third host can still have two active nodes while they are cut off
        from each other, and any pair can have them
-       [for some seconds](redundancy.md#both-nodes-can-poll-for-some-seconds) when two things fail at the same time.
+       [for some seconds](redundancy.md#both-nodes-can-poll-for-some-seconds) when two things fail at the same time, or when the
+       computer of the active node was suspended or paused. Each node of a pair has its own [kill switch](#4-the-kill-switch).
 
 ## 1. A build that can write
 
@@ -120,7 +121,8 @@ The example makes one Modbus TCP holding register, `40121`, a speed setpoint tha
 5. **Write**: request, then confirm (§3). Each layer you leave out refuses with its own reason: no `writes.enabled` on the
    node `write.node_disabled`, no device switch `write.device_disabled`, no grant `write.no_grant`, a role not in `roles`
    `write.role`. A device with `enabled: false` is `write.device_disabled` too. To take a grant away, delete the `write` block
-   from the file and reload. To stop everything at once, use the [kill switch](#4-the-kill-switch).
+   from the file and reload. To stop everything at once, use the [kill switch](#4-the-kill-switch), on both
+   nodes if they are a pair.
 
 Keep `project.json` under version control or back it up before editing: the node keeps the file as it was before each
 API change in `project.json.bak`, but not before your own edit.
@@ -273,7 +275,9 @@ audited: look at `write.done` after a stop. A `writes.disabled` that the engine 
 does not let it, counts as there. **Keep the configuration folder of a node that writes on a local disk, not on a network share:** the
 engine looks for the file directly before each value is sent, and while the share does not answer, the channel of that write is not read.
 **The file survives restarts and reloads, and no API turns writes back on:** the operator deletes the file
-on the node. Runbook after a stop: export the audit log, compare written values with the plant historian, look through the
+on the node. **In a [redundant pair](redundancy.md) each node has its own kill switch, and it is not copied.** After a takeover or a
+switchover the other node accepts writes if they are switched on there. So pull it on both nodes: a standby takes
+`POST /api/v1/writes/off` too. Runbook after a stop: export the audit log, compare written values with the plant historian, look through the
 accounts and give new passwords where needed, review grants, then delete the file.
 
 ## 5. The audit log

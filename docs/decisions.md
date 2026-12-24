@@ -7819,7 +7819,7 @@ Nobody was told that such an entry was written, so nothing is lost that somebody
 **Finding.** In a nightly run the broker was restarted with both nodes healthy, and the standby became the active node. While the witness is
 away the active node polls on, because the standby says that it does not reach the witness either. When the standby is the first to reach
 it again and says so, the active node stops, for its own last renewal was long ago, and the standby claims the free lease two heartbeats
-later. With the default times this happened in about one of ten simulated restarts, and nobody polled for about a second. The same rule lets
+later. With the default times this happened in 35 of 500 simulated restarts, and nobody polled for about a second. The same rule lets
 both nodes poll for up to `takeover_ms` when they also stop hearing each other in those seconds.
 
 **What was tried.** A standby that says "I do not reach the witness" promised to claim nothing for `takeover_ms` and two heartbeats, and
