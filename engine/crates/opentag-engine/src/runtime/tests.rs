@@ -1,6 +1,6 @@
 //! Tests that run the engine: over a project of their own, with a device or without.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -387,7 +387,10 @@ pub(super) struct Rig {
 impl Rig {
     /// `node`: what `node.yaml` has besides, made from the path of the directory.
     pub(super) async fn start(name: &str, project: &Value, node: impl FnOnce(&str) -> String) -> Self {
-        let dir = std::env::temp_dir().join(format!("opentag-{name}-{}", std::process::id()));
+        // never the directory of an earlier engine of this test: Windows does not remove a file that is still open
+        static STARTED: AtomicUsize = AtomicUsize::new(0);
+        let nth = STARTED.fetch_add(1, SeqCst);
+        let dir = std::env::temp_dir().join(format!("opentag-{name}-{}-{nth}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let cfg = dir.join("config");
         std::fs::create_dir_all(&cfg).unwrap();

@@ -175,7 +175,13 @@ impl Waiting {
                 .await
             }
         });
-        eventually("the checks have passed", 30, || checks.try_recv().is_ok()).await;
+        let mut there = false;
+        eventually("the checks have passed", 30, || {
+            there = checks.try_recv().is_ok();
+            there || asked.is_finished()
+        })
+        .await;
+        assert!(there, "the write did not get as far as the wire: {:?}", asked.await.unwrap());
         let slave = if busy == Busy::Neighbour { &neighbour } else { &plc };
         slave.hold();
         eventually("another request holds the wire", 30, || slave.waiting() > 0).await;
