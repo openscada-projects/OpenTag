@@ -1,7 +1,8 @@
 //! A small EtherNet/IP device for trying the web UI by hand: `cargo run -p opentag-testkit --example enip_sim`.
 //! Prints `listening on 127.0.0.1:<port>` and serves until it is killed. A drive's Identity object, an input assembly (100)
 //! with a status word, a speed, a counter and some bits, an output-state assembly (101), and a parameter object (class
-//! 0x0F) with a text attribute. Loopback only.
+//! 0x0F) with a text attribute. On the same number it answers List Identity over UDP, always as the same PowerFlex 525 with
+//! the serial number 00C0FFEE. Loopback only.
 
 use std::time::Duration;
 
