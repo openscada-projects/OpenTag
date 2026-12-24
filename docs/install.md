@@ -166,6 +166,10 @@ the default command is `run --config /opentag/config`.
 | `/opentag/config` | the config files. Mount read-only (`:ro`), or read-write and owned by uid 10001 if you edit the configuration in the web UI |
 | `/opentag/data` | the outbox `saf.sqlite`, the audit log and the user accounts; a named volume or a directory owned by uid 10001 |
 
+- **PLC writes in a container.** With the config folder mounted read-only, the [kill switch](configuration/writes.md#4-the-kill-switch) holds
+  only until the container is started again. For a stop that stays, create the file `writes.disabled` in that folder on the host, or mount
+  the folder read-write on a node that writes to PLCs.
+
 - **API and first account.** `api.bind: 127.0.0.1` is reachable only from inside the container, and no browser is in there to make the
   first account. So put this into `node.yaml`:
 
@@ -373,7 +377,8 @@ sudo sed -i -e '/_env/s/OPENCAP_/OPENTAG_/g' -e 's#/opencap/config#/opentag/conf
 ```
 
 Now is the time for the [old names](#names-that-other-systems-see) in `config-opentag/node.yaml`. With a config folder that is mounted
-read-only, put `users_file: /opentag/data/users.json` under `api:` there as well, or the accounts cannot be kept. Then start the new image
+read-only, put `users_file: /opentag/data/users.json` under `api:` there as well, or the accounts cannot be kept, and the kill switch of the
+PLC writes [does not outlast a restart](configuration/writes.md#4-the-kill-switch). Then start the new image
 with the old data volume. The user in it has the same id (10001) as before, so the owners are right:
 
 ```bash

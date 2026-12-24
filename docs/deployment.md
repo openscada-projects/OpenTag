@@ -72,6 +72,9 @@ docker run -d --name opentag --restart unless-stopped \
   by the container user: `sudo chown -R 10001:10001 config` and `-v "$PWD/config:/opentag/config"`
   (no `:ro`). With `:ro` the UI shows editing as off and config writes answer 503 with the path.
   The audit log of config changes goes to `data/audit.jsonl`, in the data volume.
+- **PLC writes:** the [kill switch](configuration/writes.md#4-the-kill-switch) is the file `writes.disabled` in the config folder. With `:ro` the
+  engine cannot create it, and a stop made over the API or in the web UI ends when the container is started again. Create the file on
+  the host for a stop that stays.
 - **Importing a KEPServerEX project in the web UI** needs the writable config mount too. It stages the importer's output in
   `<config dir>/.import-staging/` (0700) for up to an hour; the export itself is deleted as soon as it is read and
   credentials are never kept (D-087). If you keep the config directory in git, ignore that folder.

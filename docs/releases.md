@@ -135,14 +135,17 @@ in here too.
 - **A tag that stays NaN** is not a change at every scan any more.
 - **PLC writes:** a write that waited behind a slow read or a browse went to the PLC although the kill switch had been pulled in the
   meantime, or an interlock no longer held. [Everything is checked once more](configuration/writes.md#the-last-look) now, directly before
-  the value is sent. On a channel that is too slow for its scan times more writes are refused, with `write.stale`. A write that never left
-  because its serial line stayed busy was reported as `unknown`; it is refused with `write.not_sent`.
+  the value is sent. On a channel that is too slow for its scan times more writes are refused, with `write.stale`.
 - **PLC writes and a reload:** right after a reload that had moved a tag or a device, a write could go out on an interlock that was read at the
   old place, and a preview could show another address than the one that was written. After a reload that starts a channel again, its
   writes are refused until [its tags have been read](configuration/writes.md#the-last-look), and such a preview cannot be confirmed. The
   Modbus exceptions 05 and 0B are `unknown` now, not a refusal, because the PLC can have the value. A device with `enabled: false` is not
   written any more, also after somebody has read it once.
 - **A project that was saved while the engine started** was not shown as a change that waits for a reload.
+- **A `node.yaml` that is there but cannot be read,** because it is a link into a folder that the engine may not open for example, is an error now.
+  The engine ran with the default settings and said nothing.
+- **The kill switch of a node whose configuration folder is read-only** (the usual container) holds only until the next restart, as in 1.0.1. The
+  web UI says so now, and [the page on PLC writes](configuration/writes.md#4-the-kill-switch) says what to do.
 - **Audit log:** a full disk or a power failure could leave half an entry, and `audit-verify` then called the log broken.
 - **System tags:** `_ProjectName` and `_ProjectTitle` show the name and the title in `project.json`, where they showed the name of the folder and
   nothing. `_Running` and `_Clients` of the OPC UA server did not follow the server.

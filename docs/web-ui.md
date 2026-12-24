@@ -183,8 +183,8 @@ How a device is published (SubDeviceId, topic, env, mode) is part of the device:
 
 ## Changing a value in a PLC
 
-Only when the engine was built with the `writes` feature **and** `writes.enabled` is on in `node.yaml`. Otherwise the UI
-says so (Tools, Writes…: "this build of the engine has no write support") and nothing here can change a value.
+Only when `writes.enabled` is on in `node.yaml` (and the engine was built with the `writes` feature, as every release is). Otherwise
+**Change value…** is not in the menu, **Tools, Writes…** says "Writes: off", and nothing here can change a value.
 
 - **Where:** right-click a tag, **Change value…**. It is offered only for tags with a write grant that allows your role and
   the `rest` interface, on a device with writes enabled; otherwise it is greyed out with the reason as tooltip.
@@ -195,7 +195,9 @@ says so (Tools, Writes…: "this build of the engine has no write support") and 
 - **Two-person tags:** the request waits as *Waiting for approval*. A second operator or admin approves it in **Tools,
   Writes…**; you cannot approve your own request, but you can cancel it.
 - **Writes panel:** state of the write path, counters, open maintenance windows, requests waiting and recent results, and
-  **Stop all writes** (kill switch). The UI cannot turn writes on again: the node's operator does that on the node.
+  **Stop all writes** (kill switch). The UI cannot turn writes on again: the node's operator does that on the node. When the engine cannot
+  write its configuration folder, the stop ends with the next restart, and the window says so
+  ([the kill switch](configuration/writes.md#4-the-kill-switch)).
 - **Roles:** operators and admins request, confirm, approve and cancel; viewers see the state only.
 - The browser cannot set the `Date` header the write API checks, so the UI sends the same value as `X-Request-Date`.
 

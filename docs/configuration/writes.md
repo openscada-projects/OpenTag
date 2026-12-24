@@ -111,16 +111,17 @@ The example makes one Modbus TCP holding register, `40121`, a speed setpoint tha
     and are in engineering units; `max_step` is checked against the **current good value**, so the tag must be polled and fresh.
     An interlock names another good, fresh tag on the same device; `SPEED_FB != 255` here is the "not faulted" test of this example.
 
-3. **Check it** without starting anything: `opentag-engine check --config <dir>`. It loads both files and prints every
-   problem (a grant on a disabled tag, a role that does not exist, `interfaces` the node does not list, a tag whose scale
-   cannot be inverted, a driver that cannot write). Fix until it is quiet.
+3. **Check it** without starting anything: `opentag-engine check --config <dir>`. It loads both files and names the
+   first problem it finds (a grant on a disabled tag, a role that does not exist, `interfaces` the node does not list, a tag whose scale
+   cannot be inverted, a driver that cannot write). Fix it and run it again until it is quiet.
 
 4. **Load it**: restart the node, or `POST /api/v1/reload` (admin). A reload that fails keeps the old configuration. Then
    `GET /api/v1/writes/status` shows `enabled: true`, and `GET /api/v1/whoami` tells each account whether it can write.
 
 5. **Write**: request, then confirm (§3). Each layer you leave out refuses with its own reason: no `writes.enabled` on the
    node `write.node_disabled`, no device switch `write.device_disabled`, no grant `write.no_grant`, a role not in `roles`
-   `write.role`. A device with `enabled: false` is `write.device_disabled` too. To take a grant away, delete the `write` block
+   `write.role`. A device with `enabled: false` is `write.device_disabled` too, and one
+   on a disabled channel `write.unknown_device`. To take a grant away, delete the `write` block
    from the file and reload. To stop everything at once, use the [kill switch](#4-the-kill-switch), on both
    nodes if they are a pair.
 
@@ -158,12 +159,12 @@ role: built, enabled, kill switch, counters), `POST /api/v1/writes/maintenance` 
 
 ### What is checked, in order
 
-node switch, kill switch, interface, device switch, tag grant, role, suspension, active node, audit available,
+The time of the request (`Date`, within 60 s), node switch, kill switch, interface, device switch, tag grant, role, suspension, active node, audit available,
 **type** (exactly the tag's type; no string to number), **range** (refused, never clamped), inverse scaling,
 allowed set, bit-in-a-word, the **current value must be good and fresh** (at most 2 × its scan period) and within
 `max_step`, **interlocks** (`TAG == value && OTHER != value`, on good and fresh values; unknown means refused),
-the maintenance window, rate limits (per tag, device, principal and node), replay (`Idempotency-Key`, `Date`),
-the pinned device identity, and the confirmation. Then the audit line `write.sending` is written (if that fails, nothing
+the maintenance window, rate limits (per tag, device, principal and node), the pinned device identity, replay
+(`Idempotency-Key`), and the confirmation. Then the audit line `write.sending` is written (if that fails, nothing
 is sent), the write waits for its turn on the channel, [the last look](#the-last-look) is taken, the driver sends **one** frame
 (never retried), the tag is read back, and `write.done` is written.
 A timeout after sending is **unknown**, not failed: the read-back decides. A read-back that differs from the
@@ -275,7 +276,14 @@ audited: look at `write.done` after a stop. A `writes.disabled` that the engine 
 does not let it, counts as there. **Keep the configuration folder of a node that writes on a local disk, not on a network share:** the
 engine looks for the file directly before each value is sent, and while the share does not answer, the channel of that write is not read.
 **The file survives restarts and reloads, and no API turns writes back on:** the operator deletes the file
-on the node. **In a [redundant pair](redundancy.md) each node has its own kill switch, and it is not copied.** After a takeover or a
+on the node.
+
+**If the engine cannot write its configuration folder, the stop ends with the next restart.** That is so in a container with the folder
+mounted `:ro`, and for a service that may not write there. The switch is in memory only then; the answer has `"persistent": false` and a
+`warning`, and the web UI says so. Create the file `writes.disabled` in that folder yourself, on the host: it holds at once, without a
+restart, and stays.
+
+**In a [redundant pair](redundancy.md) each node has its own kill switch, and it is not copied.** After a takeover or a
 switchover the other node accepts writes if they are switched on there. So pull it on both nodes: a standby takes
 `POST /api/v1/writes/off` too. Runbook after a stop: export the audit log, compare written values with the plant historian, look through the
 accounts and give new passwords where needed, review grants, then delete the file.
@@ -284,7 +292,7 @@ accounts and give new passwords where needed, review grants, then delete the fil
 
 Every attempt and its outcome is a hash-chained line in `api.audit_log` (the same file as configuration changes):
 `write.request`, `write.sending`, `write.done`, `write.refused`, `write.cancelled`, `write.maintenance_open`,
-`write.killswitch`. A line carries who and role, the approver, the client address, the device with its pinned
+`write.maintenance_close`, `write.killswitch`, `write.node_state` (a reload switched writes on or off). A line carries who and role, the approver, the client address, the device with its pinned
 and observed identity, the tag and address, the requested and raw value, the previous good value with its age, the
 interlock results, the idempotency key, the config revision, the outcome with the wire status, and the latency.
 `opentag-engine audit-verify` checks the chain. If a `write.request` or `write.sending` line cannot be written, the
