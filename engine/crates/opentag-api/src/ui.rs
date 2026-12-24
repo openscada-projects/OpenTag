@@ -155,6 +155,8 @@ static FILES: LazyLock<Vec<File>> = LazyLock::new(|| {
         file!("browse.js", "text/javascript; charset=utf-8"),
         // the field check dialog of a device (the first-contact check of `field-check`, read only), a mixin of the project tree page
         file!("fieldcheck.js", "text/javascript; charset=utf-8"),
+        // the Discover devices dialog of a channel (D-755), a mixin of the project tree page
+        file!("discover.js", "text/javascript; charset=utf-8"),
         // the publishing settings of the Edit device dialog (SubDeviceId, topic, mode, interval, format), a mixin of the project tree page
         file!("publish.js", "text/javascript; charset=utf-8"),
         // the New Channel and New Device wizards (D-242), a mixin of the project tree page

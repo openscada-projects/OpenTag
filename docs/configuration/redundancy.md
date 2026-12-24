@@ -122,7 +122,7 @@ button on the active node when the pair has a witness and the other node is read
 | OPC UA server | yes, `ServiceLevel` 200 | running, `ServiceLevel` 100 (isolated: 0), tags Bad (see below) |
 | alarms, data logger, streams, derived tags | yes | not running |
 | writes | accepted | refused (`write.standby`, or `write.unknown_device` when the node has not been active since its start). What waited for a confirmation or an approval is cancelled when the node stops being the active one: ask again on the other node |
-| [looking for devices](discovery.md) over the API | yes | refused. A search ends when its node stops being the active one, and does not go on later |
+| [looking for devices](discovery.md) in the web UI or over the API | yes | refused. A search ends when its node stops being the active one, and does not go on later |
 | web UI, API, `/health` | yes | yes (`/health/ready` is 200 and says `role: standby`) |
 
 A standby that becomes active starts all of this from its own copy of the project; its tag values are stale for one scan. A

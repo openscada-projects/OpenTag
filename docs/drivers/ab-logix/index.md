@@ -27,7 +27,7 @@ an INT or DINT as binary-coded decimal (a digit above 9 is `bad_decode`). `date`
 [field-check](../../commissioning/field-check.md#array-order-and-date-types)).
 None of them reads from a bit address (`Word.3`).
 
-**Finding controllers.** [`opentag-engine discover`](../../configuration/discovery.md) asks a range of addresses who is there and lists the
+**Finding controllers.** [**Discover devices…** in the web UI, or `opentag-engine discover`](../../configuration/discovery.md), asks a range of addresses who is there and lists the
 controllers and Ethernet modules that answer.
 
 **Identity.** `identity` reports vendor, product name and code, revision, serial, product type, program name, the connection size and, on Logix controllers, `keyswitch`: `RUN`, `PROGRAM` or `REMOTE` from bits 12-13 of the Identity status word (`UNKNOWN` when they are 0). Micro800 has no keyswitch and the field is left out.

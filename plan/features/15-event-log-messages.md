@@ -360,7 +360,7 @@ repeated.
 - **Severities:** Error, Informational.
 - **Decision:** Defer (M5, not filed). Discovery must be read-only, rate-limited and opt-in,
   because sites sit behind a VPN (C-6).
-- **Status:** Done for a run that the API starts (D-755). `opentag-engine discover` has no log:
+- **Status:** Done for a run that the web UI or the API starts (D-755). `opentag-engine discover` has no log:
   it prints how it ended.
 - **OpenTag event(s):** `discovery.started` (INFO: `who`, `channel`, `driver`, `range`,
   `addresses`), `discovery.limit_reached` (INFO: `channel`, `range`, `limit`), and one line for
@@ -370,7 +370,7 @@ repeated.
   answered are not logged. Audit actions `discovery.start` and `discovery.cancel`.
 - **Requirements / Acceptance:**
   - A discovery run on a range larger than the cap stops at the cap, logs
-    `discovery.limit_reached`, and returns what it found. Every run over the API writes an audit
+    `discovery.limit_reached`, and returns what it found. Every run of the engine writes an audit
     entry naming who started it. A run from the command line writes none (the owner's answer, D-755).
 
 ### LOG-15 Modem and telephony lines (manual pp. 252, 257–259, 261–266)

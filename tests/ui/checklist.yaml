@@ -327,8 +327,38 @@ checks:
         - open: "#/tree/dev/Water Plant/Tank1"
         - see: "[title='Your role is operator: only an admin can change this.']"
         - not_see: "[title*='role is viewer']"
+    - check: Who is no admin does not look for devices
+      as: olga
+      steps:
+        - open: "#/tree/ch/PLCs"
+        - right_click: {on: {in: ".ws-tree .tree-link", text: PLCs}}
+        - see: {in: "#ws-ctx", text: New Device}
+        - not_see: {in: "#ws-ctx", text: Discover devices}
 
   Building the project:
+    - check: A search for devices refuses what is no range, and says how it ended
+      as: ada
+      steps:
+        - open: "#/tree/ch/PLCs"
+        - right_click: {on: {in: ".ws-tree .tree-link", text: PLCs}, then: Discover devices}
+        - see: ["Discover devices: PLCs", It changes nothing there and adds nothing by itself]
+        - type: 127.0.0.300
+        - press: Enter
+        - see: {in: "#ds-range-error", text: is not a range of addresses}
+        - fill: {"#ds-range": "127.0.0.1:${closed}"}
+        - press: Enter
+        - see: {in: "#ds-status", text: "The search is over: 1 address(es) asked. Found: 0."}
+        - disabled: "button[name=ds-add]"
+    - check: A search that has been made is there when its dialog is opened again
+      as: ada
+      steps:
+        - open: "#/tree/ch/PLCs"
+        - see: {in: ".ws-main", text: Mixer}
+        - menu: [Edit, Discover devices]
+        - see: {in: "#ds-status", text: The search is over}
+        - value: {"#ds-range": "127.0.0.1:${closed}"}
+        - press: Escape
+        - not_see: "#ws-dsdlg"
     - check: The New Channel wizard checks every page, tests the connection and makes the device
       as: ada
       steps:

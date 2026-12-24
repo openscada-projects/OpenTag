@@ -107,7 +107,7 @@ device type, product code, serial number and status.
 - Routing through a backplane or a bridge (Unconnected_Send): the device must be the one at `host`. A card in a Logix
   chassis is reached through the Logix driver.
 - Connected (class 3) messaging, Multiple Service Packet, I/O connections (Forward_Open): see above, not sent on purpose.
-- Looking for devices with a broadcast: [`opentag-engine discover`](../../configuration/discovery.md) asks each address of a range.
+- Looking for devices with a broadcast: [**Discover devices…** in the web UI and `opentag-engine discover`](../../configuration/discovery.md) ask each address of a range.
 - Writes (a write would be a Set_Attribute_Single; none exists in the driver).
 - A KEPServerEX import: KEPServerEX has no generic EtherNet/IP device, so there is no mapping.
 

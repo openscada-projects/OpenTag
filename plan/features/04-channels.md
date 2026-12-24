@@ -252,7 +252,8 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
   settings (range, timeout, scope), lists name, id and description, and adds the chosen ones.
 - **Decision:** Defer — M5, with the first driver that has a discovery service (BACnet Who-Is,
   EtherNet/IP List Identity); read-only services only, and only on operator request.
-- **Status:** In progress: `opentag-engine discover` and the API look for EtherNet/IP devices (D-755); no dialog yet. The bacnet_ip
+- **Status:** Done (D-755): **Discover devices…** in the web UI, the API and `opentag-engine discover` look for EtherNet/IP devices, and the
+  web UI adds the chosen ones. The other drivers cannot look for devices. The bacnet_ip
   driver sends Who-Is for one configured device (D-302)
 - **Requirements:**
   - Optional driver method `discover(options) -> list[DeviceCandidate]` (ADR-0004), using only
@@ -295,4 +296,4 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
 | CH-13 | Operation with no communications | Out of scope | Out of scope | — | — |
 | CH-14 | Communication serialization (virtual networks) | Adapt | Planned (#104) | #104 | — |
 | CH-15 | Write optimizations | Out of scope | Out of scope | #19 | — |
-| CH-16 | Device discovery | Defer | Planned (#110) | #110 | M5 |
+| CH-16 | Device discovery | Defer | Done | #110 | M5 |

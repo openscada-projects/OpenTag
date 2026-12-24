@@ -37,7 +37,7 @@ Checked against other implementations but not on equipment (D-509, 2026-12-10); 
 - `ads`: whether a `DT` is UTC or local time, `DATE` in seconds, `TIME` and `TOD` in milliseconds, and the 64-bit `LDT`,
   `LDATE`, `LTOD` and `LTIME` (no independent implementation was found for the dates among them).
 
-Tried with simulators only: [`opentag-engine discover`](../configuration/discovery.md). Open are whether controllers with old firmware answer
+Tried with simulators only: [looking for devices](../configuration/discovery.md), in the web UI and with `opentag-engine discover`. Open are whether controllers with old firmware answer
 over UDP, whether every product name begins with the catalogue number by which the driver is chosen, and how many ARP requests Windows sends.
 
 ## How a row gets filled

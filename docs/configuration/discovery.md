@@ -16,6 +16,30 @@ Show [the section for the plant's IT](#for-the-plants-it) to the people who own 
     No real device and no real switch has been asked yet. Old firmware may answer in another way or not at all. Which driver is proposed
     depends on the product name of the device, so check it before you add one.
 
+## In the web UI
+
+An administrator right-clicks a channel, or selects it and opens the Edit menu, and chooses **Discover devices…**. Where the project cannot
+be changed the entry is grey and says why; for the other [roles](users.md) it is not there.
+
+1. Type [the addresses to ask](#which-addresses-are-asked) and press **Search**. Both drivers in the list ask the same question and find the
+   same devices. The window says how many addresses have been asked and how long the search takes at most. The list fills meanwhile.
+2. Look through the list. A row has the address, the name and the firmware revision that the device gave, the [driver](../drivers/index.md) that
+   can read it, and a name for the project, which you can change. Every device is ticked, except these two kinds:
+    - *In the project as …*: a device of the project has this address already. You can tick it all the same, because behind one address there
+      can be a second controller.
+    - *This engine has no driver …*: this build could not read the device, so it cannot be added.
+
+    To add only a few, first take away the tick in the head of the table. What is found later is then not ticked either.
+3. Press **Add**. The ticked devices are added to the channel one after the other, without tags. If the engine refuses one, for example because its name is
+   taken, it stops there with the reason at that row. The devices before it stay added; correct the row and press **Add** again.
+4. *Set the slot of the controller if it is not 0* means: the module in front of a chassis has answered, and it does not say where the
+   controller is. Set `slot` in **Edit device…**.
+5. **Reload**, then add tags: **Browse tags…** lists those of a Logix controller.
+
+**Closing the window does not end the search**, only **Cancel** does. The engine keeps the last search, whoever started it: open the window of that
+channel again to see how far it is or what it found. It is gone when the next search starts, in whatever channel, and when the engine stops.
+The start and the **Cancel** of a search go to the audit log ([more](#over-the-api)).
+
 ## From the command line
 
 ```bash
@@ -69,7 +93,7 @@ Add a device from the list as any other one, in the [web UI](../web-ui.md) or in
 
 ## Over the API
 
-An administrator can start the same search on a running engine, for a channel of the project:
+The web UI uses the API for its search, and an administrator can use it directly, for a channel of the project:
 [`POST /api/v1/channels/{channel}/discover`](../api/index.md#looking-for-devices). The engine does the search itself, so it goes on when you close the
 connection or sign out, and it keeps the result until the next search starts or the engine stops. It does one search at a time, whatever the
 channel. Every start goes to the audit log, with your name and the range, before the first question is sent: a node that keeps no audit log, or cannot
@@ -102,16 +126,16 @@ log of the engine has a line for the start of each search (`discovery.started`) 
 
 - A firewall stops UDP 44818, or lets only TCP 44818 through. OpenTag reads the device over TCP, so that can work all the same.
 - The device does not speak EtherNet/IP, or its EtherNet/IP is switched off.
-- It is slow or busy: try a longer `--timeout-ms`.
+- It is slow or busy: search again, or try a longer `--timeout-ms` on the command line.
 - Its address ends in `.0` or `.255`, or is behind the first 256 of the range.
 - The summary says *not every question could be sent*, with the reason the system gave: there is no way to that network, a firewall on this computer
-  stops the question, or the address is a broadcast address of one of this computer's networks. Over the API, `asked` is then less than
-  `addresses`.
+  stops the question, or the address is a broadcast address of one of this computer's networks. The web UI says how many addresses could
+  not be asked; over the API, `asked` is then less than `addresses`.
 
 ## For the plant's IT
 
 OpenTag can look for EtherNet/IP devices in a range of addresses. It does so only when a person starts it: an administrator of OpenTag
-over the API, or somebody who is signed in on a computer that has OpenTag, with the command line. It never does so by itself or on a schedule.
+in the web UI or over the API, or somebody who is signed in on a computer that has OpenTag, with the command line. It never does so by itself or on a schedule.
 
 | | |
 |---|---|
@@ -123,7 +147,7 @@ over the API, or somebody who is signed in on a computer that has OpenTag, with 
 | What it changes | nothing. No connection is opened, and no value is read or written |
 | **ARP** | for addresses of its own network that nobody uses, the operating system sends ARP requests: up to **10 a second** for as long as the run takes (Linux; Windows was not measured). If a switch inspects ARP and limits it (Dynamic ARP Inspection at Cisco: 15 a second by default, then the port is shut), check the limit of the port of that computer before the first run, and never run two searches at once |
 | Broadcasts | OpenTag sends none into its own networks. It cannot know how a network behind a router is divided: an address like `.63` can be a broadcast address there. A router with *directed broadcast* switched on makes a broadcast of it; it should be off |
-| Recorded | a run over the API: who started it, when and for which range, in the audit log of OpenTag. A run from the command line is not recorded |
+| Recorded | a run in the web UI or over the API: who started it, when and for which range, in the audit log of OpenTag. A run from the command line is not recorded |
 
 A monitoring system may report an "EtherNet/IP List Identity scan". Engineering tools for these devices send the same question. Agree on a
 time with whoever watches the network before the first run.

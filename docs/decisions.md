@@ -7987,7 +7987,7 @@ reload can hold up the API of the node and a hand-over with it, and the other no
 OpenTag offer that at all, and behind which role?
 
 **Decision.** Yes, without the broadcast. A person names a range of addresses, and OpenTag asks each of them "who are you?" with one datagram:
-EtherNet/IP List Identity over UDP 44818, 24 bytes, always the same. An admin may do it over the API, and whoever is signed in on the computer
+EtherNet/IP List Identity over UDP 44818, 24 bytes, always the same. An admin may do it in the web UI or over the API, and whoever is signed in on the computer
 with the command line. It never runs by itself, and it adds nothing to the project. Two things start a search: the command
 `opentag-engine discover`, and the engine for the API. Both use the loop in `crates/opentag-engine/src/discover.rs`, which has the only socket.
 
@@ -8009,6 +8009,10 @@ with the command line. It never runs by itself, and it adds nothing to the proje
   project that was loaded then. A cancel, the stop of the engine and the change to standby go on only when the loop has ended, which takes
   milliseconds. A run has its place from before its audit entry is written, so two starts cannot both get in. No lock is held meanwhile: whoever
   ends a run then does not wait for a disk that hangs (D-754), and the run asks nobody.
+
+- **The dialog of the web UI is a caller of the API and no more.** It shows the run of its channel, whoever started it, and closing it ends nothing: a run
+  can take minutes, and a person who looks something up meanwhile must not lose it. It adds the ticked devices one after the other through the route of every new
+  device, so a refusal belongs to one row and what came before it stays.
 
 **A value and not a method of the driver.** The issue asks for a method `discover(options)`. A `Driver` is made from one saved device, and a method would
 let each driver have a loop, a pace and a range of its own. A driver gives a `Search`: the port, the question, and how to read an answer.
