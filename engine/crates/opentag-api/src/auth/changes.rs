@@ -40,6 +40,13 @@ impl Auth {
         }
     }
 
+    /// Why no account can be changed over the API, `None` when one can: neither where the file cannot be written nor where the change
+    /// cannot be recorded. It waits for the disk.
+    pub fn why_fixed(&self, audit: &AuditLog) -> Option<Refused> {
+        let not_recorded = || audit.check().err().map(|e| Refused::NotRecorded(e.to_string()));
+        self.accounts.why_fixed().or_else(not_recorded)
+    }
+
     /// Ends the sessions, the live feeds and the remembered passwords of accounts that are not what they were.
     fn end_what_is_over(&self) {
         self.sessions.keep(|account| self.accounts.is_current(account));

@@ -1144,6 +1144,7 @@ fn a_change_that_cannot_be_written_is_neither_recorded_nor_in_force() {
     let refused = node.add(&engine, &DESKTOP, "ben", Role::Viewer).unwrap_err();
     let path = node.file().display().to_string();
     assert!(matches!(&refused, Refused::ReadOnly(why) if why.contains(&path)), "{refused}");
+    assert_eq!(engine.why_fixed(), Some(refused), "it is known before somebody tries");
     assert_eq!((node.audited().len(), names(&engine).len(), node.text()), (0, 1, before));
 }
 

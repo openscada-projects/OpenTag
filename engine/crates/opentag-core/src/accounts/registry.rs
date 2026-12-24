@@ -149,7 +149,8 @@ impl Accounts {
         state.problem.is_none() && state.known.accounts.is_empty() && self.manage == ManageUsers::Api
     }
 
-    /// Why the API can change no account, `None` when it can. It opens the lock file to find out.
+    /// Why the API can change no account, `None` when it can. It makes a new file beside the one there is to find out, and takes it
+    /// away again.
     pub fn why_fixed(&self) -> Option<Refused> {
         if self.manage == ManageUsers::CommandLine {
             return Some(Refused::CommandLineOnly);
@@ -160,7 +161,13 @@ impl Accounts {
         };
         // whoever has the lock lets go of it soon, and a change waits for that
         let is_reason = |why: &Refused| !matches!(why, Refused::Busy(_));
-        known.filter(is_reason).or_else(|| self.place.lock(Duration::ZERO).err().filter(is_reason))
+        known.filter(is_reason).or_else(|| self.try_to_write().err().filter(is_reason))
+    }
+
+    /// As a change does, but for putting the new file in its place.
+    fn try_to_write(&self) -> Result<(), Refused> {
+        let _held = self.place.lock(Duration::ZERO)?;
+        self.place.prepare(&self.users()).map(drop)
     }
 
     /// The account with this name and password, if it is enabled. It takes as long when there is none, and that is long: a thread

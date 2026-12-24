@@ -79,6 +79,14 @@ fn an_engine_on_the_network_without_an_account_runs_and_is_locked() {
     node.start();
     let said = node.logged("api.no_accounts")[0]["detail"].to_string();
     assert!(said.contains("opentag-engine user add <name> --role admin") && !said.contains("web UI"), "{said}");
+
+    // nor where it cannot be recorded who made one
+    let mut node = nobody("locked-no-audit");
+    node.change_yaml("bind: 127.0.0.1", "bind: 0.0.0.0");
+    std::fs::create_dir(node.dir.join("audit.jsonl")).unwrap();
+    node.start();
+    let said = node.logged("api.no_accounts")[0]["detail"].to_string();
+    assert!(said.contains("opentag-engine user add <name> --role admin") && !said.contains("web UI"), "{said}");
 }
 
 #[test]

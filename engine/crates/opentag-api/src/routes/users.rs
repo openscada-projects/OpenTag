@@ -29,11 +29,9 @@ fn row(account: &Account) -> Value {
 
 /// All accounts by name, and whether the API can change them or why not.
 async fn list(State(app): State<App>) -> Answer {
-    // it tries whether the file can be written
-    let looked = blocking("the read of the accounts", move || {
-        let accounts = app.auth.accounts();
-        (accounts.list(), accounts.why_fixed())
-    });
+    // it tries whether a change could be written
+    let looked =
+        blocking("the read of the accounts", move || (app.auth.accounts().list(), app.auth.why_fixed(&app.audit)));
     let (accounts, why_fixed) = looked.await?;
     let users: Vec<Value> = accounts.iter().map(row).collect();
     let mut body = json!({"users": users, "writable": why_fixed.is_none()});

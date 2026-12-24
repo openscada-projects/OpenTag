@@ -128,7 +128,7 @@ pub async fn run(args: &Args, stop: impl Future<Output = &'static str>, ready: i
     let audit = options.audit_log.clone().expect("api_options makes one");
     if !args.child {
         accounts::make_those_of_the_start(&accounts, &node.api, &audit).await;
-        accounts::warn_when_locked(&accounts, address, &args.config);
+        accounts::warn_when_locked(&accounts, &auth, &audit, address, &args.config);
     }
     let (close, closed) = oneshot::channel::<()>();
     let until_closed = async move { drop(closed.await) };

@@ -225,6 +225,8 @@ async fn a_change_that_cannot_be_recorded_is_not_made() {
     std::fs::rename(d.join("audit.jsonl"), d.join("moved")).unwrap();
     std::fs::create_dir(d.join("audit.jsonl")).unwrap();
     let before = d.text(USERS_FILE);
+    let list = a.get(USERS).by(ADMIN).await.expect(200);
+    assert_eq!((&list["writable"], &list["reason"]), (&json!(false), &json!("not_recorded")), "before a try: {list}");
     for ask in [
         a.post(USERS).json(of("ben", "operator")),
         a.patch("/api/v1/users/wall").json(json!({"enabled": false})),
