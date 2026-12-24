@@ -53,7 +53,8 @@ fn an_alarm_acknowledged_on_the_active_node_stays_acknowledged_after_a_takeover(
         (&json!("olga"), &json!("known fault"), &occurrence),
         "{copy}"
     );
-    assert!(status(&b)["alarm_syncs"].as_u64().unwrap() >= 1, "{}", status(&b));
+    // it counts a copy after it has taken it over
+    until("b to have counted the copy", 5, || status(&b)["alarm_syncs"].as_u64().unwrap() >= 1);
     assert!(status(&b)["alarm_sync_error"].is_null());
     assert_eq!(status(&a)["alarm_syncs"], json!(0), "the active node copies nothing");
     // a condition that never fired is not invented: the level alarm is not standing on either node
