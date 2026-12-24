@@ -5,6 +5,10 @@
 #     -v "$PWD/config:/opentag/config:ro" -v opentag-data:/opentag/data \
 #     --env-file opentag.env -p 127.0.0.1:8080:8080 opentag
 #
+# The web UI and the API need an account: OPENTAG_ADMIN_PASSWORD=<10 characters or more> in opentag.env makes `admin`, and
+# `api: {bind: 0.0.0.0, users_file: /opentag/data/users.json}` in node.yaml keeps the accounts on the data volume
+# (docs/configuration/users.md, "Containers").
+#
 # The image runs `opentag-engine run` by default; any other subcommand works too:
 #   docker run --rm -v "$PWD/config:/opentag/config:ro" opentag check
 #

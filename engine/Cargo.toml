@@ -52,6 +52,7 @@ opentag-driver-ab-pccc-eip = { path = "drivers/ab_pccc_eip" }
 opentag-plctag-sys = { path = "crates/opentag-plctag-sys" }
 
 anyhow = "1"
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "password-hash"] }   # MIT OR Apache-2.0: the passwords of the accounts (RFC 0005)
 async-trait = "0.1"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query", "ws"] }
 base64 = "0.22"
@@ -67,6 +68,7 @@ prometheus = { version = "0.14", default-features = false }
 odbc-api = { version = "30", default-features = false, features = ["odbc_version_3_80"] }   # data logger ODBC destination (feature `odbc`); links libodbc
 rand = "0.9"
 regex = "1"
+rpassword = "7"   # Apache-2.0: asks for a password without showing it (`opentag-engine user`)
 rquickjs = { version = "0.15", default-features = false }   # RFC 0006 section 9.1, D-210; used only by opentag-streams (script host)
 rumqttc = { version = "0.25", default-features = false, features = ["use-rustls-no-provider"] }
 rusqlite = { version = "0.41", features = ["bundled"] }
@@ -98,6 +100,12 @@ webpki-roots = { path = "vendor/webpki-roots-empty" }
 [profile.release]
 lto = "thin"
 codegen-units = 4
+
+# Without optimisation a password takes some 30 times as long to check, so the crates that hash it have it in debug builds too.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -164,7 +164,7 @@ The settings stay in `node.yaml`; nothing here changes them.
 
 - **Web UI:** the [North servers](../web-ui.md#north-servers) page has a card for the server: listening or not (a failure to start
   in red, with the reason), the address and port, the points and the map entries that did not resolve, the connections, the counters.
-- **API:** `GET /api/v1/modbus-server/status` (any token), and `GET /api/v1/north-servers` for this server and the three others in one list.
+- **API:** `GET /api/v1/modbus-server/status` (any account), and `GET /api/v1/north-servers` for this server and the three others in one list.
 - **`/health`:** `north_servers.modbus` (`enabled`, `running`, `connections`). **`/metrics`:** `modbus_server_connections`,
   `modbus_server_points`, `modbus_server_running`, `modbus_server_requests_total{result="answered"|"refused"}`,
   `modbus_server_refused_commands_total`, `modbus_server_connections_total`, `modbus_server_connections_refused_total` and

@@ -108,6 +108,14 @@ pub enum SendError {
     Declined(String),
 }
 
+impl SendError {
+    pub fn into_text(self) -> String {
+        match self {
+            Self::Retry(why) | Self::Reject(why) | Self::Declined(why) => why,
+        }
+    }
+}
+
 /// Takes one message at a time. Both methods run on a blocking thread of the runtime, one after the other; a sender whose
 /// client is asynchronous waits for it there with `Handle::current().block_on`.
 pub trait Sender: Send + Sync {
@@ -118,6 +126,12 @@ pub trait Sender: Send + Sync {
     /// what was sent since the last flush is not safe, and is sent again.
     fn flush(&self) -> Result<(), String> {
         Ok(())
+    }
+
+    /// Is the service there, and does it take the login? For a connection that somebody tries: no data is sent and nothing is
+    /// changed. `Ok` says what was found, `Err` what is wrong, both for a person; there is an answer after `limit`.
+    fn probe(&self, _limit: Duration) -> Result<String, String> {
+        Err("a connection of this kind cannot be tried".into())
     }
 }
 

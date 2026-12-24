@@ -74,6 +74,16 @@
           "title": "Cors Origins",
           "type": "array"
         },
+        "manage_users": {
+          "default": "api",
+          "description": "Who may change the accounts of the web UI and API: an admin over the API too, or only somebody with\n`opentag-engine user` on this computer. Everybody may change their own password over the API either way.",
+          "enum": [
+            "api",
+            "command_line"
+          ],
+          "title": "Manage Users",
+          "type": "string"
+        },
         "max_import_bytes": {
           "default": 67108864,
           "description": "Largest request body the project import routes accept, in bytes (every other route keeps 1 MiB).",
@@ -89,15 +99,31 @@
         },
         "token_env": {
           "default": "OPENTAG_API_TOKEN",
+          "description": "Read once, to make the account `admin` of the API token in this env var (RFC 0005). It does nothing else.",
           "title": "Token Env",
           "type": "string"
         },
         "tokens": {
+          "description": "Read once, to make an account of each of these API tokens (RFC 0005). They do nothing else.",
           "items": {
             "$ref": "#/$defs/ApiToken"
           },
           "title": "Tokens",
           "type": "array"
+        },
+        "users_file": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where the accounts are kept, for a configuration folder that cannot be written: a whole path, or one relative\nto the configuration folder (not to the working directory, as `audit_log` is). null is `users.json` beside `node.yaml`.",
+          "title": "Users File"
         }
       },
       "title": "ApiCfg",
@@ -105,7 +131,7 @@
     },
     "ApiToken": {
       "additionalProperties": false,
-      "description": "A named API token (also used to log in to the web UI). The secret lives in the env var\n`token_env`, never in yaml.",
+      "description": "A named API token of before there were accounts. The secret lives in the env var `token_env`, never in yaml; it\nbecomes the password of the account.",
       "properties": {
         "name": {
           "minLength": 1,
@@ -1559,6 +1585,17 @@
         "enabled": {
           "default": true,
           "type": "boolean"
+        },
+        "file_dirs": {
+          "default": [
+            "data/exports"
+          ],
+          "description": "The folders below which the API may make a file connection write; a connection written into the file by hand is not held to them. A relative one is relative to the working directory of the engine, as outbox_dir is.",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
         },
         "max_selected_tags": {
           "default": 100000,

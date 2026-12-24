@@ -4,6 +4,7 @@
 //! See `docs/architecture/` for the design and `docs/decisions.md` for the reason behind each behaviour rule. What goes
 //! on the wire and into the payloads is pinned by the vectors in `tests/conformance/`.
 
+pub mod accounts;
 pub mod config;
 pub mod decode;
 pub mod device_time;
@@ -19,6 +20,7 @@ pub mod pyfmt;
 pub mod reasons;
 pub mod registry;
 pub mod scheduler;
+pub mod secrets;
 pub mod store;
 pub mod system_tags;
 pub mod text;

@@ -41,6 +41,7 @@ use opentag_core::driver::{
     Block, BlockRef, BrowseRequest, BrowseResult, Driver, DriverError, Plan, ReadResult, SubscribeRequest, Subscribed,
 };
 use opentag_core::push::PushSink;
+use opentag_core::secrets;
 use opentag_core::sync::lock;
 use opentag_core::value::{now_utc, Quality, TagValue};
 
@@ -72,7 +73,7 @@ fn shared_for(device_id: &str) -> Arc<Shared> {
     lock(&SHARED).entry(device_id.to_string()).or_default().clone()
 }
 
-/// Reads an environment variable; replaced in tests.
+/// The value of a secret by the name of its variable; replaced in tests.
 pub type EnvFn = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 #[derive(Debug)]
@@ -220,7 +221,7 @@ fn refused(status: u32) -> DecodeError {
 impl SnmpDriver {
     /// Refuses bad params, so the device is refused when it is planned.
     pub fn new(device: &Device) -> Result<Self, String> {
-        Self::with_env(device, Arc::new(|n| std::env::var(n).ok()))
+        Self::with_env(device, Arc::new(secrets::value))
     }
 
     pub fn with_env(device: &Device, env: EnvFn) -> Result<Self, String> {

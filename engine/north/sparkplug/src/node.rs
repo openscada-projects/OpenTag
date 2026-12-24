@@ -29,7 +29,7 @@ use opentag_core::metrics::METRICS;
 use opentag_core::store::{Change, Snapshot};
 use opentag_core::sync::lock;
 use opentag_core::value::{Quality, TagValue, Value};
-use opentag_north::mqtt::{client_options, set_nodelay};
+use opentag_north::mqtt::{client_options, password_of, set_nodelay};
 use opentag_north::pipe::{LinkEvent, Pipe};
 use opentag_north::plugin::{NorthContext, NorthError, NorthPlugin, Outbox};
 use prometheus::{IntCounterVec, Opts};
@@ -343,6 +343,8 @@ enum End {
 
 struct Runner {
     cfg: NodeConfig,
+    /// What it logs in with each time.
+    password: Option<String>,
     agent: String,
     store: opentag_core::store::TagStoreReader,
     status: opentag_north::plugin::DeviceStatusReader,
@@ -362,7 +364,7 @@ impl Runner {
 
     async fn connect(&mut self) -> Result<Session, String> {
         let bd_seq = self.bd.connect();
-        let mut mo = client_options(&self.cfg.mqtt, &self.cfg.client_id)?;
+        let mut mo = client_options(&self.cfg.mqtt, &self.cfg.client_id, self.password.as_deref())?;
         let will = encode_payload(&ndeath(now_ms(), bd_seq));
         mo.set_last_will(LastWill::new(self.cfg.node_topic(MessageType::NDeath), will, QoS::AtLeastOnce, false));
         let (client, mut el) = AsyncClient::new(mo, 256);
@@ -758,7 +760,9 @@ impl NorthPlugin for SparkplugNode {
             .map(|d| d.metrics.iter().enumerate().map(|(k, m)| (m.tag.clone(), k)).collect())
             .collect();
         let reported = cfg.devices.iter().map(|d| vec![None; d.metrics.len()]).collect();
-        let mut r = Runner { cfg, agent, store, status, outbox, by_device, by_tag, reported, bd: BdSeq::default() };
+        let password = password_of(&cfg.mqtt);
+        let mut r =
+            Runner { cfg, password, agent, store, status, outbox, by_device, by_tag, reported, bd: BdSeq::default() };
         let mut session: Option<Session> = None;
         let mut retry_at = tokio::time::Instant::now();
         let mut backoff = r.cfg.reconnect_min;

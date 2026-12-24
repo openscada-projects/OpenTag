@@ -17,6 +17,10 @@ return a job to poll (p. 214–219). The section ends with the list of response 
 poll mechanism (p. 219–220).
 
 ## OpenTag today
+> Written on 2026-11-18 and out of date (note of 2026-12-23). The engine in Python is gone, and the Rust engine serves all of
+> `/api/v1` with its audit log. User accounts with the roles `viewer`, `operator` and `admin` replaced the named bearer tokens of
+> `api.tokens` (RFC 0005, D-741 to D-744): see API-02 and API-26 below. With no account the API is read-only and loopback-only.
+
 - **Python engine (reference):** a configuration REST API under `/api/v1`, merged in #63 (closes #75),
   decisions D-039 to D-044. Routes in `src/opentag/api/config_api.py`; the read-modify-write layer is
   `src/opentag/config/store.py` (`ConfigStore`); app wiring, open routes and error handlers in
@@ -69,21 +73,22 @@ poll mechanism (p. 219–220).
   `tests/integration/test_rust_engine_api.py`.
 
 ### API-02 Authentication and roles (manual p. 175, 193, 207)
+> Brought up to date 2026-12-23. This part, API-03, API-04 and API-26 describe the user accounts of RFC 0005; the section
+> "OpenTag today" above is older.
+
 - **What:** Basic authentication with User Manager accounts; an initial Administrator; only one writer at a
   time while the desktop configuration client is connected.
-- **Decision:** Adapt: named bearer tokens (`api.tokens: [{name, role, token_env}]`, secret in the env var)
-  with roles `viewer` (GET/HEAD) and `admin` (all methods); the legacy `api.token_env` token is the admin
-  `default`. With no token: loopback bind only, read-only, loopback `Host` names only (DNS rebinding).
-  Authentication runs before the body is read. No exclusive editing session: concurrency is handled by
-  revisions (API-10). Full users and groups wait for #21 (API-26). D-019, D-040, D-062, FR-11.
+- **Decision:** Adapt: user accounts (API-26) with HTTP Basic for scripts, and `POST /api/v1/login` with a session in the
+  header `X-OpenTag-Session` for the web UI. Roles `viewer` (reads), `operator` (also acknowledges alarms and asks for PLC
+  writes) and `admin`. With no account: read-only, loopback `Host` names only (DNS rebinding), and on the network nothing
+  but health and metrics. Authentication runs before the body is read. No exclusive editing session: concurrency is handled
+  by revisions (API-10). RFC 0005, D-741, D-742, D-743, FR-11.
 - **Status:** Done
 - **Requirements:**
-  - A request without a valid bearer token on any non-open route gets 401 with `WWW-Authenticate: Bearer`,
-    before any body byte is read; unknown paths also need a token (401 before 404).
-  - A viewer token on any unsafe method gets 403 naming the role; an admin token is accepted.
-  - With no token configured, a non-loopback bind stops the start; unsafe methods get 403; requests whose
-    `Host` is not `127.0.0.1`, `localhost` or `[::1]` get 403.
-  - A listed token whose env var is unset, or two tokens sharing one secret, stop the start.
+  - A request without a valid account on any non-open route gets 401 before any body byte is read; unknown paths also
+    need one (401 before 404).
+  - A viewer on any unsafe method gets 403 naming the role; an admin is accepted.
+  - With no account, unsafe methods get 403, and requests whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` get 403.
   - Bodies over 1 MiB (64 MiB for `POST /api/v1/project/import`) get 413.
 - **Acceptance:** `test_roles_on_every_endpoint`, `test_open_mode_is_read_only_and_answers_only_localhost`,
   `test_unauthenticated_requests_are_refused_before_the_body_is_read`, `test_body_size_cap`
@@ -93,31 +98,20 @@ poll mechanism (p. 219–220).
 
 ### API-03 HTTPS transport (manual p. 175)
 - **What:** the REST service only speaks HTTPS.
-- **Decision:** Defer to the security RFC (#21): today TLS is terminated by a reverse proxy and the API
-  binds to loopback or a VPN address (03 §3.7, RFC 0001 §5 "Security defaults"). The RFC decides between
-  built-in TLS and documented proxy recipes.
-- **Status:** Planned (#21)
-- **Requirements:**
-  - Either `api.tls` (certificate and key file paths, never inline secrets) serves HTTPS in both engines,
-    or `docs/deployment.md` carries a tested reverse-proxy recipe; #21 picks one.
-  - A non-loopback bind without TLS is logged at start as a warning naming the bind address.
-- **Acceptance:** an integration test that starts each engine with a self-signed certificate (or behind the
-  proxy recipe) and completes an authenticated `GET /api/v1/whoami` over TLS.
+- **Decision:** Out of scope: the API has no HTTPS, by decision of the owner (D-744). It binds to loopback, a plant network
+  or a VPN address, or stands behind a reverse proxy (`docs/configuration/users.md`).
+- **Status:** Out of scope
 
 ### API-04 Credential strength and failed-login lockout (manual p. 175, 207, 213–214)
 - **What:** password length rules for the Administrator and users, and a temporary account lockout after
   repeated wrong passwords.
-- **Decision:** Defer to #21: OpenTag uses random bearer tokens, not passwords, so the rules become a minimum
-  token length and throttling of failed attempts per client address. A per-account lockout is not adopted
-  (an attacker could lock out the admin).
-- **Status:** Planned (#21)
+- **Decision:** Adapt: passwords of 10 to 256 characters, and waiting after wrong ones per name and client address. A
+  per-account lockout is not adopted (an attacker could lock out the admin). RFC 0005 §1 and §2.
+- **Status:** Done
 - **Requirements:**
-  - A configured token shorter than the minimum chosen by #21 stops the start with a message naming the
-    token, in both engines.
-  - After N failed authentications from one client address within a window (values from #21), further
-    requests from it get 429 for the rest of the window; successful requests from other addresses are
-    unaffected.
-- **Acceptance:** unit tests in both engines (short token refused; throttling with a fake clock).
+  - After five wrong passwords for one name from one address, and after 30 in a minute from one address, the answer is
+    429 with `Retry-After`; other addresses are unaffected.
+- **Acceptance:** unit tests with a clock of their own (`engine/crates/opentag-api/src/auth/`).
 
 ### API-05 Documentation endpoint and OpenAPI contract (manual p. 175–177, 182, 193)
 - **What:** a landing page and a `/config/v1/doc` tree describing every endpoint, its properties, child
@@ -172,8 +166,8 @@ poll mechanism (p. 219–220).
   Separate liveness and readiness routes are in the board backlog and belong to plan 12.
 - **Status:** Done
 - **Requirements:**
-  - `GET /health` answers 200 without a token on both engines with at least `status` and `version`.
-  - `GET /api/v1/status` needs a token and returns `health`, `channels` and `config` (pending reload).
+  - `GET /health` answers 200 without a user account on both engines with at least `status` and `version`.
+  - `GET /api/v1/status` needs a user account and returns `health`, `channels` and `config` (pending reload).
 - **Acceptance:** `test_open_endpoints`, `test_runtime_status` (`tests/unit/test_config_api.py`);
   `test_bearer_token_and_open_monitoring_routes` on the Rust binary (`tests/integration/test_rust_engine_api.py`);
   make that check dual-engine when API-09 adds its test.
@@ -181,10 +175,10 @@ poll mechanism (p. 219–220).
 ### API-09 About: product information (manual p. 178–179)
 - **What:** an unauthenticated endpoint with product id, name and version split into parts.
 - **Decision:** Adapt: `GET /api/v1/about`, open like `/health`, so tools can tell which engine and API they
-  talk to before they hold a token. `/health` already exposes `version`, so nothing new is disclosed.
+  talk to before they sign in. `/health` already exposes `version`, so nothing new is disclosed.
 - **Status:** Not started
 - **Requirements:**
-  - `GET /api/v1/about` answers 200 without a token on both engines with `product` (`opentag`), `version`,
+  - `GET /api/v1/about` answers 200 without a user account on both engines with `product` (`opentag`), `version`,
     `version_major`, `version_minor`, `version_patch`, `engine` (`python` or `rust`), `api_versions`
     (`["v1"]`) and the config schema version.
   - The route is in the open-path list of both guards and in the OpenAPI document.
@@ -232,7 +226,7 @@ poll mechanism (p. 219–220).
 ### API-13 Transaction log of configuration changes (manual p. 179, 181)
 - **What:** a log of every request the REST service received, with an optional verbose mode that records
   request and response bodies, readable over REST, denied to non-administrators by default.
-- **Decision:** Adapt: the audit log records every accepted change, import and reload with time, token name,
+- **Decision:** Adapt: the audit log records every accepted change, import and reload with time, name of the account,
   role, `via` (`ui` or `api`), action, target, new revision, files and field-level old/new values (at most
   200 per entry; restoring an export also records a unified diff per YAML file), which replaces the
   verbose mode. It is readable with
@@ -256,8 +250,8 @@ poll mechanism (p. 219–220).
   and severities are set in plan 15.
 - **Status:** Not started
 - **Requirements:**
-  - A 401, 403, 412, 413, 422 or 428 answer emits one structured event with method, path, status, token
-    name (or `unknown`), client address and `via`, never the token value or the body.
+  - A 401, 403, 412, 413, 422 or 428 answer emits one structured event with method, path, status, name of
+    the account (or `unknown`), client address and `via`, never the password, the session or the body.
   - Repeated identical events from one client are rate-limited (at most one per second per client and status,
     with a suppressed count).
 - **Acceptance:** unit tests capturing log output in both engines (the 401/403/413 cases first, as Rust has
@@ -342,7 +336,7 @@ poll mechanism (p. 219–220).
 - **Requirements:**
   - `GET /api/v1/node` (viewer) returns the node settings with `revision`; `PATCH /api/v1/node` (admin,
     `If-Match`) merge-patches them with comments kept (D-041), audited like any change.
-  - The response lists `restart_needed` fields; the `api` section (tokens, bind, port) cannot be changed
+  - The response lists `restart_needed` fields; the `api` section (accounts, bind, port) cannot be changed
     through this route (422), so a client cannot lock itself out.
 - **Acceptance:** unit tests in `tests/unit/test_config_api.py` (patch, restart_needed, `api` refused,
   audit entry); dual-engine once API-35 lands.
@@ -431,17 +425,14 @@ poll mechanism (p. 219–220).
 ### API-26 Users and user groups (manual p. 207–211, 213–214)
 - **What:** CRUD for server users (group, enabled, password) and user groups (enabled, data access, server
   permissions), admin-only, without a project ID; built-in groups and users cannot be renamed or disabled.
-- **Decision:** Defer to the security RFC (#21): today tokens live in `poller.yaml` and change with a
-  restart (D-040); RFC 0001 §3.4 plans argon2 for stored credentials. The I/O and system tag *write*
-  permissions are out of scope (ADR-0008). Dynamic addressing and namespace browse permissions belong to
-  plan 02 and plan 09.
-- **Status:** Planned (#21)
+- **Decision:** Adapt: accounts with one of three roles under `/api/v1/users`, no groups (RFC 0005 §4, D-741). Dynamic
+  addressing and namespace browse permissions belong to plan 02 and plan 09.
+- **Status:** Done
 - **Requirements:**
-  - Admin-only CRUD for users and groups under `/api/v1/admin/…` (paths set by #21); viewers get 403.
+  - Admin-only CRUD for users under `/api/v1/users`; everybody else gets 403.
   - Secrets are never returned by any GET; stored credentials are hashed.
   - Removing or disabling the last admin gets 409; every change is audited.
-- **Acceptance:** role tests for every new route (RFC 0001 §7 "role tests for every API route"); audit
-  entries checked; dual-engine once API-35 lands.
+- **Acceptance:** tests of the routes, the roles and the audit entries (`engine/crates/opentag-api/tests/api/users.rs`).
 
 ### API-27 Group permissions per object type (manual p. 209, 212–214)
 - **What:** each user group has fixed per-object-type permissions (add, edit, delete for channels, devices,
@@ -451,7 +442,7 @@ poll mechanism (p. 219–220).
   values is out of scope (ADR-0008, #19).
 - **Status:** Planned (#21)
 - **Requirements:**
-  - Each `/api/v1` route declares the permission it needs (in code and in the OpenAPI document); a token
+  - Each `/api/v1` route declares the permission it needs (in code and in the OpenAPI document); an account
     without it gets 403 naming the permission.
   - Built-in admin permissions cannot be reduced (409).
 - **Acceptance:** a generated test that calls every route with each role and compares the result with the
@@ -577,22 +568,21 @@ poll mechanism (p. 219–220).
 ## Open questions
 - Do any sites run scripts or tools against the KEPServerEX Configuration API? That decides API-34 (shim or
   not) and how much of the KEPServerEX property naming the docs should map.
-- Built-in TLS or reverse proxy only (API-03), and the minimum token length and throttling values (API-04):
-  both for the security RFC (#21).
-- Should the audit log stay readable by every viewer (today, D-043), or get its own permission once #21
-  defines more roles?
+- Built-in TLS or reverse proxy only (API-03), and password length and throttling (API-04): answered, D-744 and RFC 0005.
+- Should the audit log stay readable by every viewer (today, D-043)? Answered: yes, but for the changes of accounts and the
+  sign-ins, which only an admin sees (RFC 0005 §5).
 - Are tag groups real objects in project file (#37), or stay a dot path in the tag name (API-24)? Both (D-480): the
   dot path stays the name, and a device lists group objects for an empty group and a description.
 - When jobs arrive (API-28), should `read-once` become a job, or stay synchronous with a timeout?
-- `GET /api/v1/about` open without a token (API-09): acceptable, given `/health` already shows the version?
+- `GET /api/v1/about` open without a user account (API-09): acceptable, given `/health` already shows the version?
 
 ## Checklist rows
 | ID | Feature | Decision | Status | Issue/PR | Milestone |
 |---|---|---|---|---|---|
 | API-01 | Service architecture (API in the engine process) | Adapt | Done | #63 | M1 |
-| API-02 | Authentication and roles (named bearer tokens) | Adapt | Done | #63, #84 | M1 |
-| API-03 | HTTPS transport | Defer | Planned (#21) | #21 | M4 |
-| API-04 | Credential strength and failed-login throttling | Defer | Planned (#21) | #21 | M5 |
+| API-02 | Authentication and roles (user accounts) | Adapt | Done | #63, #84, RFC 0005 | M1 |
+| API-03 | HTTPS transport | Out of scope | Out of scope | D-744 | — |
+| API-04 | Credential strength and failed-login throttling | Adapt | Done | #21, RFC 0005 | M5 |
 | API-05 | Documentation endpoint and OpenAPI contract | Adapt | Planned (#32) | #32 | M3 |
 | API-06 | Endpoint layout and versioning | Adapt | Done | #63 | M1 |
 | API-07 | Object names in URLs (no silent trimming) | Adapt | Planned (#112) | #112 | M3 |
@@ -614,7 +604,7 @@ poll mechanism (p. 219–220).
 | API-23 | Channel, device and tag CRUD | Adapt | Done | #63 | M1 |
 | API-24 | Tag groups | Adapt | Done | #117 | M4 |
 | API-25 | Plug-in endpoints: north agents and plug-ins | Defer | Planned (#132) | #132 | M3 |
-| API-26 | Users and user groups | Defer | Planned (#21) | #21 | M5 |
+| API-26 | Users and user groups | Adapt | Done | #21, RFC 0005 | M5 |
 | API-27 | Group permissions per object type | Defer | Planned (#21) | #21 | M5 |
 | API-28 | Asynchronous services and jobs | Defer | Planned (#132) | #132 | M3 |
 | API-29 | Automatic tag generation (browse) | Defer | Done | #11 | M3 |

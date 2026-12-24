@@ -14,7 +14,7 @@ use serde_json::json;
 
 mod common;
 use common::mosquitto::Mosquitto;
-use common::pair::{dual_polling, epoch, free_udp, modbus_project, polls, role, start, status, Member};
+use common::pair::{dual_polling, epoch, modbus_project, polls, role, start, status, Member};
 use common::{free_port, until, Node};
 
 /// A node of the pair whose own MQTT, a real broker, is the witness.
@@ -57,7 +57,7 @@ fn rig(name: &str) -> Rig {
     let _ = std::fs::remove_dir_all(&dir);
     let exe = Mosquitto::find().expect("the mosquitto program (OPENTAG_TEST_MOSQUITTO, or on the PATH)");
     let broker = Mosquitto::start(&exe, free_port(), &dir, "persistence false\nlog_type all\n");
-    let (pa, pb) = (free_udp(), free_udp());
+    let (pa, pb) = (free_port(), free_port());
     let mut a = node(&format!("{name}-a"), 1, modbus, broker.port, pa, pb);
     let mut b = node(&format!("{name}-b"), 2, modbus, broker.port, pb, pa);
     start(&mut a, &mut b);

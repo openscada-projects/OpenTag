@@ -59,9 +59,9 @@ simulators; run the live check before you use them on a real PLC.
 
 | Feature | What it does | Page |
 |---|---|---|
-| **Web UI** | Project tree, wizards, tag editor, Quick Client, diagnostics, event log, alarms, data logger, streams, OPC UA server page, import, audit log, dark theme | [Web UI guide](web-ui.md) |
-| **First-login setup** | A fresh node asks for the admin token and the MQTT broker in the browser | [Web UI guide](web-ui.md#first-login-set-the-token-and-the-mqtt-broker-in-the-ui) |
-| **Roles and tokens** | Admin and viewer tokens, set by environment variable | [Web UI guide](web-ui.md#tokens-and-roles) |
+| **Web UI** | Project tree, wizards, tag editor, Quick Client, diagnostics, event log, alarms, data logger, trends, streams, OPC UA server page, import, audit log, dark theme | [Web UI guide](web-ui.md) |
+| **First login** | A fresh node asks for the first admin's user name and password, and for the MQTT broker, in the browser | [User accounts](configuration/users.md#the-first-account) |
+| **User accounts** | People and scripts sign in with a name and a password. Three roles (viewer, operator, admin); accounts are managed in the web UI or with `opentag-engine user` | [User accounts](configuration/users.md) |
 | **REST API** | The same API the UI uses, with `If-Match` revisions on every write | [API reference](api/index.md) |
 | **Health and metrics** | `/health`, `/health/ready`, `/health/live` and Prometheus `/metrics` | [Install and run](install.md) |
 | **Audit and event logs** | A hash-chained audit log of every configuration change and an event log of the node | [Web UI guide](web-ui.md) |

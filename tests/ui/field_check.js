@@ -25,8 +25,9 @@ async function main() {
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   const port = await w.freePort();
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
-    `instance: ui-fieldcheck\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-fieldcheck}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADMIN}\n    - {name: vera, role: viewer, token_env: UI_VIEWER}\n`);
-  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, env: Object.assign({}, process.env, { UI_ADMIN: ADMIN, UI_VIEWER: w.VIEWER }) }, "engine");
+    `instance: ui-fieldcheck\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-fieldcheck}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n`);
+  w.writeAccounts(path.join(dir, "cfg"), { ada: "admin", vera: "viewer" });
+  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir }, "engine");
   const base = `http://127.0.0.1:${port}`;
   await waitFor(async () => (await http(port, "GET", "/health/ready")).status === 200, "the engine");
 

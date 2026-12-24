@@ -1,17 +1,24 @@
-//! What a client may send: the token is asked for first, then the length counts, and what is refused is not kept.
+//! What a client may send and for how long: who asks is looked at first, then the length counts, and what is refused is not kept.
+//! When the body is there, who asks is looked at again.
 
+use std::future::IntoFuture;
 use std::io::Error;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
 use futures_util::{stream, StreamExt};
 use opentag_api::{router, ApiOptions};
-use serde_json::json;
+use opentag_core::config::Role;
+use opentag_testkit::wait::eventually;
+use serde_json::{json, Value};
+use tokio::sync::Semaphore;
 use tokio::time::Instant;
 
-use crate::client::{detail, empty_project, people, Answer, Api, Dir, ADMIN, VIEWER};
+use crate::client::{
+    accounts_in, add, auth_in, detail, empty_project, password, people, people_in, Answer, Api, Dir, ADMIN, VIEWER,
+};
 use crate::engine::{api, Engine};
 
 const MIB: usize = 1024 * 1024;
@@ -29,12 +36,12 @@ fn endless() -> Body {
 }
 
 #[tokio::test]
-async fn the_token_is_asked_for_before_the_body_and_the_body_has_a_cap() {
+async fn who_asks_is_looked_at_before_the_body_and_the_body_has_a_cap() {
     let (a, engine) = api();
     let declared = |len: usize| len.to_string();
     // nobody: the body is not looked at, however wrong or large it is
     a.post("/reload").header("Content-Length", "9").body("{not json").await.expect(401);
-    a.post("/reload").by("wrong").header("Content-Length", &declared(5 * MIB)).await.expect(401);
+    a.post("/reload").in_session("gone").header("Content-Length", &declared(5 * MIB)).await.expect(401);
     // too large: by its declared length, or while it is read
     let refused = a.post("/reload").by(ADMIN).header("Content-Length", &declared(MIB + 1)).await.expect(413);
     assert_eq!(detail(&refused), "request body larger than 1048576 bytes");
@@ -65,6 +72,125 @@ async fn what_is_left_of_a_refused_body_is_skipped_within_bounds() {
     assert_eq!(started.elapsed(), Duration::ZERO);
 }
 
+/// A body that is held back holds one of the places of the API, and an open route takes one from anybody.
+#[tokio::test(start_paused = true)]
+async fn a_body_has_to_arrive_in_time() {
+    let d = Dir::with_project(&empty_project(), "instance: t\n");
+    let a = Api::of(Arc::new(Engine::default()), &d);
+    a.session(ADMIN).await;
+    let empty = Dir::with_project(&empty_project(), "instance: t\n");
+    let new = Api::with(Arc::new(Engine::default()), auth_in(&empty), &empty);
+    let setup = new.post("/api/v1/setup").header("X-OpenTag-Client", "ui").header("Content-Type", "application/json");
+    for (ask, seconds) in [
+        (a.post("/reload").by(ADMIN), 60),
+        (a.post("/api/v1/project/import").by(ADMIN), 600),
+        (a.post("/api/v1/login"), 10),
+        (setup, 10),
+    ] {
+        let started = Instant::now();
+        let refused = ask.body(endless()).await;
+        assert_eq!(refused.header("Connection"), "close");
+        assert_eq!(detail(&refused.expect(408)), format!("the request body did not arrive within {seconds} s"));
+        assert_eq!(started.elapsed(), Duration::from_secs(seconds));
+    }
+}
+
+#[tokio::test]
+async fn the_login_takes_a_small_body_only() {
+    let (a, _) = api();
+    for ask in [
+        a.post("/api/v1/login").header("Content-Length", "16385"),
+        a.post("/api/v1/login").body(chunked(64 * 1024)),
+        a.login(ADMIN, &"x".repeat(16 * 1024)),
+    ] {
+        let refused = ask.await;
+        assert_eq!(refused.header("Connection"), "close");
+        assert_eq!(detail(&refused.expect(413)), "request body larger than 16384 bytes");
+    }
+}
+
+/// Somebody who expects to be removed sends all but the last byte of a request, and that byte days later. A change of the accounts is
+/// looked at once more where it is made; for everything else this is the only look.
+#[tokio::test]
+async fn a_body_that_was_held_back_does_nothing_once_its_account_has_changed() {
+    let user = json!({"name": "ghost", "role": "admin", "password": password("ghost")});
+    let requests =
+        [("/api/v1/users", user, "users.json"), ("/api/v1/channels", json!({"name": "ghost"}), "project.json")];
+    for change in [
+        Some(json!({"enabled": false})),
+        Some(json!({"role": "viewer"})),
+        Some(json!({"password": "another long one"})),
+        Some(json!({"change_password": true})),
+        None,
+    ] {
+        for ((path, document, file), is_session) in requests.iter().flat_map(|r| [(r, true), (r, false)]) {
+            let d = Dir::with_project(&empty_project(), "instance: t\n");
+            people_in(&d);
+            add(&accounts_in(&d), "mallory", Role::Admin);
+            let a = Api::with(Arc::new(Engine::default()), auth_in(&d), &d);
+            let (rest, body) = held_back(document.clone());
+            let ask = a.post(path).header("if-match", "*").body(body);
+            let ask = if is_session { ask.by("mallory") } else { ask.basic("mallory", &password("mallory")) };
+            let asked = tokio::spawn(ask.into_future());
+            rest.is_waited_for().await;
+            match &change {
+                Some(change) => a.patch("/api/v1/users/mallory").by(ADMIN).json(change.clone()).await.expect(200),
+                None => a.delete("/api/v1/users/mallory").by(ADMIN).await.expect(200),
+            };
+            rest.send();
+            let refused = asked.await.unwrap().expect(401);
+            assert_eq!(refused["reason"], "session_ended", "{path} after {change:?}");
+            assert!(!d.text(file).contains("ghost"));
+        }
+    }
+}
+
+/// The page asks other things while it changes the password, and their session goes on.
+#[tokio::test]
+async fn a_body_on_its_way_survives_that_its_own_session_changes_the_password() {
+    let d = Dir::with_project(&empty_project(), "instance: t\n");
+    let a = Api::of(Arc::new(Engine::default()), &d);
+    a.session(ADMIN).await;
+    let (rest, body) = held_back(json!({"name": "ben", "role": "viewer", "password": password("ben")}));
+    let asked = tokio::spawn(a.post("/api/v1/users").by(ADMIN).body(body).into_future());
+    rest.is_waited_for().await;
+    let own = json!({"current": password(ADMIN), "new": "my own long one"});
+    a.put("/api/v1/account/password").by(ADMIN).json(own).await.expect(200);
+    rest.send();
+    asked.await.unwrap().expect(201);
+}
+
+/// What a client still has to send of a body.
+struct Rest {
+    is_asked: Arc<AtomicBool>,
+    go_on: Arc<Semaphore>,
+}
+
+impl Rest {
+    /// Until everything else has been read.
+    async fn is_waited_for(&self) {
+        eventually("the rest of the body is waited for", 20, || self.is_asked.load(Ordering::SeqCst)).await;
+    }
+
+    fn send(self) {
+        self.go_on.add_permits(1);
+    }
+}
+
+/// This document without its last byte, which [`Rest`] sends.
+fn held_back(document: Value) -> (Rest, Body) {
+    let mut text = document.to_string().into_bytes();
+    let last = vec![text.pop().unwrap()];
+    let rest = Rest { is_asked: Arc::default(), go_on: Arc::new(Semaphore::new(0)) };
+    let (is_asked, go_on) = (rest.is_asked.clone(), rest.go_on.clone());
+    let end = stream::once(async move {
+        is_asked.store(true, Ordering::SeqCst);
+        go_on.acquire().await.unwrap().forget();
+        Ok::<_, Error>(last)
+    });
+    (rest, Body::from_stream(stream::iter([Ok(text)]).chain(end)))
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_open_path_and_options_take_no_body() {
     let (a, _) = api();
@@ -91,7 +217,7 @@ async fn an_open_path_and_options_take_no_body() {
 async fn the_import_routes_have_a_larger_cap_of_their_own() {
     let import = "/api/v1/project/import";
     let options = ApiOptions { import_max_bytes: Some(3 * MIB), ..Default::default() };
-    let a = Api(router(Arc::new(Engine::default()), people(), options));
+    let a = Api::new(router(Arc::new(Engine::default()), people(), options));
     // over 1 MiB: the importer judges it, not the cap
     for ask in [
         a.post("/api/v1/project/import?stage=true").body(vec![b'x'; 2 * MIB]),

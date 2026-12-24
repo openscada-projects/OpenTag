@@ -95,7 +95,8 @@ policy-level summary, reconciled with it after #64.
 | SNMP | csnmp 1.6 | CC0-1.0 | yes (cargo-deny 2026-12-03) | Not adopted: no SNMPv3 (D-360) |
 | SNMP | net-snmp (`snmpd`, `snmpget`) | BSD-style | n/a | Test-only second peer, run as a separate process from apt (`snmp-peer.yml`, D-362) |
 | Expression engine | own grammar (Pratt parser) or rhai | — ; MIT or Apache-2.0 | no | Decide in the derived-tags spec; **Avoid evalexpr** until its current licence is verified (reported to have moved to AGPL) |
-| Password hashing | argon2 | MIT or Apache-2.0 | no | Adopt (security RFC) |
+| Password hashing | [argon2 0.6.0](https://crates.io/crates/argon2/0.6.0) (`alloc`, `password-hash`; with blake2 0.11.0, password-hash 0.6.1 and phc 0.6.1) | MIT or Apache-2.0 | yes (the `LICENSE-MIT` and `LICENSE-APACHE` of all four crates; cargo-deny, `engine/deny.toml`) | Adopt (RFC 0005, D-739) |
+| Asking for a password in a terminal | [rpassword 7.5.5](https://crates.io/crates/rpassword/7.5.5) (with rtoolbox 0.0.7) | Apache-2.0 | yes (the `LICENSE-APACHE` of both crates; cargo-deny, `engine/deny.toml`) | Adopt (`opentag-engine user`, D-739) |
 | Windows service | windows-service | MIT or Apache-2.0 | no | Adopt |
 | Windows COM (OPC DA bridge) | windows (windows-rs) | MIT or Apache-2.0 | no | Adopt |
 | OPC DA proxy/stub, OpcEnum | OPC Foundation Core Components | OPC Foundation redistributable licence | no | **Owner decision** (OPC DA RFC) |

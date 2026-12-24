@@ -10,7 +10,7 @@
 use axum::body::Bytes;
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
-use axum::http::{header, Method, StatusCode};
+use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
@@ -106,7 +106,7 @@ impl Part {
     fn refuses(&self) -> Problem {
         let methods = self.methods();
         let refused = Problem::new(StatusCode::METHOD_NOT_ALLOWED, format!("this path takes {methods}"));
-        refused.with_header(header::ALLOW, methods)
+        refused.with_header(header::ALLOW, HeaderValue::from_static(methods))
     }
 
     fn methods(&self) -> &'static str {

@@ -22,10 +22,11 @@ async function node(name, primary, apiPort, mine, theirs, witness) {
   fs.mkdirSync(path.join(dir, "cfg"));
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
-    `instance: ui-pair-${name}\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-pair-${name}}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${apiPort}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADMIN}\n    - {name: vera, role: viewer, token_env: UI_VIEWER}\n` +
+    `instance: ui-pair-${name}\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-pair-${name}}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${apiPort}\n  audit_log: ${dir}/audit.jsonl\n` +
     `redundancy:\n  enabled: true\n  pair: plant-a\n  priority: ${primary ? "primary" : "secondary"}\n  peer: 127.0.0.1:${theirs}\n  listen: 127.0.0.1:${mine}\n  secret_env: PAIR_SECRET\n  heartbeat_ms: 200\n  takeover_ms: 1000\n  witness: {kind: host, host: '127.0.0.1:${witness}'}\n`);
+  w.writeAccounts(path.join(dir, "cfg"), { ada: "admin", vera: "viewer" });
   w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir,
-    env: Object.assign({}, process.env, { UI_ADMIN: ADMIN, UI_VIEWER: VIEWER, PAIR_SECRET: SECRET }) }, "engine-" + name);
+    env: Object.assign({}, process.env, { PAIR_SECRET: SECRET }) }, "engine-" + name);
   return dir;
 }
 
@@ -72,16 +73,16 @@ async function main() {
     await waitFor(async () => (await role(apiB)) === "active" && (await role(apiA)) === "standby", "the duty to move to b", 30000);
     await waitFor(async () => (await page.locator("#pair-text").innerText()).includes("standby of its pair"), "a's banner to follow", 15000);
     await waitFor(async () => (await page2.locator("#pair-text").innerText()).includes("active node of its pair"), "b's banner to follow", 15000);
-    check(!(await page.locator("#pair-switch").isVisible()) && (await page2.locator("#pair-switch").isVisible()), "the button moved to the new active node");
+    await page.waitForSelector("#pair-switch", { state: "hidden" });
+    await page2.waitForSelector("#pair-switch");
+    check(true, "the button moved to the new active node");
 
     // ---- a viewer sees the banner and no button
     const vctx = await w.newContext(browser, false);
     const v = await vctx.newPage();
     watch(v, "viewer");
     await v.goto(baseB + "/ui/");
-    await v.waitForSelector("#view-login");
-    await v.fill("#view-login input[name=token]", VIEWER);
-    await v.click("#view-login button[type=submit]");
+    await w.signIn(v, VIEWER);
     await v.waitForSelector("#pair-banner", { state: "visible", timeout: 15000 });
     check(!(await v.locator("#pair-switch").isVisible()), "a viewer is offered no switchover");
     await vctx.close();

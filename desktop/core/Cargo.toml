@@ -1,6 +1,6 @@
 [package]
 name = "opentag-desktop-core"
-description = "What the desktop app does, without a window: the saved engines and their tokens, the engine bundled with the app, settings, start at login (ADR-0010)"
+description = "What the desktop app does, without a window: the saved engines and their passwords, the engine bundled with the app, settings, start at login (ADR-0010)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

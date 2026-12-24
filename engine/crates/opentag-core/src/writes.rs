@@ -60,6 +60,7 @@ pub enum Code {
     Expired,
     SamePrincipal,
     NotRequester,
+    Account,
     AuditUnavailable,
     NoWriter,
     NotSent,
@@ -69,7 +70,7 @@ pub enum Code {
 }
 
 impl Code {
-    pub const ALL: [Code; 38] = [
+    pub const ALL: [Code; 39] = [
         Code::NodeDisabled,
         Code::Killswitch,
         Code::Interface,
@@ -102,6 +103,7 @@ impl Code {
         Code::Expired,
         Code::SamePrincipal,
         Code::NotRequester,
+        Code::Account,
         Code::AuditUnavailable,
         Code::NoWriter,
         Code::NotSent,
@@ -144,6 +146,7 @@ impl Code {
             Code::Expired => "write.expired",
             Code::SamePrincipal => "write.same_principal",
             Code::NotRequester => "write.not_requester",
+            Code::Account => "write.account",
             Code::AuditUnavailable => "write.audit_unavailable",
             Code::NoWriter => "write.no_writer",
             Code::NotSent => "write.not_sent",
@@ -153,13 +156,13 @@ impl Code {
         }
     }
 
-    /// The HTTP status of a refusal (`docs/plan/writes-phase1-design.md` §7): 403 role, layer or standby, 404 unknown
+    /// The HTTP status of a refusal (`docs/plan/writes-phase1-design.md` §7): 403 role, account, layer or standby, 404 unknown
     /// device or tag, 409 state, 422 validation, 429 rate limit, 503 audit unavailable.
     pub fn http_status(self) -> u16 {
         use Code::*;
         match self {
             NodeDisabled | Killswitch | Interface | DeviceDisabled | NoGrant | Role | Standby | SamePrincipal
-            | NotRequester | Identity | Suspended => 403,
+            | NotRequester | Account | Identity | Suspended => 403,
             UnknownDevice | UnknownTag => 404,
             Replay | Token | State | Expired | Cancelled => 409,
             Type | Range | Scale | NotAllowed | BitInWord | Step | Stale | Interlock | InterlockUnknown

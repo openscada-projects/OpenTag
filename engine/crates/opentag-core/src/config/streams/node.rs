@@ -61,6 +61,10 @@ pub struct StreamsNodeCfg {
     pub max_selected_tags: i64,
     #[serde(default = "d_outbox_dir")]
     pub outbox_dir: String,
+    /// The folders below which the API may make a `file` connection write. One that is written into the file by hand is not
+    /// held to them.
+    #[serde(default = "d_file_dirs")]
+    pub file_dirs: Vec<String>,
     #[serde(default)]
     pub script: ScriptLimits,
 }
@@ -74,6 +78,9 @@ fn d_max_tags() -> i64 {
 fn d_outbox_dir() -> String {
     "data/outbox".into()
 }
+fn d_file_dirs() -> Vec<String> {
+    vec!["data/exports".into()]
+}
 
 impl Default for StreamsNodeCfg {
     fn default() -> Self {
@@ -82,6 +89,7 @@ impl Default for StreamsNodeCfg {
             max_streams: d_max_streams(),
             max_selected_tags: d_max_tags(),
             outbox_dir: d_outbox_dir(),
+            file_dirs: d_file_dirs(),
             script: ScriptLimits::default(),
         }
     }
@@ -95,8 +103,12 @@ impl StreamsNodeCfg {
     pub fn validate(&self) -> Result<(), String> {
         range("streams.max_streams", self.max_streams, 1, 1024)?;
         range("streams.max_selected_tags", self.max_selected_tags, 1, 10_000_000)?;
-        if self.outbox_dir.trim().is_empty() || self.outbox_dir.contains('\0') {
+        let is_path = |dir: &str| !dir.trim().is_empty() && !dir.contains('\0');
+        if !is_path(&self.outbox_dir) {
             return Err("streams.outbox_dir: must be a directory path".into());
+        }
+        if let Some(at) = self.file_dirs.iter().position(|dir| !is_path(dir)) {
+            return Err(format!("streams.file_dirs[{at}]: must be a directory path"));
         }
         let s = &self.script;
         range("streams.script.threads", s.threads, 1, 16)?;
@@ -119,5 +131,9 @@ mod tests {
         assert!(c.validate().unwrap_err().contains("streams.script.wall_ms"));
         c = StreamsNodeCfg { max_streams: 0, ..Default::default() };
         assert!(c.validate().unwrap_err().contains("max_streams"));
+        c = StreamsNodeCfg { file_dirs: Vec::new(), ..Default::default() };
+        assert!(c.validate().is_ok(), "no folder at all is a choice");
+        c.file_dirs = vec!["data/exports".into(), " ".into()];
+        assert!(c.validate().unwrap_err().contains("streams.file_dirs[1]"));
     }
 }

@@ -5,41 +5,61 @@ installation and works at phone width. The [desktop app](#desktop-app) opens the
 
 ![The Configuration window](assets/ui/ws-root.png)
 
-## Tokens and roles
+## Signing in
 
-Name your tokens in `node.yaml`; each secret lives in an environment variable:
+People sign in with a user name and a password. A `viewer` looks at everything, an `operator` also acknowledges alarms and asks for
+[PLC writes](configuration/writes.md), and an `admin` changes the configuration and the accounts. [User accounts](configuration/users.md)
+has the rules, the command line and what to do on a network.
 
-```yaml
-api:
-  tokens:
-    - {name: alice, role: admin, token_env: OPENTAG_TOKEN_ALICE}      # may change the configuration
-    - {name: grafana, role: viewer, token_env: OPENTAG_TOKEN_GRAFANA} # read-only
-  audit_log: data/audit.jsonl
-```
+![The login page](assets/guide/01-login.png)
 
-`viewer` can read everything. `admin` can also change the configuration, reload and run a one-off read. The single
-variable `OPENTAG_API_TOKEN` (`api.token_env`) is an admin token named `default`. Log in to the UI with a token; it is kept
-in that browser tab only and sent as a bearer token. With no token configured, the UI answers only on localhost and
-is read-only. Bind the API to localhost or a VPN address only.
+- The page that you asked for opens after signing in, so a bookmark or a link to a device works.
+- After several wrong passwords for a name the page says how many seconds to wait.
+- An admin who makes an account or sets a password chooses it for one sign-in: the page then asks for your own password before it shows
+  anything else.
+- You are signed in in this tab of the browser. Another tab, or this one after you closed it, asks again.
 
-### First login: set the token and the MQTT broker in the UI
+**Your name, at the top right,** opens a menu: what your role may do, **Change password…** and **Sign out**. With a new password you have
+to sign in again wherever else you are signed in.
 
-When the engine starts with **no token at all** and has a config folder it can write, opening
-`http://127.0.0.1:8080/ui/` on the same machine shows **First-time setup** instead of the project:
+**When the session ends** (the engine was started again, somebody changed your account, or 12 hours without a request), a dialog over the
+page asks for the password. Type it, and you go on where you were: a form that is half filled stays as it is, and what you had just sent
+is sent again. **Sign in as somebody else** loads the page anew, and what was not saved is lost.
 
-1. Choose the admin token (at least 12 characters, no spaces) or press **Generate a random token** and copy it.
+![The dialog over a form that is half filled](assets/ui/users-session-ended.png)
+
+### First login: the first account and the MQTT broker
+
+When the engine has **no account** and a config folder it can write, opening `http://127.0.0.1:8080/ui/` on the same machine shows
+**First-time setup** instead of the project:
+
+1. Choose a user name and a password (at least 10 characters). This account is an admin.
 2. Check the MQTT broker: host, port, TLS, user name, password and topic prefix.
-3. Press **Save and log in**. You are logged in as the admin `default` at once.
+3. Press **Save and sign in**. You are signed in at once.
 
-The token and the broker password are written to **`opentag.ui.env`** next to `node.yaml` (mode 0600), never to
-`node.yaml`, which gets only the broker's host, port, user name and the *name* of the password variable. The engine reads
-`opentag.ui.env` when it starts; a variable that already has a value (your own `opentag.env`, the service environment) wins
-over it, and the file you manage yourself is never rewritten. The broker link is built when the engine starts, so **restart the
-engine** after changing the broker; the page tells you when that is needed. **Skip for now** keeps the UI read-only.
+The account goes into `users.json` next to `node.yaml`, as a name and a hash. The broker password is written to **`opentag.ui.env`** in
+the same folder (mode 0600), never to `node.yaml`, which gets only the broker's host, port, user name and the *name* of the password
+variable. The engine reads `opentag.ui.env` when it starts and at each reload; a variable that already has a value (your own `opentag.env`, the service
+environment) wins over it, and the file you manage yourself is never rewritten. The broker link is built when the engine starts, so
+**restart the engine** after changing the broker; the page tells you when that is needed.
 
-The setup is open only while no token exists and only to requests for `localhost` that carry the UI's own header, so
-nobody else can claim the token of a node that already has one (409). To change the token later, edit `opentag.ui.env`
-(or set the environment variable) and restart.
+**Skip for now** shows everything on this computer and lets nobody change anything. A blue line at the top leads back to the setup. An
+engine that listens on the network has no such view: there the first account comes first.
+
+On another computer the page says that there is no account yet, and what to do on the computer of the engine. It goes on by itself when
+the account is there.
+
+### Users
+
+An admin has the page **Users** in the navigation: every account of this node with its role, whether it is enabled, and its last sign-in
+(from the audit log). **Add user…**, **Role…**, **Password…**, **Disable…**, **Enable…** and **Delete…** each open a dialog that says what
+happens. A change is in force at once, without a reload, and signs that person out.
+
+![The page Users](assets/ui/users-list.png)
+
+What the engine would refuse has no button: your own account (another admin has to change it), the only admin that is enabled, and
+everything when the accounts are changed on the command line only or their file cannot be written. The page says why. In a
+[redundant pair](configuration/redundancy.md) each node has its own accounts, and the page reminds you to make the change on both.
 
 ## The Project (Configuration) window
 
@@ -65,7 +85,7 @@ nobody else can claim the token of a node that already has one (409). To change 
 
 ## Add, edit and delete channels, devices and tags
 
-With an admin token you can create, change and delete channels, devices and tags.
+An admin can create, change and delete channels, devices and tags.
 
 1. Select **Connectivity** and choose **New Channel** (toolbar, File or right-click). Fill in the name and save.
 2. Select the channel and choose **New Device**: name, driver (a list of the drivers this engine has), host, port, scan and
@@ -92,7 +112,7 @@ A group comes from the dotted names of its tags or from a group object of the pr
 group counts the tags in it and below it; its description is the tooltip. While the filter box has text the tags are listed
 flat, by their full names.
 
-Right-click a group (admin token):
+Right-click a group (as an admin):
 
 - **New Tag** opens the tag dialog with the group's name filled in (`Pump.Motor.`).
 - **New Tag Group…** makes a group in it; the same item on a device (or in the Edit menu) makes one directly under the device.
@@ -102,7 +122,7 @@ Right-click a group (admin token):
   warning. When something cannot follow (a tag with a write grant, a selection that would stop matching), nothing is
   changed and the dialog lists what stands in the way.
 - **Properties** shows the group's path and counts and edits its description, its **Enabled** switch and its scan rate
-  (read-only without an admin token). A group that is not enabled stops the tags in and below it from being read, exactly as
+  (read-only for everybody but an admin). A group that is not enabled stops the tags in and below it from being read, exactly as
   if each had its own Enabled off: the tree dims the group and its tags and says "disabled" (or "disabled by" the group
   above), and the tag table dims them. A scan rate on a group is the rate of the tags in and below it that have none of their
   own; the group row shows it, and the tag table's scan column shows the **rate in effect** with the group it comes from (the
@@ -186,7 +206,7 @@ says so (Tools, Writes…: "this build of the engine has no write support") and 
 **Streams** in the top bar lists the output streams of the project (RFC 0006) and opens one form per stream: general (id,
 name, enabled), select (tag patterns, exceptions, quality, system tags), trigger (on change, interval, quality change,
 device event, batch), shape (**Fields**, **Template**, **jq** or **JavaScript**),
-sink (the sink type, **MQTT**, **HTTP**, **File**, **Database**, **Apache Kafka** or **NATS JetStream**, a connection of `node.yaml` of that type, and that sink's fields: topic, QoS and retain; or method, path and headers; or a table and its key column, or an SQL statement and its parameters (Database); or path, rotation and header line; or topic and record key (Kafka); or subject (NATS)) and delivery (outbox, retry, rate limit). Admins (when the node reports `streams_writable`) create, edit,
+sink (the sink type, **MQTT**, **HTTP**, **File**, **Database**, **Apache Kafka** or **NATS JetStream**, one of the [connections](#connections) of that type, and that sink's fields: topic, QoS and retain; or method, path and headers; or a table and its key column, or an SQL statement and its parameters (Database); or path, rotation and header line; or topic and record key (Kafka); or subject (NATS)) and delivery (outbox, retry, rate limit). Admins (when the node reports `streams_writable`) create, edit,
 enable, disable and delete; everyone else sees the list and the forms read-only. The page uses the stream routes of the
 engine with `If-Match`, so a change made by someone else since the page loaded is refused and the page says so. A trigger
 of kind `any_of`, a preset shape or a script kept in a file is shown but not editable here: it is saved unchanged.
@@ -205,6 +225,31 @@ Below the form a **live preview** asks the engine what the stream would do with 
 The **Running** column shows what each stream is doing (running, waiting for data, **paused**, disabled, or an error with the engine's reason) and its numbers since the last reload: frames, messages made, messages **queued for the broker**, skipped, filtered and errors, and, when there is something to say, how many were dropped (rate limit, full queue or paused) and how many are dead letters. A line above the table says when no stream runs on the node. The page refreshes every few seconds while it is open.
 
 Admins also see, for a running stream, **Pause** (it becomes **Resume**) and **Send a test message**. A paused stream drops what it makes and counts it; a test message goes through the stream's own connection, topic, QoS and retain flag even while paused. Both are audited. The delivery section of the editor has the outbox size, what to drop when it is full, the retry times, the rate limit, **Keep messages across restarts** (MQTT sinks only; off keeps them in memory only) and **Dead letters kept**. More in [Output streams](configuration/streams.md).
+
+### Connections
+
+![The Connections tab](assets/guide/36-connections.png)
+
+The tab **Connections** (`#/streams/connections`) has the places the streams send to: a broker, a web service, a database or a folder, each
+with its address and its login. The list says for each one what kind it is, where it goes, which streams use it, and whether it is connected
+now, with its last error. A connection that no enabled stream uses is not opened, so it says *Not in use* or *Its streams are disabled*.
+
+- **New connection** asks for the kind first, then only for the fields of that kind; the ones that are rarely needed are behind **More
+  settings**. An error of the engine stands at its field.
+- **Test connection** tries what is in the form without saving it and says beside the button what happened and how long it took.
+- **Passwords and tokens** are never shown. A field says *is set*, and is kept when you leave it empty. When the address changes or the
+  protection gets weaker, the engine asks for the password again, and the message is at that field.
+- **Delete** asks first. While a stream uses the connection the page names the stream and does not delete.
+- In the form of a stream, **New connection…** beside the choice (or **Set up a connection**, when there is none of the kind) opens the same
+  form over the stream. What you typed stays, and the new connection is chosen.
+- A change waits for a reload like every other: the bar at the top says so and has **Reload now**. Until then the list says that the
+  connection runs with the old settings.
+- **Roles:** only admins change connections. Operators and viewers see the list, the addresses too, and no password or token. So do not put a
+  key into an address (URL).
+
+![The form of a new connection](assets/guide/37-connection-form.png)
+
+More, and the same in `node.yaml`: [Output streams](configuration/streams.md#connections-in-the-web-ui).
 
 ## Script editor (preview)
 
@@ -225,6 +270,39 @@ updated every second or two. Type an address such as `Water Plant.Tank1.Level_pc
 engine's cache; it does not add load to the PLC.
 
 ![Quick Client](assets/ui/quick-window.png)
+
+## Trends
+
+![Trends of three tags over 30 days](assets/features/trends.png)
+*Three tags over 30 days: the line is the average, the band behind it reaches the short peak, and what is not known is marked.*
+
+The **Trends** tab shows how up to eight tags went over the last minutes, hours or weeks, and what they do now. Any role can use it.
+
+1. Type a part of a tag's name and choose it. Or choose **Trend** for a tag in the project tree or on a device's page.
+2. Choose a range: the last 5 minutes to 30 days, or **From–to** with date and time (the time of your computer). **Earlier** and
+   **Later** step through the time. Drag over a chart to zoom in; **Zoom out** goes back.
+3. Move the pointer over a chart to read the values of all tags at that time. The arrow keys do the same.
+
+- **Strips** gives each tag its own chart over one time axis. **In one chart** puts tags with the same unit over one scale.
+- **Long ranges** show averages. The band behind the line goes from the lowest to the highest value, so a short peak is not lost.
+  Of a log group that writes on change they show the last value of each stretch: an average of rows that stand for a second and rows
+  that stand for a day would be false.
+- **Gaps are shown as gaps.** Hatched: the quality was not good, for example `bad_comm`, or the value was not a number. Grey: no
+  values, because the engine or the log group did not run. For a log group that writes on change the last value holds until the next
+  one, also while the engine was stopped: give the group a heartbeat if you need to see that.
+- **Dashed** is a last value of which the database does not say whether it held: the log group writes only good values, or only in its
+  run window.
+- **Live:** while the range ends now, new values come in and the axis moves along. **Pause** holds it.
+- **Values as a table** lists the values, and **Save as CSV** saves those of the chosen range: the rows, or the averages (on change
+  the last values) with their lowest and highest value when the range is long. The value of a tag that is written on change and that
+  held when the range began is among them, with the time it was written. For an average the file says in `count` of how many rows it
+  is, and in `not_good` how many rows had a quality that is not good; `quality` is that of the last of them.
+- The address of the page holds the tags and the range. Bookmark it, or open it in a second window.
+
+**Trends of the past need a log group** that writes the narrow table (the default) to a **SQLite** destination; see
+[Data logger](configuration/data-logger.md#reading-the-values-back-get-apiv1history). Values that go only to PostgreSQL, ODBC or CSV are
+not read back. A tag that no such group writes can be watched too: its line begins when you add it and is gone when you leave the page.
+Text tags and arrays cannot be drawn.
 
 ## Diagnostics
 
@@ -289,8 +367,9 @@ Languages: the UI follows the browser's language and falls back to English.
 
 
 The desktop app (Linux AppImage and deb, Windows MSI) brings an engine for **this computer** and keeps a list of engines on
-other computers. It opens each one's UI in its own window and says how each is: unreachable, without a token, refused, or how many
-of its devices answer. Tokens are in the keychain of the system, never in a file.
+other computers. It opens each one's UI in its own window and says how each is: unreachable, without an account, refused, or how many
+of its devices answer. Each entry has a user name, and its password is in the keychain of the system, never in a file: the window opens
+signed in. The engine of this computer has no login: the app is its admin, so its windows have no password to change and no signing out.
 
 - The engine of this computer runs as long as the app does. *Open* starts it if it has to. For a plant that has to be polled day
   and night, [install the engine as a service](install.md) and add it to the list.

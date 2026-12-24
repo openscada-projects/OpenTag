@@ -28,7 +28,7 @@ pub const ALARM: [&str; 1] = ["alarm"];
 pub const CONFIG: [&str; 5] = ["invalid", "read_only", "disk_full", "partial", "io"];
 /// Write refusals and outcomes (RFC 0002, `writes` feature). The list is closed: the pipeline cannot refuse
 /// with a code that is not here (`writes::tests::every_code_is_a_reason`).
-pub const WRITE: [&str; 38] = [
+pub const WRITE: [&str; 39] = [
     "write.node_disabled",
     "write.killswitch",
     "write.interface",
@@ -61,6 +61,7 @@ pub const WRITE: [&str; 38] = [
     "write.expired",
     "write.same_principal",
     "write.not_requester",
+    "write.account",
     "write.audit_unavailable",
     "write.no_writer",
     "write.not_sent",
@@ -152,16 +153,17 @@ pub fn event_default(event: &str, error: Option<&str>) -> &'static str {
         | "publisher_loop_ended" => return "internal",
         "north.plugin_stop_timeout" => return "timeout",
         "reload_failed" | "mqtt_settings_changed" | "sparkplug.command_invalid" => return "invalid",
-        "saf_not_wal" | "sd_notify failed" => return "io",
+        "saf_not_wal" | "sd_notify failed" | "api.sign_in_not_recorded" => return "io",
         "saf_dropped_oldest" | "saf.disk_low" | "saf.memory_full" => return "disk_full",
         "saf.open_failed" | "saf.write_failed" | "saf.location_invalid" | "saf.adopt_failed" => return "io",
         "saf.legacy_ignored" => return "invalid",
         "saf.corrupt" => return "corrupt",
         "mqtt_message_rejected" => return "protocol_error",
+        "api.sign_in_refused" => return "refused",
         "alarm.activated" => return "alarm",
         "alarm.store_failed" | "alarm.persist_failed" | "alarm.publish_failed" => return "io",
         "logger.outbox_failed" | "logger.reject_file_failed" => return "io",
-        "logger.config_failed" => return "invalid",
+        "logger.config_failed" | "accounts" | "api.no_accounts" => return "invalid",
         "logger.rows_rejected" => return "protocol_error",
         _ => {}
     }

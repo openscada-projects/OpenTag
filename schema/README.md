@@ -37,7 +37,7 @@ The engine applies these when it loads a configuration. The fixtures named here 
 - **`mqtt.topic_prefix`** is not blank, has no `+`, `#` or NUL, does not start with `$`, and has no empty level:
   `poller_topic_prefix_empty.json`, `poller_topic_prefix_wildcard.json`.
 - **Secrets are environment variables only**: a configuration carries the *name* of the variable
-  (`mqtt.password_env`, `api.token_env`), never the secret.
+  (`mqtt.password_env`), never the secret. The user accounts are in a file of their own (`users.json`, RFC 0005), which has no schema here.
 
 These are the general ones. Streams, derived tags, alarms, log groups, write grants and the servers have more, each with its
 fixtures (`project_stream_*`, `project_derived_*`, `project_write_*`, `poller_opcua_server_*`, ...).

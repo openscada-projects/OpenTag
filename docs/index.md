@@ -34,6 +34,7 @@ outage loses no data. It is a single program (`opentag-engine`) with a built-in 
 | connect my PLC | [Drivers](drivers/index.md), then [Configuration](configuration/index.md) |
 | point SCADA or a broker consumer at it | [MQTT and payload](northbound/index.md), [OPC UA server](northbound/opcua-server/index.md) |
 | use the web UI | [Web UI guide](web-ui.md) |
+| give people and scripts access, or replace a forgotten password | [User accounts](configuration/users.md) |
 | move from KEPServerEX | [Import from KEPServerEX](import/index.md) |
 | find out why something does not work | [Troubleshooting](commissioning/index.md) |
 | see everything it can do | [Features](features.md) |

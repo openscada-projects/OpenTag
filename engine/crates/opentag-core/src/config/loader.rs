@@ -114,7 +114,7 @@ pub fn read_yaml(path: &Path) -> Result<Map<String, Json>, ConfigError> {
 }
 
 /// `text` as a mapping; `path` is how a message names the file.
-fn yaml_from(path: &Path, text: &str) -> Result<Map<String, Json>, ConfigError> {
+pub(super) fn yaml_from(path: &Path, text: &str) -> Result<Map<String, Json>, ConfigError> {
     let has_content =
         text.lines().any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#') && l.trim() != "---");
     if !has_content {
@@ -361,21 +361,32 @@ fn project_from(path: &Path, raw: &[u8]) -> Result<ProjectV2, ConfigError> {
 
 /// Project v2: `project.json` as written plus `node.yaml`, then the finalize steps.
 pub fn load_v2(config_dir: &Path) -> Result<LoadedConfig, ConfigError> {
-    load_from(config_dir, || load_project(&config_dir.join(PROJECT_FILE)))
+    let node = load_node(&config_dir.join(NODE_FILE))?;
+    load_from(config_dir, node, || load_project(&config_dir.join(PROJECT_FILE)))
 }
 
 /// The directory as [`load_config`] would load it with `project` as the text of its `project.json`. Nothing is written;
 /// messages name the project's file without a directory.
 pub fn load_with(config_dir: &Path, project: &str) -> Result<LoadedConfig, ConfigError> {
-    load_from(config_dir, || project_from(Path::new(PROJECT_FILE), project.as_bytes()))
+    let node = load_node(&config_dir.join(NODE_FILE))?;
+    load_from(config_dir, node, || project_from(Path::new(PROJECT_FILE), project.as_bytes()))
+}
+
+/// The same for `node` as the text of its `node.yaml`.
+pub fn load_with_node(config_dir: &Path, node: &str) -> Result<LoadedConfig, ConfigError> {
+    load_from(config_dir, node_from_text(node)?, || {
+        let project = std::fs::read(config_dir.join(PROJECT_FILE))
+            .map_err(|e| invalid(format!("{PROJECT_FILE}: cannot read: {e}")))?;
+        project_from(Path::new(PROJECT_FILE), &project)
+    })
 }
 
 fn load_from(
     config_dir: &Path,
+    node: PollerConfig,
     project: impl FnOnce() -> Result<ProjectV2, ConfigError>,
 ) -> Result<LoadedConfig, ConfigError> {
     let mut warnings: Vec<String> = Vec::new();
-    let node = load_node(&config_dir.join(NODE_FILE))?;
     for name in LEGACY_FILES {
         if config_dir.join(name).exists() {
             warnings.push(format!("{name} is not read: {PROJECT_FILE} and {NODE_FILE} are the configuration"));

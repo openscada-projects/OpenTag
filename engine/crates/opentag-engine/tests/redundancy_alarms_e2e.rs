@@ -10,8 +10,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 mod common;
-use common::pair::{free_udp, role, start, status, Member};
-use common::{until, Node};
+use common::pair::{role, start, status, Member};
+use common::{free_port, until, Node};
 
 fn project() -> Value {
     json!({"version": 2, "revision": 1, "name": "pair-alarms-e2e",
@@ -31,7 +31,7 @@ fn alarm(n: &Node, key: &str) -> Option<Value> {
 
 #[test]
 fn an_alarm_acknowledged_on_the_active_node_stays_acknowledged_after_a_takeover() {
-    let (pa, pb) = (free_udp(), free_udp());
+    let (pa, pb) = (free_port(), free_port());
     let mut a = Member { project: project(), listen: pa, peer: pb, ..Default::default() }.prepare("alarm-a");
     let mut b =
         Member { project: project(), primary: false, listen: pb, peer: pa, ..Default::default() }.prepare("alarm-b");
@@ -53,7 +53,8 @@ fn an_alarm_acknowledged_on_the_active_node_stays_acknowledged_after_a_takeover(
         (&json!("olga"), &json!("known fault"), &occurrence),
         "{copy}"
     );
-    assert!(status(&b)["alarm_syncs"].as_u64().unwrap() >= 1, "{}", status(&b));
+    // it counts a copy after it has taken it over
+    until("b to have counted the copy", 5, || status(&b)["alarm_syncs"].as_u64().unwrap() >= 1);
     assert!(status(&b)["alarm_sync_error"].is_null());
     assert_eq!(status(&a)["alarm_syncs"], json!(0), "the active node copies nothing");
     // a condition that never fired is not invented: the level alarm is not standing on either node

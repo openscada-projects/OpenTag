@@ -1,7 +1,6 @@
 //! A pair of nodes (RFC 0003) for the end-to-end tests of its phases: two real `opentag-engine run` processes on loopback, and
 //! what the PLC they poll has seen of each.
 
-use std::net::UdpSocket;
 use std::time::{Duration, Instant};
 
 use opentag_testkit::ModbusSlave;
@@ -67,10 +66,6 @@ pub fn start(a: &mut Node, b: &mut Node) {
     a.start();
     b.start();
     until("a to be active and b to stand by", 30, || (role(a), role(b)) == ("active".into(), "standby".into()));
-}
-
-pub fn free_udp() -> u16 {
-    UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
 pub fn role(n: &Node) -> String {

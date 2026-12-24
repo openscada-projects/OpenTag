@@ -115,7 +115,7 @@ it confirms and whether it backs up project files (pp. 33–35).
   backing up the folder that holds the running configuration and certificates.
 - **Decision:** Adapt — two directories: config (project files and `poller.yaml`) and data
   (outbox, audit log, later event log and PKI). The engine runs as a dedicated unprivileged
-  account; people change the configuration through the API with tokens (09-administration-and-security),
+  account; people change the configuration through the API with user accounts (09-administration-and-security),
   not through file permissions.
 - **Status:** Done for Linux and Docker (`deploy/opentag.service`, sticky `/etc/opentag`,
   read-only config mode answering 503, D-041); Windows ACLs Planned with the installers (#34, M4).
@@ -238,8 +238,8 @@ it confirms and whether it backs up project files (pp. 33–35).
   client-facing ones a node enables: the admin/config API (default `127.0.0.1:8080`), the OPC UA
   server (4840 when enabled), the Modbus TCP server (5020 when enabled), later DNP3/IEC 104. Each
   is explicit config, off unless configured, with defaults ≥ 1024 (NFR-11, NFR-12).
-- **Status:** Done for the API (`api.bind`, `api.port`; a non-loopback bind without a token is
-  refused, D-019/D-062); other listeners arrive with their interfaces (02-client-interfaces).
+- **Status:** Done for the API (`api.bind`, `api.port`; without a user account it answers nothing but
+  health and metrics on the network, D-743); other listeners arrive with their interfaces (02-client-interfaces).
 - **Requirements:**
   - The sample config opens exactly one listening socket: the API on loopback.
   - A bind failure (port in use, permission) stops the start with an error naming the config key
@@ -272,7 +272,7 @@ it confirms and whether it backs up project files (pp. 33–35).
     confirmation that names what is affected.
   - Form fields show the schema default (`GET /api/v1/project/schema`) and offer "reset to
     default"; unsaved edits are marked, and leaving the page with unsaved edits asks first.
-  - The desktop app stores connection profiles (tokens in the OS keychain) and can open the last
+  - The desktop app stores connection profiles (passwords in the OS keychain) and can open the last
     one at start (#87).
 - **Acceptance:** browser smoke test extended per item at desktop and phone width; desktop unit
   tests (#87).

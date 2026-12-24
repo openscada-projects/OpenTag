@@ -43,11 +43,12 @@ async function main() {
   const client = clientCert(dir, "ui-test-client");
   fs.copyFileSync(client, path.join(pki, "rejected", "ui-test-client.der"));
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
-    `instance: ui-opcua\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-opcua}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADMIN}\n    - {name: vera, role: viewer, token_env: UI_VIEWER}\n` +
+    `instance: ui-opcua\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-opcua}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n` +
     `opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:${uaPort}/opentag\n  anonymous: true\n  security_policies: [None, Basic256Sha256_SignAndEncrypt]\n  pki_dir: '${pki}'\n  max_sessions: 7\n`);
-  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, env: Object.assign({}, process.env, { UI_ADMIN: ADMIN, UI_VIEWER: VIEWER }) }, "engine");
+  w.writeAccounts(path.join(dir, "cfg"), { ada: "admin", vera: "viewer" });
+  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir }, "engine");
   const base = `http://127.0.0.1:${port}`;
-  const api = async (method, p, token, body) => (await http(port, method, p, token || ADMIN, body)).json;
+  const api = async (method, p, who, body) => (await http(port, method, p, who || ADMIN, body)).json;
   await waitFor(async () => (await http(port, "GET", "/health/ready")).status === 200, "the engine");
   await waitFor(async () => (await api("GET", "/api/v1/opcua-server/status")).running === true, "the OPC UA server", 30000);
   await waitFor(async () => ((await api("GET", "/api/v1/opcua-server/certificates")).own || {}).thumbprint, "the server's own certificate", 30000);
@@ -138,11 +139,7 @@ async function main() {
         const vctx = await w.newContext(browser, false);
         const v = await vctx.newPage();
         watch(v, "viewer");
-        await v.goto(base + "/ui/");
-        await v.waitForSelector("#view-login");
-        await v.fill("#view-login input[name=token]", VIEWER);
-        await v.click("#view-login button[type=submit]");
-        await waitFor(async () => !v.url().includes("login"), "the viewer's login", 15000);
+        await w.login(v, base, VIEWER);
         await v.goto(base + "/ui/#/opcua");
         await v.waitForSelector("#ua-counters tr[data-id=sessions]");
         check((await v.locator("#ua-save").isVisible()) === false, "a viewer has no Save");

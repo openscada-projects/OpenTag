@@ -5,6 +5,7 @@ use std::fs::{File, Metadata};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use chrono::{DateTime, Timelike, Utc};
 use opentag_core::config::streams::{file_path_ok, FileConnection, FileRotate, FileSink, SinkSpec};
@@ -65,6 +66,26 @@ impl Sender for FileSender {
             file.sync_data().map_err(|e| format!("cannot sync a file: {e}"))?;
         }
         Ok(())
+    }
+
+    /// Makes the folder when it is not there and a file in it, and takes away what it made.
+    fn probe(&self, _limit: Duration) -> Result<String, String> {
+        let made: Vec<&Path> =
+            self.dir.ancestors().take_while(|dir| !dir.as_os_str().is_empty() && !dir.exists()).collect();
+        let file = self.dir.join(format!(".opentag-test-{:016x}", rand::random::<u64>()));
+        let written = std::fs::create_dir_all(&self.dir)
+            .and_then(|()| File::options().create_new(true).write(true).open(&file))
+            .and_then(|mut f| f.write_all(b"opentag\n"));
+        let _ = std::fs::remove_file(&file);
+        for dir in &made {
+            let _ = std::fs::remove_dir(dir); // only when it is empty: a stream may have begun to write
+        }
+        let dir = self.dir.display();
+        match written {
+            Ok(()) if made.is_empty() => Ok(format!("the folder {dir} can be written")),
+            Ok(()) => Ok(format!("the folder {dir} is not there yet; it can be made and written")),
+            Err(e) => Err(format!("the folder {dir} cannot be written: {e}")),
+        }
     }
 }
 
@@ -155,8 +176,6 @@ fn prune(live: &Path, max_files: usize) {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use serde_json::json;
 
     use super::*;
@@ -243,6 +262,22 @@ mod tests {
         for bad in ["../x", "a/../../x", "/etc/passwd", "a//b", "C:/x", "a\\b", ""] {
             assert!(matches!(s.send(&Item::sample(bad, b"x"), &sink), Err(SendError::Reject(_))), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_folder_is_tried_and_left_as_it_was() {
+        let dir = folder("probe");
+        let probe = |dir: &Path| {
+            FileSender::new(&FileConnection { directory: dir.to_string_lossy().into_owned() }).probe(Duration::ZERO)
+        };
+        assert!(probe(&dir).unwrap().ends_with("can be written"));
+        assert!(probe(&dir.join("a/b")).unwrap().contains("not there yet"));
+        assert!(names(&dir).is_empty());
+        std::fs::write(dir.join("a file"), "x").unwrap();
+        for not_a_folder in ["a file", "a file/b"] {
+            assert!(probe(&dir.join(not_a_folder)).unwrap_err().contains("cannot be written"));
+        }
+        assert_eq!(names(&dir), ["a file"]);
     }
 
     #[test]

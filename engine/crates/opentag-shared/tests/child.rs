@@ -47,7 +47,7 @@ fn engine(args: &[String]) {
     assert!(args.iter().any(|a| a == "--child"));
     let kind = Path::new(&option("--config")).file_name().unwrap().to_string_lossy().into_owned();
     let port = given("--api-port").map_or(0, |port| port.parse().unwrap());
-    let ready = || child::say(&Line::Ready { port, version: std::env::var(child::TOKEN_ENV).unwrap() }).unwrap();
+    let ready = || child::say(&Line::Ready { port, version: std::env::var(child::SECRET_ENV).unwrap() }).unwrap();
     let until_told = || drop(std::io::stdin().read_to_end(&mut Vec::new()));
     match kind.as_str() {
         "good" => {
@@ -83,7 +83,7 @@ fn run(kind: &str, port: Option<u16>) -> (Engine, Receiver<News>) {
     let (program, folder) = (std::env::current_exe().unwrap(), std::env::temp_dir());
     let (config, log) = (folder.join(kind), log(kind));
     let (tell, news) = channel();
-    let spec = Spec { program: &program, config: &config, folder: &folder, log: &log, port, token: "t0k" };
+    let spec = Spec { program: &program, config: &config, folder: &folder, log: &log, port, secret: "t0k" };
     (launch(spec, move |n| tell.send(n).unwrap()).unwrap(), news)
 }
 
@@ -132,7 +132,7 @@ fn it_says_why_it_cannot_start() {
     assert_eq!(news.recv_timeout(LONG), Ok(News::Said(refused)));
     assert!(!end(&news).clean);
     let nowhere = Path::new("/nowhere/opentag-engine");
-    let spec = Spec { program: nowhere, config: nowhere, folder: Path::new("."), log: nowhere, port: None, token: "" };
+    let spec = Spec { program: nowhere, config: nowhere, folder: Path::new("."), log: nowhere, port: None, secret: "" };
     let missing = launch(spec, |_| panic!("there is no engine")).err().unwrap();
     assert_eq!(missing.reason, Reason::NotStarted);
     assert!(missing.message.contains("opentag-engine"), "{missing}");

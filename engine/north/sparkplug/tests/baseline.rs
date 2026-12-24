@@ -28,6 +28,23 @@ async fn births_come_before_the_history_and_seq_runs_without_a_gap() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_node_that_reconnects_logs_in_with_the_password_it_was_started_with() {
+    std::env::set_var("OPENTAG_TEST_SPARKPLUG_PASSWORD", "of this broker");
+    let mut rig = Rig::with("baseline-login", |poller| {
+        poller.mqtt.username = Some("node".into());
+        poller.mqtt.password_env = Some("OPENTAG_TEST_SPARKPLUG_PASSWORD".into());
+    })
+    .await;
+    rig.start();
+    eventually("the first session", 20, || rig.broker.connects() == 1).await;
+    std::env::set_var("OPENTAG_TEST_SPARKPLUG_PASSWORD", "of the next broker");
+    rig.broker.cut();
+    eventually("the second session", 20, || rig.broker.connects() == 2).await;
+    assert_eq!(rig.broker.logins_with("of this broker"), [true, true]);
+    rig.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stop_says_ndeath_and_a_lost_connection_is_born_again_with_the_next_bdseq() {
     let mut rig = Rig::new("baseline-ndeath").await;
     rig.start();

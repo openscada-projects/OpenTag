@@ -1,5 +1,6 @@
 //! Shared by the end-to-end tests: a real `opentag-engine run` on a project written to a temp directory, with an admin `ada`,
-//! operators `olga` and `omar` and a viewer `vera`, driven over plain HTTP.
+//! operators `olga` and `omar` and a viewer `vera`, driven over plain HTTP. Each signs in at their first request and keeps the session
+//! until the engine starts again.
 #![allow(dead_code, unused_imports)] // each test file uses part of it
 
 pub mod brokers;
@@ -12,20 +13,37 @@ pub mod opcua;
 pub mod pair;
 pub mod stream_tables;
 
+use std::collections::HashMap;
+use std::fs::File;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::ops::Range;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use opentag_core::accounts::{Accounts, By, Cost, NewAccount, Place, USERS_FILE};
+use opentag_core::config::{ManageUsers, Role};
 use serde_json::{json, Value};
 
 pub use opentag_testkit::wait::until;
 
 const ENGINE: &str = env!("CARGO_BIN_EXE_opentag-engine");
 
+/// A port for a program that is started in a moment: free over TCP and UDP (a node of a pair listens on one number over both), and given
+/// to nobody else in this process. It is below the numbers that a system chooses by itself, from 32768 on Linux and from 49152 on
+/// Windows: one of those goes now and then to another socket before the program has it, or is held by a connection that has ended.
 pub fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    const NUMBERS: Range<u32> = 21_000..32_000;
+    static GIVEN: AtomicU32 = AtomicU32::new(0);
+    // the tests of two files that run at the same time begin at different places
+    let first = std::process::id() % 220 * 50;
+    let is_free =
+        |port: &u16| TcpListener::bind(("127.0.0.1", *port)).is_ok() && UdpSocket::bind(("127.0.0.1", *port)).is_ok();
+    let next = || (first + GIVEN.fetch_add(1, Ordering::Relaxed)) % NUMBERS.len() as u32 + NUMBERS.start;
+    (0..NUMBERS.len()).map(|_| next() as u16).find(is_free).expect("a free port")
 }
 
 pub struct Node {
@@ -33,12 +51,40 @@ pub struct Node {
     pub port: u16,
     pub child: Option<Child>,
     name: String,
-    /// environment variables the engine is started with, besides the API tokens
+    /// environment variables the engine is started with
     env: Vec<(String, String)>,
+    /// who is signed in, and their session
+    sessions: Mutex<HashMap<String, String>>,
+}
+
+/// The password of anybody here.
+pub fn password(name: &str) -> String {
+    format!("secret-of-{name}")
+}
+
+/// Puts the four people into `users.json` of this directory. Their passwords are hashed cheaply: the engine takes the cost of a hash
+/// out of the hash.
+pub fn make_people(cfg: &Path) {
+    static USERS: OnceLock<String> = OnceLock::new();
+    let users = USERS.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("opentag-e2e-people-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let accounts = Accounts::open(Place::new(&dir, None), ManageUsers::Api, Cost::FOR_TESTS);
+        for (name, role) in
+            [("ada", Role::Admin), ("olga", Role::Operator), ("omar", Role::Operator), ("vera", Role::Viewer)]
+        {
+            let new = NewAccount { name: name.into(), role, password: password(name), change_password: Some(false) };
+            accounts.create(&By::Desktop { via: "test" }, &new, &|_, _| Ok(())).unwrap();
+        }
+        let users = std::fs::read_to_string(dir.join(USERS_FILE)).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        users
+    });
+    std::fs::write(cfg.join(USERS_FILE), users).unwrap();
 }
 
 impl Node {
-    /// The directory, config and tokens, without starting the engine.
+    /// The directory, config and accounts, without starting the engine.
     pub fn prepare(name: &str, project: Value, writes_enabled: bool) -> Node {
         let dir = std::env::temp_dir().join(format!("opentag-e2e-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -50,13 +96,14 @@ impl Node {
         std::fs::write(
             dir.join("cfg/node.yaml"),
             format!(
-                "instance: {instance}\nmqtt: {{host: 127.0.0.1, port: 1, client_id: e2e}}\nsaf: {{path: {saf}}}\napi:\n  bind: 127.0.0.1\n  port: {port}\n  audit_log: {audit}\n  tokens:\n    - {{name: ada, role: admin, token_env: E2E_ADA}}\n    - {{name: olga, role: operator, token_env: E2E_OLGA}}\n    - {{name: omar, role: operator, token_env: E2E_OMAR}}\n    - {{name: vera, role: viewer, token_env: E2E_VERA}}\nwrites:\n  enabled: {writes_enabled}\n  interfaces: [rest]\n",
+                "instance: {instance}\nmqtt: {{host: 127.0.0.1, port: 1, client_id: e2e}}\nsaf: {{path: {saf}}}\napi:\n  bind: 127.0.0.1\n  port: {port}\n  audit_log: {audit}\nwrites:\n  enabled: {writes_enabled}\n  interfaces: [rest]\n",
                 saf = dir.join("saf.sqlite").display(),
                 audit = audit.display()
             ),
         )
         .unwrap();
-        Node { dir, port, child: None, name: name.to_string(), env: Vec::new() }
+        make_people(&dir.join("cfg"));
+        Node { dir, port, child: None, name: name.to_string(), env: Vec::new(), sessions: Mutex::default() }
     }
 
     /// A node with these channels as its project and a `node.yaml` that says nothing about writes. Not started.
@@ -68,7 +115,7 @@ impl Node {
     }
 
     /// A node whose configuration was made by `opentag-engine init` (a project v2 without channels), with the test's
-    /// admin and operators added to `node.yaml`. Not started.
+    /// API settings in `node.yaml` and its people. Not started.
     pub fn from_init(name: &str) -> Node {
         let n = Node::prepare(name, json!({}), false);
         let cfg = n.dir.join("cfg");
@@ -83,7 +130,7 @@ impl Node {
             .unwrap();
         assert!(out.status.success(), "init: {}", String::from_utf8_lossy(&out.stderr));
         // what init wrote is what the engine runs on; only the test's API settings replace its node.yaml
-        assert!(std::fs::read_to_string(cfg.join("node.yaml")).unwrap().contains("token_env: OPENTAG_API_TOKEN"));
+        assert!(std::fs::read_to_string(cfg.join("node.yaml")).unwrap().contains("audit_log: data/audit.jsonl"));
         std::fs::write(cfg.join("node.yaml"), node_yaml).unwrap();
         n
     }
@@ -130,19 +177,23 @@ impl Node {
     /// on the machine may have taken it since: an engine that exits at once (the port is in use, D-079) is started again on
     /// a new port, so a busy machine cannot make a test talk to somebody else's engine or fail on a lost race.
     pub fn start(&mut self) {
+        self.sessions.lock().unwrap().clear();
+        let said = self.dir.join("stderr.txt");
         for attempt in 0..6 {
             let mut child = Command::new(ENGINE)
                 .args(["run", "--config"])
                 .arg(self.dir.join("cfg"))
+                .arg("--log-file")
+                .arg(self.dir.join("engine.log"))
                 .current_dir(&self.dir)
-                .env("E2E_ADA", "t-ada")
-                .env("E2E_OLGA", "t-olga")
-                .env("E2E_OMAR", "t-omar")
-                .env("E2E_VERA", "t-vera")
                 .envs(self.env.iter().map(|(k, v)| (k, v)))
                 .stdout(Stdio::null())
-                // OPENTAG_E2E_STDERR=1 shows the engine's log of a test that fails to start
-                .stderr(if std::env::var_os("OPENTAG_E2E_STDERR").is_some() { Stdio::inherit() } else { Stdio::null() })
+                // OPENTAG_E2E_STDERR=1 shows what an engine says that does not come as far as its log
+                .stderr(if std::env::var_os("OPENTAG_E2E_STDERR").is_some() {
+                    Stdio::inherit()
+                } else {
+                    File::create(&said).unwrap().into()
+                })
                 .spawn()
                 .expect("start opentag-engine");
             let t0 = Instant::now();
@@ -160,7 +211,11 @@ impl Node {
                 assert!(t0.elapsed() < Duration::from_secs(90), "the engine did not become ready");
                 std::thread::sleep(Duration::from_millis(100));
             }
-            assert!(attempt < 5, "the engine keeps exiting at start-up");
+            assert!(
+                attempt < 5,
+                "the engine keeps exiting at start-up: {}",
+                std::fs::read_to_string(&said).unwrap_or_default().lines().last().unwrap_or_default()
+            );
             self.new_port();
         }
     }
@@ -209,15 +264,34 @@ impl Node {
         (out.status.code().expect("it ended by itself"), text)
     }
 
+    /// The session of `who`, who is signed in now if they were not yet.
+    pub fn session(&self, who: &str) -> std::io::Result<String> {
+        let known = self.sessions.lock().unwrap().get(who).cloned();
+        if let Some(session) = known {
+            return Ok(session);
+        }
+        let login = json!({"name": who, "password": password(who)});
+        let (code, signed_in) = self.try_http("POST", "/api/v1/login", None, &[], Some(&login))?;
+        assert_eq!(code, 200, "{who} cannot sign in: {signed_in}");
+        let session = signed_in["session"].as_str().expect("a session").to_string();
+        self.sessions.lock().unwrap().insert(who.to_string(), session.clone());
+        Ok(session)
+    }
+
+    /// The next request of `who` signs in again.
+    pub fn forget_session(&self, who: &str) {
+        self.sessions.lock().unwrap().remove(who);
+    }
+
     pub fn try_http(
         &self,
         method: &str,
         path: &str,
-        token: Option<&str>,
+        who: Option<&str>,
         headers: &[(&str, String)],
         body: Option<&Value>,
     ) -> std::io::Result<(u16, Value)> {
-        let (status, text) = self.try_text(method, path, token, headers, body)?;
+        let (status, text) = self.try_text(method, path, who, headers, body)?;
         // a chunked body: take the JSON between the first '{' or '[' and the last '}' or ']'
         let start = text.find(['{', '[']).unwrap_or(0);
         let end = text.rfind(['}', ']']).map_or(text.len(), |e| e + 1);
@@ -229,16 +303,17 @@ impl Node {
         &self,
         method: &str,
         path: &str,
-        token: Option<&str>,
+        who: Option<&str>,
         headers: &[(&str, String)],
         body: Option<&Value>,
     ) -> std::io::Result<(u16, String)> {
+        let session = who.map(|who| self.session(who)).transpose()?;
         let mut s = TcpStream::connect(("127.0.0.1", self.port))?;
         s.set_read_timeout(Some(Duration::from_secs(10)))?;
         let body = body.map(|b| b.to_string()).unwrap_or_default();
         let mut req = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n");
-        if let Some(t) = token {
-            req.push_str(&format!("Authorization: Bearer t-{t}\r\n"));
+        if let Some(session) = session {
+            req.push_str(&format!("X-OpenTag-Session: {session}\r\n"));
         }
         for (k, v) in headers {
             req.push_str(&format!("{k}: {v}\r\n"));
@@ -251,8 +326,18 @@ impl Node {
         Ok((status, raw.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default()))
     }
 
-    pub fn http(&self, method: &str, path: &str, token: &str, body: Option<&Value>) -> (u16, Value) {
-        self.try_http(method, path, Some(token), &[], body).expect("http")
+    pub fn http(&self, method: &str, path: &str, who: &str, body: Option<&Value>) -> (u16, Value) {
+        self.try_http(method, path, Some(who), &[], body).expect("http")
+    }
+
+    /// Try the connection `name` as it is saved: does it work, and what does the node say of it?
+    pub fn try_connection(&self, name: &str) -> (bool, String) {
+        let saved = self.http("GET", &format!("/api/v1/connections/{name}"), "ada", None).1;
+        let mut body = saved["settings"].clone();
+        body["name"] = json!(name);
+        let (code, answer) = self.http("POST", "/api/v1/connections/_test", "ada", Some(&body));
+        assert_eq!(code, 200, "{body}: {answer}");
+        (answer["ok"] == json!(true), answer["message"].as_str().unwrap().to_string())
     }
 
     /// What a viewer reads there; the test fails when it is refused.
@@ -293,12 +378,12 @@ impl Node {
     }
 
     /// A write request with a fresh Idempotency-Key and the current Date.
-    pub fn request(&self, token: &str, key: &str, device: &str, tag: &str, value: Value) -> (u16, Value) {
+    pub fn request(&self, who: &str, key: &str, device: &str, tag: &str, value: Value) -> (u16, Value) {
         let date = chrono::Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string();
         self.try_http(
             "POST",
             "/api/v1/writes/request",
-            Some(token),
+            Some(who),
             &[("Idempotency-Key", key.to_string()), ("Date", date)],
             Some(&json!({"device": device, "tag": tag, "value": value})),
         )
@@ -310,7 +395,19 @@ impl Node {
         self.http("GET", &path, "vera", None).1[tag]["value"].clone()
     }
 
+    /// The lines of the engine's log with this event.
+    pub fn logged(&self, event: &str) -> Vec<Value> {
+        let log = std::fs::read_to_string(self.dir.join("engine.log")).unwrap_or_default();
+        let lines = log.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok());
+        lines.filter(|line| line["event"] == event).collect()
+    }
+
+    /// The entries of the audit log, but not the sign-ins, which are in there whenever somebody asks for something first.
     pub fn audit_lines(&self) -> Vec<Value> {
+        self.all_audit_lines().into_iter().filter(|line| line["action"] != "session.login").collect()
+    }
+
+    pub fn all_audit_lines(&self) -> Vec<Value> {
         std::fs::read_to_string(self.dir.join("audit.jsonl"))
             .unwrap_or_default()
             .lines()

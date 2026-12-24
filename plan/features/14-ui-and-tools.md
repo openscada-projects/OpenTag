@@ -24,7 +24,8 @@ Desktop interaction is needed only for DDE-type interfaces (manual p. 164).
   `deploy/windows/`, Docker image (D-030, D-031). A native Windows service for the Rust engine is
   #57.
 - **Web UI** at `/ui/` (#63, ADR-0010, D-044): static HTML/CSS/JS with vendored Alpine.js CSP build,
-  calling only `/api/v1`, token in `sessionStorage`, phone-width layout. Pages: login, dashboard,
+  calling only `/api/v1`, phone-width layout. People sign in with a user account (RFC 0005), and
+  the session is in `sessionStorage`. Pages: login, dashboard,
   device page (live values and quality, 2 s auto-refresh, identity, block plan, **Read once**),
   configuration (channels, *Add channel*, publish defaults, Export, Reload), channel page (devices,
   *Add a device*: name, driver, host, port, params JSON), device editor (all device fields, tag
@@ -33,7 +34,7 @@ Desktop interaction is needed only for DDE-type interfaces (manual p. 164).
   filters. It never writes a PLC value. Browser smoke test: `tests/ui/browser_smoke.js` via
   `tests/integration/test_ui_browser.py`.
 - **Desktop app** (#87 for #27, merged; Tauri 2): launcher with connection profiles for local and
-  remote engines, health check, tokens in the OS keychain, and the engine's `/ui/` in a native
+  remote engines, health check, passwords in the OS keychain, and the engine's `/ui/` in a native
   window. No sidecar, signing or auto-update yet. Installers are #58.
 - **CLI:** `opentag import-kep`, `check`, `read`, `identity`, `run`.
 - **Planned:** Quick Client over WebSocket (#31), OpenAPI contract (#32), import wizard (#33),
@@ -59,10 +60,10 @@ Desktop interaction is needed only for DDE-type interfaces (manual p. 164).
 - **What:** The configuration tool opens from the desktop or system tray, and can connect to a
   remote runtime.
 - **Decision:** Adapt: a Tauri 2 shell (ADR-0010) keeps profiles for local and remote engines,
-  checks their health, keeps tokens in the OS keychain, and opens the engine's own `/ui/`.
+  checks their health, keeps passwords in the OS keychain, and opens the engine's own `/ui/`.
 - **Status:** Done (#87); the engine sidecar is planned (#58)
 - **Requirements:**
-  - Profiles hold name and engine URL only, and tokens live only in the keychain.
+  - Profiles hold name, engine URL and user name only, and passwords live only in the keychain.
   - The engine window cannot navigate to another origin, and gets no Tauri IPC.
   - It works against both engines (the Rust engine has no config API yet; the launcher falls back
     to `/channels`).
@@ -232,7 +233,7 @@ Desktop interaction is needed only for DDE-type interfaces (manual p. 164).
 - **Requirements:**
   - After any accepted change, the UI shows what a reload would restart. Reload reports
     started, restarted, stopped and unchanged channels.
-  - Editing is off, with the reason shown, when the token is a viewer or the config directory is
+  - Editing is off, with the reason shown, when the account is no admin or the config directory is
     read-only.
 - **Acceptance:** Browser smoke test and `tests/unit/test_config_api.py`.
 
@@ -274,7 +275,7 @@ Desktop interaction is needed only for DDE-type interfaces (manual p. 164).
 - **Status:** Planned (#31)
 - **Requirements:**
   - The WebSocket subscribes to a device or a tag list and receives change events (value,
-    quality, `source_ts`, `server_ts`). It is authenticated with the bearer token, and viewers are
+    quality, `source_ts`, `server_ts`). It needs somebody who is signed in, and viewers are
     allowed.
   - Watch lists can be saved per browser and exported as JSON. A demand read button is available
     (admin).

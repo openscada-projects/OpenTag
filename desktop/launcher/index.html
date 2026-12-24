@@ -45,7 +45,7 @@
   </section>
 
   <ul id="nodes" class="nodes"></ul>
-  <p id="empty" class="muted" hidden>Engines on other computers appear here. Add one with its address and token.</p>
+  <p id="empty" class="muted" hidden>Engines on other computers appear here. Add one with its address and your user name there.</p>
 
   <details class="card">
     <summary>Preferences</summary>
@@ -63,9 +63,11 @@
       <h2 id="editor-title"></h2>
       <label>Name <input name="name" required placeholder="Plant A" autocomplete="off"></label>
       <label>Address <input name="base_url" required placeholder="http://192.0.2.10:8080" autocomplete="off" spellcheck="false"></label>
-      <label>API token <input name="token" type="password" autocomplete="off"></label>
-      <label class="check" id="clear"><input type="checkbox" name="clear_token"> <span>Remove the stored token</span></label>
-      <p class="muted small">The token is kept in the keychain of this computer, never in a file.</p>
+      <label>User name <input name="user" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label>Password <input name="password" type="password" autocomplete="off"></label>
+      <label class="check" id="clear"><input type="checkbox" name="clear_password"> <span>Remove the stored password</span></label>
+      <p class="muted small">The password is kept in the keychain of this computer, never in a file. Without one here, the engine
+        asks for it when you open it.</p>
       <p id="form-problem" class="bad" role="alert" hidden></p>
       <div class="actions">
         <button type="submit" class="primary">Save</button>
@@ -83,7 +85,8 @@
         <h2 class="name"></h2>
         <p class="address muted small"></p>
         <p class="status"><span class="mark" aria-hidden="true"></span><span class="text"></span></p>
-        <p class="cleartext warn small" hidden>Its token travels unencrypted. Put HTTPS in front of this engine.</p>
+        <p class="cleartext warn small" hidden>Passwords cross the network in the clear to this address (http). Use it in the
+          plant's own network only, or put an HTTPS proxy in front of the engine.</p>
       </div>
       <div class="actions">
         <button class="open primary">Open</button>

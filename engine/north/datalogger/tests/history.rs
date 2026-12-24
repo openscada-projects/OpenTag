@@ -92,6 +92,8 @@ fn query(db: &Path, from: DateTime<Utc>, to: DateTime<Utc>) -> Query {
         aggs: vec![],
         limit: 1000,
         cursor: None,
+        before: false,
+        silent_s: None,
     }
 }
 
@@ -246,6 +248,69 @@ async fn buckets_are_computed_in_sql_and_the_numbers_are_exact() {
 }
 
 #[tokio::test]
+async fn a_bucket_says_with_which_quality_it_ended() {
+    let d = Dir::new("ended");
+    let db = d.0.join("h.sqlite");
+    let mut rows = data();
+    rows.push((at(10, 1, 55), "P/D/LEVEL", None, None, "bad_comm"));
+    rows.push((at(10, 3, 0), "P/D/LEVEL", None, None, "stale"));
+    rows.push((at(10, 3, 30), "P/D/LEVEL", Some(5.0), None, "good"));
+    fill(&db, &rows).await;
+    let mut q = query(&db, at(10, 0, 0), at(10, 5, 0));
+    q.interval_s = Some(60);
+    q.aggs = vec![Agg::Last, Agg::Quality];
+    let out = history::read(&q).unwrap();
+    let ended: Vec<_> = out["buckets"].as_array().unwrap().iter().map(|b| (&b["last"], &b["quality"])).collect();
+    assert_eq!(
+        ended,
+        [(&json!(6.0), &json!("good")), (&json!(12.0), &json!("bad_comm")), (&json!(5.0), &json!("good"))]
+    );
+}
+
+/// The logger writes a value that is not a finite number as an empty one of good quality.
+#[tokio::test]
+async fn a_bucket_whose_last_row_has_no_number_does_not_end_with_the_one_before() {
+    let d = Dir::new("no-number");
+    let db = d.0.join("h.sqlite");
+    let mut rows = data();
+    rows.push((at(10, 0, 55), "P/D/LEVEL", None, None, "good"));
+    fill(&db, &rows).await;
+    let mut q = query(&db, at(10, 0, 0), at(10, 2, 0));
+    q.interval_s = Some(60);
+    q.aggs = vec![Agg::Last, Agg::End, Agg::Quality];
+    let out = history::read(&q).unwrap();
+    let b = out["buckets"].as_array().unwrap();
+    assert_eq!((&b[0]["last"], &b[0]["end"], &b[0]["quality"]), (&json!(6.0), &Value::Null, &json!("good")));
+    assert_eq!((&b[1]["last"], &b[1]["end"], &b[1]["quality"]), (&json!(12.0), &json!(12.0), &json!("good")));
+    q.aggs = vec![Agg::End];
+    assert_eq!(history::read(&q).unwrap()["buckets"][1], json!({"start": b[1]["start"], "end": 12.0, "not_good": 0}));
+}
+
+#[tokio::test]
+async fn the_last_row_before_the_range_is_there_when_it_is_asked_for() {
+    let d = Dir::new("before");
+    let db = d.0.join("h.sqlite");
+    let mut q = query(&db, at(10, 1, 5), at(10, 1, 15));
+    q.before = true;
+    assert_eq!(history::read(&q).unwrap()["before"], Value::Null, "nothing is logged yet");
+    let mut rows = data();
+    rows.push((at(10, 1, 4), "P/D/OTHER", Some(1.0), None, "good"));
+    fill(&db, &rows).await;
+
+    let held = json!({"time": "2026-03-01T10:01:00.000000Z", "value": 7.0, "text": null, "quality": "good"});
+    let page = history::read(&q).unwrap();
+    assert_eq!((&page["before"], &page["rows"][0]["value"]), (&held, &json!(8.0)));
+    q.interval_s = Some(5);
+    q.aggs = vec![Agg::Last];
+    assert_eq!(history::read(&q).unwrap()["before"], held, "with buckets too");
+    // the range begins with the first row
+    q.from = at(10, 0, 0);
+    assert_eq!(history::read(&q).unwrap()["before"], Value::Null);
+    q.before = false;
+    assert!(history::read(&q).unwrap().get("before").is_none());
+}
+
+#[tokio::test]
 async fn bucket_pages_cover_a_bounded_stretch_and_follow_next_cursor() {
     let d = Dir::new("bucket-pages");
     let db = d.0.join("h.sqlite");
@@ -355,4 +420,63 @@ async fn logging_continues_while_history_is_read() {
     })
     .unwrap();
     assert_eq!(total["rows"].as_array().unwrap().len() as i64, 2000 + written);
+}
+
+/// The heartbeat of an on-change group is one of the group: a tag that stays as it is has no row while others have some.
+#[tokio::test]
+async fn a_stretch_is_silent_when_no_tag_of_the_table_has_a_row() {
+    let d = Dir::new("silent");
+    let db = d.0.join("h.sqlite");
+    let mut rows = data(); // every 10 s from 10:00:00 to 10:01:50
+    rows.retain(|r| r.1 != "P/D/LEVEL" || r.0 <= at(10, 0, 20));
+    rows.push((at(10, 10, 0), "P/D/OTHER", Some(1.0), None, "good"));
+    rows.push((at(10, 10, 30), "P/D/OTHER", Some(2.0), None, "good"));
+    fill(&db, &rows).await;
+    let mut q = query(&db, at(10, 0, 30), at(10, 20, 0));
+    q.silent_s = Some(40);
+    let stretch = |from: DateTime<Utc>, to: Option<DateTime<Utc>>| json!({"from": stamp(from), "to": to.map(stamp)});
+    let (stop, end) = (stretch(at(10, 1, 50), Some(at(10, 10, 0))), stretch(at(10, 10, 30), None));
+    let out = history::read(&q).unwrap();
+    assert_eq!((&out["rows"], &out["silent"]), (&json!([]), &json!([stop, end])));
+    // what began before the range counts from its last row there; what is no longer than was asked is none
+    q.from = at(10, 5, 0);
+    assert_eq!(history::read(&q).unwrap()["silent"], json!([stop, end]));
+    q.to = at(10, 11, 0);
+    assert_eq!(history::read(&q).unwrap()["silent"], json!([stop]));
+    q.silent_s = Some(490);
+    assert_eq!(history::read(&q).unwrap()["silent"], json!([]));
+    // buckets too, and nothing was silent before anything was logged
+    q = Query { interval_s: Some(60), silent_s: Some(40), ..query(&db, at(9, 0, 0), at(10, 2, 0)) };
+    assert_eq!(history::read(&q).unwrap()["silent"], json!([]));
+    q.table = "none".into();
+    assert_eq!(history::read(&q).unwrap()["silent"], json!([]));
+    q.silent_s = None;
+    assert_eq!(history::read(&q).unwrap().get("silent"), None);
+}
+
+/// The table has no index on the tag: among 200 000 rows of others the last one of the tag is not looked for any further.
+#[tokio::test]
+async fn an_answer_says_when_the_last_row_before_the_range_was_not_found_for_the_number_of_the_others() {
+    let d = Dir::new("look-back");
+    let db = d.0.join("h.sqlite");
+    fill(&db, &data()[..2]).await; // LEVEL and OTHER at 10:00:00
+    let write = |count: u32| {
+        let rows = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1) \
+                    INSERT INTO plant (time, tag, value, quality) \
+                    SELECT strftime('%Y-%m-%dT%H:%M:%S.000000Z', '2026-03-01 11:00:00', '+' || (i / 100) || ' seconds'), \
+                           'P/D/OTHER', 1.0, 'good' FROM n";
+        rusqlite::Connection::open(&db).unwrap().execute(rows, [count]).unwrap();
+    };
+    let mut q = query(&db, at(20, 0, 0), at(21, 0, 0));
+    q.before = true;
+    write(199_998);
+    let found = history::read(&q).unwrap();
+    assert_eq!((&found["before"]["value"], &found["before_looked_to"]), (&json!(1.0), &Value::Null));
+    write(1);
+    let given_up = history::read(&q).unwrap();
+    assert_eq!((&given_up["before"], &given_up["before_looked_to"]), (&Value::Null, &json!(stamp(at(10, 0, 0)))));
+    // a tag that has no row at all in a small table: that is known
+    q = Query { from: at(9, 0, 0), before: true, ..query(&db, at(9, 0, 0), at(9, 30, 0)) };
+    let none = history::read(&q).unwrap();
+    assert_eq!((&none["before"], &none["before_looked_to"]), (&Value::Null, &Value::Null));
 }

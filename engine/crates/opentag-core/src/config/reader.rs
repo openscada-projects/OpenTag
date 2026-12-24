@@ -11,7 +11,10 @@ use std::sync::Arc;
 use serde_json::{json, Map, Value as Json};
 
 use super::cache::DirCache;
+use super::history_tags::HistoryTags;
 use super::loader::{is_v2, load_project, PROJECT_FILE};
+use super::logger_edit::history_sources;
+use super::writes::WriteFailure;
 use super::{config_revision, KNOWN_DRIVERS, V2_FILES};
 use super::{Channel, DType, Device, ProjectV2};
 use crate::pyfmt::py_repr_str as r;
@@ -30,6 +33,12 @@ impl ReadError {
     }
     fn not_found(message: impl Into<String>) -> Self {
         Self::new(404, message)
+    }
+}
+
+impl From<WriteFailure> for ReadError {
+    fn from(f: WriteFailure) -> Self {
+        Self { status: f.status, message: f.message, errors: f.errors }
     }
 }
 
@@ -158,11 +167,13 @@ pub struct ConfigReader {
     parsed: DirCache<State>,
     /// The warnings of `load_config`, or why it fails.
     validity: DirCache<Result<Vec<String>, String>>,
+    history: DirCache<Arc<HistoryTags>>,
 }
 
 impl ConfigReader {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into(), parsed: DirCache::default(), validity: DirCache::default() }
+        let (parsed, validity, history) = (DirCache::default(), DirCache::default(), DirCache::default());
+        Self { dir: dir.into(), parsed, validity, history }
     }
 
     pub fn dir(&self) -> &Path {
@@ -258,6 +269,14 @@ impl ConfigReader {
             }
         }
         Err(ReadError::not_found(format!("device {} has no tag {}", r(id), r(tag))))
+    }
+
+    /// The tags with the log groups that write them where they can be read back.
+    pub fn history_tags(&self) -> Result<Arc<HistoryTags>, ReadError> {
+        self.history.get_or(&self.dir, || {
+            let State { revision, project } = self.state()?;
+            Ok(Arc::new(HistoryTags::new(revision, project, &history_sources(&self.dir)?)))
+        })
     }
 
     /// The config files' texts: a backup, or a body for a later import.

@@ -8,7 +8,7 @@
 # (`as`, one of the node's people; without it nobody is signed in) and the steps. A step waits up to 10 s for what it expects. A
 # check also fails when the browser reports an error of the page.
 #
-# A thing on the page is named by the words on it ("Next >"), by a CSS selector ("#ws-tags", "input[name=token]"), or by both:
+# A thing on the page is named by the words on it ("Next >"), by a CSS selector ("#ws-tags", "input[name=username]"), or by both:
 # {in: "#ws-tags tr", text: Setpoint}. While a dialog is open its words come first.
 #
 #   open: "#/dashboard"                  go to a page
@@ -28,7 +28,7 @@
 #   answer: true | false                 yes or no to the browser's own question box that the next step opens
 #   meanwhile: {who, steps}              somebody else does something
 #   stop_engine | start_engine: node     and reload_page
-#   keep: {as: x, from: <field>}         remember a value as ${x}
+#   keep: {as: x, from: <field>}         remember a value as ${x}. ${password} is the password of all the people
 #
 # A new page or dialog gets its lines here; what needs more than these steps is a test of its own in this folder.
 
@@ -90,52 +90,99 @@ nodes:
 
 checks:
   First start:
-    - check: A new node asks for a token of its own
+    - check: A new node asks for its first account
       node: fresh
       steps:
-        - open: "#/tree"
+        - open: "#/streams"
         - see: "#view-setup"
-        - fill: {"#view-setup input[name=token]": short, "#view-setup input[name=token2]": short, "input[name=mqtt-host]": 127.0.0.1}
+        - fill: {"#view-setup input[name=username]": anna, "#view-setup input[name=password]": short, "#view-setup input[name=password-again]": short, "input[name=mqtt-host]": 127.0.0.1}
         - click: "#view-setup button[type=submit]"
-        - see: "#view-setup .error"
-        - click: "#setup-generate"
-        - keep: {as: made, from: "#view-setup input[name=token]"}
-        - value: {"#view-setup input[name=token2]": "${made}"}
+        - see: The password needs at least 10 characters.
+        - fill: {"#view-setup input[name=password]": a password of anna, "#view-setup input[name=password-again]": a password of hanna}
         - click: "#view-setup button[type=submit]"
-        - see: ["#view-tree", Log out]
-    - check: The next visitor has to sign in, and the token that was made works
+        - see: The two passwords are not the same.
+        - fill: {"#view-setup input[name=password-again]": a password of anna}
+        - click: "#view-setup button[type=submit]"
+        - see: ["#view-streams", You are signed in as anna, anna · admin]
+    - check: The next visitor has to sign in, and the account that was made works
       node: fresh
       steps:
         - open: "#/tree"
         - see: "#view-login"
-        - fill: {"input[name=token]": "${made}"}
+        - fill: {"input[name=username]": anna, "input[name=password]": a password of anna}
         - click: "#view-login button[type=submit]"
-        - see: ["#view-tree", admin]
+        - see: ["#view-tree", anna · admin]
 
   Signing in:
-    - check: Without a token there is only the sign-in page, and nothing is asked of the engine
+    - check: Without an account there is only the sign-in page, and nothing is asked of the engine
       steps:
         - open: "#/dashboard"
         - see: "#view-login"
         - not_see: ["#view-dashboard", Quick Client]
-    - check: A wrong token is refused with a reason
+    - check: A wrong password is refused with a reason
       steps:
         - open: ""
-        - fill: {"input[name=token]": not-a-token}
+        - fill: {"input[name=username]": ada, "input[name=password]": not the password}
         - click: "#view-login button[type=submit]"
-        - see: Unknown token.
-    - check: Signing in and out
+        - see: The user name or the password is not right, or the account is disabled.
+    - check: The page that was asked for opens after signing in, and one can sign out
       steps:
-        - open: ""
-        - fill: {"input[name=token]": t-ada}
-        - click: "#view-login button[type=submit]"
-        - see: ["#view-tree", ada · admin]
+        - open: "#/dashboard"
+        - fill: {"input[name=username]": ada, "input[name=password]": "${password}"}
+        - press: Enter
+        - see: ["#view-dashboard", ada · admin]
         - reload_page:
         - see: ada · admin
-        - click: Log out
+        - click: "#who-button"
+        - see: Does everything
+        - click: Sign out
         - see: "#view-login"
         - reload_page:
         - see: "#view-login"
+
+  Users:
+    - check: An admin adds somebody, who has to choose a password of their own
+      as: ada
+      steps:
+        - open: "#/users"
+        - see: [{in: "#users-table", text: vera}]
+        - click: "#users-add"
+        - type: nora
+        - click: "#users-dlg input[value=operator]"
+        - fill: {"input[name=new-password]": "${password}", "input[name=new-password-again]": "${password}"}
+        - click: Add user
+        - see: [nora is added., {in: "[data-user=nora]", text: operator}, {in: "[data-user=nora]", text: has to choose a password}]
+        - meanwhile:
+            who: nobody
+            steps:
+              - open: "#/dashboard"
+              - fill: {"input[name=username]": Nora, "input[name=password]": "${password}"}
+              - click: "#view-login button[type=submit]"
+              - see: "#own-password"
+              - not_see: "#view-dashboard"
+              - fill: {"input[name=new-password]": something of my own, "input[name=new-password-again]": something of my own}
+              - click: Change password
+              - see: ["#view-dashboard", nora · operator, Your password is changed.]
+        - reload_page:
+        - not_see: {in: "[data-user=nora]", text: has to choose a password}
+    - check: The account of nobody is deleted by mistake
+      as: ada
+      steps:
+        - open: "#/users"
+        - click: "[data-user=nora] button.danger"
+        - see: {in: "#users-dlg", text: It cannot be undone.}
+        - press: Escape
+        - see: "[data-user=nora]"
+        - click: "[data-user=nora] button.danger"
+        - click: Delete
+        - see: nora is deleted.
+        - not_see: "[data-user=nora]"
+    - check: Who is no admin does not see the accounts
+      as: olga
+      steps:
+        - open: "#/users"
+        - see: Only an admin can see and change the user accounts.
+        - not_see: ["#users-table", ".nav a[href='#/users']"]
 
   Looking around:
     - check: The tree shows the plant, and the values move
@@ -220,10 +267,14 @@ checks:
       steps:
         - open: "#/streams"
         - see: ["#view-streams", _default]
+        - open: "#/streams/connections"
+        - see: ["#connections-table", exports]
         - open: "#/alarms"
         - see: ["#view-alarms", Everything is normal]
         - open: "#/logger"
         - see: ["#view-logger", No log groups yet]
+        - open: "#/trends"
+        - see: ["#view-trends", No log group writes to a SQLite database]
         - open: "#/opcua"
         - see: ["#view-opcua", Running, "opc.tcp://127.0.0.1:${opcua}/opentag"]
         - open: "#/north"
@@ -242,6 +293,19 @@ checks:
         - see: No derived tags yet
         - open: "#/tree/aliases"
         - see: No aliases are configured
+    - check: A trend is one click away from a tag, and its values move without a log group
+      as: vera
+      steps:
+        - open: "#/tree/dev/Water Plant/Tank1"
+        - click: {in: "#ws-tags tr", text: Pump.Motor.Speed}
+        - click: "#ws-tag-trend"
+        - see: ["#view-trends", {in: "#trend-charts", text: Water Plant/Tank1/Pump.Motor.Speed}, {in: "#trend-charts", text: This tag is not recorded}]
+        - changes: "#trend-span"
+        - changes: ".tr-now strong"
+        - click: Pause
+        - see: {in: "#trend-mode", text: paused}
+        - click: Resume
+        - see: {in: "#trend-mode", text: live}
     - check: The script editor opens with the template
       as: ada
       steps:
@@ -256,12 +320,12 @@ checks:
         - open: "#/tree/dev/Water Plant/Tank1"
         - see: {in: "#ws-tags", text: Setpoint}
         - disabled: [".tb-btn[title='New Tag'], .tb-btn[aria-label='New Tag']"]
-        - see: "[title='Your role is viewer: changes need an admin token.']"
+        - see: "[title='Your role is viewer: only an admin can change this.']"
     - check: An operator is told so by the name of their own role
       as: olga
       steps:
         - open: "#/tree/dev/Water Plant/Tank1"
-        - see: "[title='Your role is operator: changes need an admin token.']"
+        - see: "[title='Your role is operator: only an admin can change this.']"
         - not_see: "[title*='role is viewer']"
 
   Building the project:
@@ -536,6 +600,45 @@ checks:
         - not_see: "#pending"
         - see: {in: "#streams-table", text: Running}
         - changes: "#streams-table"
+    - check: A connection is tried and made while a stream is written
+      as: ada
+      steps:
+        - open: "#/streamnew"
+        - fill: {"#stream-form input[name=id]": to-second, "textarea[name=include]": "Water Plant/Pump1/**"}
+        - select: {"select[name=stype]": file}
+        - click: "#stream-new-connection"
+        - see: "New connection: Files"
+        - fill: {"#cn-dlg input[name=cn-name]": second, "#cn-dlg input[name=cn-directory]": /etc/opentag}
+        - click: "#cn-test"
+        - see: is not below a folder that this node allows
+        - fill: {"#cn-dlg input[name=cn-directory]": data/exports/second}
+        - click: "#cn-test"
+        - see: It works
+        - click: "#cn-save"
+        - not_see: "#cn-dlg"
+        - see: Changes not applied yet
+        - value: {"#stream-form input[name=id]": to-second, "select[name=connection]": second}
+        - engine_says: {get: /api/v1/connections, has: second}
+    - check: A connection that a stream uses stays, and another one is deleted after a question
+      as: ada
+      steps:
+        - open: "#/streams"
+        - click: {in: "#streams-tabs a", text: Connections}
+        - see: [{in: "#connections-table tr[data-name=exports]", text: to-file}, {in: "#connections-table tr[data-name=exports]", text: Connected}]
+        - click: "#connections-table tr[data-name=exports] button.cn-delete"
+        - see: cannot be deleted
+        - not_see: "#connections-confirm-yes"
+        - click: "#connections-confirm-no"
+        - click: "#connections-table tr[data-name=second] button.cn-delete"
+        - see: Delete the connection second?
+        - click: "#connections-confirm-yes"
+        - not_see: "#connections-table tr[data-name=second]"
+    - check: Who may only look sees the connections and where they go, and changes nothing
+      as: otto
+      steps:
+        - open: "#/streams/connections"
+        - see: {in: "#connections-table tr[data-name=exports]", text: Files}
+        - not_see: ["#connections-new", "#connections-table button"]
     - check: A new derived tag asks for what it needs
       as: ada
       steps:
@@ -670,6 +773,16 @@ checks:
         - open: "#/dashboard"
         - see: Tank1
         - fits:
+        - open: "#/trends?tag=Water Plant/Tank1/Level_pct&range=5m"
+        - see: {in: "#trend-charts", text: Water Plant/Tank1/Level_pct}
+        - fits:
+        - open: "#/streams/connections"
+        - see: {in: "#connections-table", text: exports}
+        - fits:
+        - click: "#connections-table tr[data-name=exports] button.cn-edit"
+        - see: Allowed here
+        - fits:
+        - press: Escape
     - check: The dark theme stays after a reload
       as: vera
       steps:
@@ -678,7 +791,7 @@ checks:
         - see: "[data-theme=dark]"
         - reload_page:
         - see: "[data-theme=dark]"
-    - check: The page says that the engine is gone, and goes on by itself when it is back
+    - check: The page says that the engine is gone, and goes on with the password when it is back
       as: ada
       errors_expected: true
       steps:
@@ -687,5 +800,9 @@ checks:
         - stop_engine: plant
         - not_see: {in: .ws-status, text: Connected}
         - start_engine: plant
+        - see: {in: "#again", text: Type the password of ada to go on.}
+        - type: "${password}"
+        - press: Enter
+        - not_see: "#again"
         - see: {in: .ws-status, text: Connected}
         - changes: "#ws-tags"

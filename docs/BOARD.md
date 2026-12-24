@@ -26,7 +26,7 @@ is green. The item-by-item status is in [ROADMAP.md](../ROADMAP.md); its last se
 2. Device map and overrides editable in the web UI.
 3. KEPServerEX import of Advanced Tags, alarms and IoT Gateway agents.
 4. Totalizer reset in the API and UI; a browser test of the derived-tag fields: #439.
-5. Output streams: connections in the web UI; creating the table; copy a built-in preset into a stream; inbound sources.
+5. Output streams: creating the table; copy a built-in preset into a stream; inbound sources.
 6. arm64 deb/rpm; mutual TLS on the redundancy peer link; MySQL sink TLS.
 7. Dynamic tags in the OPC UA server, off by default (#118, D-593).
 8. OPC DA client and bridge on Windows (the bridge waits on the owner, below).

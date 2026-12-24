@@ -126,6 +126,8 @@ async fn the_next_export_of_the_same_plant_is_merged() {
     device.unwrap()["servermain.DEVICE_ID_STRING"] = json!("192.0.2.222");
     let next = next.to_string();
 
+    // the sign-in is in the audit log by now
+    a.session(ADMIN).await;
     let before = files(&d);
     let import = |query: &str| a.post(&format!("{IMPORT}{query}")).by(ADMIN).body(next.clone());
     let dry = import("?filename=plant2.json").await.expect(200);

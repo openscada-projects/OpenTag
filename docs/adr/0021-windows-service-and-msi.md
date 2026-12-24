@@ -26,7 +26,7 @@ service ran as LocalSystem and `C:\ProgramData\opentag` kept the permissions it 
    `config`, `data` and `logs` folders do not inherit from ProgramData; Administrators and SYSTEM have full
    control, the service account may modify the three subfolders but only read the root, where the secrets file
    `opentag.env` lives (loaded before the engine starts, as `EnvironmentFile=` does on Linux). Ordinary users
-   have no access: they use the API with tokens (RT-05). The ACLs are set with `icacls` and well-known SIDs
+   have no access: they use the API with tokens (RT-05; with user accounts since RFC 0005). The ACLs are set with `icacls` and well-known SIDs
    (works on a localised Windows), by `opentag-engine service prepare`, which both installers run, so
    there is one code path and one set of unit tests (`svcplan.rs`, on every platform).
 3. **Logs and events.** JSON lines in `logs\opentag-engine.log` plus "started", "stopped" and failure events

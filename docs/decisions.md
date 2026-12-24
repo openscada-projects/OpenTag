@@ -7025,7 +7025,8 @@ Status: built from issue #443.
 - **Decision:** every call opens a **read-only** connection (`SQLITE_OPEN_READ_ONLY`, `PRAGMA query_only`) to the destination's file and
   closes it; the logger's writer is unchanged (WAL, `synchronous=FULL`). In WAL a reader sees a snapshot and takes no write lock. A
   watchdog interrupts a statement after 5 s, so a snapshot is not held long enough to keep the WAL from being checkpointed. The read
-  runs through `off_runtime` (D-656).
+  runs off the async workers, at most half the cores at once (D-656), with a count of its own: the other heavy answers do not wait for
+  one that takes seconds.
 - **Tested:** `engine/north/datalogger/tests/history.rs` writes through `SqliteSink` for two seconds with three readers looping and
   checks that every write succeeded, the slowest took under 2 s, and the rows read never decreased.
 - **Index:** the SQLite sink now runs `CREATE INDEX IF NOT EXISTS ix_<table>_<time column>` after a `CREATE TABLE IF NOT EXISTS`, so a
@@ -7536,3 +7537,277 @@ way during the save made it longer, because the refresh after the save joined it
 shows. The two differ by that change alone, or the engine would have refused it. The settings it had loaded are asked for again. An
 answer to a GET that was begun before a change is not used, and nobody joins such a GET. A change by somebody else is refused as
 before.
+
+### D-739 The accounts in the core: what RFC 0005 leaves open
+
+**Finding.** The RFC says what accounts do. Some cases it does not name came up while the core of them was built.
+
+**Decision.**
+
+- **One's own password can always be changed,** also while there is no enabled admin and with `api.manage_users: command_line`. It takes
+  the current one. An admin cannot set their own over `PATCH`, which asks for no current password: 409 `own_account`.
+- **The first login is a change over the API.** With `api.manage_users: command_line` it is not offered.
+- **An account the engine makes at its start is in force also when the audit log cannot be written.** It stays in memory, and the engine
+  tries again every second to record and to write it. Otherwise a full disk would lock everybody out at the update. It does so whatever
+  the reason is why `users.json` cannot be written: one look a second costs nothing, and what was in the way can go without a restart.
+- **`users.json` says of each token what became of it, and one that `node.yaml` names waits for its variable.** An engine that is started by
+  hand to see whether the new version runs does not have the environment of the service, and an old `node.yaml` can come into a new
+  installation. With one mark for all tokens, or a list of those that were left out at the first start, such a token had no account, and
+  the log asked to unset the only secret there was. So the file names those that are dealt with, `node.yaml` those there are, and the
+  difference waits. What a person did counts as well: whoever makes or deletes the account `ops` has decided about the token `ops`.
+- **The variable `OPENTAG_API_TOKEN` alone counts at the first start only,** when `node.yaml` does not name it. Every node would wait for it
+  otherwise, also one that never had a token, and get an admin at the start at which somebody sets it. Whoever has nothing but the
+  variable and started the new version without it makes the account by hand, or writes `api.token_env` into `node.yaml`.
+- **Where the file cannot be written,** what the command line did is recorded once by each run of the engine, with the time it was done.
+  That time has whole seconds, so two entries that look the same are two: a script can disable, enable and disable within one.
+- **A line of `opentag.ui.env` goes only when its value was the password of that account.** Whoever changed the line by hand keeps it.
+  The command line and the engine both write that file as a whole, so a change of it takes a lock on `opentag.ui.env.lock`, for up to 5 s:
+  the secret of a connection that is saved while a password is changed on the command line would be lost otherwise.
+- **A hash that asks for more than 1 GiB, 64 passes or 64 lanes is refused,** and the file with it. It would take the memory of the engine
+  at a sign-in.
+- **`user` wants a folder with a `node.yaml` or a `project.json`.** A mistyped `--config` would otherwise get accounts that no engine
+  reads. Without `--role` an account is a `viewer`.
+- **`check` fails when the accounts cannot be understood,** and only warns when the file is private to another user. What it says about
+  accounts and tokens is not in `GET /api/v1/project/validate`, which every viewer can ask.
+
+**Dependencies.** `argon2` (MIT OR Apache-2.0) hashes the passwords, `rpassword` (Apache-2.0) asks for one without showing it.
+
+### D-740 The accounts in the API and the engine: what RFC 0005 leaves open
+
+**Finding.** Building sections 2 to 6 and the engine's part of 9 of the RFC, some cases came up that it does not name.
+
+**Decision.**
+
+- **A 401 carries `WWW-Authenticate: OpenTag`.** HTTP wants a challenge with it. No browser knows that scheme, so none asks.
+- **A body that does not arrive in time is a 408.** The connection ends with it.
+- **A wrong current password is a wrong try.** Somebody at a page that was left open could otherwise guess it without a limit.
+- **Requests with the same Basic pair that arrive together cost one hash and one try.** A script that starts ten requests at once would
+  otherwise wait for itself. Logins of one name from one address go one after the other for the same reason: a try counts until its
+  password was compared, and more than five right ones at the same moment were refused. More than 50 at once get a 429.
+- **The second look at the people of a PLC write is stricter than the RFC.** They must be enabled, have the role they had **and** a
+  password of their own, since an account without one can neither ask nor approve. It is done twice: before the line `write.sending`, so
+  that the log does not name a write that is not sent, and once more right before the frame, since that line may take a while on a
+  slow disk. A write that is stopped has the reason `write.account`, which is new.
+- **A write belongs to a person and not to a name.** An account that somebody else gave another password, or that was disabled and enabled
+  again, or deleted and made again, has the same name and role as before. The engine tells the two apart, in its memory: a write that
+  waited for its device all that time is not sent, nor does a request that was still in its checks begin to wait for the new one. The
+  same goes for sessions, live feeds and remembered logins. `user disable olga && user enable olga` takes less time than there is between
+  two looks at `users.json`, and the account looks as it did: what the command line leaves there for the audit log says that it was changed.
+- **The feed of nobody ends when the first account is made, whoever makes it,** also with the command line.
+- **`POST /api/v1/logout` with Basic is a 200 that does nothing.** There is no session to end.
+- **The first login keeps the header `X-OpenTag-Client: ui`** it had, so that a page of another site cannot send it: 403 `origin` without it.
+- **`GET /api/v1/users` says `writable`, and `writable_reason` with `reason` when not,** as `whoami` does for the project.
+- **An engine that cannot read its accounts answers 503 `accounts_unreadable`** wherever somebody has to be signed in, and offers no
+  first login: a damaged file must not make the next caller the admin.
+- **`--child` without `OPENTAG_APP_SECRET` does not start.** `run` takes the variable out of its environment before anything else, so
+  that no setting that names a variable (a stream, the secret of a pair) can send it away.
+
+**Dependencies.** `base64` (MIT OR Apache-2.0) reads HTTP Basic and `ring` (Apache-2.0 AND ISC) hashes the sessions. Both were in the
+build already.
+
+### D-741 User accounts replace the API tokens, and the contract of the API becomes 3.0.0
+
+**Finding.** Whoever wanted to use the web UI had to make a random secret, put it into an environment variable of the service, restart it
+and paste the secret into a login page. A second person took a line in `node.yaml` and another variable. Nobody could change their own
+secret, and one that had left the company kept it until somebody edited the service.
+
+**Decision.** The owner asked for user accounts in place of the tokens. People sign in with a name and a password, and an admin manages the
+accounts in the web UI or with `opentag-engine user` ([RFC 0005](rfc/0005-user-accounts.md), [how to use them](configuration/users.md)).
+The three roles stay (D-167). There are no tokens beside the accounts: two ways to be somebody would be two lists to look after when a
+person leaves.
+
+- **It breaks the rule that nothing goes inside `/api/v1`,** so the contract is 3.0.0 and no release has both. A `Bearer` header gets a 401
+  with the reason `tokens_are_gone`, so that a script says what is wrong with it.
+- **Nobody is locked out by the update.** Each token becomes an account of its name and role whose password is the token. A script needs
+  `curl -u admin:$OPENTAG_API_TOKEN` where it had the header, and nothing else.
+- **The settings stay valid** in `node.yaml`: `api.token_env` and `api.tokens` are read for this and do nothing else.
+
+### D-742 A session goes in a header, and there is no cookie
+
+**Finding.** A web page keeps a login in a cookie, as a rule. A browser sends the cookies of a host to every port of it, and beside OpenTag
+other web servers run on a plant computer: each would get the session. A page of theirs counts as the same site as well, so `SameSite` does
+not keep it from sending requests in the name of whoever is signed in.
+
+**Decision.** `POST /api/v1/login` answers with the session in its body, and it goes with each request in the header `X-OpenTag-Session`. No
+other site can send that header, so nothing is needed against forged requests. The page keeps the session in the `sessionStorage` of its
+tab, where the token was. The live feed takes it as a subprotocol, since a page cannot set headers there. Scripts may send HTTP Basic instead.
+The engine never asks a browser for Basic, which the browser would keep and send by itself; where a proxy has asked for it, a request that
+changes something is refused when it comes from a page of another site.
+
+**What it costs.** Each tab signs in for itself, and a restart of the engine ends every session, since they are in its memory only.
+
+### D-743 A node without accounts runs, and is closed to the network
+
+**Finding.** An engine that listened on the network and had no token did not start. A token whose variable was not set stopped it too. The
+readings of a plant hung on the environment of a service that only the web UI needed.
+
+**Decision.** The engine reads its PLCs and publishes whatever the accounts are like. Without one, an API on this computer only can be read
+and changes nothing, as before; one on the network answers `/health` and `/metrics`, the page and the first login, and that login only
+to a browser on the computer itself. The log says so once at the start (`api.no_accounts`). An `users.json` that cannot be read counts as
+damaged and not as empty: nobody gets in until it is put right.
+
+**What changes for a node.** A mistake in the accounts shows as a web UI that lets nobody in, and no more as a service that does not
+start. A container gets its first admin from `OPENTAG_ADMIN_PASSWORD`, because no browser is on its own computer.
+
+### D-744 The API gets no HTTPS of its own
+
+**Finding.** With passwords the question came up again whether the API should speak HTTPS. A password that crosses the network over HTTP can
+be read by whoever listens there, and people use the same password elsewhere, which nobody did with a token.
+
+**Decision.** The owner's: OpenTag runs on the plant's own computers and its own network, so the API gets no HTTPS. The password crosses the
+network in the clear, as the token did. Where that is not enough, a reverse proxy with a certificate goes in front, or the web UI is opened
+over a VPN. The documentation says this wherever it says how to open the API to the network. MQTT, the OPC UA server and the output streams
+have the encryption of their own that they had.
+
+### D-745 One module knows the value of a secret, and a new one counts from the next reload
+
+**Finding.** The engine put what the web UI keeps in `opentag.ui.env` into its own environment at the start, and every part read the
+environment. A secret typed later would have needed a restart, because changing the environment of a process whose threads read it is not
+safe.
+
+**Decision.** `opentag_core::secrets` answers for the value of a variable: the environment first when it is set to something, then what
+the file held when it was read last. The file is read at the start and at each reload, and nothing is put into the environment. Streams,
+the MQTT link, the data logger, the OPC UA server's users and the drivers ask this module.
+
+- A link of a connection is opened again when only its secret has changed. It compares **how often** the value changed, a number that
+  says nothing about the value and may stand in a log.
+- `pending_reload` is true while the file has a secret that a connection uses and the engine does not know yet.
+- The password of the node's own MQTT broker still counts from the next start (D-028).
+- Whoever logs in keeps the secret it was made with and does not look it up again to reconnect: the node's MQTT link, the Sparkplug node
+  and every connection of a stream. What the file holds may belong to a server that `node.yaml` names already and the running
+  configuration does not, and would go to the old one.
+
+### D-746 The connections of the streams are edited over the API, and their secrets stay where they are
+
+**Decision.** `POST /api/v1/connections` and `GET`, `PUT` and `DELETE /api/v1/connections/{name}` change the block `connections` of
+`node.yaml` and leave every other line alone (`node_text.rs`, shared with the MQTT settings). A comment inside the block is lost; the
+answer says so and `node.yaml.bak` has it. The result is loaded as the engine would before it is written. A pair does not sync them, so a
+standby takes them.
+
+**Secrets.** They come in as they are, go to `opentag.ui.env` as `OPENTAG_CONN_<NAME>_<FIELD>` and are in no answer, log line or audit
+entry; those say *set* or *changed*. A secret that is typed in gets a name that nothing has, with a number behind it when the first is
+taken: by `opentag.ui.env`, by anything in `node.yaml`, by the environment or by the running engine. The two files cannot be written at
+once, and with the old name in both a reload or a power loss between them would send the new secret to the old server. What no connection
+names any more leaves the file when the change is complete. An admin of the API is not an admin of the machine, so:
+
+- the name of a variable is refused in a body unless the connection has it already. With `password_env: OTHER_SECRET` and a server of
+  his own he could read any secret of the engine;
+- a kept secret, that of the environment too, is not sent to another server and not with less protection than before: when the
+  address changes, TLS is switched off, the certificate is no longer verified or `ca_file` changes, it has to be typed again;
+- a `file` connection made here writes only below `streams.file_dirs` (default `data/exports`), decided after `..` and symbolic links are
+  followed. One written by hand into `node.yaml` is not limited, and is kept while its folder stays. Each folder is looked at on a thread of
+  its own and refused when it does not answer within 2 seconds: a share whose server is away would hold up every other edit for minutes.
+- On Windows a `directory` or a `ca_file` of another computer (`\\server\share`) is refused before anything looks at it, unless
+  `streams.file_dirs` or the saved connection names that computer already. Windows would log in to it with the account of the service.
+
+**An address is no secret.** Every role may read everything (`docs/web-ui.md`), and the addresses are in the audit log, in the state of a
+stream and in what a server says of an error. So `GET /api/v1/connections` has the address of each connection, and the settings of one are
+for every role too. A key in the path of a `base_url` can be read by all of them, and the form says so.
+
+**Not covered.** A device or a log destination can still name any variable in its own `password_env`. A symbolic link that somebody with
+access to the machine makes after the check is not looked at again.
+
+### D-747 A connection can be tried without sending anything
+
+**Decision.** `POST /api/v1/connections/_test` tries settings that need not be saved. Each sink has a `probe` beside its `send`: MQTT logs in
+with a client id of its own, so the running session stays; HTTP asks `base_url` with `HEAD`; the databases log in and run `SELECT 1`; Kafka
+asks for the metadata; NATS logs in and flushes; a file connection writes a file and removes it, with every folder it made for that.
+
+- **200 also when it does not work**, with a text a person can act on. An error status is for a body that cannot be tried (422) and for a third
+  test while two are running (409).
+- **Limits.** 5 seconds, on a thread of its own. A test that hangs longer keeps its place among the two until it ends.
+- **Texts** never have a secret in them, those of a running connection (the status, the log, the dead letters) neither: its user name, its
+  password and its token are taken out of whatever a library or a server says. One of less than 8 characters only where it is no part of a
+  word: a password `a` would show itself by what is missing. What is wrong with a `ca_file` is
+  said in fixed words, because the libraries quote its lines, and the path may be that of any file of the machine.
+
+### D-748 The connections are a tab of the Streams page, and their form opens over a stream
+
+**Decision.** `#/streams/connections` in `engine/ui/connections.js` lists, makes, changes, tries and deletes the connections of D-746. A tab and
+not a section below the streams, because a node with many streams would hide it, and because it has an address of its own to link to.
+The form is a component beside the pages that an event opens. So the form of a stream opens it over itself, keeps what was typed, and
+takes the new revision only when the connection is all that changed.
+
+- **The kinds and their fields are a table in the page** (`KINDS`), with the defaults and the ranges of the engine. The engine checks
+  everything again; its answer goes to the field it names.
+- **The addresses** are in the list for every role (D-746).
+- **A user name** that the API keeps as a secret (the databases, Kafka, NATS) is a text field that says *is set*. A person who types it wants
+  to see it.
+- **A change by somebody else** while the form is open does not go lost under the next save. When it was something else, the page saves over what
+  there is now. When it was this connection, their values come into the fields where nothing was typed, the page names them and those that
+  both changed, and a person looks before it is saved. A password that they typed cannot be seen, and stays when none was typed here.
+- **The form of a stream** is saved too when something else than this stream has changed since it was opened, a connection for example. It said
+  that everything has to be typed again.
+- **Not possible here:** to take the password of a database or a broker away again without another one. The API does it with `null`.
+
+**Found on the way.** `GET /api/v1/project/pending` compared only the sections the running `node.yaml` has. `connections` is left out while it is
+empty, so the first connection of a node waited for a reload without a word. The sections of both are compared now. It also names the
+connections that run with other settings, or another secret, than the files have (`connections_changed`), because the list showed
+*Connected* beside an address that no message went to yet.
+
+### D-749 The history lists its tags and says what held before a range
+
+**Finding.** A page that draws trends could not ask which tags have a history, nor what a missing row means: a gap when the group writes
+by time, nothing at all when it writes on change. A range of an on-change group began with nothing, although a value held. And the
+history of a tag was not found when its group selects it with `device:` or `group:`, although the group writes it.
+
+**Decision.** `GET /api/v1/history/tags` (any account) lists the tags with their groups, and of each group how it writes, how long it keeps
+its rows and what it leaves out. All tags, those without a group too, come with `all=true`. The list is made once for a state of the
+project's files, so a search over 100,000 tags goes over a list in memory: with 100 devices of 1,000 tags and a build that is not
+optimised it took 1.6 s to make once, and a search then 20 to 150 ms. `GET /api/v1/history` has additions that nobody gets
+unasked: `before=true` answers with the last row before the range, and `end` and `quality` in `agg` with the value and the quality of
+the last row of each bucket, for `last` alone, the last number there was, lets a value hold through the hours in which a device did not
+answer or gave no number. And `silent=<duration>` answers with the stretches in which the table got no row of any tag: the heartbeat of
+an on-change group is a row after that long without one, whichever tag it was, so a tag that stays as it is has no rows for hours
+though the logger runs. A tag that is selected by device or by group is found now.
+
+**What it does not do.** The table has no index on the tag, so `before` looks at the 200,000 rows before the range and no further, and
+the answer says up to when it looked (`before_looked_to`). An index would make every write dearer for a question that is asked when
+somebody opens a page.
+
+### D-750 The Trends page draws what is known and marks what is not
+
+**Decision.** `#/trends` draws up to eight tags as strips over one time axis, by hand in SVG: no library, no build step, and the
+strict Content-Security-Policy stays as it is. `trendmath.js` has the arithmetic without a page and is tested in Node, `trendplot.js`
+draws one plot, `trendcharts.js` has the crosshair, the zoom and the table, `trends.js` the tags, the range and the values.
+
+- **One scale in one plot.** *In one chart* joins only numbers of the same unit. Two scales in one plot show a relation that the
+  distance of two axes makes up.
+- **A long range shows the average and a band from the lowest to the highest value.** The average alone hides a peak that is shorter
+  than a bucket, and a peak is what an operator looks for.
+- **On change the line is the last value of each bucket.** The average of the API is that of the rows (D-693): 0 for half an hour and 100
+  for a second make 50. What held when a bucket began is in none of its rows and may have held for most of it: the page adds it to the
+  lowest and highest value.
+- **A gap is what the group says it is** (D-749). A stretch with another quality than good is never drawn as a value, nor
+  one whose value was not a number.
+- **The address holds the choice,** nothing is stored on the node or in the browser: a trend is shared by sending its address.
+- **A long range is read in pieces,** each as long as takes about a second and a half: a request may take 5 s (D-694), and 30 days of a
+  group that writes every second take longer. What is read is drawn at once. The page makes two of these requests at a time, whatever
+  the number of its tags, and a table that is slow to read is asked for new rows less often.
+- **Memory is bounded.** A tag has at most 4,000 stored and 2,000 live points on the page; what leaves the range is let go. When a tag
+  that is not recorded has more, its older points are thinned and keep the lowest and highest value.
+- **The colours** are eight, in a fixed order, checked with a program for the light and the dark panel: neighbours differ for people with
+  a colour vision deficiency too. On the light panel four of them have less contrast than 3:1 to the ground, which is why each line
+  also has its name and its value in text and the page has the table.
+
+- **On change with a heartbeat** the last value holds until the table got no row of any tag for 2.5 heartbeats, and after such a stretch
+  the value is unknown up to the next row of the tag: a group that starts writes every tag once.
+
+- **A last value of which nobody knows whether it held is dashed,** and the crosshair calls it the last value written: that of an
+  on-change group that leaves out rows that are not good, or that has a run window and no heartbeat. Not drawn at all, a tag that
+  changes twice a day would be two dots; as a line, an old value would go through hours of bad quality.
+
+**What stays open.** Groups that write one table hide each other's silence. An on-change group without a heartbeat shows its last value through the hours in which the engine was stopped: the
+database does not say that it was.
+
+### D-751 An entry of the audit log is there as a whole or not at all
+
+**Finding.** On a full disk the first half of a line still fitted. The change was refused, as it should be, but the half line stayed. When there
+was room again, the next entry was written behind it, in the same line: its change was made, its entry could not be read, and
+`audit-verify` called the chain broken from then on. A computer that loses its power in the middle of an entry leaves the same.
+
+**Decision.** What a failed entry left is cut off at once, or before the next entry when that fails too. Before its first entry the engine looks
+how the file ends: a last line that is no whole entry goes, and what it said is in the engine's log (`audit.unfinished_line_removed`); one
+that lacks only its newline stays. `import-kep --into` writes an entry too and keeps no log: it prints that line to the standard error.
+Nobody was told that such an entry was written, so nothing is lost that somebody relied on.
+`audit-verify` changes nothing, since it runs beside the engine.

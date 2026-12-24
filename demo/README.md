@@ -24,12 +24,14 @@ Each device publishes one SubDevice JSON every 2 s to `opentag/water_plant/<devi
 |---|---|
 | Messages | `mosquitto_sub -h 127.0.0.1 -t 'opentag/#' -v` |
 | Health | `curl -s localhost:8080/health` (status, MQTT link, queue depth, device states) |
-| Devices (needs the token) | `curl -s -H "Authorization: Bearer demo-token" localhost:8080/api/v1/devices` |
-| Web UI | `http://127.0.0.1:8080/ui/` (paste the token `demo-token`) |
+| Devices (needs an account) | `curl -s -u admin:demo-password localhost:8080/api/v1/devices` |
+| Web UI | `http://127.0.0.1:8080/ui/` (user name `admin`, password `demo-password`) |
 | Config check, no network | `opentag-engine check --config demo/config` |
 | One read, no MQTT | `opentag-engine read "Water Plant/Tank1" --config demo/config` |
 
-Without the token the API answers `401`; `/health` and `/metrics` stay open by design.
+Without a user name and a password the API answers `401`; `/health` and `/metrics` stay open by design. The script makes the account with the
+variable `OPENTAG_ADMIN_PASSWORD`; set your own before you start it. The account is kept in `demo/config/users.json`: delete that file to begin
+again. Everything about accounts: [User accounts](../docs/configuration/users.md).
 
 ## The store-and-forward test (the point of the project)
 

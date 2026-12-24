@@ -81,7 +81,8 @@
       if (list.children[at] !== item) list.insertBefore(item, list.children[at] || null);
       item.className = "card " + node.health;
       item.querySelector(".name").textContent = node.name;
-      item.querySelector(".address").textContent = node.address + (node.has_token ? " · token in the keychain" : " · no token");
+      item.querySelector(".address").textContent = [node.address, node.user, node.has_password ? "password in the keychain" : ""]
+        .filter(Boolean).join(" · ");
       item.querySelector(".text").textContent = node.text;
       item.querySelector(".cleartext").hidden = !node.cleartext;
       ["open", "edit", "delete"].forEach(function (what) {
@@ -97,7 +98,7 @@
     item.querySelector(".open").addEventListener("click", function (ev) { open(id, ev.target); });
     item.querySelector(".edit").addEventListener("click", function () { edit(node()); });
     item.querySelector(".delete").addEventListener("click", function () {
-      if (window.confirm("Delete " + node().name + " and its token?")) act({ do: "delete", id: id });
+      if (window.confirm("Delete " + node().name + (node().has_password ? " and its password?" : "?"))) act({ do: "delete", id: id });
     });
     return item;
   }
@@ -123,8 +124,9 @@
     form.reset();
     form.elements.name.value = node ? node.name : "";
     form.elements.base_url.value = node ? node.address : "";
-    form.elements.token.placeholder = node && node.has_token ? "leave empty to keep the stored one" : "";
-    byId("clear").hidden = !(node && node.has_token);
+    form.elements.user.value = node ? node.user : "";
+    form.elements.password.placeholder = node && node.has_password ? "leave empty to keep the stored one" : "";
+    byId("clear").hidden = !(node && node.has_password);
     tell("form-problem", "");
     tell("problem", "");                         // what is corrected here is no problem any more
     byId("editor").showModal();
@@ -133,11 +135,11 @@
   form.addEventListener("submit", function (ev) {
     ev.preventDefault();
     var known = shown.nodes.map(function (n) { return n.id; });
-    var node = { id: editing ? editing.id : null, clear_token: form.elements.clear_token.checked };
-    ["name", "base_url", "token"].forEach(function (name) { node[name] = form.elements[name].value; });
+    var node = { id: editing ? editing.id : null, clear_password: form.elements.clear_password.checked };
+    ["name", "base_url", "user", "password"].forEach(function (name) { node[name] = form.elements[name].value; });
     act({ do: "save", node: node }, "form-problem").then(function (saved) {
       if (!saved) return;
-      form.reset();                              // the token does not stay in the page
+      form.reset();                              // the password does not stay in the page
       byId("editor").close();
       invoke("state").then(function (state) {
         draw(state);

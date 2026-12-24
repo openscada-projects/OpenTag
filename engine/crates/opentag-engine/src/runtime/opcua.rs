@@ -10,6 +10,7 @@ use tracing::error;
 use opentag_api::{CertAction, CertFailure};
 use opentag_core::config::{OpcUaServerCfg, PollerConfig};
 use opentag_core::health::State;
+use opentag_core::secrets;
 use opentag_core::sync::{lock, rlock};
 use opentag_core::system_tags::NorthState;
 use opentag_core::value::mono;
@@ -96,7 +97,7 @@ impl NorthAgent for OpcUaAgent {
         }
         let endpoint = cfg.endpoint.clone();
         let failed = OpcUaStatus::new(&cfg);
-        let server = match OpcUaNorth::new(cfg, devices, &|name| std::env::var(name).ok()) {
+        let server = match OpcUaNorth::new(cfg, devices, &secrets::value) {
             Ok(server) => server,
             Err(e) => {
                 error!(endpoint = %endpoint, error = %e, "opcua_server_start_failed");

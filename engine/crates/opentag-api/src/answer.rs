@@ -22,6 +22,11 @@ impl Problem {
         Self::with_body(status, json!({"detail": text.into()}))
     }
 
+    /// `{"detail": text, "reason": reason}`: the text is for people, the reason a word for programs.
+    pub fn because(status: StatusCode, reason: &str, text: impl Into<String>) -> Self {
+        Self::with_body(status, json!({"detail": text.into(), "reason": reason}))
+    }
+
     pub fn with_body(status: StatusCode, body: Value) -> Self {
         Self(Box::new((status, Json(body)).into_response()))
     }
@@ -47,14 +52,14 @@ impl Problem {
         }
     }
 
-    pub fn with_header(mut self, name: header::HeaderName, value: &'static str) -> Self {
-        self.0.headers_mut().insert(name, HeaderValue::from_static(value));
+    pub fn with_header(mut self, name: header::HeaderName, value: HeaderValue) -> Self {
+        self.0.headers_mut().insert(name, value);
         self
     }
 
     /// `Connection: close`: the body of the request was not read to its end and cannot be skipped, so the connection ends.
     pub fn closing(self) -> Self {
-        self.with_header(header::CONNECTION, "close")
+        self.with_header(header::CONNECTION, HeaderValue::from_static("close"))
     }
 
     pub fn status(&self) -> StatusCode {

@@ -14,7 +14,7 @@ https = ["dep:ureq", "dep:rustls", "dep:rustls-native-certs"]
 
 [dependencies]
 fs4 = "1.1.1"        # MIT OR Apache-2.0: file locks (std has them from Rust 1.89, the engine builds with 1.85)
-getrandom = "0.3"    # MIT OR Apache-2.0: tokens
+getrandom = "0.3"    # MIT OR Apache-2.0: the secrets of sessions
 serde.workspace = true
 serde_json.workspace = true
 ureq = { workspace = true, optional = true }

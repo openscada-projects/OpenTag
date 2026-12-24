@@ -60,8 +60,8 @@ Every row ends with a decision entry when a reader would ask why, and with its p
 | **Settings of the node** | a struct with its `validate()` in `crates/opentag-core/src/config/` | `PollerConfig`; the call of `validate()` in `node_model` (`config/loader.rs`) and in `crates/opentag-core/tests/config_conformance.rs`; `schema/node.schema.json` and `schema/poller.schema.json`; a fixture in `tests/conformance/config/valid/` that sets every key |
 | **A server for SCADA clients** | a crate in `north/` that implements `Server`; its settings, as above | `all()` in `crates/opentag-engine/src/runtime/servers.rs`; its status in `crates/opentag-api/src/routes/north.rs` and `api/openapi.json`; `ui/northservers.js` |
 | **Another agent of the north side** | a crate in `north/` that implements `NorthPlugin`; its settings, as above; one file in `crates/opentag-engine/src/runtime/` that implements `NorthAgent` | its field in `Poller` (`runtime.rs`); `Poller::agents()` in `runtime/agent.rs`; when it has an outbox, `agent_files` in `crates/opentag-core/src/config/outbox_layout.rs` |
-| **A sink of the streams** | a struct with its own `check` in `crates/opentag-core/src/config/streams/connection.rs` and one in `sink.rs`; one file in `crates/opentag-engine/src/streams/sinks/` that implements `Sender` | the two enums there; `SinkSpec::accepts`; `TargetKind::of` in `north/streams/src/shape.rs`; `sender_for` in `crates/opentag-engine/src/streams/sinks.rs`; `schema/node.schema.json`, `schema/project.schema.json`; `SinkSpec` and `ConnectionList` in `api/openapi.json`; the form in `ui/index.html` and `ui/app.js` |
-| **A database for the sink `sql`** | its struct in `connection.rs`; a `Dialect` in `north/streams/src/table.rs`; one file in `streams/sinks/` that implements `Database` | the enum `ConnectionCfg`; `SinkSpec::accepts`; `sender_for`; `schema/node.schema.json`; `ConnectionList` in `api/openapi.json`; `connectionList` in `ui/app.js` |
+| **A sink of the streams** | a struct with its own `check` in `crates/opentag-core/src/config/streams/connection.rs` and one in `sink.rs`; one file in `crates/opentag-engine/src/streams/sinks/` that implements `Sender`, with a `probe` that sends no data | the two enums there; `SinkSpec::accepts`; `TargetKind::of` in `north/streams/src/shape.rs`; `sender_for` in `crates/opentag-engine/src/streams/sinks.rs`; `schema/node.schema.json`, `schema/project.schema.json`; `SinkSpec` and `ConnectionList` in `api/openapi.json`; the form of the stream in `ui/index.html` and `ui/app.js`; `KINDS` in `ui/connections.js` with its texts |
+| **A database for the sink `sql`** | its struct in `connection.rs`; a `Dialect` in `north/streams/src/table.rs`; one file in `streams/sinks/` that implements `Database` | the enum `ConnectionCfg`; `SinkSpec::accepts`; `sender_for`; `schema/node.schema.json`; `ConnectionList` in `api/openapi.json`; `connectionTypes` in `ui/app.js`; `KINDS` and `DATABASES` in `ui/connections.js` with its texts |
 | **A list in the project** (like the streams or the alarms) | one `impl ListItem` in `crates/opentag-core/src/config/` | `ProjectV2` with its `validate`; `LoadedConfig` and `finalize_project` (`config/loader.rs`); `every_list!` in `crates/opentag-core/tests/list_edit.rs`; when its entries name tags, `SECTIONS` in `config/references.rs` and `Protect::from_project` in `config/import_merge.rs`; two routes made by `crates/opentag-api/src/routes/lists.rs`; `is_project_edit` in `crates/opentag-api/src/paths.rs`; `schema/project.schema.json`, `api/openapi.json` |
 | **A route of the API** | the handler in the file of its resource in `crates/opentag-api/src/routes/` | `routes()` of that file, `routes::all` for a new file; `api/openapi.json`; for everything that is not a read, `paths.rs` (chapter 7) |
 | **Something about a device in the API** | a function in the file of its kind in `crates/opentag-api/src/routes/devices/` (`running.rs`: what the engine has in memory, `probe.rs`: what is asked of the device, `tags.rs` and `groups.rs`: the project) | the enum `Part` in `crates/opentag-api/src/routes/devices.rs`; `api/openapi.json`; `paths.rs` as above |
@@ -110,6 +110,9 @@ is wrong with it and, if it is not obvious, what to do. **The texts of errors an
 | something the desktop app needs too | `crates/opentag-shared` ([ADR-0023](../adr/0023-shared-crate-and-child-engine.md)); it depends on almost nothing, and a test holds what |
 | writing a whole file | `opentag_core::files::replace`, `replace_private` for a secret: a crash leaves the old file or the new one |
 | something one program at a time may use | `opentag_shared::lock::FileLock` |
+| the value of a secret that the configuration names | `opentag_core::secrets::value`, never `std::env::var`: the web UI keeps some in a file (D-745) |
+| changing a block of `node.yaml` | `opentag-core/src/config/node_text.rs`: the rest of the file stays as it is |
+| the certificates of a `ca_file` | `opentag_datalogger::sink::ca_file`: no error of it quotes the file |
 | hexadecimal, a field of a CSV file | `opentag_core::text` |
 | locking what threads share | `opentag_core::sync::{lock, rlock, wlock}` |
 | numbers and texts in published payloads | `opentag_core::pyfmt`: the exact form is part of the contract |
@@ -195,20 +198,27 @@ The steps are in [CONTRIBUTING.md](../../CONTRIBUTING.md#how-to-add-a-driver); t
 
 - `api/openapi.json` is the contract and is written by hand, together with the code. Within `/api/v1` nothing is removed or
   given another meaning; what is added raises the minor version in `info.version` ([api/README.md](../../api/README.md)).
+  3.0.0 is the one exception: accounts replaced the API tokens (RFC 0005).
+- **Who asks** is a user account or nobody: `auth.rs` and its files decide it before a byte of the body is read, and look again
+  when the body is there. A handler that needs more than the name and the role in `Caller` takes `Who`. A refusal that a program
+  has to understand gets a `reason` beside its text (`Problem::because`). A password is hashed in `work::hashing` only, which
+  bounds how many are hashed at once.
 - A handler takes what it needs as arguments: `Caller`, `Params`, `JsonBody`, `Edit` (a change of the configuration), `Act` (an
   action that is recorded). Only `Params` and `JsonBody` refuse a request, in the order of the arguments, which is
   therefore part of the contract; `If-Match` is checked when the change is made. The handler returns `Answer` and uses `?`; how a
   failure of a resource becomes a status stands once, as `From<…> for Problem`.
 - Write the path as a literal where it is routed, so that a search finds it.
-- An unknown path is 404 (401 without a token, like every path). A path that does not take a method is 405 with `Allow`. Nothing
+- An unknown path is 404 (401 for somebody who is not signed in, like every path). A path that does not take a method is 405 with `Allow`. Nothing
   answers 501.
 - **Who may do something is decided in `paths.rs`,** not in the handler, and an admin is the default. For everything that is not a
   read it says three things: whether it changes the project (`is_project_edit`; a standby refuses it) or acts on this node (a line
-  in `ON_THIS_NODE` of its test), whether an operator may do it (`is_for_operators`), and whether it needs no token (`OPEN`). A
-  test goes over the contract and asks the first question; the other two nobody asks for you, nor the first for a new action below
+  in `ON_THIS_NODE` of its test), whether an operator may do it (`is_for_operators`), and whether nobody has to sign in for it
+  (`OPEN`). What everybody who is signed in may do, also before they have a password of their own, is `is_for_everybody`. A
+  test goes over the contract and asks the first question; the others nobody asks for you, nor the first for a new action below
   `/streams/{id}`, `/derived/{id}` or `/devices/{id}`, which counts as an edit until it is named.
 - **Every role may read.** A read that is not for all, because it asks a device or shows a staged import, calls
-  `caller.must_be_admin(…)` first.
+  `caller.must_be_admin(…)` first; the accounts are for an admin by `paths.rs` (`is_for_admins_to_read`), so that they are not
+  open while there is no account either.
 - A change takes `Edit` and an action takes `Act`: both write the audit log with who asked. A few older actions (reload,
   switchover, the probes of a device) only write a log line; that is not the example to follow.
 

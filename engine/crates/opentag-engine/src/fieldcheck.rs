@@ -26,6 +26,7 @@ use serde_json::{json, Map, Value as Json};
 use opentag_core::config::{driver_info, read_config, Channel, Device, Tag};
 use opentag_core::driver::{BrowseKind, BrowseRequest, DriverFactory};
 use opentag_core::registry::{plan_device, DevicePlan};
+use opentag_core::secrets;
 use opentag_core::store::TagStore;
 use opentag_core::value::Quality;
 use opentag_core::worker::{safety_timeout_s, BrowseError, ChannelWorker, WorkerOptions};
@@ -231,7 +232,7 @@ fn redaction_json(r: &Redactor) -> Json {
 }
 
 fn device_json(device: &Device, r: &mut Redactor) -> Json {
-    let params = r.params(&device.params, &|name| std::env::var(name).ok());
+    let params = r.params(&device.params, &secrets::value);
     json!({
         "id": r.name(&device.id), "channel": r.name(&device.channel), "name": r.name(&device.name),
         "driver": device.driver, "host": r.host(&device.host), "port": device.port, "enabled": device.enabled,

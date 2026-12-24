@@ -27,7 +27,7 @@ the others are the target for the issues named.
   [7 North agents](#7-north-agents) ·
   [8 Event log](#8-event-log) ·
   [9 Import wizard](#9-import-wizard) ·
-  [10 Users and tokens](#10-users-and-tokens) ·
+  [10 Users and signing in](#10-users-and-signing-in) ·
   [11 Certificates](#11-certificates) ·
   [12 Node and redundancy status](#12-node-and-redundancy-status) ·
   [13 Remote-node switcher (desktop)](#13-remote-node-switcher-desktop) ·
@@ -47,8 +47,9 @@ the others are the target for the issues named.
   route.
 - Hash routes (`#/<screen>/<arg>`), so the same files work from any origin and inside the desktop
   window. An argument that is a device id keeps its `/` (`#/edit/SITE%20MODBUS/Device1`).
-- The bearer token stays in the tab's `sessionStorage`. The desktop app writes it there for the
-  engine's own origin. There are no cookies.
+- Who is signed in has a session (RFC 0005). It stays in the tab's `sessionStorage` as
+  `opentag.session` and goes into the header `X-OpenTag-Session`, and into the subprotocol of the
+  WebSocket. The desktop app writes it there for the engine's own origin. There are no cookies.
 - **No visible text is written into the markup or the code.** Every string comes from the table of
   the user's language, `src/opentag/api/ui/i18n/<lang>.json` (English is `en.json`; #235):
   `t('key')` and `rich('key')` in `index.html`, `tr('key', {vars})` in `app.js`. `tests/unit/test_ui.py`
@@ -62,22 +63,19 @@ on every page. The only actions that reach a PLC are reads: **Read now**/**Read 
 a device test (UI-05) and device discovery (CH-16). They are rate-limited and role-gated.
 
 ### Roles
-Today the API has two roles, given by named tokens in `poller.yaml` (D-040): `viewer` may use
-safe methods (GET and the WebSocket), `admin` may do everything else. RFC 0005 (#21) adds users
-and the roles below. Until it lands, every right listed for operator, engineer or admin needs
-`admin`.
+A user account has one of three roles (RFC 0005). The engine checks each request; the page leaves out
+what would be refused.
 
-| Capability | viewer | operator | engineer | admin |
-|---|:-:|:-:|:-:|:-:|
-| See status, configuration, values, Quick Client, diagnostics, events, audit | ✓ | ✓ | ✓ | ✓ |
-| Demand read (read now/once), refresh identity, start a frame capture | | ✓ | ✓ | ✓ |
-| Edit the configuration, import, reload, test a device, discover devices | | | ✓ | ✓ |
-| Purge an outbox, change forward mode, clear the event log | | | | ✓ |
-| Users and tokens, certificates, node settings | | | | ✓ |
+| Capability | viewer | operator | admin |
+|---|:-:|:-:|:-:|
+| See status, configuration, values, Quick Client, diagnostics, events, audit | ✓ | ✓ | ✓ |
+| Change one's own password, sign out | ✓ | ✓ | ✓ |
+| Acknowledge alarms, ask for a PLC write where a tag allows it (RFC 0002) | | ✓ | ✓ |
+| Edit the configuration, import, reload, test a device, discover devices, read once | | | ✓ |
+| Purge an outbox, change forward mode, manage user accounts and certificates | | | ✓ |
 
-This table is the UI's proposal to RFC 0005, which owns the final split. Each screen below lists
-the lowest role that can use it. A control the role may not use is hidden, and the reason is shown
-once per page in the banner ("Your role is viewer: changes need an engineer token").
+A control the role may not use is hidden or off, and its tooltip says why ("Your role is viewer: only an
+admin can change this.").
 
 ### Writes and conflicts
 - Every configuration write sends `If-Match: <revision>` from the last read (03 §3.6). On 412 the
@@ -86,7 +84,7 @@ once per page in the banner ("Your role is viewer: changes need an engineer toke
 - 422 answers list `{loc, msg}`. The message appears next to the field named by the first `loc`
   element, and the rest above the form (PRJ-05).
 - A write changes the files only. The **pending-reload banner** names what a reload would start,
-  restart or stop, and offers **Reload now** (engineer). A screen may offer "save and reload" with
+  restart or stop, and offers **Reload now** (admin). A screen may offer "save and reload" with
   `?apply=true` instead (D-039).
 - When the config directory is read-only, every edit control is off and a banner names the path
   (`config_writable_reason`, RT-05).
@@ -95,7 +93,8 @@ once per page in the banner ("Your role is viewer: changes need an engineer toke
 - **Loading:** a muted "loading…" line where the content goes, after 300 ms (no spinner flash).
 - **Empty:** a sentence that says what to do next, with a link ("No channels yet: add one or import
   a KEPServerEX project").
-- **401:** back to the login page, token forgotten. **403:** the reason from the answer, inline.
+- **401 `session_ended`:** the page stays as it is, and a dialog over it asks for the password
+  ([screen 10](#10-users-and-signing-in)). No other 401 does this. **403:** the reason from the answer, inline.
   **404:** "not found or no longer there" with a link up one level. **503:** the reason (no config
   directory, or the config directory is read-only).
 - **Not polled:** a device that is configured but not polled (channel disabled, not reloaded, not
@@ -107,9 +106,9 @@ once per page in the banner ("Your role is viewer: changes need an engineer toke
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ opentag  Dashboard  Quick Client  Config  Import  Events  Audit  Admin   alice · admin  Log out │
+│ opentag  Project  Dashboard  Quick Client  Config  Import  Audit  Users    alice · admin ▾      │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ [info]  No API token is configured: read-only, localhost only.        (open mode)│
+│ [info]  There are no user accounts yet: ...  Make the first account   (open mode)│
 │ [warn]  Changes not applied yet: SITE MODBUS changes.          [Reload now]   │
 │ [ok]    Reloaded: restarted SITE MODBUS                                   [×] │
 ├──────────────────────────────────────────────────────────────────────────────┤
@@ -119,14 +118,14 @@ once per page in the banner ("Your role is viewer: changes need an engineer toke
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-*Events* and *Admin* appear when their screens exist (#136, #21). At phone width the navigation
+*Users* is there for an admin only. The other pages with a tab of their own are left out here. At phone width the navigation
 wraps and tables become stacked cards.
 
 ## Screen index
 
 | # | Screen | Route | Status | Work | Plan |
 |---|---|---|---|---|---|
-| — | Login, Dashboard, Check, Audit | `#/login`, `#/dashboard`, `#/check`, `#/audit` | Done | #63 | ADM-18, PRJ-14, ADM-21 |
+| — | Dashboard, Check, Audit | `#/dashboard`, `#/check`, `#/audit` | Done | #63 | PRJ-14, ADM-21 |
 | 1 | Project tree | `#/tree` (also the landing page), `#/config` (`#/channel/<c>`) | Read-only tree and properties panel on `#/tree` (D-141, D-144, screenshots in `docs/ui/screenshots/`): channels, devices, tag groups from dotted names, configured tags with address, type and scan settings, a read-only tag table; the editors wait for the write routes | #103, #117 | UI-03, CH-01, TAG-14/15 |
 | 2 | Channel editor, new-channel wizard | `#/channel/<c>`, `#/new/channel` | Editor partial; wizard not started | #103, #104, #105, #129 | UI-04, CH-01/02/05/14 |
 | 3 | Device editor, new-device wizard | `#/edit/<id>`, `#/new/device/<c>` | Editor done (params as JSON); wizard not started | #129, #105, #113 | UI-05, DEV-01…18 |
@@ -136,7 +135,7 @@ wraps and tables become stacked cards.
 | 7 | North agents | `#/north`, `#/north/<kind>/<name>` | Not started (dashboard cards only) | #132, #143, #137 | SAF-*, ADM-06, DIAG-05/06 |
 | 8 | Event log | `#/events` | Not started | #136 | DIAG-03/04, LOG-R10/R11 |
 | 9 | Import wizard | `#/import` | Done (#33) | #108, #37 | UI-14, PRJ-07 |
-| 10 | Users and tokens | `#/admin/users` | Not started | #21 | ADM-13…16, API-26 |
+| 10 | Users and signing in | `#/users`; the login, the first login and the dialogs have no address of their own | Done (RFC 0005) | #21 | ADM-13…16, ADM-18, API-26 |
 | 11 | Certificates | `#/admin/certificates` | Not started | (to file) | ADM-22, ADM-06 |
 | 12 | Node and redundancy status | `#/node` | Not started (dashboard instance card) | #123, #20 | ADM-09, RT-07/12 |
 | 13 | Remote-node switcher | desktop launcher | Done (#87) | #58 | UI-02, RT-12 |
@@ -179,7 +178,7 @@ the selected row, not a right-click menu (keyboard and touch).
   D-511, D-512). A tag's menu has Rename tag…, and a tag delete lists what refuses it (D-513); a device or channel delete lists what refuses it the same way (D-515).
 - ✗ `tags` and `tags_enabled` on channels, `description` and `drivers` on channels (#103).
 
-**Roles.** viewer (browse); engineer (add, rename, delete).
+**Roles.** viewer (browse); admin (add, rename, delete).
 
 **Empty and error states.** No channels: "No channels yet: add one or import a KEPServerEX
 project." A device with no tags: "No tags: add tags, import a CSV or browse the device." Config
@@ -243,7 +242,7 @@ on the left, the current one marked and a page with an engine error marked red:
 
 **Actions (editor).** Save (PATCH name and enabled); delete with a
 confirmation that lists its devices and tags; discover devices (CH-16, #110: an
-engineer starts it, it sends read-only identity requests, then lists candidates to add);
+admin starts it, it sends read-only identity requests, then lists candidates to add);
 **Diagnostics** opens the channel's frame capture (screen 6).
 
 **API.**
@@ -257,7 +256,7 @@ engineer starts it, it sends read-only identity requests, then lists candidates 
   written and the test result, not the estimate.
 - ✗ `POST /api/v1/channels/{c}/discover` (CH-16, #110).
 
-**Roles.** viewer (see); engineer (edit, wizard, discover).
+**Roles.** viewer (see); admin (edit, wizard, discover).
 
 **Empty and error states.** Unknown channel: 404 with a link to the tree. A driver without a params
 schema: the parameters step falls back to a JSON editor with the documented keys
@@ -317,7 +316,7 @@ Reload"). Not built: the per-host rate limit of the test and the plan estimate i
   D-240).
 - ✗ The new device fields above (#103, #105, #106, #111, #112, #113, #118).
 
-**Roles.** viewer (see); engineer (edit, wizard, test, browse).
+**Roles.** viewer (see); admin (edit, wizard, test, browse).
 
 **Empty and error states.** A driver not implemented in the running engine (the Rust engine during
 the port): the driver list marks it "not in this engine", and the device page says the device is
@@ -399,7 +398,7 @@ are paged (100 rows) with a filter and sortable columns.
 ![Generate many tags: an address the driver cannot read is marked invalid](screenshots/browse/11-generate-invalid.png)
 ![Address help with a valid address checked](screenshots/browse/12-address-help-ok.png)
 
-**Roles.** viewer (see, export); engineer (edit, import, generate).
+**Roles.** viewer (see, export); admin (edit, import, generate).
 
 **Empty and error states.** No tags: three buttons (Add a tag, Import CSV, Generate). A CSV with no
 valid rows: the dry run lists every failure and Apply stays disabled. Filter with no match: "No tag
@@ -446,7 +445,7 @@ last error and the ADR-0006 status code north protocols report; `_System` tags (
 - ✗ Subscription cap and error frames for unknown devices; `/api/v1/ws` in the Rust engine (#164).
 - ✗ System tags in the feed (`include_system`, #127).
 
-**Roles.** viewer (watch); operator (read now; admin until #21).
+**Roles.** viewer (watch); admin (read now).
 
 **Empty and error states.** No device chosen: "Choose a device on the left." Device not polled: a
 banner with the reason; it reappears with a snapshot when polled again. No enabled tags: "This
@@ -499,7 +498,7 @@ path, #113), LOG-R6 (`last_reason`, #133), SYS-08/11 (`_Error`, `_SecondsInError
 - ✗ `POST/GET/DELETE /api/v1/diagnostics/channels/{c}/capture` (DIAG-11, #138).
 - ✗ `last_reason` (#133), `shared_line` (#68), active path (#113).
 
-**Roles.** viewer (see); operator (identity refresh, capture start and stop; admin until #21).
+**Roles.** viewer (see); admin (identity refresh, capture start and stop).
 
 **Empty and error states.** Not polled: the reason, and a link to the pending-reload banner if
 that is the cause. No identity: "The device does not report an identity." Capture busy: "Another
@@ -552,7 +551,7 @@ is never purged blind; audited); change the forward mode (admin, audited); start
   part of #132, or a separate issue.
 - ✗ `POST /api/v1/diagnostics/north/{server}/trace` (DIAG-05, #137).
 
-**Roles.** viewer (see); operator (trace); admin (purge, forward mode).
+**Roles.** viewer (see); admin (trace, purge, forward mode).
 
 **Empty and error states.** No agents: "Nothing is published: add an MQTT broker in poller.yaml or
 enable the OPC UA server." Outbox unavailable (#142): a red card with the reason and the path.
@@ -642,7 +641,7 @@ Planned additions: map KEPServerEX COM ports to local serial ports or gateways b
 `DELETE /api/v1/project/import/{id}`; the older dry-run and apply calls of `/project/import`.
 ✗ COM-port mapping during an import: unfiled.
 
-**Roles.** engineer (admin until #21).
+**Roles.** admin.
 
 **Empty and error states.** Not JSON, or not a known format: the reason with the expected formats.
 Expired staging: "This staged import expired: upload the file again." Config changed since the
@@ -662,45 +661,71 @@ Import a project              1 Upload · [2 Review] · 3 Applied
  [Apply import] [x] Reload now   [Discard]
 ```
 
-## 10. Users and tokens
+## 10. Users and signing in
 
-**Purpose.** Who may do what. Today: the named tokens from `poller.yaml`, read-only. After RFC 0005
-(#21): users with roles, created and disabled here.
+**Status.** Done (RFC 0005). Code: `engine/ui/signin.js` (login, first login, signing in again),
+`account.js` (the menu at the name, one's own password), `users.js` (the page Users). Tests:
+`tests/ui/signing_in.js`, `tests/ui/users.js`, and the areas *First start*, *Signing in* and *Users* of
+the checklist.
 
-**Plan.** ADM-18/API-02 (login, whoami, open-mode notice: done), ADM-13 (users and roles, #21;
-named tokens with two roles done), ADM-14/API-27 (capability table, #21), ADM-15/API-04 (token
-length, throttling, #21), API-26 (user CRUD; removing the last admin gets 409), ADM-16, ADM-08
-(idle logout, not started), ADM-17 (out of scope).
+**Purpose.** Who is here, and who may do what.
 
-**Data shown.** Today: each token's name and role, where it comes from (`api.tokens` or the legacy
-`api.token_env`), and the env var name that holds it. **Never the secret.** The current principal
-is highlighted. After #21: users (name, role, enabled, last login, created by), and the capability
-table for each role.
+### Signing in
 
-**Actions.** Today none (a note says tokens are changed in `poller.yaml` and need a restart). After
-#21: add user, change role, disable or enable, reset credential (shows the new one once), delete
-(confirmation; the last admin cannot be removed). Log out everywhere for a user (revoke sessions,
-if #21 has sessions).
+- **Login page.** User name, password, *Show the password*. It is a real form with `autocomplete`, so the
+  browser's password manager works. It is shown in the place of the page that was asked for, whose address
+  stays and which opens afterwards. What it says comes from `GET /api/v1/auth-info`:
 
-**API.**
-- ✓ `GET /api/v1/whoami`, `GET /api/v1/auth-info`.
-- ✗ `GET /api/v1/admin/tokens`: names, roles and sources of the configured tokens, no secrets.
-  Small, useful before #21: unfiled.
-- ✗ `/api/v1/admin/users…` (API-26, #21).
+  | The engine | The page |
+  |---|---|
+  | has accounts | the form. A wrong password is an error at the fields. After too many the button waits and the seconds count down |
+  | made its accounts of API tokens | also one sentence: the token is the password now |
+  | cannot read its accounts | which file it is and why, without a form |
+  | has no account, and this is another computer | what to do on the computer of the engine |
+  | does not answer | that. This one and the two above go on by themselves when it is over |
 
-**Roles.** admin.
+- **First login** (`auth-info` says `first_login: here`): name, password twice, the MQTT broker. The page is
+  signed in afterwards. Where reads are open without an account, *Skip for now* shows the UI read-only with a
+  banner that leads back.
+- **A password that somebody else chose:** the dialog *Choose your own password* over an empty page. There is
+  no way around it but signing out.
+- **The menu at the name** in the header: what the role may do, *Change password…*, *Sign out* (which tells
+  the engine and loads the page anew). It is a menu for the keyboard too: arrows, Home, End, Escape. The
+  desktop app's own engine (`desktop`) and a node without accounts show a name without a menu.
 
-**Empty and error states.** Open mode: "No API token is configured: everyone on this machine is the
-read-only viewer 'anonymous'." A viewer opening the page: 403 with the role needed.
+### When a session ends
 
-```text
-Admin › Users and tokens
- Name      Role    Source                         Env var
- alice     admin   api.tokens                     OPENTAG_TOKEN_ALICE      (you)
- grafana   viewer  api.tokens                     OPENTAG_TOKEN_GRAFANA
- default   admin   api.token_env (legacy)         OPENTAG_API_TOKEN
- Tokens are set in poller.yaml (api.tokens) and need a restart. Users and roles: RFC 0005 (#21).
-```
+A request that gets 401 with the reason `session_ended`, or a live feed that closes with 4401, opens the
+dialog *Sign in again* over the page and over any dialog that is open. Nothing behind it gets a click or a key.
+
+- **The same account** goes on: the form is as it was, the keyboard is back where it was, and the requests that
+  were refused or came meanwhile are sent again with the new session.
+- **Somebody else** gets a new page. Nothing that was fetched or typed for the first account is left.
+- Another session that the desktop app puts into the tab ends the dialog by itself.
+
+![Signing in again over a form that is half filled](../assets/ui/users-session-ended.png)
+
+### The page Users
+
+**Data shown.** For each account: name, role, enabled or disabled, whether it has to choose a password, the
+last sign-in (the newest `session.login` of the audit log, which records one an hour for the same account and
+address). Below the table what each role may do, in a sentence.
+
+**Actions.** Add, change the role, set a password, disable, enable, delete, each with a dialog that says what
+happens. A change is in force at once and needs no reload.
+
+**What is not offered:** one's own account; the only enabled admin, except for its password; everything when
+`writable` is false. The page says why, in a note in the row or a notice above the table (`command_line`, a file
+that cannot be written). What the engine refuses all the same (a name that is taken meanwhile, for example) is
+shown in the dialog, which stays. On a node of a pair a notice says that the other node has accounts of its own.
+
+**API.** `GET /api/v1/auth-info`, `/setup`, `/login`, `/logout`, `/whoami`, `/account/password`, `/users`.
+
+**Roles.** The page is for an admin; everybody else is told so. Somebody who is no admin any more sees neither the
+accounts nor the dialog that was open, and the page forgets both. The rest is for everybody.
+
+![The page Users](../assets/ui/users-list.png)
+![Adding a user](screenshots/users-add.png)
 
 ## 11. Certificates
 
@@ -762,7 +787,7 @@ per device (screen 3).
 - **Redundancy** (#20): role (active, standby), peer address and state, last sync of the project,
   witness. Shown only when configured.
 
-**Actions.** Copy support info; reload (engineer); after #20: switch over (admin, confirmation).
+**Actions.** Copy support info; reload (admin); after #20: switch over (admin, confirmation).
 
 **API.**
 - ✓ `GET /health`, `GET /api/v1/status`.
@@ -771,7 +796,7 @@ per device (screen 3).
   `/api/v1/status`: part of #123 or #144; unfiled as such.
 - ✗ Redundancy status and switch-over (#20, after RFC 0003).
 
-**Roles.** viewer (see); engineer (reload); admin (switch over).
+**Roles.** viewer (see); admin (reload, switch over).
 
 **Empty and error states.** Redundancy not configured: the section is hidden. A node that is
 standby: a banner on every page ("This node is standby: configuration changes are made on the
@@ -785,33 +810,33 @@ active node").
 profiles for local and remote engines, shows each one's health, and opens the engine's own UI in a
 native window (UI-02, RT-12).
 
-**Plan.** UI-02, RT-12/ADM-01 (profiles, last opened, keychain tokens, health and token check),
-RT-07 (all access through `/api/v1`), RT-09 (sidecar, #58), API-09 (identify a node before holding
-a token, #123), API-35 (Rust engines have only the admin routes, #140), ADM-20 (TLS for remote
-access, #21).
+**Plan.** UI-02, RT-12/ADM-01 (profiles, last opened, passwords in the keychain, health and sign-in check),
+RT-07 (all access through `/api/v1`), RT-09 (sidecar, #58), API-09 (identify a node before signing
+in, #123), API-35 (Rust engines have only the admin routes, #140), ADM-20 (TLS for remote
+access: not planned, D-744).
 
-**Data shown.** Profiles: name, address, health (version, instance, devices ok/offline/demoted,
-MQTT link), token state (stored, needed, refused, bound to another address), a warning when a
-token would go over plain `http://` to another computer.
+**Data shown.** Profiles: name, address, user name, health (version, instance, devices ok/offline/demoted,
+MQTT link), who is signed in or why nobody is (no password, refused, no accounts there), and whether a
+password is in the keychain.
 
-**Actions.** Add, edit, delete a profile; store or forget a token (OS keychain); open the engine's
+**Actions.** Add, edit, delete a profile; store or forget a password (OS keychain); open the engine's
 UI; reopen the last one on start. Each engine window is its own origin and cannot navigate away;
 the bundle inside is the engine's own, so every engine version shows its own UI.
 
 **API.** ✓ `/health`, `/api/v1/whoami` (or `/channels` on an engine without the config API), from
 Rust in the launcher. ✓ `GET /api/v1/about` is open (#123), so a profile can show what it points
-to before a token is entered (the launcher does not use it yet).
+to before anybody signs in (the launcher does not use it yet).
 
-**Roles.** None in the launcher; the engine decides with the stored token.
+**Roles.** None in the launcher; the engine decides by the account of the profile.
 
 **Empty and error states.** No profiles: one prefilled for `http://127.0.0.1:8080`. Unreachable:
-"No answer from 192.0.2.5:8080 (connection refused)." Token refused: "The engine refused the
-token: enter a new one."
+"No answer from 192.0.2.5:8080 (connection refused)." Password refused: "The engine refused the
+user name or the password."
 
 ```text
 opentag desktop
- ● Local          http://127.0.0.1:8080     0.1.0 · 10 ok / 0 offline · token stored     [Open]
- ● Plant A        https://192.0.2.5:8443    0.1.0 · 31 ok / 1 offline · token stored     [Open]
+ ● Local          http://127.0.0.1:8080     1.2.0 · 10 ok / 0 offline                    [Open]
+ ● Plant A        http://192.0.2.5:8080     1.2.0 · 31 ok / 1 offline · signed in as ada [Open]
  ○ Plant B        http://192.0.2.9:8080     no answer (connection refused)                [Edit]
  [+ Add a node]
 ```
@@ -834,7 +859,7 @@ OPC UA server, check estimates, defaults), each field with its default and a "ne
 marker. Revisions: revision id, time, who, action, files (from the audit log), with a diff against
 the current revision.
 
-**Actions.** Save settings (engineer; `restart_needed` lists what waits for a restart); restore a
+**Actions.** Save settings (admin; `restart_needed` lists what waits for a restart); restore a
 revision (admin, `If-Match`, then the pending-reload banner); export the whole configuration
 (done); run `check` (done, screen "Check").
 
@@ -845,7 +870,7 @@ revision (admin, `If-Match`, then the pending-reload banner); export the whole c
 - ✗ `POST /api/v1/project/revisions/{rev}/restore` and revision contents (PRJ-12, #37). Until
   then, a revision can only be restored from its `.bak` files or an export.
 
-**Roles.** viewer (see); engineer (settings); admin (restore).
+**Roles.** viewer (see); admin (settings, restore).
 
 **Empty and error states.** No revisions written through the API: "No revisions yet: changes made
 here or by import appear in this list." A setting the API may not change (`api.*`): shown
@@ -922,7 +947,6 @@ an open issue covers it; the unfiled rows are for the lead to file (#26 asks for
 | Outbox bytes, age, capacity; `POST /north/{agent}/outbox/purge`, `PUT /north/{agent}/forward-mode` | 7 | SAF-14/16 | #143 |
 | `POST /api/v1/diagnostics/north/{server}/trace` | 7 | DIAG-05 | #137 |
 | `GET /api/v1/events` (filters, cursor), `DELETE /api/v1/events`, live events | 8 | API-12, LOG-R10 | #136 |
-| `/api/v1/admin/users…`, capability table, throttling | 10 | API-26/27, API-04 | #21 |
 | `GET /api/v1/about`, `/health/ready`, `/health/live` | 12, 13 | API-09 | done (#123) |
 | `POST /api/v1/project/revisions/{rev}/restore`, revision contents | 14 | PRJ-12 | #37 |
 | Redundancy status and switch-over | 12 | RFC 0003 | #20 |
@@ -932,7 +956,6 @@ an open issue covers it; the unfiled rows are for the lead to file (#26 asks for
 | **Counters on `GET /devices/{id}/status`**: requests by result, overruns, since start | 6 | DIAG-10 | unfiled |
 | **OPC UA server status**: endpoints, policies, sessions, subscriptions, client names | 7 | ADM-06, SYS-05 | unfiled (or part of #132) |
 | **`server_ts`** in WebSocket changes, and a last-error hint for bad qualities | 5 | UI-16 | unfiled |
-| **`GET /api/v1/admin/tokens`**: configured token names, roles and sources, no secrets | 10 | ADM-13 | unfiled |
 | **Certificates**: `GET /api/v1/certificates[/{feature}]`, reissue, import, trust, remove | 11 | ADM-22 | unfiled |
 | **Process figures** (uptime, CPU, memory, threads, listeners) in about or status | 12 | ADM-09, RT-10 | unfiled (or part of #123/#144) |
 | **COM-port mapping** during a staged import (KEPServerEX COM ports → local port or gateway) | 9 | UI-14 | unfiled |
@@ -1011,6 +1034,85 @@ Screenshots from `tests/ui/datalogger.js`: [log groups](screenshots/logger-group
 
 Below the destinations, one row per durable agent (`mqtt`, `sparkplug`, `logger-<destination>`): the state (running, paused, disk low, degraded with the reason and the number of messages held in memory), messages, backlog in bytes, age of the oldest message, capacity left, free disk and the reserve, and drops. An admin has **Pause** / **Resume** and **Purge** (which asks, and sends the count it saw; a queue that has grown since is not deleted unseen). Others see the table and no buttons. Screenshots from `tests/ui/outbox.js`: [degraded](screenshots/outbox/outbox-degraded.png), [paused](screenshots/outbox/outbox-paused.png), [purge asks first](screenshots/outbox/outbox-purge.png), [running again](screenshots/outbox/outbox-running.png).
 
+
+## Trends (D-750)
+
+**`#/trends`**: how up to eight tags went over the last minutes, hours or weeks, and what they do now. A tab of the top bar and a
+node of the project tree. Every role may use it; it reads `GET /api/v1/history/tags` and `GET /api/v1/history`
+(`docs/spec/history-api.md`) and the live feed, and writes nothing.
+
+- **The address is the trend.** `#/trends?tag=<path>&log=<group>&range=1h&view=one`, or `from=` and `to=` (ISO times) instead of
+  `range`; `tag` is repeated, and `log` belongs to the tag before it. A bookmark or another window opens the same.
+- **Tags:** the search asks the engine, tags with a history first, the others marked *not recorded*. **Trend** in the table of a
+  device page, above the tag table of the project tree and in the menu of a tag opens the page with that tag.
+- **Range:** 5 min to 30 d up to now, or **From–to** in the time of the computer. **Earlier** and **Later** go on by the length of the
+  range, dragging over a chart zooms, **Zoom out** goes back to where the zoom that led to this range began, or shows more time.
+- **Strips:** a plot for each tag, one below the other over one time axis and with one crosshair. **In one chart** puts the numbers of
+  one unit into one plot; another unit gets a plot of its own, so there are never two scales in one. A bool is a line in steps, in a
+  strip of its own. Texts and arrays are not drawn, and the page says so.
+- **Rows or buckets:** a short range shows the rows as they were written. When there would be more than the width can show, the line is
+  the average of a bucket and the band behind it goes from the lowest to the highest value, so a peak that is shorter than a bucket
+  stays visible. Of a bool, and of a group that writes on change, the line is the last value of each bucket, in steps, and what held
+  when a bucket began is in its band. A range that takes long to read is drawn piece by piece.
+- **What is not known** is not drawn as a line. A stretch whose quality was not good is hatched and has its quality as text, one whose
+  value was not a finite number says so; a bucket that was good only in part has a mark at the foot. A stretch without rows is a gap when
+  the group writes by time; when it writes on change the last value holds, and is dashed when the group does not write while its run
+  window is closed (without a heartbeat) or leaves out rows that are not good: whether it held is not in the database. The line of a
+  tag that is switched off (or its group, device or channel, or the log group) ends with its last row, and a note says so. In a chart
+  with several tags the marks are bars at the foot in the colour of the tag. The line below the name of a tag says how its group
+  writes; a note says when the range begins before what the group keeps.
+- **Live:** while the range ends now the axis moves along, new rows are asked for every 5 s (buckets less often), and live values fill
+  the time until they are in the database. **Pause** holds the charts. A **From–to** range that ends after now fills as the
+  time goes on. The badge beside the title says whether the live feed is there, in the words of the Quick Client; while nothing is
+  heard from the engine every line ends with what is known. A tag that no group writes has a line from the moment it was
+  added. A hidden window draws nothing.
+- **Reading values:** the pointer or the arrow keys (Shift: farther; Home, End, `+`, `-`, Escape) move the crosshair; one tooltip has the
+  values of all tags, and a screen reader is told them. Each chart has a text with its range, lowest and highest value and its gaps.
+  **Values as a table** has the same values, with what held when the range began, and **Save as CSV** writes them with ISO times. The
+  other times are those of the computer; across a change of the clocks each end of the range has its zone, and so has every time.
+- **Loading and errors:** a chart says that it is loading, and only when everything is read that a stretch has no values; until then it
+  draws what it has, and nothing can be saved. When a read fails the error stands above the chart, what was read stays, and the page
+  tries again every ten seconds.
+- **Nothing there:** no log group writes to SQLite (what is needed; an admin gets the way to the Data Logger), no tag chosen, no values
+  in this range, or no new value in this range while the one from before it was not found among the many rows of other tags.
+
+The colours `--trend-1` to `--trend-8` in `tokens.css` are in an order in which neighbours can be told apart with a colour vision
+deficiency, for the light and the dark panel. A tag keeps its colour while it is on the page.
+
+Screenshots from `tests/ui/trends.js`: [30 days in strips](screenshots/trends-30d.png),
+[in one chart](screenshots/trends-one-chart.png), [the crosshair](screenshots/trends-tooltip.png),
+[a stretch of bad quality](screenshots/trends-gap.png), [live, with a tag that is not recorded](screenshots/trends-live.png),
+[dark](screenshots/trends-dark.png), [on a phone](screenshots/trends-phone.png),
+[without a log group](screenshots/trends-no-groups.png).
+
+## Connections of the streams (D-748)
+
+**`#/streams/connections`**, the second tab of the Streams page. It is where a person sets up the places the streams send to
+without knowing `node.yaml`.
+
+- **The list:** name, kind in plain words, where it goes, the streams that use it (links), and the state: *Connected*, *Not connected* with
+  the last error, *Nothing sent yet*, *Starts at the next reload*, *Runs with the old settings until the next reload*, *Its streams are
+  disabled*, *Not in use*, *No stream runs on this node*, or *State not known* while the status cannot be read. A filter from the eleventh on; 100 are drawn. **New connection**, **Edit** and **Delete** need an admin; the list is
+  the same for every role.
+- **Nothing there yet:** the tab says what a connection is for and has the button; the Streams tab has a line with a link to it.
+- **The form** (a dialog): the kind first, as eight buttons, then the fields of that kind with good defaults; the rarely used ones behind
+  *More settings*, which is open when one of them is not the usual one. Hints stand where people go wrong. The port of a broker
+  follows the box for TLS as long as it is the usual one.
+- **Secrets:** a field that says *is set*, and is kept when it stays empty. A user name that the engine keeps as a secret works the same.
+- **Errors** stand at their field, and the first of them gets the keyboard, also behind *More settings*. When somebody else changed
+  something else meanwhile, the page saves over what there is now. When they changed this connection, their values come into the form, except where
+  something else was typed; the page names the fields and asks to save once more.
+- **Test connection** answers beside the button with the time it took; the answer goes as soon as the form changes.
+- **Delete** asks first. A connection in use is not deleted: the page names its streams.
+- **In the form of a stream** the same dialog opens over the page, with the kinds that fit the sink (three for a database, otherwise straight to the
+  form), so nothing typed is lost; the new connection is chosen in the stream.
+- **Keyboard and phone:** the dialog opens at its first field and keeps the place through a test and a refused save; Escape closes it and goes
+  back to the button that opened it, and so does a question before a delete; at 390 px the list is a card for each
+  connection and the form has one column with its buttons in sight.
+
+Screenshots from `tests/ui/connections.js`: [the list](screenshots/connections-list.png), [the kinds](screenshots/connections-kinds.png),
+[a database](screenshots/connections-form-postgres.png), [a token asked for again](screenshots/connections-token-again.png),
+[in use](screenshots/connections-in-use.png), [on a phone](screenshots/connections-phone-form.png).
 
 ## OPC UA Server (D-399)
 

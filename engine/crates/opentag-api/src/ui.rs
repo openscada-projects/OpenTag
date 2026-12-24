@@ -116,10 +116,23 @@ static FILES: LazyLock<Vec<File>> = LazyLock::new(|| {
         file!("alarms.js", "text/javascript; charset=utf-8"),
         // the Data Logger page: log groups, table mapping, destinations and their backlog (docs/spec/data-logger.md)
         file!("datalogger.js", "text/javascript; charset=utf-8"),
+        // the Trends page: its arithmetic, its drawing and the page (docs/spec/history-api.md)
+        file!("trendmath.js", "text/javascript; charset=utf-8"),
+        file!("trendplot.js", "text/javascript; charset=utf-8"),
+        file!("trendcharts.js", "text/javascript; charset=utf-8"),
+        file!("trends.js", "text/javascript; charset=utf-8"),
         // the OPC UA Server page: status against the limits, the limits, security, Trusted Clients (docs/northbound/opcua-server)
         file!("opcuaserver.js", "text/javascript; charset=utf-8"),
         // the North servers page: the Modbus TCP server, the IEC 104 server and the DNP3 outstation (docs/northbound/), read only
         file!("northservers.js", "text/javascript; charset=utf-8"),
+        // the Connections tab of the Streams page and its dialog: where the streams send to (docs/configuration/streams.md)
+        file!("connections.js", "text/javascript; charset=utf-8"),
+        // the account of whoever is signed in: the menu at the name, the dialog for the own password (RFC 0005)
+        file!("account.js", "text/javascript; charset=utf-8"),
+        // the login page, the first login, and the dialog over a page whose session has ended (RFC 0005)
+        file!("signin.js", "text/javascript; charset=utf-8"),
+        // the page Users: the accounts of the node, for an admin (RFC 0005)
+        file!("users.js", "text/javascript; charset=utf-8"),
         // the browse, auto-generate, generate-many and address-help dialogs (D-241), a mixin of the project tree page
         file!("browse.js", "text/javascript; charset=utf-8"),
         // the field check dialog of a device (the first-contact check of `field-check`, read only), a mixin of the project tree page
@@ -324,10 +337,10 @@ mod tests {
         let mut plain = Vec::new();
         flate2::read::GzDecoder::new(file.sent().gzip.as_deref().unwrap()).read_to_end(&mut plain).unwrap();
         assert!(plain == file.bytes);
-        // the page and what it loads at once, with some room to grow; it was 960 kB
+        // the page and what it loads at once, with some room to grow; it was 960 kB before it was compressed (D-734)
         let first = FILES.iter().filter(|f| !f.path.starts_with("vendor/monaco-") && !f.path.starts_with("editor"));
         let size: usize = first.map(|f| f.sent().gzip.as_ref().unwrap().len()).sum();
-        assert!(size < 260_000, "{size} bytes to open the web UI");
+        assert!(size < 290_000, "{size} bytes to open the web UI");
     }
 
     #[test]

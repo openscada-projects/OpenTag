@@ -9,6 +9,7 @@
 //! opentag-engine field-check "Site 008/Device1"            # first check against a real device, with a report
 //! opentag-engine run [--config DIR] [--site NAME ...]      # poll, publish, serve the API
 //! opentag-engine modbus-map generate [--config DIR] ...   # a register map for the Modbus server from the tags
+//! opentag-engine user list|add|password|role|...           # the accounts of the web UI and the API
 //! opentag-engine drivers                                   # drivers this build implements (JSON)
 //! opentag-engine service install|uninstall|run [--config]  # Windows: a native service (#57)
 //! ```
@@ -19,6 +20,7 @@
 //! `--config` (default `config`) is the directory of a project: `project.json`, and `node.yaml` with the settings of this
 //! node. The configuration files of before the first release are refused (D-424).
 
+mod accounts;
 mod check;
 mod fieldcheck;
 mod healthcheck;
@@ -35,6 +37,7 @@ mod svcdiag;
 #[cfg(any(windows, test))]
 mod svcplan;
 mod systags;
+mod user;
 #[cfg(windows)]
 mod winsvc;
 
@@ -226,6 +229,8 @@ enum Cmd {
     },
     /// Run the engine: poll the PLCs, serve their values to the north interfaces, and serve the web UI and the API.
     Run(run::Args),
+    /// The accounts that sign in to the web UI and the API of this node. A running engine sees a change within a second.
+    User(user::UserArgs),
     /// Exit 0 when the engine's API answers 200 at `$OPENTAG_HEALTH_URL` (default
     /// `http://127.0.0.1:8080/health/live`): the container's HEALTHCHECK, no curl needed.
     Healthcheck,
@@ -673,6 +678,8 @@ fn cmd_import_kep_into(
     let report = if dry_run {
         w.import_dry_run_with(&raw, filename.as_deref(), prefer)
     } else {
+        // the audit log cuts off an entry that is not finished, and says only in the log what it was
+        logging::configure("WARNING", None, To::Stderr);
         // the node's audit log, when its config names one (relative to the working directory, as for `run`)
         let audit_path = opentag_core::config::loader::load_node(&dir.join("node.yaml"))
             .ok()
@@ -738,7 +745,13 @@ fn drivers_json() -> serde_json::Value {
 }
 
 fn main() {
-    let cli = Cli::parse();
+    let mut cli = Cli::parse();
+    // for `run --child` only. Nothing the engine starts, and no setting that names a variable, gets to see it
+    let secret = std::env::var(opentag_shared::child::SECRET_ENV).ok();
+    std::env::remove_var(opentag_shared::child::SECRET_ENV);
+    if let Cmd::Run(args) = &mut cli.cmd {
+        args.secret = secret;
+    }
     opentag_drivers::register_load_checks();
     // The SCM runs `service run` and its dispatcher owns the thread; it starts its own runtime.
     #[cfg(windows)]
@@ -752,10 +765,10 @@ fn main() {
         };
         std::process::exit(code);
     }
-    // secrets the web UI's first-login setup wrote (`opentag.ui.env`): into the environment while the process is still
-    // one thread; a variable already set (the admin's env file, the service environment) wins
+    // the secrets that were typed into the web UI (`opentag.ui.env`); a variable the environment sets (the admin's env file,
+    // the service environment) wins
     if let Cmd::Run(run::Args { config, .. }) | Cmd::Check { config, .. } = &cli.cmd {
-        opentag_core::config::setup::load_ui_env(config);
+        opentag_core::config::ui_env::load_ui_env(config);
     }
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
     let code = rt.block_on(async {
@@ -799,6 +812,7 @@ fn main() {
                 };
                 cmd_field_check(opts, report.as_deref(), json.as_deref()).await
             }
+            Cmd::User(args) => Ok(user::command(&args.config, args.cmd)),
             Cmd::Healthcheck => healthcheck::run(),
             Cmd::Witness { listen, pair, secret_env, state_dir } => {
                 redundancy::witness::serve(&listen, &pair, &secret_env, &state_dir).await.map(|()| 0).map_err(|e| anyhow::anyhow!(e))
@@ -821,7 +835,7 @@ fn main() {
                         println!("wrote {}", f.display());
                     }
                     println!(
-                        "next: OPENTAG_API_TOKEN=<a secret> opentag-engine run --config {}, then open http://127.0.0.1:8080/ui/ to add devices",
+                        "next: opentag-engine run --config {}, then open http://127.0.0.1:8080/ui/ on this computer to make the first account and to add devices",
                         config.display()
                     );
                     Ok(0)

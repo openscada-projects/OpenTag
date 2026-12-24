@@ -498,6 +498,60 @@ fn http_and_file_streams_deliver_through_their_connections() {
 
 // ------------------------------------------------------------------------- script state and script files (D-700..)
 
+/// A connection comes in over the API with its secret, and a new secret counts from the next reload: the engine is not
+/// started again, and only `opentag.ui.env` has the secret.
+#[test]
+fn a_connection_made_over_the_api_sends_with_the_secret_that_was_typed_last() {
+    let web = Web::start(vec![200]);
+    let mut p = project();
+    p["streams"] = json!([]);
+    let mut n = Node::prepare("streams-connections", p, false);
+    n.start();
+    let reload = || assert_eq!(n.http("POST", "/api/v1/reload", "ada", None).0, 200);
+    let sent_with = |token: &str| {
+        let login = format!("authorization: bearer {token}");
+        web.seen().iter().any(|(asked, head, _)| asked == "POST /in" && head.contains(&login))
+    };
+
+    let mut erp = json!({"name": "erp", "type": "http", "base_url": format!("http://127.0.0.1:{}", web.port),
+                         "auth": "bearer_env", "token": "first-token"});
+    let (status, tried) = n.http("POST", "/api/v1/connections/_test", "ada", Some(&erp));
+    assert_eq!((status, &tried["ok"]), (200, &json!(true)), "{tried}");
+    assert_eq!(web.seen()[0].0, "HEAD /");
+    let (status, made) = n.change("POST", "/api/v1/connections", Some(&erp));
+    assert_eq!(status, 201, "{made}");
+    let mut to_erp = project()["streams"][0].clone();
+    to_erp["sink"] = json!({"type": "http", "connection": "erp", "path": "in"});
+    assert_eq!(n.change("POST", "/api/v1/streams", Some(&to_erp)).0, 201);
+    reload();
+    until("messages with the first token", 30, || sent_with("first-token"));
+
+    erp["token"] = json!("second-token");
+    let (status, changed) = n.change("PUT", "/api/v1/connections/erp", Some(&erp));
+    // a new secret has a name of its own, so node.yaml is written too (D-746)
+    assert_eq!((status, &changed["files"]), (200, &json!(["opentag.ui.env", "node.yaml"])), "{changed}");
+    let pending = || n.http("GET", "/api/v1/project/pending", "ada", None).1["pending_reload"].clone();
+    assert_eq!(pending(), json!(true));
+    assert!(!sent_with("second-token"));
+    reload();
+    assert_eq!(pending(), json!(false));
+    until("messages with the second token", 30, || sent_with("second-token"));
+
+    // the saved one is tried with the secret it has
+    erp.as_object_mut().unwrap().remove("token");
+    let tried = n.http("POST", "/api/v1/connections/_test", "ada", Some(&erp)).1;
+    assert_eq!(tried["ok"], json!(true), "{tried}");
+    assert!(web.seen().iter().any(|(asked, head, _)| asked == "HEAD /" && head.contains("bearer second-token")));
+    assert_eq!(n.change("DELETE", "/api/v1/connections/erp", None).0, 409);
+
+    let events = n.events();
+    let said = format!("{made} {changed} {tried} {:?} {events:?}", n.audit_lines());
+    let node_yaml = std::fs::read_to_string(n.dir.join("cfg/node.yaml")).unwrap();
+    for token in ["first-token", "second-token"] {
+        assert!(!said.contains(token) && !node_yaml.contains(token), "{said}");
+    }
+}
+
 #[cfg(unix)]
 fn counts(broker: &MiniBroker) -> Vec<(i64, i64)> {
     broker

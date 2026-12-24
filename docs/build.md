@@ -22,8 +22,8 @@ cargo build --release --locked
 ./target/release/opentag-engine run --config ../demo/config      # two simulated devices
 ```
 
-Open <http://127.0.0.1:8080/ui/>. Without a token the UI is read-only and answers only on localhost; the **First-time
-setup** page sets the token and the MQTT broker ([Web UI guide](web-ui.md#first-login-set-the-token-and-the-mqtt-broker-in-the-ui)).
+Open <http://127.0.0.1:8080/ui/> on the same computer. The first time it asks for a user name and a password for you, the first admin, and for
+the MQTT broker ([User accounts](configuration/users.md)).
 
 ## Windows 10 or 11 (x64)
 

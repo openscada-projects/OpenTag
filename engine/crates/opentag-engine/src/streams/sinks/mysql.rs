@@ -16,12 +16,13 @@ use std::time::Duration;
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Error, OptsBuilder, Params, SslOpts, Value};
 use opentag_core::config::streams::MysqlConnection;
-use rustls::pki_types::{pem::PemObject, CertificateDer};
+use opentag_datalogger::sink::ca_file;
+use rustls::pki_types::CertificateDer;
 
 use super::sql::{Database, Failure};
-use super::{millis, variable};
+use super::{millis, Secrets};
 
-pub struct Mysql(pub MysqlConnection);
+pub struct Mysql(pub MysqlConnection, pub Secrets);
 
 impl Database for Mysql {
     const NAME: &'static str = "mysql";
@@ -41,11 +42,11 @@ impl Database for Mysql {
             .ip_or_hostname(cfg.host.clone())
             .tcp_port(cfg.port)
             .db_name(Some(cfg.database.clone()))
-            .user(Some(variable(&cfg.user_env)?))
+            .user(Some(self.1.get(&cfg.user_env)?))
             // the statement text and the parameters are ours; a prepared statement cache is not needed
             .stmt_cache_size(0);
         if let Some(name) = &cfg.password_env {
-            options = options.pass(Some(variable(name)?));
+            options = options.pass(Some(self.1.get(name)?));
         }
         if cfg.tls {
             let ssl = tls_options(cfg.ca_file.as_deref(), cfg.trust_server_certificate, os_roots);
@@ -106,26 +107,6 @@ fn os_roots() -> Vec<CertificateDer<'static>> {
         .collect()
 }
 
-/// The authorities in `ca_file`: every certificate of a PEM file, or the one of a DER file.
-fn read_ca_file(path: &str) -> Result<Vec<CertificateDer<'static>>, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("ca_file {path}: {e}"))?;
-    let certs: Vec<CertificateDer<'static>> = if bytes.windows(10).any(|w| w == b"-----BEGIN") {
-        CertificateDer::pem_slice_iter(&bytes).collect::<Result<_, _>>().map_err(|e| format!("ca_file {path}: {e}"))?
-    } else if bytes.is_empty() {
-        Vec::new()
-    } else {
-        vec![CertificateDer::from(bytes)]
-    };
-    // a file that is not a certificate is an error here, not a refused handshake later
-    for c in &certs {
-        rustls::RootCertStore::empty().add(c.clone()).map_err(|e| format!("ca_file {path}: not a certificate: {e}"))?;
-    }
-    if certs.is_empty() {
-        return Err(format!("ca_file {path}: no certificate in the file"));
-    }
-    Ok(certs)
-}
-
 /// The TLS options of a MySQL connection (D-602): what `mysql_async` verifies the server with. The library's own list of
 /// authorities is switched off whatever happens (it is an empty list in this build, `vendor/webpki-roots-empty`); the roots are
 ///
@@ -146,7 +127,7 @@ fn tls_options(
         return Ok(ssl.with_danger_accept_invalid_certs(true).with_root_certs(vec![PLACEHOLDER_ROOT.to_vec().into()]));
     }
     let roots = match ca_file {
-        Some(path) => read_ca_file(path)?,
+        Some(path) => ca_file::certificates(path)?,
         None => os_roots(),
     };
     if roots.is_empty() {
@@ -159,6 +140,8 @@ fn tls_options(
 
 #[cfg(test)]
 mod tests {
+    use rustls::pki_types::pem::PemObject as _;
+
     use super::*;
 
     /// Two throwaway self-signed authorities (EC P-256, valid to 2126), made for these tests; they sign nothing.

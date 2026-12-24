@@ -56,10 +56,11 @@ and a fix the operator can act on.
   `tests/integration`).
 - **Audit log** (`src/opentag/api/audit.py`, D-043). This is a separate JSONL file
   (`api.audit_log`, default `data/audit.jsonl`), written with fsync and rotated to `.1` at
-  16 MiB. It records every accepted config change, import and reload: time, token name, role,
+  16 MiB. It records every accepted config change, import and reload: time, name of the account, role,
   `via` (ui/api), action, target, revision, files and field-level changes. Actions include
   `channel.*`, `device.*`, `tag.*`, `map.*`, `override.*`, `config.import`,
-  `config.import_kep` and `reload`. Rejected changes, reads and logins are not recorded.
+  `config.import_kep` and `reload`. Rejected changes and reads are not recorded; a sign-in is,
+  once an hour for the same account and address (RFC 0005).
   `GET /api/v1/audit` filters by action prefix, who and target, and the web UI has an
   **Audit** page. There is no event-log page.
 - **`/health`.** Fields: `status`, `version`, `instance`, `mqtt_connected`, `saf_queue`,
@@ -495,22 +496,15 @@ repeated.
   - user import replacing or failing;
   - the Windows account lacking rights to run the application.
 - **Severities:** Security, Error.
-- **Decision:** Adapt with the security RFC (#21). Security-kind events go to the audit log,
-  not only to stdout. Denied requests are logged at WARNING, rate-limited. Today tokens and
-  roles are fixed in `poller.yaml` (D-040), and 401/403 answers are not logged. The Windows
-  account case is Out of scope.
-- **Status:** Planned (#21)
-- **OpenTag event(s):** 401/403 responses; audit for config changes only. Proposed:
-  `api.auth_failed` (401) and `api.forbidden` (403), both WARNING with `method`, `route`,
-  `token` (the name if known, never the secret), `remote` and `suppressed`. Also proposed:
-  audit actions `user.*` / `role.*` when #21 adds them, and `tokens.changed` (names and roles
-  only) when a reload changes the token set.
+- **Decision:** Adapt (RFC 0005 §5). Changes of accounts and sign-ins go to the audit log, not only to
+  stdout. Refused requests are logged at WARNING, rate-limited. The Windows account case is Out of scope.
+- **Status:** Done (RFC 0005; #21)
+- **OpenTag event(s):** `api.sign_in_refused` for a wrong password (the address, how often, and the name when
+  there is such an account) and `api.request_refused` for a change that is refused. Audit actions `user.create`,
+  `user.change`, `user.delete`, `user.password` and `session.login`.
 - **Requirements / Acceptance:**
-  - A wrong token logs one `api.auth_failed` and answers 401. A burst of 100 wrong tokens
-    gives one line plus a summary with `suppressed=99` within a minute. A test greps all
-    captured output for the token value and finds none.
-  - A viewer calling `POST /api/v1/reload` gets 403 and one `api.forbidden` with
-    `token=<name>`.
+  - A burst of wrong passwords gives one line and a count (`suppressed`), and no password is in any output.
+  - A viewer calling `POST /api/v1/reload` gets 403 and one `api.request_refused` with the name.
 
 ### LOG-25 Configuration sessions and concurrent edits (manual pp. 275, 280, 282)
 - **Covers:** configuration sessions starting, ending, gaining or losing write access, and
@@ -577,19 +571,19 @@ repeated.
   to bind its port, and certificate problems (bad signature, cannot load, expired,
   self-signed, outdated TLS version).
 - **Severities:** Error, Warning, Informational.
-- **Decision:** Adapt. OpenTag's API is plain HTTP bound to localhost or a VPN address, and
-  refuses a non-loopback bind without a token (D-019, D-062). TLS, where wanted, is a reverse
+- **Decision:** Adapt. OpenTag's API is plain HTTP bound to localhost, a plant network or a VPN address (D-744), and
+  without a user account it answers nothing but health and metrics on the network (D-743). TLS, where wanted, is a reverse
   proxy's job (deployment doc). The gaps:
   - Python logs no structured start line;
   - a bind failure is not a named event in either engine.
 - **Status:** Not started
 - **OpenTag event(s):** Rust `api_started` (`bind`, `port`); Python only uvicorn's plain-text
-  lines. Proposed: `api.started` (INFO: `bind`, `port`, `open_mode`, `tokens` (count)) and
+  lines. Proposed: `api.started` (INFO: `bind`, `port`, `open_mode`, `accounts` (count)) and
   `api.bind_failed` (ERROR: `bind`, `port`, `reason`), in both engines.
 - **Requirements / Acceptance:**
   - Starting with the API port already taken logs `api.bind_failed`, and the process exits
     non-zero (it does not run without its API). A test exists in both engines.
-  - Starting with no token on loopback logs `api.started open_mode=true`.
+  - Starting with no account on loopback logs `api.started open_mode=true`.
 
 ### LOG-30 OPC UA server endpoints, certificates and discovery (manual pp. 268, 284–287)
 - **Covers:**
@@ -760,7 +754,7 @@ repeated.
 - Context fields where they apply:
   - `channel`, `device` (`<channel>/<device>`), `tag`;
   - `path` (a config or data file);
-  - `who` (the token name);
+  - `who` (the name of the account);
   - `reason` (a stable code, LOG-R6) and `error` (free text);
   - `revision` (the config revision).
 - The Rust engine must write the name under `event` and use the same level spelling as
@@ -808,7 +802,7 @@ Warning → `warning`, Error → `error`, and Security → an audit-log entry pl
 | Surface | What goes there |
 |---|---|
 | JSON on stdout | every event at the configured level (the source of truth; the platform rotates it, D-030) |
-| Audit log JSONL | accepted config changes, imports and reloads (today), and security events: token set changes, user and role changes (#21), endpoint changes, diagnostics captures |
+| Audit log JSONL | accepted config changes, imports and reloads, and security events: changes of accounts and sign-ins (RFC 0005); endpoint changes, diagnostics captures |
 | Event log (LOG-R9) | `info` and higher, queryable via the API, shown in the UI |
 | `/health` | counts and flags: `mqtt_connected`, `saf_queue`, devices by state (today); proposed `config_revision`, `saf_ok`, `event_log_ok`, `warnings_1h`, `errors_1h` |
 | Prometheus | `log_events_total{level,event}` (bounded by the catalogue) next to today's metrics |
@@ -928,7 +922,7 @@ JSON with `event` and `level`.
 | LOG-21 | Time zone validation | Adapt | Planned (#112) | #112 | M2 |
 | LOG-22 | CSV tag import errors | Adapt | Planned (#10) | #10 | — |
 | LOG-23 | Alias map import | Out of scope | Out of scope | — | — |
-| LOG-24 | Users, permissions, access denials | Adapt | Planned (#21) | #21 | M5 |
+| LOG-24 | Users, permissions, access denials | Adapt | Done | #21, RFC 0005 | M5 |
 | LOG-25 | Configuration sessions and concurrent edits | Adapt | Done | — | M3 |
 | LOG-26 | Runtime lifecycle, reload, project replacement | Adopt | Done | — | M2 |
 | LOG-27 | Windows service, installation, operating mode | Out of scope | Out of scope | #34 | — |

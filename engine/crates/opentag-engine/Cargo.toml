@@ -64,6 +64,7 @@ rumqttc.workspace = true
 hmac = "0.12"
 sha2 = "0.10"
 rand.workspace = true
+rpassword.workspace = true
 tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
 tiberius = { version = "0.12", default-features = false, features = ["tds73", "rustls"] }
 # `rustls-tls` depends on webpki-roots (the Mozilla CA list, CDLA-Permissive-2.0, which the licence gate ADR-0007 has not

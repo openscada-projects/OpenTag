@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use opentag_core::config::streams::{ConnectionCfg, MqttConnection, StreamSpec};
 use opentag_core::config::{MqttCfg, PollerConfig};
+use opentag_core::secrets;
 use opentag_core::sync::lock;
 use opentag_north::mqtt::{LinkOptions, MqttLink};
 use opentag_north::plugin::Outbox;
@@ -20,7 +21,7 @@ use opentag_north::saf::{SafOptions, SafStatus};
 
 use crate::runtime::outboxes;
 use crate::streams::out::StreamOut;
-use crate::streams::sinks::sender_for;
+use crate::streams::sinks::{sender_for, Secrets};
 
 /// The smallest outbox of a connection. One whose streams are all not durable keeps only test messages.
 const MIN_OUTBOX_BYTES: i64 = 1024 * 1024;
@@ -124,8 +125,10 @@ impl Links {
         let mut wanted = BTreeMap::new();
         for (name, needs) in Needs::of(specs) {
             let Some(connection) = node.connections.get(name) else { continue };
-            let from = json!({"connection": connection, "instance": node.instance, "dir": node.streams.outbox_dir,
-                              "needs": needs, "saf": node.saf});
+            // how often each secret has changed, not the secret
+            let secrets: Vec<u64> = connection.variables().into_iter().map(secrets::changes).collect();
+            let from = json!({"connection": connection, "secrets": secrets, "instance": node.instance,
+                              "dir": node.streams.outbox_dir, "needs": needs, "saf": node.saf});
             wanted.insert(name, (connection, needs, from));
         }
         self.close(|name, link| wanted.get(name).is_none_or(|(_, _, from)| *from != link.from)).await;
@@ -229,7 +232,7 @@ impl Link {
         } else {
             let pause = |ms: i64| Duration::from_millis(ms.max(10) as u64);
             let out = StreamOut::new(name, connection.kind(), outbox.clone(), &node.instance);
-            let sender = sender_for(connection)?;
+            let sender = sender_for(connection, &Secrets::of_node(connection))?;
             let stop = CancellationToken::new();
             let task = tokio::spawn(out.clone().run(sender, (pause(first), pause(last)), stop.clone()));
             (Via::Out(out, stop), task)
@@ -239,7 +242,7 @@ impl Link {
 }
 
 /// The settings of an MQTT connection as a link takes them.
-fn mqtt_settings(name: &str, connection: &MqttConnection, instance: &str) -> MqttCfg {
+pub(super) fn mqtt_settings(name: &str, connection: &MqttConnection, instance: &str) -> MqttCfg {
     let MqttConnection { host, port, tls, username, password_env, client_id } = connection.clone();
     MqttCfg {
         host,

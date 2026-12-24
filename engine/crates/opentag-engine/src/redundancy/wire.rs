@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use hmac::{Hmac, Mac};
 use opentag_core::config::redundancy::PairPriority;
+use opentag_core::secrets;
 use opentag_core::text::hex;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -121,9 +122,7 @@ pub fn open<T: DeserializeOwned>(bytes: &[u8], secret: &[u8]) -> Result<T, WireE
 
 /// The pair's secret from the environment variable `name`; `who` asks for it.
 pub fn secret(who: &str, name: &str) -> Result<Vec<u8>, String> {
-    std::env::var(name)
-        .ok()
-        .filter(|s| !s.is_empty())
+    secrets::value(name)
         .map(String::into_bytes)
         .ok_or_else(|| format!("{who}: the environment variable {name} is not set (the pair's secret)"))
 }

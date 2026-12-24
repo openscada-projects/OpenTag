@@ -22,13 +22,32 @@ pub const RACY_S: u64 = 2;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fingerprint(Vec<Option<FileId>>);
 
+/// What one file looks like on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct FileId {
+pub(crate) struct FileId {
     len: u64,
     mtime: Option<Duration>,
     ctime: i128,
     ino: u64,
     dev: u64,
+}
+
+impl FileId {
+    /// Of the file that is there, `Some(None)` when none is. `None` when that cannot be told or not be trusted: it changed in the
+    /// last [`RACY_S`] seconds or in the future.
+    pub(crate) fn of(path: &Path, now: SystemTime) -> Option<Option<Self>> {
+        let m = match std::fs::metadata(path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(None),
+            Err(_) => return None,
+        };
+        let modified = m.modified().ok()?;
+        if now.duration_since(modified).map_or(true, |age| age < Duration::from_secs(RACY_S)) {
+            return None;
+        }
+        let (ctime, ino, dev) = platform_ids(&m);
+        Some(Some(Self { len: m.len(), mtime: modified.duration_since(SystemTime::UNIX_EPOCH).ok(), ctime, ino, dev }))
+    }
 }
 
 impl Fingerprint {
@@ -41,25 +60,7 @@ impl Fingerprint {
         // the number of script files first: one more or less is a different directory whatever the others look like
         out.push(Some(FileId { len: scripts.len() as u64, mtime: None, ctime: 0, ino: 0, dev: 0 }));
         for name in V2_FILES.iter().copied().chain(scripts.iter().map(String::as_str)) {
-            match std::fs::metadata(dir.join(name)) {
-                Ok(m) => {
-                    let modified = m.modified().ok()?;
-                    // in the future or too recent: not trusted
-                    if now.duration_since(modified).map_or(true, |age| age < Duration::from_secs(RACY_S)) {
-                        return None;
-                    }
-                    let (ctime, ino, dev) = platform_ids(&m);
-                    out.push(Some(FileId {
-                        len: m.len(),
-                        mtime: modified.duration_since(SystemTime::UNIX_EPOCH).ok(),
-                        ctime,
-                        ino,
-                        dev,
-                    }));
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => out.push(None),
-                Err(_) => return None,
-            }
+            out.push(FileId::of(&dir.join(name), now)?);
         }
         Some(Fingerprint(out))
     }

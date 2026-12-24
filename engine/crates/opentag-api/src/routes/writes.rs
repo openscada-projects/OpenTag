@@ -57,10 +57,15 @@ impl<S: Send + Sync> FromRequestParts<S> for Writer {
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Problem> {
         let Ok(caller) = Caller::from_request_parts(parts, state).await;
         match caller.role {
-            Role::Operator | Role::Admin => {
-                Ok(Self(Principal { name: caller.name, role: caller.role.as_str().into(), client: caller.client }))
+            Role::Operator | Role::Admin => Ok(Self(Principal {
+                name: caller.name,
+                person: caller.person,
+                role: caller.role.as_str().into(),
+                client: caller.client,
+            })),
+            Role::Viewer => {
+                Err(Refusal::new(Code::Role, "this route needs an account with the role operator or admin").into())
             }
-            Role::Viewer => Err(Refusal::new(Code::Role, "this route needs an operator or admin token").into()),
         }
     }
 }

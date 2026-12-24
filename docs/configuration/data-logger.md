@@ -80,7 +80,7 @@ SELECT time, value FROM tanks WHERE tag = 'Plant A/PLC1/LEVEL' AND quality = 'go
 | `trigger` | Logs |
 |---|---|
 | `{"kind": "interval", "every_ms": 1000}` | every tag of the group, once a period (100 ms to 24 h) |
-| `{"kind": "on_change", "deadband": 0.5, "heartbeat_ms": 60000}` | the tags that moved by more than the deadband (all of them in a `wide` table); `heartbeat_ms` logs again after that long without a row |
+| `{"kind": "on_change", "deadband": 0.5, "heartbeat_ms": 60000}` | the tags that moved by more than the deadband (all of them in a `wide` table); `heartbeat_ms` logs every tag again after that long without a row of any tag of the group |
 | `{"kind": "condition", "when": <condition>}` | every tag of the group each time the condition **turns true** |
 | `{"kind": "condition", "when": <condition>, "mode": "while_true", "every_ms": 1000}` | every tag, **at once when the condition turns true and then every period while it stays true** |
 
@@ -207,8 +207,18 @@ they are safe to copy or move away.
 
 ## Reading the values back: `GET /api/v1/history`
 
-Values logged to a **SQLite** destination can be read through the API, with any token, without a database client. The group must be
+Values logged to a **SQLite** destination can be read through the API, with any account, without a database client. The group must be
 narrow (the default layout). PostgreSQL, ODBC and CSV destinations are not read by the node: query the database or open the files.
+
+The **[Trends](../web-ui.md#trends)** page of the web UI draws them. What it can show follows from the group:
+
+- **by time:** a stretch without rows is a gap in the line, so the interval is also how soon a gap is seen;
+- **on change:** the last value holds until the next row. Set `heartbeat_ms` if a stop of the engine should show as a gap: then the group
+  has a row at least that often, of one tag or another, and a stretch without any is a gap. Give such a group a table of its own;
+- **`quality`** other than `any` leaves rows out, so a stretch of bad quality looks like one without values. In an on-change group the
+  last value then stands for hours of bad quality too: the page draws it dashed, as it does for a group with `run` and no heartbeat;
+- **`retain_days`** is how far back a trend goes. For a trend over weeks a second, slower group that keeps more is cheaper than one
+  fast group: the page takes the finest group that keeps the whole range, and lets the user choose another.
 
 ```
 GET /api/v1/history?tag=Plant%20A/PLC1/LEVEL&from=2026-03-01T10:00:00Z&to=2026-03-01T11:00:00Z
@@ -227,7 +237,11 @@ The first returns the rows (`time`, `value`, `text`, `quality`), oldest first; t
 - `logger=<group id>` says which group to read; leave it out when only one enabled SQLite group logs the tag (the node says which
   groups when there are several).
 - `interval` is `30s`, `5m`, `1h` or `1d` (whole seconds, 1 s to 366 d); buckets start on multiples of it since 1970-01-01 UTC, and a
-  bucket with no rows is left out. `agg` is any of `min,max,avg,first,last,count`.
+  bucket with no rows is left out. `agg` is any of `min,max,avg,first,last,count,end,quality`; `end` and `quality` are the
+  value and the quality of the last row of the bucket.
+- `before=true` adds `before`, the last row before the range: with an on-change group it is the value that held when the range began.
+- `silent=5m` adds `silent`, the stretches of more than five minutes in which the table got no row of any tag.
+- `GET /api/v1/history/tags` lists the tags that can be read back, with the groups that write each and how (`q=` searches).
 - Every answer is bounded: a range of at most 366 days, at most 100 000 buckets in the range, and a page of at most 10 000 rows
   (default 1000) or 5000 buckets. When there is more, `next_cursor` is not `null`: repeat the request with `&cursor=<it>`. A request
   over a limit is a `400` that says which one.

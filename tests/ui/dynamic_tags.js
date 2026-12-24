@@ -29,9 +29,10 @@ async function main() {
   const port = await w.freePort();
   const uaPort = await w.freePort();
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
-    `instance: ui-dynamic\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-dynamic}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADMIN}\n` +
+    `instance: ui-dynamic\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-dynamic}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n` +
     `opcua_server:\n  enabled: true\n  endpoint: opc.tcp://127.0.0.1:${uaPort}/opentag\n  anonymous: true\n  dynamic_tags_anonymous: true\n`);
-  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, env: Object.assign({}, process.env, { UI_ADMIN: ADMIN }) }, "engine");
+  w.writeAccounts(path.join(dir, "cfg"), { ada: "admin" });
+  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir }, "engine");
   const base = `http://127.0.0.1:${port}`;
   const api = async (method, p, body) => (await http(port, method, p, ADMIN, body)).json;
   const onDisk = () => JSON.parse(fs.readFileSync(file, "utf8")).channels[0].devices;
@@ -69,6 +70,8 @@ async function main() {
         }
       };
       const save = async () => { await page.locator("#ws-ddlg .ws-dlg-foot button.primary").click(); };
+      // The file changes before the page has its answer. With the answer the dialog closes, and the page goes to the device that was saved.
+      const closed = () => page.waitForSelector("#ws-ddlg", { state: "hidden" });
 
       // ---- off by default: the box is clear, nothing else is asked, and the file has no such key
       const before = fs.readFileSync(file, "utf8");
@@ -88,14 +91,16 @@ async function main() {
         await page.fill("#ws-ddlg input[name=device-scan]", "300");
         await save();
         await waitFor(async () => onDisk()[1].scan_ms === 300, "the scan rate in project.json", 15000);
+        await closed();
         check(!("dynamic_tags" in onDisk()[1]), "a device saved with the setting off has no dynamic_tags in project.json");
         check(!("dynamic_tags" in onDisk()[0]), "nor has the other one");
 
         // ---- the page's own refusals: before any request, and nothing is written
         await edit("Sim/S1");
         await page.check("#ws-ddlg input[name=device-dynamic]");
-        await page.waitForSelector("#ws-ddlg input[name=device-dynamic-max]", { state: "visible", timeout: 5000 });
-        check(await page.locator("#ws-ddlg input[name=device-dynamic-idle]").isVisible(), "ticking the box asks for Max and Idle");
+        await page.waitForSelector("#ws-ddlg input[name=device-dynamic-max]", { state: "visible" });
+        await page.waitForSelector("#ws-ddlg input[name=device-dynamic-idle]");
+        check(true, "ticking the box asks for Max and Idle");
         await page.fill("#ws-ddlg input[name=device-dynamic-max]", "0");
         await save();
         await waitFor(async () => (await page.locator("#ws-ddlg").innerText()).includes("A whole number from 1 to 10000"), "the page's refusal of a Max of 0", 10000);
@@ -114,6 +119,7 @@ async function main() {
         await shot(page, "dynamic-tags-on");
         await save();
         await waitFor(async () => onDisk()[0].dynamic_tags && onDisk()[0].dynamic_tags.enabled === true, "dynamic_tags in project.json", 15000);
+        await closed();
         const saved = (await api("GET", "/api/v1/devices/Sim%2FS1")).device;
         check(JSON.stringify(saved.dynamic_tags) === JSON.stringify({ enabled: true, max: 5, idle_s: 30 }), "the engine reports the setting: " + JSON.stringify(saved.dynamic_tags));
         check(JSON.stringify(onDisk()[0].dynamic_tags) === JSON.stringify({ enabled: true, max: 5, idle_s: 30 }), "project.json holds it");
@@ -122,8 +128,7 @@ async function main() {
 
       // ---- it survives a reload of the page (and in the pseudo pass: the dialog shows what the first pass saved)
       await page.reload();
-      await page.waitForTimeout(1000);
-      if (page.url().includes("login")) await w.login(page, base);     // the page keeps no token across a reload
+      await page.waitForSelector("#view-tree", { state: "attached" });   // the session is still in the tab
       await edit("Sim/S1");
       check(await page.locator("#ws-ddlg input[name=device-dynamic]").isChecked(), "after a reload of the page the box is ticked");
       check((await page.inputValue("#ws-ddlg input[name=device-dynamic-max]")) === "5" && (await page.inputValue("#ws-ddlg input[name=device-dynamic-idle]")) === "30", "with the saved Max and Idle");
@@ -153,12 +158,14 @@ async function main() {
         await page.uncheck("#ws-ddlg input[name=device-dynamic]");
         await save();
         await waitFor(async () => onDisk()[0].dynamic_tags && onDisk()[0].dynamic_tags.enabled === false, "the setting switched off in project.json", 15000);
+        await closed();
         check(onDisk()[0].dynamic_tags.max === 5 && onDisk()[0].dynamic_tags.idle_s === 30, "unticking keeps Max and Idle");
         // and on again, so the status page below has a device that has it
         await edit("Sim/S1");
         await page.check("#ws-ddlg input[name=device-dynamic]");
         await save();
         await waitFor(async () => onDisk()[0].dynamic_tags.enabled === true, "the setting on again", 15000);
+        await closed();
         check(true, "a second save goes through before the page has the list the first one changed");
         // the lists arrive now, the first of them from before both saves: the page does not go back to it
         release();
@@ -169,6 +176,7 @@ async function main() {
         await page.fill("#ws-ddlg input[name=device-scan]", "250");
         await save();
         await waitFor(async () => onDisk()[0].scan_ms === 250, "a save after a late answer", 15000);
+        await closed();
         check((await http(port, "POST", "/api/v1/reload", ADMIN)).status === 200, "reload");
         await waitFor(async () => (await api("GET", "/api/v1/devices/Sim%2FS1/dynamic-tags")).enabled === true, "the dynamic tags list of the device", 30000);
         const list = await api("GET", "/api/v1/devices/Sim%2FS1/dynamic-tags");

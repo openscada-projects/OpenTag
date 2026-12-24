@@ -3,8 +3,9 @@ name: linux-packages
 # The Linux packages for the Rust engine: a .deb (dpkg-deb) and an .rpm (rpmbuild), built by deploy/linux/build-packages.sh
 # from the release binary. Each is then installed, upgraded over itself, removed and purged by deploy/linux/test-package.sh:
 # the deb on the runner (a real systemd, the unit is verified), the rpm in a Fedora container. The checks: the opentag user,
-# /etc/opentag (sticky, config owned by opentag, opentag.env 0640), the service not started by the install, edits and secrets
-# kept by an upgrade, data and user kept by a remove and deleted only by a purge. amd64 only for now.
+# /etc/opentag (sticky, config owned by opentag, opentag.env 0640), an account that root makes is one the service can read,
+# the service not started by the install, edits, secrets and accounts kept by an upgrade, data and user kept by a remove and
+# deleted only by a purge. amd64 only for now.
 # The release workflow calls this one and attaches the files (release.yml); it publishes nothing itself.
 #
 # A pull request runs it only when it touches deploy/linux/, the unit, or this file.
@@ -73,7 +74,7 @@ jobs:
         run: sudo deploy/linux/test-package.sh "$PWD"/out/*.deb
       - name: rpm - install, upgrade, remove, purge (Fedora container)
         run: |
-          docker run --rm -v "$PWD:/w:ro" fedora:43 bash -c 'dnf -q -y install rpm shadow-utils >/dev/null 2>&1 || true; /w/deploy/linux/test-package.sh /w/out/*.rpm'
+          docker run --rm -v "$PWD:/w:ro" fedora:43 bash -c 'dnf -q -y install rpm shadow-utils util-linux >/dev/null 2>&1 || true; /w/deploy/linux/test-package.sh /w/out/*.rpm'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: opentag-linux-packages

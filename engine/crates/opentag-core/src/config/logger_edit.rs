@@ -10,7 +10,7 @@ use serde_json::{json, Value as Json};
 use super::config_revision;
 use super::list_edit::{stored, ListItem};
 use super::loader::{is_v2, load_node, NODE_FILE};
-use super::logger::{DestinationCfg, LogGroup};
+use super::logger::{DestinationCfg, Layout, LogGroup};
 use super::models::PollerConfig;
 use super::writes::WriteFailure;
 
@@ -42,6 +42,13 @@ pub struct HistorySource {
     pub kind: &'static str,
     /// The file of a SQLite destination.
     pub path: Option<String>,
+}
+
+impl HistorySource {
+    /// Only a SQLite file with a row for each tag is read back (docs/spec/history-api.md section 1).
+    pub fn can_be_read(&self) -> bool {
+        self.kind == "sqlite" && self.group.layout == Layout::Narrow
+    }
 }
 
 /// Every log group of the project with the type (and, for SQLite, the file) of its destination, in project order.

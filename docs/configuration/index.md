@@ -50,9 +50,11 @@ Every key is optional; a missing file means all defaults. `opentag-engine init` 
 | `saf.disk_policy` | `drop_oldest` | below the reserve: `drop_oldest` or `refuse` |
 | `saf.memory_max_messages` | 10000 | messages held in memory while the outbox file cannot be used |
 | `check.outage_hours` | 24 | outage the outboxes are sized for in `opentag-engine check` |
-| `api.bind` / `port` | `127.0.0.1` / `8080` | admin API; bind to localhost or a VPN address only |
-| `api.token_env` | `OPENTAG_API_TOKEN` | **name** of the env var holding the bearer token |
-| `api.tokens` | `[]` | named tokens `{name, role: viewer\|operator\|admin, token_env}` ([tokens and roles](../web-ui.md#tokens-and-roles)) |
+| `api.bind` / `port` | `127.0.0.1` / `8080` | the API and the web UI; on the network they answer once there is a [user account](users.md). There is no HTTPS: a plant network or a VPN, never the internet |
+| `api.users_file` | `null` | the file of the [accounts](users.md#the-file), for a configuration folder that cannot be written: a whole path, or one relative to the **configuration folder** (not to the working directory, as `api.audit_log` is). `null` = `users.json` beside `node.yaml` |
+| `api.manage_users` | `api` | who may change the accounts: `api` = an admin over the API and in the web UI too, `command_line` = only somebody with `opentag-engine user` on this computer. Everybody may change their own password either way |
+| `api.token_env` | `OPENTAG_API_TOKEN` | from a version with API tokens: read once, to make the account `admin` of the token in this env var ([upgrade](../releases.md#from-api-tokens-to-user-accounts)). Leave it out of a new file |
+| `api.tokens` | `[]` | likewise: read once, to make an account of each of these API tokens `{name, role: viewer\|operator\|admin, token_env}` |
 | `api.audit_log` | `data/audit.jsonl` | audit log of config changes (JSON lines, hash-chained: each line has `seq` and `prev`; it rotates to `<file>.<UTC time>` at 16 MiB and rotated files are kept; `opentag-engine audit-verify` checks the chain) |
 | `api.cors_origins` | `[]` | other web origins allowed to call the API (desktop app) |
 | `api.max_import_bytes` | `67108864` (64 MiB) | largest request body of the project import routes (`POST /api/v1/project/import…`); every other route keeps 1 MiB. 1 MiB to 1 GiB. A KEPServerEX export of a plant is several MiB |
@@ -65,6 +67,10 @@ Every key is optional; a missing file means all defaults. `opentag-engine init` 
 | `derived.persist_interval_s` | `10` | how often the totals are written (1 to 3600); a crash loses at most this much counting, a clean stop loses none |
 | `opcua_server.dynamic_tags_anonymous` | `false` | may an anonymous OPC UA session make or read a dynamic tag (a device's `dynamic_tags`, [OPC UA server](../northbound/opcua-server/index.md#dynamic-tags))? Off: `BadUserAccessDenied`; a user name or certificate session is served. Left out of the file while `false` |
 | `writes.*` | off | the node's write switches ([write grants](#write-grants)). The `writes` feature is compiled into every build and is off until the node, the device and the tag all say so; [how to write](writes.md). `enabled` (default `false`), `interfaces` (`rest`, …), `audit_retention_days` (at least 365), `maintenance_max_hours` (1 to 8), `limits.*`, `confirm_ttl_s`, `two_person_ttl_s`, `idempotency_hours` |
+
+| `connections.<name>` | none | where the output streams send, by a name (a slug); can be changed [over the API](streams.md#connections-over-the-api) too |
+| `streams.*` | on | the limits of the [output streams](streams.md#configuration): `enabled`, `max_streams`, `outbox_dir`, … |
+| `streams.file_dirs` | `["data/exports"]` | the folders a file connection may write to that is made over the API; relative paths start at the working directory; `[]` allows none |
 
 The outbox settings are explained in [Northbound: store-and-forward](../northbound/index.md#store-and-forward).
 
@@ -231,7 +237,7 @@ checked against these bounds at load, and an old value does not block an unrelat
 
 PLC writes are designed in [RFC 0002](../rfc/0002-write-safety.md) and described in [PLC writes](writes.md). **The write
 path is compiled into every build and is off by default (D-420):** nothing writes until the node (`writes.enabled` in
-`node.yaml`), the device (`writes.enabled`) and the tag (its `write` block) all say so, for a token whose role the grant
+`node.yaml`), the device (`writes.enabled`) and the tag (its `write` block) all say so, for an account whose role the grant
 lists. A build made with `--no-default-features` has no write path: it loads a project with grants, warns once per grant
 ("this build has no write feature; the write grant is ignored") and behaves exactly as without them.
 
@@ -276,12 +282,16 @@ not offered (delete and create it again).
 ## Secrets and environment variables
 
 Secrets are never stored in config files. `node.yaml` and `project.json` hold only the
-**names** of the environment variables that contain them.
+**names** of the environment variables that contain them. What is typed into the web UI or sent over the API is kept in
+`opentag.ui.env` next to `node.yaml` (mode 0600); a variable that the environment sets to something wins over it. The engine reads that
+file at the start and at each reload. A changed password of the MQTT broker (`mqtt.password_env`) needs a restart.
 
 | Variable | Used for |
 |---|---|
 | `OPENTAG_MQTT_PASSWORD` | broker password (the name is `mqtt.password_env`) |
-| `OPENTAG_API_TOKEN` | admin API bearer token (the name is `api.token_env`); required when `api.bind` is not loopback |
-| any name in `api.tokens[].token_env` | one named API/UI token each (e.g. `OPENTAG_TOKEN_ALICE`) |
+| `OPENTAG_ADMIN_PASSWORD` | the password of the account `admin`, which the engine makes at its start when there is no enabled admin: for [containers](users.md#containers) |
+| `OPENTAG_API_TOKEN` and the names in `api.tokens[].token_env` | the API tokens of an older version, read once to make [user accounts](../releases.md#from-api-tokens-to-user-accounts) of them |
+| the names in a connection's `user_env`, `password_env` and `token_env` | logins of the [output streams](streams.md#configuration) |
+| `OPENTAG_CONN_<NAME>_<FIELD>`, `…_2`, `…_3` | the same for a connection made over the API: only in `opentag.ui.env`, do not set it yourself; an edit of the connections takes out what none of them names |
 | the names in an OPC UA device's `params.username_env` / `password_env` | OPC UA client credentials |
 | `OPENTAG_HEALTH_URL` | Docker health check URL (default `http://127.0.0.1:8080/health/live`) |

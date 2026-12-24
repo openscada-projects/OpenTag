@@ -10,11 +10,11 @@ use common::{actor, audited, broken_audit, directory, project, project_text};
 use opentag_core::config::alarm_edit::read_alarms;
 use opentag_core::config::alarms::AlarmSpec;
 use opentag_core::config::audit::AuditLog;
+use opentag_core::config::connection_edit::read_connections;
 use opentag_core::config::derived::DerivedSpec;
 use opentag_core::config::list_edit::{read_list, read_one, ListItem};
 use opentag_core::config::logger::LogGroup;
 use opentag_core::config::logger_edit::{history_sources, read_destinations};
-use opentag_core::config::stream_edit::read_connections;
 use opentag_core::config::streams::StreamSpec;
 use opentag_core::config::writes::{ConfigWriter, Outcome, WriteFailure};
 use opentag_core::config::{config_revision, load_config};
@@ -264,7 +264,8 @@ fn a_stream_needs_a_connection_of_the_node_and_the_connections_say_who_uses_them
     w.create_item::<StreamSpec>(&audit, &actor(), &stream("a"), Some(&rev)).unwrap();
     assert_eq!(
         read_connections(&d).unwrap()["connections"],
-        json!([{"name": "historian", "type": "mqtt", "used_by": ["a"]}, {"name": "other", "type": "mqtt", "used_by": []}])
+        json!([{"name": "historian", "type": "mqtt", "address": "192.0.2.30:1883", "used_by": ["a"]},
+               {"name": "other", "type": "mqtt", "address": "192.0.2.31:1883", "used_by": []}])
     );
     fs::remove_dir_all(&d).unwrap();
 }

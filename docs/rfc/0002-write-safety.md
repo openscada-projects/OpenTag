@@ -13,6 +13,10 @@
   [ADR-0013](../adr/0013-project-file-v2.md) (`project.json` + `node.yaml`),
   [ADR-0014](../adr/0014-conformance-by-simulators-and-vectors.md) (simulators and vectors),
   RFC 0005 (users and roles, #21, not yet written).
+- Note (2026-12-23): [RFC 0005](0005-user-accounts.md) is written and built. Where this text speaks of tokens as principals or of
+  RFC 0005 as something to come, read **user accounts**: the principal is the name of the account, and the roles are `viewer`,
+  `operator` and `admin` (what §3 gives to `engineer` is the admin's). Its §6 adds that a write needs the accounts of its people until it is sent
+  (`write.account`), and says who can make a second approver. The confirmation token of §7 and the OPC UA user tokens are other things.
 
 ## Summary
 
@@ -358,7 +362,7 @@ evidence.
 ## 16. Open points for the lead
 
 - The roles (`operator`, `engineer`) assume RFC 0005 (#21). Until it exists, only `admin` exists,
-  so phase 1 would wait for it.
+  so phase 1 would wait for it. (Settled: RFC 0005 has `operator` and `admin`.)
 - Interlock expressions reuse the derived-tag language (#23). If that slips, phase 1 could ship
   with a fixed form, `TAG == value` joined with `&&`.
 - The hash-chained audit could later be anchored outside the node, for example periodic digests

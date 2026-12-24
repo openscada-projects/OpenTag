@@ -22,8 +22,9 @@ const net = require("net");
 const w = require("./live_world.js");
 
 const [engine, shots] = process.argv.slice(2);
-const TOKEN = "ui-groups-admin";
-const AUTH = { Authorization: "Bearer " + TOKEN };
+const { person, basic, writeAccounts, signIn } = require("./accounts.js");
+const ADA = person("ada");
+const AUTH = basic(ADA);
 const problems = [];
 
 function check(cond, what) {
@@ -57,8 +58,9 @@ async function main() {
   fs.writeFileSync(path.join(dir, "cfg/project.json"), JSON.stringify(project()));
   const port = await freePort();
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
-    `instance: ui-groups\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADA}\n`);
-  const child = spawn(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, env: { ...process.env, UI_ADA: TOKEN }, stdio: "ignore" });
+    `instance: ui-groups\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n`);
+  writeAccounts(path.join(dir, "cfg"), { ada: "admin" });
+  const child = spawn(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, stdio: "ignore" });
   const base = `http://127.0.0.1:${port}`;
   try {
     for (let i = 0; ; i++) {
@@ -127,9 +129,7 @@ async function run(base) {
   page.on("console", (m) => { if ((m.type() === "error" || m.type() === "warning") && !/status of 4\d\d/.test(m.text())) problems.push(`console ${m.type()}: ${m.text()}`); });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   await page.goto(base + "/ui/");
-  await page.waitForSelector("#view-login");
-  await page.fill("#view-login input[name=token]", TOKEN);
-  await page.click("#view-login button[type=submit]");
+  await signIn(page, ADA);
   await page.waitForSelector("#view-tree");
 
   // ---- the tree: groups from dotted names and from group objects together
@@ -404,9 +404,7 @@ async function run(base) {
   for (const d of ["Aux", "Sub", "A1", "A2", "Motors", "Rpm", "Level", "Sim", "S1", "dbl", "Pumps", "Spare", "Valves"]) data.add(d);
   const translated = w.translator(ppage, data, true);
   await ppage.goto(base + "/ui/");
-  await ppage.waitForSelector("#view-login");
-  await ppage.fill("#view-login input[name=token]", TOKEN);
-  await ppage.click("#view-login button[type=submit]");
+  await signIn(ppage, ADA);
   await ppage.waitForSelector("#view-tree");
   await ppage.goto(base + "/ui/#/tree/dev/Sim/S1");
   await ppage.waitForSelector(grp("Aux"));

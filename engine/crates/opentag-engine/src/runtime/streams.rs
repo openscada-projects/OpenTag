@@ -2,6 +2,7 @@
 //! and what the API, the system tags and `/metrics` show of them.
 
 mod links;
+pub(super) mod trial;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
@@ -263,6 +264,8 @@ impl NorthAgent for StreamsAgent {
         let mut started = Started::new(&specs, node.streams.enabled);
         if started.idle.is_some() {
             *lock(&self.started) = started;
+            // what is left in the outbox of a connection that nothing uses any more must not go on being sent
+            self.links.close_all().await;
             return;
         }
         let events = engine_events();
@@ -622,6 +625,79 @@ mod tests {
         eventually("the stream to be paused", 20, || state() == "paused").await;
         control(StreamOp::Resume).expect("the end of the pause");
         eventually("the stream to deliver again", 20, || state() == "ok").await;
+        rig.finish().await;
+    }
+
+    /// The deleted connection of the last stream is gone too: nothing sends what is left in its outbox any more.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_reload_that_leaves_no_stream_closes_the_connections() {
+        let mut project = json!({"version": 2, "revision": 1, "name": "rig", "channels": [],
+            "streams": [{"id": "to-erp", "select": {"include": ["Sim/**"]}, "trigger": {"kind": "on_change"},
+                "shape": {"kind": "template", "template": "{{value}}"},
+                "sink": {"type": "http", "connection": "erp", "path": "/v"}}]});
+        let node = |dir: &str| {
+            format!(
+                "streams: {{outbox_dir: \"{dir}/streams\"}}\n\
+                 connections: {{erp: {{type: http, base_url: \"http://127.0.0.1:1\"}}}}\n"
+            )
+        };
+        let rig = Rig::start("streams-last", &project, node).await;
+        let engine = &rig.poller;
+        let open = || engine.streams.links.connected().len();
+        assert_eq!(open(), 1);
+        project["streams"][0]["enabled"] = json!(false);
+        std::fs::write(engine.config_dir.join("project.json"), project.to_string()).unwrap();
+        engine.reload().await.expect("a reload");
+        assert_eq!(open(), 0);
+        rig.finish().await;
+    }
+
+    /// The one test of this crate with a file of secrets: what is kept of it is one for the process.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_connection_is_opened_again_when_only_its_secret_changed() {
+        let project = json!({"version": 2, "revision": 1, "name": "rig", "channels": [],
+            "streams": [{"id": "to-erp", "select": {"include": ["Sim/**"]}, "trigger": {"kind": "on_change"},
+                "shape": {"kind": "template", "template": "{{value}}"},
+                "sink": {"type": "http", "connection": "erp", "path": "/v"}}]});
+        let node = |dir: &str| {
+            format!(
+                "streams: {{outbox_dir: \"{dir}/streams\"}}\n\
+                 connections: {{erp: {{type: http, base_url: \"http://127.0.0.1:1\", auth: bearer_env, \
+                 token_env: OPENTAG_CONN_ERP_TOKEN}}}}\n"
+            )
+        };
+        let rig = Rig::start("streams-secret", &project, node).await;
+        let engine = &rig.poller;
+        let link = || engine.streams.links.by_kind().1["erp"].clone();
+        let type_in = |token: &str| {
+            let text = format!("OPENTAG_CONN_ERP_TOKEN={token}\n");
+            std::fs::write(engine.config_dir.join("opentag.ui.env"), text).unwrap();
+        };
+        let first = link();
+        engine.reload().await.expect("a reload");
+        assert!(Arc::ptr_eq(&first, &link()), "nothing has changed");
+        assert_eq!(engine.config_status_json()["pending_reload"], false);
+
+        type_in("one");
+        let status = engine.config_status_json();
+        assert_eq!((&status["pending_reload"], &status["poller_changed"]), (&json!(true), &json!(["connections"])));
+        assert_eq!(status["connections_changed"], json!(["erp"]));
+        assert!(Arc::ptr_eq(&first, &link()), "it waits for the reload");
+        engine.reload().await.expect("a reload");
+        let second = link();
+        assert!(!Arc::ptr_eq(&first, &second), "the connection logs in with the new secret");
+        assert_eq!(engine.config_status_json()["pending_reload"], false);
+
+        let yaml = engine.config_dir.join("node.yaml");
+        let as_it_was = std::fs::read_to_string(&yaml).unwrap();
+        std::fs::write(&yaml, as_it_was.replace("127.0.0.1:1", "127.0.0.1:2")).unwrap();
+        let status = engine.config_status_json();
+        assert_eq!(status["connections_changed"], json!(["erp"]), "it runs with the address of before: {status}");
+        std::fs::write(&yaml, as_it_was).unwrap();
+
+        type_in("one");
+        engine.reload().await.expect("a reload");
+        assert!(Arc::ptr_eq(&second, &link()), "the same secret again");
         rig.finish().await;
     }
 }

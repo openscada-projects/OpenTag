@@ -1,0 +1,10 @@
+{
+  "document": "node",
+  "expected_error": "users_file",
+  "semantic": false,
+  "data": {
+    "api": {
+      "users_file": ""
+    }
+  }
+}

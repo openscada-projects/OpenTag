@@ -25,6 +25,8 @@
 //! `mqtt_published_total` counts outbox messages acknowledged by the broker; the link's
 //! own `online`/`offline` messages are not counted.
 
+pub mod probe;
+
 use std::collections::VecDeque;
 use std::io::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -43,6 +45,7 @@ use tracing::{debug, error, info, warn};
 
 use opentag_core::config::{slug, MqttCfg};
 use opentag_core::metrics::METRICS;
+use opentag_core::secrets;
 use opentag_core::sync::lock;
 use prometheus::{Histogram, IntCounter, IntGauge};
 
@@ -58,16 +61,15 @@ pub fn lwt_topic(instance: &str, prefix: &str) -> String {
 }
 
 /// Connection options for `cfg`'s broker under `client_id`: keep-alive, clean session,
-/// credentials (password from `password_env`) and TLS. Each agent adds its own Will and limits
+/// credentials (`password`: see [`password_of`]) and TLS. Each agent adds its own Will and limits
 /// (the MQTT link here, the Sparkplug edge node in `engine/north/sparkplug`).
-pub fn client_options(cfg: &MqttCfg, client_id: &str) -> Result<MqttOptions, String> {
+pub fn client_options(cfg: &MqttCfg, client_id: &str, password: Option<&str>) -> Result<MqttOptions, String> {
     let port = u16::try_from(cfg.port).map_err(|_| format!("bad MQTT port {}", cfg.port))?;
     let mut mo = MqttOptions::new(client_id.to_string(), cfg.host.clone(), port);
     mo.set_keep_alive(Duration::from_secs(cfg.keepalive_s.max(1) as u64));
     mo.set_clean_session(true);
     if let Some(user) = &cfg.username {
-        let password = cfg.password_env.as_ref().and_then(|e| std::env::var(e).ok()).unwrap_or_default();
-        mo.set_credentials(user.clone(), password);
+        mo.set_credentials(user.clone(), password.unwrap_or_default());
     }
     if cfg.tls {
         let _ = rustls::crypto::ring::default_provider().install_default();
@@ -165,6 +167,8 @@ impl LinkMetrics {
 
 pub struct MqttLink {
     cfg: MqttCfg,
+    /// What it logs in with each time.
+    password: Option<String>,
     /// A user name is configured but its password is not available (`password_env` empty or unset): the broker would
     /// refuse every connection, so nothing is queued for it (see [`credentials_missing`]).
     no_credentials: bool,
@@ -197,16 +201,21 @@ fn qos_of(q: i64) -> QoS {
     }
 }
 
-/// True when `cfg` names a user but the password is not there: `username` is set and the variable `password_env` names is
-/// unset or empty. A broker without a user name (anonymous, as in the demo) is not affected. The environment is read when
-/// the link is built, so a password set later takes effect at the next start (D-028: the link is built once).
-pub fn credentials_missing(cfg: &MqttCfg) -> bool {
-    credentials_missing_with(cfg, &|name| std::env::var(name).ok())
+/// The password of the broker's user as the node has it now; `None` when it is unset or empty. Who connects again and
+/// again looks it up once, when it is built: a password that changes later may be the one of another broker, which the
+/// configuration on disk names already and the running one does not (D-028, D-745).
+pub fn password_of(cfg: &MqttCfg) -> Option<String> {
+    password_with(cfg, &secrets::value)
 }
 
-pub fn credentials_missing_with(cfg: &MqttCfg, env: &dyn Fn(&str) -> Option<String>) -> bool {
-    let named = cfg.username.as_deref().is_some_and(|u| !u.is_empty());
-    named && !cfg.password_env.as_deref().filter(|e| !e.is_empty()).and_then(env).is_some_and(|p| !p.is_empty())
+fn password_with(cfg: &MqttCfg, env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    cfg.password_env.as_deref().filter(|name| !name.is_empty()).and_then(env).filter(|password| !password.is_empty())
+}
+
+/// True when `cfg` names a user and there is no password. A broker without a user name (anonymous, as in the demo) is not
+/// affected.
+fn credentials_missing(cfg: &MqttCfg, password: Option<&str>) -> bool {
+    password.is_none() && cfg.username.as_deref().is_some_and(|user| !user.is_empty())
 }
 
 impl MqttLink {
@@ -215,7 +224,8 @@ impl MqttLink {
         // appended to this file, as JSON lines, BEFORE it enters the outbox.
         let tap = std::env::var_os("OPENTAG_PUBLISH_TAP")
             .and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok().map(StdMutex::new));
-        let no_credentials = credentials_missing(&cfg);
+        let password = password_of(&cfg);
+        let no_credentials = credentials_missing(&cfg, password.as_deref());
         let metrics = LinkMetrics::new(lock(&saf).agent());
         if no_credentials {
             warn!(
@@ -232,6 +242,7 @@ impl MqttLink {
             client_id: cfg.client_id.clone().unwrap_or_else(|| instance.to_string()),
             lwt_topic: lwt_topic(instance, &cfg.topic_prefix),
             cfg,
+            password,
             saf,
             opts,
             wake: Notify::new(),
@@ -427,7 +438,7 @@ impl MqttLink {
     }
 
     fn mqtt_options(&self) -> Result<MqttOptions, String> {
-        let mut mo = client_options(&self.cfg, &self.client_id)?;
+        let mut mo = client_options(&self.cfg, &self.client_id, self.password.as_deref())?;
         if self.opts.status_topic {
             mo.set_last_will(LastWill::new(self.lwt_topic.clone(), OFFLINE.to_vec(), QoS::AtLeastOnce, true));
         }
@@ -772,16 +783,19 @@ mod credential_tests {
         let set = |n: &str| (n == "PW").then(|| "secret".to_string());
         let empty = |n: &str| (n == "PW").then(String::new);
         let none = |_: &str| None;
+        let missing = |cfg: &MqttCfg, env: &dyn Fn(&str) -> Option<String>| {
+            credentials_missing(cfg, password_with(cfg, env).as_deref())
+        };
         // anonymous broker: never missing
-        assert!(!credentials_missing_with(&cfg(None, Some("PW")), &none));
-        assert!(!credentials_missing_with(&cfg(Some(""), Some("PW")), &none));
+        assert!(!missing(&cfg(None, Some("PW")), &none));
+        assert!(!missing(&cfg(Some(""), Some("PW")), &none));
         // user and password
-        assert!(!credentials_missing_with(&cfg(Some("u"), Some("PW")), &set));
+        assert!(!missing(&cfg(Some("u"), Some("PW")), &set));
         // user, password variable unset / empty / not named
-        assert!(credentials_missing_with(&cfg(Some("u"), Some("PW")), &none));
-        assert!(credentials_missing_with(&cfg(Some("u"), Some("PW")), &empty));
-        assert!(credentials_missing_with(&cfg(Some("u"), None), &set));
-        assert!(credentials_missing_with(&cfg(Some("u"), Some("")), &set));
+        assert!(missing(&cfg(Some("u"), Some("PW")), &none));
+        assert!(missing(&cfg(Some("u"), Some("PW")), &empty));
+        assert!(missing(&cfg(Some("u"), None), &set));
+        assert!(missing(&cfg(Some("u"), Some("")), &set));
     }
 
     fn link_with(user: Option<&str>) -> MqttLink {
@@ -796,6 +810,19 @@ mod credential_tests {
         let mut cfg = cfg(user, Some("OPENTAG_TEST_MQTT_PASSWORD_NEVER_SET"));
         cfg.client_id = Some("t".into());
         MqttLink::new(cfg, "t", Arc::new(StdMutex::new(saf)), LinkOptions::default())
+    }
+
+    #[test]
+    fn a_link_logs_in_with_the_password_it_was_built_with_for_as_long_as_it_runs() {
+        std::env::set_var("OPENTAG_TEST_LINK_PASSWORD", "of this broker");
+        let saf =
+            StoreAndForward::open(std::env::temp_dir().join(format!("opentag-pw-{}", std::process::id())), 1 << 20);
+        let mut cfg = cfg(Some("u"), Some("OPENTAG_TEST_LINK_PASSWORD"));
+        cfg.client_id = Some("t".into());
+        let l = MqttLink::new(cfg, "t", Arc::new(StdMutex::new(saf.unwrap())), LinkOptions::default());
+        std::env::set_var("OPENTAG_TEST_LINK_PASSWORD", "of the next broker");
+        let login = l.mqtt_options().unwrap().credentials();
+        assert!(format!("{login:?}").contains("of this broker"), "{login:?}");
     }
 
     #[test]

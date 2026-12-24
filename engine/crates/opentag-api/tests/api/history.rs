@@ -3,7 +3,9 @@
 //! real SQLite reader of `opentag-datalogger`.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use opentag_api::{EngineView, HistoryFailure, HistoryRequest};
 use opentag_datalogger::history::{self, Agg, Error, Query};
@@ -27,6 +29,8 @@ impl EngineView for Reader {
             aggs: r.aggs.iter().filter_map(|a| Agg::parse(a)).collect(),
             limit: r.limit,
             cursor: r.cursor.clone(),
+            before: r.before,
+            silent_s: r.silent_s,
         };
         history::read(&q).map_err(|e| match e {
             Error::BadCursor => HistoryFailure::BadCursor,
@@ -136,12 +140,12 @@ async fn all_pages(a: &Api, query: &str, list: &str) -> (Vec<Value>, usize) {
 }
 
 #[tokio::test]
-async fn any_token_reads_and_no_token_does_not() {
+async fn every_role_reads_and_nobody_else_does() {
     let (_d, a) = setup();
     a.get(&range("")).await.expect(401);
-    a.get(&range("")).by("wrong").await.expect(401);
-    for token in [VIEWER, OPERATOR, ADMIN] {
-        a.get(&range("")).by(token).await.expect(200);
+    a.get(&range("")).in_session("gone").await.expect(401);
+    for who in [VIEWER, OPERATOR, ADMIN] {
+        a.get(&range("")).by(who).await.expect(200);
     }
 }
 
@@ -244,6 +248,8 @@ async fn unbounded_or_malformed_requests_are_a_400_that_says_what_to_change() {
         (range("&interval=5"), "not a duration"),
         (range("&interval=400d"), "at most 366d"),
         (range("&agg=min"), "give interval too"),
+        (range("&silent=soon"), "silent: \"soon\" is not a duration"),
+        (format!("{base}&from=2026-01-01T00:00:00Z&to=2026-01-31T00:00:00Z&silent=8m"), "at most 5000 stretches"),
         (range("&interval=1m&agg=median"), "not one of"),
         (range("&limit=0"), "between 1 and 10000"),
         (range("&limit=10001"), "between 1 and 10000"),
@@ -283,8 +289,128 @@ async fn the_group_is_found_or_named_and_only_sqlite_narrow_groups_can_be_read()
 }
 
 #[tokio::test]
+async fn a_group_that_selects_by_device_or_by_group_of_tags_is_found() {
+    let mut project = project();
+    let tags = project["channels"][0]["devices"][0]["tags"].as_array_mut().unwrap();
+    tags.push(json!({"name": "Pump.Speed", "address": "5", "dtype": "float32"}));
+    project["log_groups"] = json!([
+        {"id": "pumps", "select": {"include": ["group:Plant A/*/Pump"]}, "table": "plant",
+         "trigger": {"kind": "on_change"}, "destination": "lite"},
+        {"id": "plc", "select": {"include": ["device:Plant A/PLC1"], "exclude": ["**/Pump.*"]}, "table": "plant",
+         "trigger": {"kind": "on_change"}, "destination": "lite"},
+    ]);
+    let d = logged();
+    std::fs::write(d.join("project.json"), project.to_string()).unwrap();
+    let a = Api::of(Arc::new(Reader), &d);
+    assert_eq!(a.read(&range("").replace("LEVEL", "Pump.Speed")).await["logger"], "pumps");
+    let level = a.read(&range("&before=true&interval=1m&agg=last,quality")).await;
+    assert_eq!((&level["logger"], &level["before"]), (&json!("plc"), &Value::Null));
+    let ended: Vec<&Value> = level["buckets"].as_array().unwrap().iter().map(|b| &b["quality"]).collect();
+    assert_eq!(ended, ["good", "good", "bad_comm"]);
+}
+
+#[tokio::test]
+async fn the_stretches_without_a_row_of_any_tag_are_there_when_they_are_asked_for() {
+    let (_d, a) = setup();
+    // the last row of the file is one of 10:02:10
+    let silent = a.read(&range("&silent=5m")).await["silent"].clone();
+    assert_eq!(silent, json!([{"from": "2026-03-01T10:02:10.000000Z", "to": null}]));
+    assert_eq!(a.read(&range("")).await.get("silent"), None);
+}
+
+#[tokio::test]
+async fn the_tags_that_can_be_read_back_are_listed_with_what_their_groups_do() {
+    let (_d, a) = setup();
+    a.get("/api/v1/history/tags").await.expect(401);
+    for token in [VIEWER, OPERATOR, ADMIN] {
+        a.get("/api/v1/history/tags").by(token).await.expect(200);
+    }
+    let list = a.read("/api/v1/history/tags").await;
+    // TEMP only by the group that is switched off (its rows are still there), PRESS by none that can be read
+    let tags: Vec<_> = list["tags"].as_array().unwrap().iter().map(|t| (&t["tag"], &t["groups"])).collect();
+    assert_eq!(
+        tags,
+        [
+            (&json!("Plant A/PLC1/LEVEL"), &json!(["tanks"])),
+            (&json!("Plant A/PLC1/FLOW"), &json!(["tanks", "flow-copy"])),
+            (&json!("Plant A/PLC1/TEMP"), &json!(["off"])),
+        ]
+    );
+    assert_eq!(list["tags"][0]["enabled"], true);
+    let groups = list["groups"].as_array().unwrap();
+    assert_eq!(
+        groups[0],
+        json!({"id": "tanks", "name": null, "enabled": true, "retain_days": 30, "writes": "interval", "every_ms": 1000,
+               "heartbeat_ms": null, "deadband": null, "run_window": false, "quality": "any"})
+    );
+    let enabled: Vec<_> = groups.iter().map(|g| (g["id"].as_str().unwrap(), g["enabled"] == true)).collect();
+    assert_eq!(enabled, [("tanks", true), ("flow-copy", true), ("off", false)]);
+    assert!(list["now"].as_str().unwrap() > "2026-01-01T00:00:00.000000Z");
+}
+
+#[tokio::test]
+async fn the_list_of_the_tags_is_searched_and_paged_as_the_others() {
+    let (_d, a) = setup();
+    let paths = |list: &Value| -> Vec<String> {
+        list["tags"].as_array().unwrap().iter().map(|t| t["tag"].as_str().unwrap()[13..].to_string()).collect()
+    };
+    let list = a.read("/api/v1/history/tags?limit=1&offset=1").await;
+    assert_eq!(
+        (paths(&list), &list["total"], &list["limit"], &list["offset"]),
+        (vec!["FLOW".into()], &json!(3), &json!(1), &json!(1))
+    );
+    let found = a.read("/api/v1/history/tags?q=plc1/l").await;
+    assert_eq!((paths(&found), &found["total"], &found["limit"]), (vec!["LEVEL".into()], &json!(1), &json!(1000)));
+    // also those that nothing writes, and one tag by its path
+    let all = a.read("/api/v1/history/tags?all=true").await;
+    assert_eq!(paths(&all), ["LEVEL", "FLOW", "TEMP", "PRESS"]);
+    let one = a.read(&format!("/api/v1/history/tags?all=true&tag={}", TAG.replace("LEVEL", "PRESS"))).await;
+    assert_eq!((paths(&one), &one["tags"][0]["groups"]), (vec!["PRESS".into()], &json!([])));
+    for wrong in ["limit=0", "limit=10001", "limit=x", "offset=-1"] {
+        a.get(&format!("/api/v1/history/tags?{wrong}")).by(VIEWER).await.expect(422);
+    }
+}
+
+#[tokio::test]
 async fn an_engine_without_history_says_so() {
     let d = logged();
     let a = Api::of(Arc::new(Engine::default()), &d);
     a.get(&range("")).by(VIEWER).await.expect(503);
+}
+
+/// Counts how many reads run at once.
+#[derive(Default)]
+struct Slow {
+    running: AtomicUsize,
+    most: AtomicUsize,
+}
+
+impl EngineView for Slow {
+    fn logger_history(&self, _: &HistoryRequest) -> Result<Value, HistoryFailure> {
+        let running = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most.fetch_max(running, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(30));
+        self.running.fetch_sub(1, Ordering::SeqCst);
+        Ok(json!({"rows": [], "next_cursor": null}))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_more_than_half_the_cores_read_the_history_at_once() {
+    let slow = Arc::new(Slow::default());
+    let d = logged();
+    let a = Arc::new(Api::of(slow.clone(), &d));
+    a.session(VIEWER).await; // one for all of them
+    let reads: Vec<_> = (0..24)
+        .map(|n| {
+            let a = a.clone();
+            tokio::spawn(async move { a.read(&range(&format!("&limit={}", n + 1))).await })
+        })
+        .collect();
+    for read in reads {
+        read.await.unwrap();
+    }
+    let half = (std::thread::available_parallelism().unwrap().get() / 2).max(1);
+    let most = slow.most.load(Ordering::SeqCst);
+    assert!((1..=half).contains(&most), "{most} at once, on {} cores", 2 * half);
 }

@@ -1,8 +1,8 @@
 # Output streams
 
 An **output stream** (RFC 0006) selects tags, says when to send, shapes the data into a message and names where it goes.
-Each stream is an entry of `streams` in `project.json`; where the messages go is a **connection** in
-`node.yaml`. A node with no stream behaves exactly as without the feature: the MQTT agent, Sparkplug B and the data logger
+Where the messages go is a **connection**: a broker, a web service, a database or a folder, with its address and its login. Both are
+made in the web UI, under **Streams**. A stream is stored in `streams` of `project.json`, a connection in `connections` of `node.yaml`. A node with no stream behaves exactly as without the feature: the MQTT agent, Sparkplug B and the data logger
 are separate and unchanged.
 
 A stream shapes with a list of **fields**, a **template**, a **jq program** or **JavaScript** and sends to an **MQTT broker**, a
@@ -32,16 +32,14 @@ Every value of a few tags as a row of a PostgreSQL table, made in the web UI. My
     GRANT INSERT, SELECT (uid) ON readings TO opentag;
     ```
 
-2. **Name the database in `node.yaml`**, with the names of two environment variables that hold the user and the password (never the values):
+2. **Streams > Connections > New connection.** Choose *PostgreSQL*, give the connection a name (`reports`), and fill in the server, the
+   database, the user and the password of step 1. **Test connection** says at once whether the login works. **Save.**
 
-    ```yaml
-    connections:
-      reports: {type: postgres, host: 192.0.2.20, database: plant, user_env: PG_USER, password_env: PG_PASSWORD}
-    ```
+    ![The form of a new connection to a PostgreSQL database](../assets/guide/37-connection-form.png)
 
-    The connection uses TLS and checks the server's certificate; give `ca_file` for a certificate authority of your own, or `tls: false` for a
-    database on the same machine or a closed network. Set the variables where the node gets its environment and restart it: a reload reads `node.yaml` again, but a running program does not
-    see new environment variables.
+    The connection uses TLS and checks the server's certificate. When an authority of your own has signed it, give its file under *More
+    settings*; take *Encrypted (TLS)* off only for a database on the same machine or in a closed network. The node keeps the password
+    itself and shows it nowhere again. The same without the web UI is in [Connections in node.yaml](#connections-in-nodeyaml).
 
 3. **Streams > New stream.** Give it an id (`plant-to-db`) and, under Select, the tags to send: `Plant A/**` is everything in the channel `Plant A`.
 4. **Trigger.** *A value changes* writes a row when a tag changes; *Every interval* writes one of every tag each time.
@@ -80,8 +78,30 @@ For a CSV file instead of a database, choose *File* as the sink and `CSV` as the
 }]
 ```
 
-`node.yaml` holds the **connections** (MQTT, HTTP, PostgreSQL, MySQL, SQL Server, Kafka, NATS and file) and the limits. A stream names a connection, never a host: a project that is copied or
-imported cannot make the node send data to an address of its own choosing.
+A stream names a **connection**, never a host: a project that is copied or imported cannot make the node send data to an address of its
+own choosing. The kinds are MQTT, HTTP, PostgreSQL, MySQL, SQL Server, Kafka, NATS and file.
+
+### Connections in the web UI
+
+**Streams > Connections** lists the connections of this node: the kind, where it goes, the streams that use it, and whether it is connected
+now, with its last error. An admin makes, changes, tries and deletes them there; the other roles see the list.
+
+![The connections of a node](../assets/guide/36-connections.png)
+
+- The form asks for the kind first and then only for what that kind needs. **More settings** has the rest, such as the file of your own
+  certificate authority and the time to wait for an answer.
+- **Test connection** tries what is in the form, saved or not, and says what happened and how long it took. No data is sent.
+- A password or token that is set is never shown. Leave the field empty to keep it. After a change of the address, or with less protection
+  than before, it has to be typed again, so that it goes only where it was meant to.
+- A connection that a stream uses cannot be deleted; the page names the streams.
+- In the form of a stream, **New connection…** beside the choice opens the same form over it: nothing that was typed is lost, and the
+  new connection is chosen.
+- A change counts from the next reload: the bar at the top has **Reload now**.
+
+### Connections in node.yaml
+
+The connections are the block `connections` of `node.yaml`, and the limits of the streams are beside it. Write it by hand for a node that is
+set up from files. A secret is not in the file: the connection names the environment variable that holds it.
 
 ```yaml
 connections:
@@ -95,12 +115,53 @@ streams:
   enabled: true            # false stops every stream
   max_streams: 64
   outbox_dir: data/outbox  # one outbox file per connection, and dead.sqlite
+  file_dirs: [data/exports]  # where the API may make a file connection write (see below)
 ```
 
+Set the variables where the node gets its environment and restart it: a reload reads `node.yaml` again, but a running program does not see new
+environment variables. A connection made in the web UI needs no variable and no restart.
+
 - A stream id is a slug (`[a-z0-9-]`, up to 40); ids starting with `_` are reserved for the built-in presets.
-- No secret in a project: a stream has no host, user or password field (an unknown key is an error); a connection names the **environment variable** that holds its password. `GET /api/v1/connections` lists the connections without secrets, and which streams use each.
+- No secret in a project: a stream has no host, user or password field (an unknown key is an error); a connection names the **environment variable** that holds its password. `GET /api/v1/connections` lists the names, types and addresses of the connections and which streams use each.
 - The link of a connection belongs to somebody else's broker: it publishes no `online`/`offline` status and leaves no will on the node's status topic.
 - The load refuses: an unknown or wrong-typed connection, a duplicate id, a trigger below the floor, a topic with `+` or `#`, a script path that leaves `scripts/`, more streams than `streams.max_streams`.
+
+### Connections over the API
+
+The web UI uses these routes, and a program can too: an admin makes, changes, deletes and tries the connections with `/api/v1/connections` ([contract](https://github.com/openscada-projects/OpenTag/blob/main/api/openapi.json)).
+The node writes them into the block `connections` of its own `node.yaml`; every other line of the file stays as it is. Comments **inside** the
+block are lost: the answer says so (`comments_lost`), and `node.yaml.bak` still has them. Each node of a redundant pair has its own
+connections, so change them on both. A change counts from the next reload.
+
+- **Secrets go in and never come out.** A body has `user`, `password` or `token` as they are. The node keeps them in `opentag.ui.env`
+  (mode 0600) under `OPENTAG_CONN_<NAME>_<FIELD>`, for example `OPENTAG_CONN_ERP_TOKEN`, and `node.yaml` gets that name. A new secret gets a
+  new name (`OPENTAG_CONN_ERP_TOKEN_2`), so that a reload at the wrong moment cannot send it to the old server. An answer says only
+  whether a secret is set and who keeps it: `ui`, or `environment` when a variable of the engine's own environment has it. A field that is
+  left out keeps the secret, `null` takes it away. A connection that names a variable of the environment keeps it until somebody types a
+  new secret. Deleting a connection deletes what the node kept for it.
+- **Everything else can be read by every role**, as in the rest of the API: the addresses are in the list, and the audit log has every change. A
+  key in the path of a `base_url` is no secret there.
+- **No names of variables.** `password_env` and the like are refused in a body unless they are what the connection has already. Otherwise an
+  admin of the API could have any secret of the machine sent to a server of his own.
+- **A kept secret stays with its server.** When `host`, `port`, `base_url`, `brokers` or `servers` changes, or the protection gets weaker (`tls`
+  off, `trust_server_certificate` on, another `ca_file`), the secret has to be typed again.
+- **Files.** A file connection made here writes only to the folders of `streams.file_dirs` or below them (default `data/exports`, relative to the
+  working directory). `..` and symbolic links are followed before that is decided, and a folder that does not answer within 2 seconds, such as
+  a share whose server is away, is refused. A connection written into `node.yaml` by hand may write anywhere, and stays as it is while its
+  `directory` does not change. On Windows a path of another computer (`\\server\share`), for `ca_file` too, is taken only where `node.yaml` names
+  that computer already.
+- **Delete** is refused while a stream, also a disabled one, uses the connection.
+- **Try it** (`POST /api/v1/connections/_test`): settings that need not be saved, with the secrets of the saved connection when the body names one and leaves
+  them out. The answer is `ok`, a text and the time it took, after 5 seconds at most; two can run at once. Nothing is sent or stored:
+
+| Type | What a try does |
+|---|---|
+| `mqtt` | logs in with a client id of its own, so the running link stays, and logs out |
+| `http` | `HEAD` of `base_url`: any answer means that the server is there; `401` and `403` say that the login is refused |
+| `postgres`, `mysql`, `sqlserver` | logs in and runs `SELECT 1` |
+| `kafka` | logs in and asks for the metadata |
+| `nats` | logs in and flushes |
+| `file` | makes the folder if it is missing, writes a file, and removes what it made |
 
 ### Sinks
 
@@ -118,7 +179,7 @@ message stays at the head of its connection's outbox and is tried again with the
 token or a busy service costs time, not data (the RFC rejects `401` and `403` for good; this build does not, so a rotated
 token does not turn the backlog into dead letters). Any other `4xx` and a redirect (never followed: it would leave the
 one host the stream may reach) **reject** the message for good: it becomes a dead letter and the stream goes on. The
-token or password is read from the environment at each request and never stored. HTTPS uses the bundled web PKI roots
+token or password is read when the connection is opened and never written to a log or an answer. HTTPS uses the bundled web PKI roots
 (a private CA is not supported yet); the `Authorization` header and `Idempotency-Key` cannot be set in `headers`.
 
 **File.** `rotate` is `{"by": "none"}` (the default, one file), `{"by": "size", "max_bytes": 10485760}`, `{"by": "hourly"}`
@@ -265,7 +326,7 @@ next is taken, so a partition receives its records in the order of the outbox.
   it kept up with 500 messages a second and, offered 3000, sent about 1100 a second while the outbox grew and then drained, with nothing lost or
   out of order. Over a network each record costs a round trip: a stream that makes thousands a second uses a `batch` trigger.
 - **Login.** `sasl: plain`, `scram_sha_256` and `scram_sha_512` take the user and the password from the environment variables `user_env` and
-  `password_env`, read at each connect and never stored. `plain` sends the password as it is, so the load refuses it without `tls: true`; SCRAM sends a
+  `password_env`, read when the connection is opened and never stored. `plain` sends the password as it is, so the load refuses it without `tls: true`; SCRAM sends a
   proof, not the password. TLS (`tls: true`) verifies the brokers' certificates against `ca_file` or the system's authorities. A plaintext connection
   (the default) is for a closed network.
 - Tested against Apache Kafka 3.9.2 (KRaft) with the broker stopped and restarted, the engine killed, a topic made late, a record the broker
@@ -293,7 +354,7 @@ could not be told from one that was delivered.
 - **Order.** Each message is published and acknowledged before the next, so the stream stores them in the outbox's order.
 - **Waits:** a server that is away, a timeout, a refused login, a subject no stream stores, a full or failing stream, no acknowledgement in time.
   **Dead letters:** a message the server's `max_payload` or the stream's `max_msg_size` cannot take.
-- **Login.** `auth: token_env` (the token) or `auth: user_env` (a user and a password), from environment variables read at each connect. The server
+- **Login.** `auth: token_env` (the token) or `auth: user_env` (a user and a password), from environment variables read when the connection is opened. The server
   gets them as they are, so the load refuses them without TLS (`tls: true`, or `tls://` addresses). TLS verifies the server against `ca_file` or the
   system's authorities. NKeys, credentials files and client certificates are not supported yet.
 - **Durability.** The acknowledgement says the stream has written the message, not that the server's disk has it: JetStream syncs its files every two
@@ -423,7 +484,7 @@ leading `$` or `/`, or an empty level.
 
 | What | How |
 |---|---|
-| Every stream and what it did since the last reload | `GET /api/v1/streams/_status` (any token) |
+| Every stream and what it did since the last reload | `GET /api/v1/streams/_status` (any account) |
 | One stream's numbers | `GET /api/v1/streams/{id}/metrics` |
 | The outbox of a stream's connection and its dead letters | `GET /api/v1/streams/{id}/outbox[?limit=]`; pause, resume and purge the outbox itself at `/api/v1/north/streams-<connection>/outbox/...` (it is shared by the streams of the connection) |
 | Dead letters | `GET /api/v1/streams/{id}/dead[?limit=]`, `DELETE` to clear them (admin, audited) |
@@ -443,7 +504,8 @@ The **Event Log** has `stream.faulted` (a stream cannot reach its broker, or can
 ## In the web UI
 
 **Streams** in the top bar lists the streams with their state, what they did, and buttons to pause, resume, send a test
-message, disable and delete; the editor has one form per stream with a live preview. See [Web UI](../web-ui.md#streams).
+message, disable and delete; the editor has one form per stream with a live preview. The tab **Connections** has
+[where they send to](#connections-in-the-web-ui). See [Web UI](../web-ui.md#streams).
 
 ## The built-in outputs
 

@@ -22,11 +22,12 @@ Scenarios (each starts its own engine and, where it needs one, its own broker):
   opcua         engine A serves OPC UA, engine B reads it with the repo's client driver; limits shown; an untrusted
                 client certificate is refused, listed for review, and served once an admin trusts it
   project       GET /project, start a second engine from the saved project, same tags; validation errors are 4xx
-                with a reason; API auth (no token, wrong token, role limits)
+                with a reason; API auth (nobody signed in, a wrong password, role limits)
 
 Exit status 0 only when no scenario failed.
 """
 import argparse
+import base64
 import csv
 import json
 import os
@@ -44,7 +45,8 @@ import urllib.request
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ENGINE = os.environ.get("OPENTAG_ENGINE", os.path.join(ROOT, "engine", "target", "debug", "opentag-engine"))
-TOKENS = {"ada": "t-ada", "olga": "t-olga", "vera": "t-vera"}
+# the accounts of every node; the first one has to be an admin
+PEOPLE = {"ada": "admin", "olga": "operator", "vera": "viewer"}
 
 
 class Skip(Exception):
@@ -82,6 +84,10 @@ def until(what, check, timeout=40.0, every=0.1):
 def check(cond, msg):
     if not cond:
         raise AssertionError(msg)
+
+
+def password(who):
+    return "secret-of-" + who
 
 
 class Broker:
@@ -143,17 +149,23 @@ class Node:
         with open(os.path.join(self.dir, "cfg", "node.yaml"), "w") as f:
             f.write(
                 "instance: e2e-%s\n%ssaf: {path: %s%s}\napi:\n  bind: 127.0.0.1\n  port: %d\n"
-                "  audit_log: %s\n  tokens:\n    - {name: ada, role: admin, token_env: E2E_ADA}\n"
-                "    - {name: olga, role: operator, token_env: E2E_OLGA}\n    - {name: vera, role: viewer, token_env: E2E_VERA}\n%s"
+                "  audit_log: %s\n%s"
                 % (name, mqtt, os.path.join(self.dir, "saf.sqlite"), saf_extra, self.port, os.path.join(self.dir, "audit.jsonl"), extra_node)
             )
+        for who, role in PEOPLE.items():
+            self.add_account(who, role)
+
+    def add_account(self, who, role):
+        cmd = [ENGINE, "user", "add", who, "--role", role, "--password-stdin", "--keep-password", "--config", os.path.join(self.dir, "cfg")]
+        done = subprocess.run(cmd, input=password(who), capture_output=True, text=True, timeout=60)
+        check(done.returncode == 0, "user add %s: %s" % (who, done.stderr))
 
     def write_project(self, project):
         with open(os.path.join(self.dir, "cfg", "project.json"), "w") as f:
             json.dump(project, f)
 
     def start(self, wait=True):
-        env = dict(os.environ, E2E_ADA="t-ada", E2E_OLGA="t-olga", E2E_VERA="t-vera")
+        env = dict(os.environ)
         cmd = [ENGINE, "run", "--config", os.path.join(self.dir, "cfg")]
         if self.faketime_file:
             lib = None
@@ -193,11 +205,13 @@ class Node:
                 self.proc.wait()
 
     def req(self, method, path, who="vera", body=None, headers=None):
+        """`who`: one of PEOPLE, or `name:password`, or None for nobody."""
         url = "http://127.0.0.1:%d%s" % (self.port, path)
         data = json.dumps(body).encode() if body is not None else None
         r = urllib.request.Request(url, data=data, method=method)
         if who:
-            r.add_header("Authorization", "Bearer " + (TOKENS.get(who) or who))
+            pair = who if ":" in who else "%s:%s" % (who, password(who))
+            r.add_header("Authorization", "Basic " + base64.b64encode(pair.encode()).decode())
         if data is not None:
             r.add_header("Content-Type", "application/json")
         for k, v in (headers or {}).items():
@@ -645,8 +659,8 @@ def scenario_project(work):
     try:
         n.start()
         # auth
-        check(n.get("/api/v1/project", None)[0] == 401, "no token must be 401")
-        check(n.get("/api/v1/project", "wrong-token")[0] == 401, "a wrong token must be 401")
+        check(n.get("/api/v1/project", None)[0] == 401, "nobody signed in must be 401")
+        check(n.get("/api/v1/project", "vera:not-her-password")[0] == 401, "a wrong password must be 401")
         check(n.get("/api/v1/project", "vera")[0] == 200, "viewer may read the project")
         check(n.req("POST", "/api/v1/reload", "vera")[0] == 403, "viewer may not reload")
         check(n.req("POST", "/api/v1/reload", "olga")[0] == 403, "operator may not reload")

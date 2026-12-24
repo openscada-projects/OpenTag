@@ -27,8 +27,9 @@ async function main() {
   fs.writeFileSync(file, JSON.stringify(project()));
   const port = await w.freePort();
   fs.writeFileSync(path.join(dir, "cfg/node.yaml"),
-    `instance: ui-publish\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-publish}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n  tokens:\n    - {name: ada, role: admin, token_env: UI_ADMIN}\n`);
-  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir, env: Object.assign({}, process.env, { UI_ADMIN: ADMIN }) }, "engine");
+    `instance: ui-publish\nmqtt: {host: 127.0.0.1, port: 1, client_id: ui-publish}\nsaf: {path: ${dir}/saf.sqlite}\napi:\n  bind: 127.0.0.1\n  port: ${port}\n  audit_log: ${dir}/audit.jsonl\n`);
+  w.writeAccounts(path.join(dir, "cfg"), { ada: "admin" });
+  w.spawnLogged(engine, ["run", "--config", path.join(dir, "cfg")], { cwd: dir }, "engine");
   const base = `http://127.0.0.1:${port}`;
   const api = async (method, p, body) => (await http(port, method, p, ADMIN, body)).json;
   const onDisk = () => JSON.parse(fs.readFileSync(file, "utf8")).channels[0].devices;
@@ -63,6 +64,8 @@ async function main() {
         }
       };
       const save = async () => { await page.locator("#ws-ddlg .ws-dlg-foot button.primary").click(); };
+      // The file changes before the page has its answer. With the answer the dialog closes, and the page goes to the device that was saved.
+      const closed = () => page.waitForSelector("#ws-ddlg", { state: "hidden" });
       const f = (name) => `#ws-ddlg [name=device-pub-${name}]`;
 
       // ---- the section is there, filled from the file, with the defaults as placeholders
@@ -85,6 +88,7 @@ async function main() {
         await page.fill("#ws-ddlg input[name=device-scan]", "300");
         await save();
         await waitFor(async () => onDisk()[1].scan_ms === 300, "the scan rate in project.json", 15000);
+        await closed();
         // the engine writes the defaults of a device's publish block on any save; what matters is that nothing the user did not ask for is set
         const p2 = onDisk()[1].publish || {};
         check(p2.sub_device_id === undefined && p2.topic === undefined && p2.mode === "interval" && p2.interval_ms === 10000 && p2.format === "subdevice_json",
@@ -114,6 +118,7 @@ async function main() {
         await shot(page, "publish-saved");
         await save();
         await waitFor(async () => onDisk()[0].publish.mode === "on_change", "mode in project.json", 15000);
+        await closed();
         const want = { sub_device_id: "S_S1", mode: "on_change", interval_ms: 5000, heartbeat_ms: 60000, deadband: 0.5, format: "iotgw_json", include_system_tags: true, topic: "plant/s1/data", env: "test" };
         const saved = onDisk()[0].publish;
         check(Object.keys(want).every((k) => saved[k] === want[k]), "project.json holds the publishing settings: " + JSON.stringify(saved));
@@ -124,8 +129,7 @@ async function main() {
 
       // ---- they survive a reload of the page (and in the pseudo pass: the dialog shows what the first pass saved)
       await page.reload();
-      await page.waitForTimeout(1000);
-      if (page.url().includes("login")) await w.login(page, base);
+      await page.waitForSelector("#view-tree", { state: "attached" });   // the session is still in the tab
       await edit("Sim/S1");
       if (!pseudo) {
         check((await page.inputValue(f("mode"))) === "on_change", "after a reload the mode is on change");
@@ -134,7 +138,8 @@ async function main() {
       } else {
         // the first pass left the device back in interval mode; show the on-change fields too (nothing is saved)
         await page.selectOption(f("mode"), "on_change");
-        check(await page.locator(f("heartbeat")).isVisible() && await page.locator(f("deadband")).isVisible(), "on-change mode shows the heartbeat and the deadband");
+        for (const name of ["heartbeat", "deadband"]) await page.waitForSelector(f(name));
+        check(true, "on-change mode shows the heartbeat and the deadband");
       }
       await translated("#dv-publish", "publish-on-change");
 
@@ -154,6 +159,7 @@ async function main() {
         await page.selectOption(f("mode"), "interval");
         await save();
         await waitFor(async () => onDisk()[0].publish.mode === "interval", "the mode back to the default", 15000);
+        await closed();
         const back = onDisk()[0].publish;
         check(back.interval_ms === 10000 && back.topic === undefined, "emptied fields take the defaults again (the topic key leaves the file): " + JSON.stringify(back));
         check(back.format === "iotgw_json" && back.sub_device_id === "S_S1", "and the others stay");

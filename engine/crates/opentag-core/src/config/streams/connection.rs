@@ -2,8 +2,9 @@
 //! to, one struct with its own rules for each kind. A stream names a connection and never a host, and a connection names the
 //! environment variables of its secrets and never holds one.
 //!
-//! A new kind is a struct with a `check`, its variant of [`ConnectionCfg`] and a line in `kind` and `check`; the engine makes
-//! its sender in `streams::sinks::sender_for`.
+//! A new kind is a struct with a `check`, its variant of [`ConnectionCfg`], a line in `kind`, `address`, `secrets` and `check`, and one
+//! in `logins` of `connection_edit/draft.rs`; the engine makes its sender in `streams::sinks::sender_for`. No message repeats
+//! an address: somebody may have put a password into it.
 
 use std::collections::BTreeMap;
 
@@ -38,6 +39,43 @@ impl ConnectionCfg {
             ConnectionCfg::Nats(_) => "nats",
             ConnectionCfg::File(_) => "file",
         }
+    }
+
+    /// Where its messages go, for a person: what the settings say, with none of the secrets.
+    pub fn address(&self) -> String {
+        match self {
+            ConnectionCfg::Mqtt(c) => format!("{}:{}", c.host, c.port),
+            ConnectionCfg::Http(c) => c.base_url.clone(),
+            ConnectionCfg::Postgres(c) => format!("{}:{}/{}", c.host, c.port, c.database),
+            ConnectionCfg::Mysql(c) => format!("{}:{}/{}", c.host, c.port, c.database),
+            ConnectionCfg::Sqlserver(c) => format!("{}:{}/{}", c.host, c.port, c.database),
+            ConnectionCfg::Kafka(c) => c.brokers.join(", "),
+            ConnectionCfg::Nats(c) => c.servers.join(", "),
+            ConnectionCfg::File(c) => c.directory.clone(),
+        }
+    }
+
+    /// The secrets that a connection of this kind can have, each with the variable that holds it. The field of a secret in the
+    /// file is its name here with `_env` behind it.
+    pub fn secrets(&self) -> Vec<(&'static str, Option<&str>)> {
+        let (user, password, token) = match self {
+            ConnectionCfg::Mqtt(c) => (None, Some(&c.password_env), None),
+            ConnectionCfg::Http(c) => (None, Some(&c.password_env), Some(&c.token_env)),
+            ConnectionCfg::Postgres(c) => (Some(Some(&c.user_env)), Some(&c.password_env), None),
+            ConnectionCfg::Mysql(c) => (Some(Some(&c.user_env)), Some(&c.password_env), None),
+            ConnectionCfg::Sqlserver(c) => (Some(Some(&c.user_env)), Some(&c.password_env), None),
+            ConnectionCfg::Kafka(c) => (Some(c.user_env.as_ref()), Some(&c.password_env), None),
+            ConnectionCfg::Nats(c) => (Some(c.user_env.as_ref()), Some(&c.password_env), Some(&c.token_env)),
+            ConnectionCfg::File(_) => (None, None, None),
+        };
+        let secrets =
+            [("user", user), ("password", password.map(Option::as_ref)), ("token", token.map(Option::as_ref))];
+        secrets.into_iter().filter_map(|(field, name)| Some((field, name?.map(String::as_str)))).collect()
+    }
+
+    /// The variables that hold its secrets.
+    pub fn variables(&self) -> Vec<&str> {
+        self.secrets().into_iter().filter_map(|(_, name)| name).collect()
     }
 
     /// `at` is `connections.<name>`.
@@ -244,7 +282,7 @@ impl HttpConnection {
         });
         if bad || base_url.len() > 2048 {
             return Err(format!(
-                "{at}.base_url: must be http:// or https:// with a host, no user name, query or fragment (got {base_url:?})"
+                "{at}.base_url: must be http:// or https:// with a host, no user name, query or fragment"
             ));
         }
         check_env(at, "token_env", &self.token_env)?;
@@ -451,9 +489,7 @@ impl KafkaConnection {
         }
         for (i, b) in self.brokers.iter().enumerate() {
             if !broker_address_ok(b) {
-                return Err(format!(
-                    "{at}.brokers[{i}]: must be host or host:port, without scheme or path (got {b:?})"
-                ));
+                return Err(format!("{at}.brokers[{i}]: must be host or host:port, without scheme or path"));
             }
         }
         check_ca_path(at, &self.ca_file)?;
@@ -545,7 +581,7 @@ impl NatsConnection {
         for (i, a) in self.servers.iter().enumerate() {
             if !nats_address_ok(a) {
                 return Err(format!(
-                    "{at}.servers[{i}]: must be nats://host[:port] or tls://host[:port], with no user name, password or path (got {a:?})"
+                    "{at}.servers[{i}]: must be nats://host[:port] or tls://host[:port], with no user name, password or path"
                 ));
             }
         }
@@ -609,6 +645,23 @@ mod tests {
 
     fn connections(v: serde_json::Value) -> Result<(), String> {
         validate_connections(&serde_json::from_value(v).map_err(|e| e.to_string())?)
+    }
+
+    #[test]
+    fn each_kind_says_where_its_messages_go() {
+        let database = |kind: &str| json!({"type": kind, "host": "db.example", "database": "plant", "user_env": "U"});
+        for (settings, address) in [
+            (json!({"type": "mqtt", "host": "192.0.2.30", "username": "u"}), "192.0.2.30:1883"),
+            (json!({"type": "http", "base_url": "https://erp.example/in"}), "https://erp.example/in"),
+            (database("postgres"), "db.example:5432/plant"),
+            (database("mysql"), "db.example:3306/plant"),
+            (database("sqlserver"), "db.example:1433/plant"),
+            (json!({"type": "kafka", "brokers": ["k1.example", "k2.example:9093"]}), "k1.example, k2.example:9093"),
+            (json!({"type": "nats", "servers": ["tls://n.example"]}), "tls://n.example"),
+            (json!({"type": "file", "directory": "data/exports"}), "data/exports"),
+        ] {
+            assert_eq!(serde_json::from_value::<ConnectionCfg>(settings).unwrap().address(), address);
+        }
     }
 
     #[test]

@@ -40,6 +40,7 @@ use serde_json::{json, Value};
 use tokio::task::{spawn_blocking, JoinHandle};
 use tracing::{error, info, warn};
 
+use opentag_core::config::ui_env::load_ui_env;
 use opentag_core::config::{config_revision, read_config, Device, LoadedConfig};
 use opentag_core::driver::DriverFactory;
 use opentag_core::dynamic::DynamicTags;
@@ -226,13 +227,16 @@ impl Poller {
         self.reload_as(None).await
     }
 
-    /// `by`: who asked the API for it, the name of the token and `api` or `ui`.
+    /// `by`: who asked the API for it, the name of the account and `api` or `ui`.
     async fn reload_as(&self, by: Option<(&str, &str)>) -> Result<Value, String> {
         let _guard = self.reload_lock.lock().await;
         let (revision, loaded) = read_config(&self.config_dir).await.map_err(|e| {
             error!(error = %e, "reload_failed");
             e.to_string()
         })?;
+        // a secret that was changed in the web UI counts from here
+        let dir = self.config_dir.clone();
+        spawn_blocking(move || load_ui_env(&dir)).await.expect("the secrets are read");
         if loaded.poller.mqtt != rlock(&self.loaded).poller.mqtt {
             // The link (connection, LWT topic) is built once at start; data and status topics
             // follow the new mqtt.topic_prefix now, everything else at restart (D-028).

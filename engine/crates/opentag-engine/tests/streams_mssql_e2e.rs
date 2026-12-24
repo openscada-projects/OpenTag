@@ -120,6 +120,8 @@ fn a_stream_writes_every_message_once_through_an_outage_a_kill_and_a_refused_row
         var("DB")
     ));
     node.start();
+    let (works, found) = node.try_connection("hist");
+    assert!(works, "{found}");
 
     until("rows in the database", 60, || number(&format!("SELECT count(*) FROM {TABLE}")) >= 10);
 

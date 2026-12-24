@@ -39,8 +39,22 @@ What the installer does:
 - registers the Event Log source `opentag-engine` (Application log);
 - adds **Start menu > OpenTag > OpenTag Web UI**, which opens `http://127.0.0.1:8080/`.
 
-Open the web UI, add a channel and devices, or copy a project (for example from `example-config` in the zip)
+Open the web UI on that computer. The first time it asks for a user name and a password for you, the first admin, and for the MQTT broker.
+Then add a channel and devices, or copy a project (for example from `example-config` in the zip)
 into `C:\ProgramData\opentag\config`. Config changes apply on `POST /reload` or after a service restart.
+
+**User accounts** can be made and changed in the web UI, or in a command prompt opened as administrator, which also helps with a forgotten
+password:
+
+```bat
+cd "C:\Program Files\OpenTag"
+opentag-engine.exe user add anna --role admin --config C:\ProgramData\opentag\config
+opentag-engine.exe user password anna --config C:\ProgramData\opentag\config
+```
+
+To open the web UI from other computers, make the first account, set `api.bind: 0.0.0.0` in `C:\ProgramData\opentag\config\node.yaml`, restart the
+service and allow TCP 8080 in the firewall (`ADDLOCAL=ALL` above does that). There is no HTTPS:
+[On the network](configuration/users.md#on-the-network).
 
 **Upgrade:** run the newer MSI over the old one (silently or not). It stops the service, replaces the program and
 starts it again; `config`, `data` (the store-and-forward outbox) and `logs` are never touched. A newer version
@@ -68,7 +82,7 @@ Without a service: `opentag-engine.exe run --config example-config` in a termina
 | What | Where |
 |---|---|
 | Program | `C:\Program Files\OpenTag\opentag-engine.exe` |
-| Project (`project.json`) and `node.yaml` | `C:\ProgramData\opentag\config` |
+| Project (`project.json`), `node.yaml` and the user accounts (`users.json`) | `C:\ProgramData\opentag\config` |
 | Outbox, alarm store | `C:\ProgramData\opentag\data` |
 | Log (JSON lines; at 10 MB it becomes `opentag-engine.log.1`) | `C:\ProgramData\opentag\logs\opentag-engine.log` |
 | Secrets (`KEY=VALUE` lines) | `C:\ProgramData\opentag\opentag.env` |
@@ -78,7 +92,8 @@ Without a service: `opentag-engine.exe run --config example-config` in a termina
 only Administrators, SYSTEM and the service account have access, ordinary users none. The service account may
 change `config`, `data` and `logs` (the API rewrites the project files, keeping `.bak` copies) but can only
 read the root, where `opentag.env` lives. Create that file as an administrator for secrets such as
-`OPENTAG_API_TOKEN=...` or `OPENTAG_MQTT_PASSWORD=...`; it is read when the service starts. Back up
+`OPENTAG_MQTT_PASSWORD=...`; it is read when the service starts. `users.json` has no permissions of its own: whoever may
+read the folder can read it, so keep a configuration folder elsewhere closed in the same way. Back up
 `config` (and `data`, with the service stopped).
 
 ## Running the service
@@ -94,7 +109,8 @@ actions. Windows has no SIGHUP: reload with `POST /reload` or restart the servic
 
 To change the account later: `sc.exe config opentag-engine obj= "DOMAIN\user" password= "..."`, and give that
 account the same access as LocalService on the ProgramData folders (`icacls`), or reinstall with
-`SERVICE_ACCOUNT`. A config folder outside `C:\ProgramData\opentag` must be readable by the service account.
+`SERVICE_ACCOUNT`. A config folder outside `C:\ProgramData\opentag` must be readable by the service account. Where that account cannot
+write, set `api.users_file` to a file it can write, or nobody can change the user accounts.
 
 ## What CI checks
 

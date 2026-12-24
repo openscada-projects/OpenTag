@@ -8,7 +8,8 @@
 //!  -> bit in a word -> current value good and fresh, step -> interlocks -> maintenance window
 //!  -> rate limits -> idempotency key and request time -> identity pin
 //!  -> confirmation (single: token; two_person: a second principal; none)
-//!  -> audit "sending" (fail closed) -> Writer::write, once -> read-back -> audit "done"
+//!  -> requester and approver still have their accounts and roles
+//!  -> audit "sending" (fail closed) -> the accounts once more -> Writer::write, once -> read-back -> audit "done"
 //! ```
 //!
 //! State is in memory: a restart cancels everything pending, and a write is sent only from a request that went
@@ -42,13 +43,22 @@ pub const CLOCK_SKEW_S: i64 = 60;
 /// Finished requests kept for `GET /writes` (the audit log has them all).
 const KEEP_FINISHED: usize = 500;
 
-/// Who asks: the token's name and role (`operator` or `admin`) and where from.
+/// Who asks: the name of the account as it is stored, which of those who had that name one after the other
+/// ([`Account::person`](crate::accounts::Account::person)), its role (`operator` or `admin`) and where from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Principal {
     pub name: String,
+    pub person: u64,
     pub role: String,
     pub client: String,
 }
+
+/// Is there an account of this name that is still the same person, is enabled, has this role and does not have to choose its password
+/// first? It is asked right before a write is sent, so the answer comes from the accounts as they are now (RFC 0005 section 6).
+pub type People = Arc<dyn Fn(&Principal) -> bool + Send + Sync>;
+
+/// Why the waiting requests of somebody were cancelled whose account was deleted or changed by somebody else.
+pub const ACCOUNT_CHANGED: &str = "the account was changed or deleted";
 
 /// A new request.
 #[derive(Debug, Clone)]
@@ -153,6 +163,7 @@ struct Checked {
 
 pub struct WriteService {
     host: Arc<dyn WriteHost>,
+    people: People,
     audit: Arc<AuditLog>,
     cfg: RwLock<WritesCfg>,
     kill_file: PathBuf,
@@ -192,6 +203,7 @@ impl WriteService {
     /// refused (fail closed).
     pub fn new(
         host: Arc<dyn WriteHost>,
+        people: People,
         audit: Arc<AuditLog>,
         cfg: WritesCfg,
         kill_file: PathBuf,
@@ -200,6 +212,7 @@ impl WriteService {
         let clock: Clock = clock.unwrap_or_else(|| Arc::new(now_utc));
         let svc = Arc::new(Self {
             host,
+            people,
             audit,
             cfg: RwLock::new(cfg),
             kill_file,
@@ -319,7 +332,7 @@ impl WriteService {
     }
 
     fn system_principal() -> Principal {
-        Principal { name: "system".into(), role: "system".into(), client: "-".into() }
+        Principal { name: "system".into(), person: 0, role: "system".into(), client: "-".into() }
     }
 
     // --- the checks -------------------------------------------------------------
@@ -561,7 +574,7 @@ impl WriteService {
         {
             let mut inner = lock(&self.inner);
             inner.counters.refused += 1;
-            if !matches!(r.code, Code::Suspended | Code::NodeDisabled | Code::Killswitch) {
+            if !matches!(r.code, Code::Suspended | Code::NodeDisabled | Code::Killswitch | Code::Account) {
                 let limits = self.cfg().limits;
                 if let Some(until) = inner.limiter.refused(now, &p.name, &limits) {
                     tracing::warn!(who = %p.name, until = %iso(until), "write.client_suspended");
@@ -668,6 +681,14 @@ impl WriteService {
             }
             inner.records.push(rec);
             Self::trim(&mut inner);
+        }
+        // whoever took the account away during these checks has already looked for its waiting requests
+        if confirm != Confirm::None {
+            if let Err(gone) = self.have_accounts([who]) {
+                // only this one: there can be a new account of the name, with requests of its own
+                self.cancel_where(ACCOUNT_CHANGED, |record| record.id == id);
+                return Err(gone);
+            }
         }
         match confirm {
             Confirm::Single => {
@@ -865,12 +886,26 @@ impl WriteService {
         });
     }
 
+    /// Everybody a write needs still has the account they asked or approved with, and its role.
+    fn have_accounts<'a>(&self, people: impl IntoIterator<Item = &'a Principal>) -> Result<(), Refusal> {
+        match people.into_iter().find(|who| !(self.people)(who)) {
+            None => Ok(()),
+            Some(who) => refuse(
+                Code::Account,
+                format!(
+                    "{} has no enabled account with the role {} any more, or somebody else has changed it meanwhile",
+                    who.name, who.role
+                ),
+            ),
+        }
+    }
+
     fn device_lock(&self, device: &str) -> Arc<tokio::sync::Mutex<()>> {
         lock(&self.device_locks).entry(device.to_string()).or_default().clone()
     }
 
-    /// Checks again, the audit's "sending" line, the one attempt on the wire, the read-back and the audit's
-    /// "done" line, all under the device's lock so writes to one device go out one at a time, in order.
+    /// Checks again, the accounts of the people, the audit's "sending" line, the one attempt on the wire, the read-back
+    /// and the audit's "done" line, all under the device's lock so writes to one device go out one at a time, in order.
     async fn execute(&self, id: &str, requester: &Principal, approver: Option<&Principal>) -> Result<Json, Refusal> {
         let (device_id, tag_name, value, idem) = {
             let inner = lock(&self.inner);
@@ -884,7 +919,10 @@ impl WriteService {
         if let Some(a) = approver {
             roles.push(a.role.as_str());
         }
-        let c = match self.checks(&roles, &requester.name, &device_id, &tag_name, &value, now).await {
+        let have_accounts = || self.have_accounts([requester].into_iter().chain(approver));
+        let checked = self.checks(&roles, &requester.name, &device_id, &tag_name, &value, now).await;
+        // after the checks, which wait for the device
+        let c = match checked.and_then(|c| have_accounts().map(|()| c)) {
             Ok(c) => c,
             Err(r) => {
                 self.set_state(id, State::Refused, Some(json!({"reason": r.code.as_str(), "message": r.message})));
@@ -902,7 +940,11 @@ impl WriteService {
         lock(&self.inner).limiter.count(now, &requester.name, &device_id, &format!("{device_id}/{tag_name}"));
         let frame = WriteFrame::new(&c.device, &c.tag, c.validated.raw.clone());
         let started = Instant::now();
-        let outcome = self.host.send(&device_id, &frame).await;
+        // the line above waited for the disk, and nothing comes between this look and the sending
+        let outcome = match have_accounts() {
+            Ok(()) => self.host.send(&device_id, &frame).await,
+            Err(gone) => WriteOutcome::NotSent { reason: gone.message },
+        };
         let latency_ms = started.elapsed().as_secs_f64() * 1000.0;
         // what the device holds now, to decide an unknown outcome and to compare a written one
         let read_back =
@@ -1050,12 +1092,21 @@ impl WriteService {
 
     /// Cancel everything waiting (the kill switch, a failover, `writes.enabled` turning off).
     pub fn cancel_all(&self, why: &str) -> usize {
+        self.cancel_where(why, |_| true)
+    }
+
+    /// Cancel what somebody asked for that is still waiting, because their account is gone or another one by now.
+    pub fn cancel_of(&self, name: &str, why: &str) -> usize {
+        self.cancel_where(why, |record| record.principal.name.eq_ignore_ascii_case(name))
+    }
+
+    fn cancel_where(&self, why: &str, is_meant: impl Fn(&Record) -> bool) -> usize {
         let cancelled: Vec<(Principal, String, String, String)> = {
             let mut inner = lock(&self.inner);
             inner
                 .records
                 .iter_mut()
-                .filter(|r| r.state.waiting())
+                .filter(|r| r.state.waiting() && is_meant(r))
                 .map(|r| {
                     r.state = State::Cancelled;
                     r.token = None;

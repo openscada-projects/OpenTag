@@ -11,6 +11,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
+use opentag_core::config::connection_edit::Trial;
 use opentag_core::driver::{BrowseRequest, BrowseResult};
 use opentag_core::eventlog::EventQuery;
 
@@ -35,10 +36,14 @@ pub struct HistoryRequest {
     pub to: chrono::DateTime<chrono::Utc>,
     /// Some: buckets of this many whole seconds.
     pub interval_s: Option<i64>,
-    /// `min`, `max`, `avg`, `first`, `last`, `count`.
+    /// `min`, `max`, `avg`, `first`, `last`, `count`, `end`, `quality`.
     pub aggs: Vec<String>,
     pub limit: usize,
     pub cursor: Option<String>,
+    /// Also the last row before `from`.
+    pub before: bool,
+    /// Some: also the stretches of more than this many seconds in which the table got no row of any tag.
+    pub silent_s: Option<i64>,
 }
 
 #[derive(Debug)]
@@ -387,7 +392,7 @@ pub trait EngineView: Send + Sync + 'static {
     fn opcua_certificate_action(&self, _thumbprint: &str, _action: CertAction) -> Result<Value, CertFailure> {
         Err(CertFailure::Conflict("this engine has no OPC UA server".into()))
     }
-    /// `POST /api/v1/reload`: load the configuration on disk. `who` is the token's name and `via` `api` or `ui`, for the
+    /// `POST /api/v1/reload`: load the configuration on disk. `who` is the name of the account and `via` `api` or `ui`, for the
     /// `config_reloaded` line. `Err`: it was refused and the running one goes on.
     async fn reload_by(&self, _who: &str, _via: &str) -> Result<Value, String> {
         Err("this engine has no configuration to load".into())
@@ -426,6 +431,11 @@ pub trait EngineView: Send + Sync + 'static {
     /// it once (never writes). `Err` carries the message of a refusal (400/422).
     async fn test_device(&self, _device: Value) -> Result<Value, String> {
         Err("testing a device is not offered by this engine".into())
+    }
+    /// `POST /api/v1/connections/_test`: is the service of a connection there, and does it take the login? Sends no data and
+    /// changes nothing. `{ok, message, elapsed_ms}`; `Err` carries the reason why it is not tried now (409).
+    async fn test_connection(&self, _trial: Trial) -> Result<Value, String> {
+        Err("trying a connection is not offered by this engine".into())
     }
     /// `POST /api/v1/devices/{id}/field-check`: the first-contact check of `opentag-engine field-check` (config, connect,
     /// identity, read cycles, expected values, reconnect, browse), run against the device and answered as its JSON report

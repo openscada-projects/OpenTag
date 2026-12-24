@@ -1,0 +1,10 @@
+{
+  "document": "node",
+  "expected_error": "manage_users",
+  "semantic": false,
+  "data": {
+    "api": {
+      "manage_users": "nobody"
+    }
+  }
+}

@@ -14,36 +14,57 @@
 <script src="derived.js" defer></script>
 <script src="alarms.js" defer></script>
 <script src="datalogger.js" defer></script>
+<script src="trendmath.js" defer></script>
+<script src="trendplot.js" defer></script>
+<script src="trendcharts.js" defer></script>
+<script src="trends.js" defer></script>
 <script src="opcuaserver.js" defer></script>
 <script src="northservers.js" defer></script>
+<script src="connections.js" defer></script>
+<script src="account.js" defer></script>
+<script src="signin.js" defer></script>
+<script src="users.js" defer></script>
 <script src="app.js" defer></script>
 <script src="vendor/alpine-csp-3.17.5.min.js" defer></script>
 </head>
 <body x-data="shell">
 <header class="top">
   <a class="brand" href="#/tree">opentag</a>
-  <nav class="nav" x-show="app().name && !app().setupNeeded" x-cloak>
+  <nav class="nav" x-show="isIn() && !app().setupNeeded" x-cloak>
     <a href="#/tree" :aria-current="active('tree') ? 'page' : null" x-text="t('common.project')"></a>
     <a href="#/dashboard" :aria-current="active('dashboard device') ? 'page' : null" x-text="t('common.dashboard')"></a>
     <a href="#/quick" :aria-current="active('quick') ? 'page' : null" x-text="t('common.quick_client')"></a>
     <a href="#/streams" :aria-current="active('streams stream streamnew script') ? 'page' : null" x-text="t('streams.nav')"></a>
     <a href="#/alarms" :aria-current="active('alarms') ? 'page' : null" x-text="t('alarms.nav')"></a>
     <a href="#/logger" :aria-current="active('logger') ? 'page' : null" x-text="t('logger.nav')"></a>
+    <a href="#/trends" :aria-current="active('trends') ? 'page' : null" x-text="t('trends.nav')"></a>
     <a href="#/opcua" :aria-current="active('opcua') ? 'page' : null" x-text="t('opcua.nav')"></a>
     <a href="#/north" :aria-current="active('north') ? 'page' : null" x-text="t('north.nav')"></a>
     <a href="#/config" :aria-current="active('config channel edit check') ? 'page' : null" x-text="t('common.config')"></a>
     <a href="#/import" :aria-current="active('import') ? 'page' : null" x-text="t('common.import')"></a>
     <a href="#/audit" :aria-current="active('audit') ? 'page' : null" x-text="t('shell.audit')"></a>
+    <a href="#/users" x-show="isAdmin()" :aria-current="active('users') ? 'page' : null" x-text="t('users.nav')"></a>
   </nav>
-  <div class="who" x-show="app().name && !app().setupNeeded" x-cloak>
-    <span :class="'role-' + app().role" x-text="userText()"></span>
-    <button class="link" x-show="!app().open" @click="logout()" x-text="t('shell.log_out')"></button>
+  <div class="who" x-data="accountMenu" x-show="isIn() && !app().setupNeeded" x-cloak @click.outside="close()">
+    <span id="who-text" x-show="!hasMenu()" x-text="userText()"></span>
+    <button type="button" id="who-button" x-show="hasMenu()" aria-haspopup="menu" aria-controls="who-menu" :aria-expanded="open" :title="t('account.menu')" @click="toggle()" @keydown="buttonKey($event)"><span :class="'role-' + app().role" x-text="userText()"></span> <span aria-hidden="true">▾</span></button>
+    <div id="who-menu" class="ws-dropdown who-menu" x-show="open" x-cloak>
+      <p class="muted small" id="who-role" x-text="roleText()"></p>
+      <ul role="menu" aria-labelledby="who-button" aria-describedby="who-role" @keydown="menuKey($event)">
+        <li role="none"><button type="button" role="menuitem" tabindex="-1" id="who-password" @click="changePassword()" x-text="t('account.change_password')"></button></li>
+        <li role="none"><button type="button" role="menuitem" tabindex="-1" id="who-sign-out" @click="signOut()" x-text="t('account.sign_out')"></button></li>
+      </ul>
+    </div>
   </div>
   <select :class="app().name ? 'lang' : 'lang end'" name="lang" x-show="languageChoice()" x-cloak x-model="language" @change="pickLanguage()" :aria-label="t('shell.language')">
     <template x-for="l in languageList()" :key="l.code"><option :value="l.code" :selected="l.code === language" x-text="l.name"></option></template>
   </select>
 </header>
-<div class="banner info" x-show="app().open && !app().setupNeeded" x-cloak x-rich="rich('shell.open_mode_banner')"></div>
+<div class="banner info" id="no-accounts" x-show="app().open && !app().setupNeeded" x-cloak>
+  <span x-text="t('shell.open_mode')"></span>
+  <a href="#/setup" x-show="app().setup" x-text="t('shell.first_account')"></a>
+  <span x-show="!app().setup" x-rich="rich('shell.first_account_command')"></span>
+</div>
 <div class="banner warn" id="readonly-config" x-show="app().name && isAdmin() && !app().writable" x-cloak x-text="t('shell.readonly_config', {reason: app().writableReason})"></div>
 <div class="banner warn" id="pending" x-show="pendingShown()" x-cloak>
   <span x-text="pendingText()"></span>
@@ -59,32 +80,55 @@
 <noscript><p class="error">The opentag UI needs JavaScript.</p></noscript>
 
 <main>
-<!-- ============================================================ login -->
+<!-- ============================================================ login (signin.js) -->
 <template x-if="view('login')">
 <section class="login" x-data="loginView" id="view-login">
-  <h1 x-text="t('login.log_in')"></h1>
-  <p class="muted" x-rich="rich('login.intro')"></p>
-  <p class="error" role="alert" x-show="error" x-text="error"></p>
-  <form class="stack" @submit.prevent="submit()">
-    <label><span x-text="t('login.token')"></span> <input type="password" name="token" autocomplete="off" required x-model="token"></label>
-    <button type="submit" class="primary" :disabled="busy" x-text="t('login.log_in')"></button>
+  <h1 x-text="t('login.title')"></h1>
+  <p class="error" id="login-no-answer" role="alert" x-show="is('no_answer')" x-text="t('login.no_answer_wait')"></p>
+  <div class="error-box" id="login-unreadable" role="alert" x-show="is('unreadable')">
+    <p x-text="t('login.unreadable')"></p>
+    <p><code x-text="problem()"></code></p>
+    <p x-text="t('login.unreadable_wait')"></p>
+  </div>
+  <div id="login-no-accounts" x-show="is('no_accounts')">
+    <p x-text="t('login.no_accounts')"></p>
+    <ul>
+      <li x-show="elsewhere()" x-rich="rich('login.no_accounts_page', {page: pageThere()})"></li>
+      <li x-rich="rich('login.no_accounts_command')"></li>
+      <li x-rich="rich('login.no_accounts_container')"></li>
+    </ul>
+    <p class="muted" x-text="t('login.no_accounts_wait')"></p>
+  </div>
+  <p class="notice" id="login-tokens" x-show="tokensArePasswords()" x-rich="rich('login.tokens_are_passwords')"></p>
+  <form class="stack" x-show="is('form')" @submit.prevent="submit()">
+    <p class="error" id="login-error" role="alert" x-show="error" x-text="error"></p>
+    <p class="error" id="login-wait" x-show="wait" x-text="t('login.wait', {n: wait})"></p>
+    <label><span x-text="t('login.name')"></span> <input type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="64" :aria-invalid="invalid()" aria-describedby="login-error" x-model="name"></label>
+    <label><span x-text="t('login.password')"></span> <input :type="passwordType()" name="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required :aria-invalid="invalid()" aria-describedby="login-error" x-model="password"></label>
+    <label class="check"><input type="checkbox" name="reveal" x-model="reveal"> <span x-text="t('password.reveal')"></span></label>
+    <button type="submit" class="primary" :disabled="cannotSubmit()" aria-describedby="login-wait" x-text="t('login.sign_in')"></button>
   </form>
 </section>
 </template>
 
-<!-- ============================================================ first-login setup -->
+<!-- ============================================================ first login (signin.js) -->
 <template x-if="view('setup')">
 <section class="login setup" x-data="setupView" id="view-setup">
   <h1 x-text="t('setup.title')"></h1>
   <p class="muted" x-text="t('setup.intro')"></p>
-  <p class="error" role="alert" x-show="error" x-text="error"></p>
   <form class="stack" @submit.prevent="submit()">
+    <p class="error" id="setup-error" role="alert" x-show="error" x-text="error"></p>
     <fieldset>
-      <legend x-text="t('setup.token_title')"></legend>
-      <label><span x-text="t('setup.token')"></span> <input :type="tokenType()" name="token" autocomplete="new-password" required x-model="token"></label>
-      <label><span x-text="t('setup.token_again')"></span> <input :type="tokenType()" name="token2" autocomplete="new-password" required x-model="token2"></label>
-      <p class="muted small" x-text="t('setup.token_hint', {n: minLength()})"></p>
-      <button type="button" class="link" id="setup-generate" @click="generate()" x-text="t('setup.generate')"></button>
+      <legend x-text="t('setup.account_title')"></legend>
+      <label><span x-text="t('login.name')"></span> <input type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="64" :aria-invalid="invalid('name')" aria-describedby="setup-name-error setup-name-hint" x-model="name">
+        <span class="muted small" id="setup-name-hint" x-show="!err('name')" x-text="t('users.name_hint')"></span>
+        <span class="field-error" id="setup-name-error" x-show="err('name')" x-text="err('name')"></span></label>
+      <label><span x-text="t('login.password')"></span> <input :type="passwordType()" name="password" autocomplete="new-password" autocapitalize="none" spellcheck="false" required :aria-invalid="invalid('password')" aria-describedby="setup-password-error setup-password-hint" x-model="password">
+        <span class="muted small" id="setup-password-hint" x-show="!err('password')" x-text="t('password.hint')"></span>
+        <span class="field-error" id="setup-password-error" x-show="err('password')" x-text="err('password')"></span></label>
+      <label><span x-text="t('password.again')"></span> <input :type="passwordType()" name="password-again" autocomplete="new-password" autocapitalize="none" spellcheck="false" required :aria-invalid="invalid('again')" aria-describedby="setup-again-error" x-model="again">
+        <span class="field-error" id="setup-again-error" x-show="err('again')" x-text="err('again')"></span></label>
+      <label class="check"><input type="checkbox" name="reveal" x-model="reveal"> <span x-text="t('password.reveal')"></span></label>
     </fieldset>
     <fieldset>
       <legend x-text="t('setup.mqtt_title')"></legend>
@@ -92,11 +136,11 @@
       <label><span x-text="t('setup.mqtt_port')"></span> <input type="number" name="mqtt-port" min="1" max="65535" required x-model="port"></label>
       <label class="check"><input type="checkbox" name="mqtt-tls" x-model="tls"> <span x-text="t('setup.mqtt_tls')"></span></label>
       <label><span x-text="t('setup.mqtt_user')"></span> <input type="text" name="mqtt-user" autocomplete="off" x-model="username"></label>
-      <label><span x-text="t('setup.mqtt_password')"></span> <input type="password" name="mqtt-password" autocomplete="new-password" :placeholder="passwordHint()" x-model="password"></label>
+      <label><span x-text="t('setup.mqtt_password')"></span> <input type="password" name="mqtt-password" autocomplete="off" :placeholder="brokerPasswordHint()" x-model="brokerPassword"></label>
       <label><span x-text="t('setup.mqtt_prefix')"></span> <input type="text" name="mqtt-prefix" x-model="prefix"></label>
     </fieldset>
     <button type="submit" class="primary" :disabled="busy" x-text="t('setup.save')"></button>
-    <button type="button" class="link" id="setup-skip" @click="skip()" x-text="t('setup.skip')"></button>
+    <button type="button" class="link" id="setup-skip" x-show="canSkip()" @click="skip()" x-text="t('setup.skip')"></button>
   </form>
 </section>
 </template>
@@ -202,16 +246,17 @@
     <div class="ws-split v" role="separator" aria-orientation="vertical" tabindex="0" :aria-label="t('ws.resize_tree')" @pointerdown="dragTree($event)" @keydown="splitTreeKey($event)"></div>
     <div class="ws-pane">
       <div class="ws-pane-head">
-        <h2 class="ws-pane-title"><span class="muted small" x-text="kindText()"></span> <span x-text="paneTitle()"></span></h2>
+        <h2 :class="isPane('tags') ? 'ws-pane-title still' : 'ws-pane-title'" :title="paneTitle()"><span class="muted small" x-text="kindText()"></span> <span x-text="paneTitle()"></span></h2>
         <span class="muted small" x-text="paneCountText()"></span>
-        <span class="small picked" x-show="markedCount() > 0" x-text="t('ws.selected_n', {n: markedCount()})"></span>
+        <span :class="markedCount() > 0 ? 'small picked' : 'small picked off'" x-show="isPane('tags') || markedCount() > 0" x-text="t('ws.selected_n', {n: markedCount()})"></span>
         <span class="ws-pane-actions" x-show="isPane('tags') && brDevice()">
           <button type="button" class="small" name="browse-tags" :disabled="!canEdit() || !brCanBrowse()" :title="brBlocked() || brGenBlocked()" @click="openBrowse(false)" x-text="t('browse.menu_browse')"></button>
           <button type="button" class="small" name="auto-generate" :disabled="!canEdit() || !brCanBrowse()" :title="brBlocked() || brGenBlocked()" @click="openBrowse(true)" x-text="t('browse.menu_auto')"></button>
           <button type="button" class="small" name="generate-many" :disabled="!canEdit()" :title="brGenBlocked()" @click="openGenerate()" x-text="t('gen.menu')"></button>
           <button type="button" class="small" name="field-check" :disabled="!fcCanRun()" :title="fcBlocked()" @click="openFieldCheck()" x-text="t('fc.menu')"></button>
         </span>
-        <a class="button small" id="ws-tag-alarms" x-show="alTagHref()" :href="alTagHref()" x-text="t('alarms.tag_button')"></a>
+        <a :class="trTagHref() ? 'button small' : 'button small off'" id="ws-tag-trend" x-show="isPane('tags') || isPane('advanced')" :href="trTagHref()" x-text="t('trends.tag_button')"></a>
+        <a :class="alTagHref() ? 'button small' : 'button small off'" id="ws-tag-alarms" x-show="isPane('tags') || isPane('advanced')" :href="alTagHref()" x-text="t('alarms.tag_button')"></a>
         <button type="button" class="primary small" id="drv-new" x-show="isPane('advanced') && drvMay()" @click="drvNew()" x-text="t('derived.new')"></button>
         <input type="search" class="ws-pane-filter" x-show="isPane('tags') || isPane('channels') || isPane('devices') || isPane('sys') || isPane('advanced')" :placeholder="t('ws.filter_items')" :aria-label="t('ws.filter_items')" x-model="paneFilter">
       </div>
@@ -1155,10 +1200,10 @@
     <h2><span x-text="t('common.live_values')"></span> <small class="muted" x-text="t('device.auto_refresh', {counts: countsText()})"></small></h2>
     <div class="table-wrap">
       <table class="values">
-        <thead><tr><th x-text="t('common.tag')"></th><th x-text="t('common.value')"></th><th x-text="t('common.quality')"></th><th x-text="t('common.source_time')"></th></tr></thead>
+        <thead><tr><th x-text="t('common.tag')"></th><th x-text="t('common.value')"></th><th x-text="t('common.quality')"></th><th x-text="t('common.source_time')"></th><th></th></tr></thead>
         <tbody>
           <template x-for="v in values" :key="v.name">
-            <tr><td><code x-text="v.name"></code></td><td class="num" x-text="fmt(v.value)"></td><td><span :class="qualityClass(v.quality)" x-text="v.quality"></span></td><td class="muted small" x-text="v.ts || ''"></td></tr>
+            <tr><td><code x-text="v.name"></code></td><td class="num" x-text="fmt(v.value)"></td><td><span :class="qualityClass(v.quality)" x-text="v.quality"></span></td><td class="muted small" x-text="v.ts || ''"></td><td class="small"><a :href="trendHref(id, v.name)" :aria-label="t('trends.of_tag', {tag: v.name})" x-text="t('trends.tag_button')"></a></td></tr>
           </template>
         </tbody>
       </table>
@@ -1520,17 +1565,26 @@
 <section x-data="streamsView" id="view-streams">
   <div class="toolbar">
     <h1 x-text="t('streams.title')"></h1>
-    <div class="actions"><a class="button primary" id="streams-new" x-show="mayEdit()" href="#/streamnew" x-text="t('streams.new')"></a></div>
+    <div class="actions">
+      <a class="button primary" id="streams-new" x-show="mayEdit() && !cnTab()" href="#/streamnew" x-text="t('streams.new')"></a>
+      <button type="button" class="primary" id="connections-new" x-show="cnMayEdit() && cnTab() && cn.list.length" @click="cnNew()" x-text="t('connections.new')"></button>
+    </div>
   </div>
+  <nav class="al-tabs" id="streams-tabs">
+    <a href="#/streams" :aria-current="cnTab() ? null : 'page'" x-text="t('streams.title')"></a>
+    <a href="#/streams/connections" :aria-current="cnTab() ? 'page' : null" x-text="t('connections.title')"></a>
+  </nav>
+  <div id="streams-tab" x-show="!cnTab()">
   <p class="muted" x-rich="rich('streams.intro')"></p>
-  <p class="error" role="alert" id="streams-error" x-show="error" x-text="error"></p>
+  <p class="error" role="alert" id="streams-error" x-show="errorText()" x-text="errorText()"></p>
   <p class="banner info" id="streams-node-off" x-show="nodeLine()" x-text="nodeLine()"></p>
   <p class="muted" id="streams-empty" x-show="none()" x-text="t('streams.empty')"></p>
+  <p class="banner info" id="streams-connect-first" x-show="cnMayEdit() && cnNone()"><span x-text="t('connections.first')"></span> <a href="#/streams/connections" x-text="t('connections.set_up')"></a></p>
   <div class="error-box" id="streams-confirm" x-show="askDelete">
     <p x-text="askText()"></p>
     <div class="buttons"><button type="button" class="danger" id="streams-confirm-yes" :disabled="busy" @click="remove()" x-text="t('streams.delete')"></button> <button type="button" @click="cancelAsk()" x-text="t('ws.cancel')"></button></div>
   </div>
-  <table class="grid" id="streams-table" x-show="rows().length">
+  <div class="table-wrap"><table class="grid" id="streams-table" x-show="rows().length">
     <thead><tr>
       <th x-text="t('streams.col_stream')"></th><th x-text="t('streams.col_state')"></th><th x-text="t('streams.col_run')"></th><th x-text="t('streams.col_trigger')"></th>
       <th x-text="t('streams.col_shape')"></th><th x-text="t('streams.col_sink')"></th><th></th>
@@ -1558,11 +1612,11 @@
         </tr>
       </template>
     </tbody>
-  </table>
+  </table></div>
   <div id="streams-builtin" x-show="builtin.length">
     <h2 x-text="t('streams.builtin_title')"></h2>
     <p class="muted" x-text="t('streams.builtin_intro')"></p>
-    <table class="grid" id="streams-builtin-table">
+    <div class="table-wrap"><table class="grid" id="streams-builtin-table">
       <thead><tr><th x-text="t('streams.col_stream')"></th><th x-text="t('streams.col_run')"></th><th x-text="t('streams.col_shape')"></th><th x-text="t('streams.col_sink')"></th></tr></thead>
       <tbody>
         <template x-for="b in builtin" :key="b.id">
@@ -1575,9 +1629,92 @@
           </tr>
         </template>
       </tbody>
-    </table>
+    </table></div>
+  </div>
+  </div>
+
+  <!-- where the streams send to (connections.js) -->
+  <div id="connections-tab" x-show="cnTab()">
+    <p class="muted" x-text="t('connections.intro')"></p>
+    <p class="error" role="alert" id="connections-error" x-show="cnError()" x-text="cnError()"></p>
+    <div id="connections-empty" x-show="cnNone()">
+      <p x-text="t(cnMayEdit() ? 'connections.empty' : 'connections.empty_viewer')"></p>
+      <button type="button" class="primary" id="connections-first" x-show="cnMayEdit()" @click="cnNew()" x-text="t('connections.new')"></button>
+    </div>
+    <div class="error-box" id="connections-confirm" role="alertdialog" :aria-label="cnAskText()" tabindex="-1" x-show="cn.ask">
+      <p x-text="cnAskText()"></p>
+      <div class="buttons"><button type="button" class="danger" id="connections-confirm-yes" x-show="!cnInUse()" :disabled="cn.busy" @click="cnDelete()" x-text="t('streams.delete')"></button> <button type="button" id="connections-confirm-no" @click="cnKeep()" x-text="t(cnInUse() ? 'shell.close' : 'ws.cancel')"></button></div>
+    </div>
+    <div class="al-bar" x-show="cnHasFilter()"><label class="al-filter"><span x-text="t('connections.filter')"></span> <input type="search" name="cn-q" autocomplete="off" x-model="cn.q"></label></div>
+    <p class="muted" id="connections-none-found" x-show="cnNoneFound()" x-text="t('connections.none_found')"></p>
+    <div class="table-wrap"><table class="grid responsive cn-table" id="connections-table" x-show="cnRows().length">
+      <thead><tr><th x-text="t('common.name')"></th><th x-text="t('connections.col_kind')"></th><th x-text="t('connections.col_place')"></th><th x-text="t('connections.col_users')"></th><th x-text="t('connections.col_state')"></th><th x-show="cnMayEdit()"></th></tr></thead>
+      <tbody>
+        <template x-for="c in cnRows()" :key="c.name">
+          <tr :data-name="c.name">
+            <td :data-label="t('common.name')"><strong x-text="c.name"></strong></td>
+            <td :data-label="t('connections.col_kind')" x-text="c.kind"></td>
+            <td class="wrap cn-place" :data-label="t('connections.col_place')"><code x-text="c.place"></code></td>
+            <td class="wrap cn-users" :data-label="t('connections.col_users')"><span><template x-for="u in c.users" :key="u.id"><a :href="u.href" x-text="u.id"></a></template><span class="muted" x-show="c.unused" x-text="t('connections.no_users')"></span></span></td>
+            <td class="wrap cn-state" :data-label="t('connections.col_state')"><span><span :class="c.dot"></span> <span x-text="c.state"></span><span class="small error cn-last-error" x-show="c.error" x-text="c.error"></span></span></td>
+            <td x-show="cnMayEdit()"><div class="actions">
+              <button type="button" class="cn-edit" @click="cnEdit(c.name)" x-text="t('streams.edit')"></button>
+              <button type="button" class="danger cn-delete" @click="cnAskDelete(c.name)" x-text="t('streams.delete')"></button>
+            </div></td>
+          </tr>
+        </template>
+      </tbody>
+    </table></div>
+    <p class="muted small" x-show="cnMore()" x-text="cnMore()"></p>
   </div>
 </section>
+</template>
+
+<!-- ============================================================ connections: the dialog, over the list and over a stream -->
+<template x-if="active('streams stream streamnew')">
+<div x-data="connectionDialog">
+  <div class="ws-modal" x-show="cd.open" x-cloak @keydown.escape.window="cd.open && cdClose()">
+    <div id="cn-dlg" class="ws-dlg ws-ddlg cn-dlg" role="dialog" aria-modal="true" :aria-label="cdTitle()" tabindex="-1">
+      <div class="ws-dlg-head"><h2 x-text="cdTitle()"></h2><button type="button" class="link close" @click="cdClose()" :aria-label="t('shell.close')">×</button></div>
+      <div class="ws-dlg-body">
+        <div class="error-box" id="cn-errors" role="alert" x-show="has(cd.general)"><ul><template x-for="(e, i) in cd.general" :key="i"><li x-text="e"></li></template></ul></div>
+        <div id="cn-pick" x-show="cdPicking()">
+          <p x-text="t('connections.pick_kind')"></p>
+          <div class="wz-drivers" id="cn-kinds">
+            <template x-for="k in cd.types" :key="k"><button type="button" class="wz-drv" :name="'cn-kind-' + k" @click="cdPick(k)"><strong x-text="cdKind(k)"></strong> <span class="muted small" x-text="cdAbout(k)"></span></button></template>
+          </div>
+        </div>
+        <form id="cn-form" class="grid-form" x-show="cdEditing()" @submit.prevent="cdSave()" @input="cdTouched()">
+          <p class="small" x-show="cdMayPick()"><span class="muted" x-text="cdAbout(cd.kind)" x-show="cd.kind"></span> <button type="button" class="link" id="cn-pick-again" @click="cdPickAgain()" x-text="t('connections.other_kind')"></button></p>
+          <label class="field wide" x-show="cd.isNew"><span x-text="t('common.name')"></span> <input type="text" name="cn-name" autocomplete="off" spellcheck="false" maxlength="40" x-model="cd.name" :aria-invalid="cd.nameError ? 'true' : null"><span class="field-error" x-show="cd.nameError" x-text="cd.nameError"></span><span class="muted small" x-text="t('connections.hint_name')"></span></label>
+          <template x-for="part in cd.parts" :key="part.id">
+            <fieldset :class="'cn-' + part.id">
+              <template x-if="cdHasMore(part)"><div class="wide"><button type="button" class="link" id="cn-more-toggle" :aria-expanded="cdMoreOpen()" @click="cdToggleMore()" x-text="t('connections.more')"></button></div></template>
+              <template x-for="r in part.rows" :key="r.key">
+                <label :class="r.css" :data-field="r.key" x-show="cdPartOpen(part) && cdShows(r)">
+                  <span x-text="cdLabel(r)"></span>
+                  <template x-if="r.control === 'text'"><input type="text" :name="'cn-' + r.key" autocomplete="off" spellcheck="false" x-model="r.value" :placeholder="cdIsSet(r)" :aria-invalid="cdInvalid(r)"></template>
+                  <template x-if="r.control === 'password'"><input type="password" :name="'cn-' + r.key" autocomplete="new-password" x-model="r.value" :placeholder="cdIsSet(r)" :aria-invalid="cdInvalid(r)"></template>
+                  <template x-if="r.control === 'number'"><input type="text" inputmode="numeric" :name="'cn-' + r.key" autocomplete="off" x-model="r.value" :aria-invalid="cdInvalid(r)"></template>
+                  <template x-if="r.control === 'lines'"><textarea rows="3" :name="'cn-' + r.key" spellcheck="false" x-model="r.value" :aria-invalid="cdInvalid(r)"></textarea></template>
+                  <template x-if="r.control === 'select'"><select :name="'cn-' + r.key" x-model="r.value"><template x-for="o in r.options" :key="o"><option :value="o" x-text="cdOption(r, o)"></option></template></select></template>
+                  <template x-if="r.control === 'check'"><input type="checkbox" :name="'cn-' + r.key" x-model="r.value" @change="cdSwitched(r)"></template>
+                  <span class="field-error" x-show="r.error" x-text="r.error"></span>
+                  <span class="muted small cn-hint" x-show="cdHint(r)" x-text="cdHint(r)"></span>
+                </label>
+              </template>
+            </fieldset>
+          </template>
+        </form>
+      </div>
+      <div class="ws-dlg-foot">
+        <div class="left cn-try" x-show="cdEditing()"><button type="button" id="cn-test" :aria-disabled="cd.test.busy" @click="cdTest()" x-text="t('ws.test_connection')"></button> <span id="cn-test-answer" role="status" :class="cd.test.css" x-text="cd.test.text"></span></div>
+        <button type="button" @click="cdClose()" x-text="t('ws.cancel')"></button>
+        <button type="submit" form="cn-form" class="primary" id="cn-save" x-show="cdEditing()" :aria-disabled="cd.busy" x-text="cdSaveText()"></button>
+      </div>
+    </div>
+  </div>
+</div>
 </template>
 
 <!-- ============================================================ streams: one stream -->
@@ -1691,11 +1828,12 @@
       <h3 x-text="t('streams.sec_sink')"></h3>
       <label><span x-text="t('streams.sink_type')"></span>
         <select name="stype" x-model="form.stype" @change="pickSink(form.stype)"><option value="mqtt" x-text="t('streams.sink_mqtt')"></option><option value="http" x-text="t('streams.sink_http')"></option><option value="file" x-text="t('streams.sink_file')"></option><option value="sql" x-text="t('streams.sink_sql')"></option><option value="kafka" x-text="t('streams.sink_kafka')"></option><option value="nats" x-text="t('streams.sink_nats')"></option></select></label>
-      <label><span x-text="t('streams.connection')"></span>
+      <div class="field cn-choose"><label><span x-text="t('streams.connection')"></span>
         <select name="connection" x-model="form.connection" x-show="hasConnections()"><option value="" x-text="t('streams.choose')"></option><template x-for="c in connectionList()" :key="c"><option :value="c" x-text="c"></option></template></select>
         <input name="connection-text" x-model="form.connection" x-show="!hasConnections()" autocomplete="off" spellcheck="false">
-        <span class="muted small" x-show="noConnections()" x-text="t('streams.no_connections')"></span>
+        <span class="muted small" id="stream-no-connections" x-show="noConnections()" x-text="t('streams.no_connections')"></span>
         <span class="field-error" x-show="err('sink.connection')" x-text="err('sink.connection')"></span></label>
+        <button type="button" class="link" id="stream-new-connection" x-show="mayEdit() && hasConnections()" @click="newConnection()" x-text="t(noConnections() ? 'connections.set_up' : 'connections.new_here')"></button></div>
       <label class="wide" x-show="!isSink('sql')"><span x-text="targetLabel()"></span><input name="topic" x-model="form.topic" autocomplete="off" spellcheck="false"><span class="field-error" x-show="err('sink.topic')" x-text="err('sink.topic')"></span></label>
       <template x-if="isSink('mqtt')"><div class="grid-form wide">
         <label><span x-text="t('streams.qos')"></span><select name="qos" x-model="form.qos"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></label>
@@ -2397,6 +2535,141 @@
 </section>
 </template>
 
+<!-- ============================================================ trends (trends.js) -->
+<template x-if="view('trends')">
+<section x-data="trendsView" id="view-trends">
+  <div class="toolbar">
+    <h1><span x-text="t('trends.title')"></span> <span id="trend-mode" :class="modeClass()" x-text="modeText()"></span></h1>
+    <div class="actions">
+      <button type="button" class="small" id="trend-csv" :disabled="!canSave()" @click="saveCsv()" x-text="t('trends.csv')"></button>
+    </div>
+  </div>
+  <p class="error" role="alert" x-show="error" x-text="error"></p>
+
+  <div class="tr-bar" role="group" :aria-label="t('trends.range')">
+    <div class="tr-seg" id="trend-ranges">
+      <template x-for="r in ranges()" :key="r.id"><button type="button" class="small" :data-range="r.id" :aria-pressed="isRange(r.id)" @click="pickRange(r.id)" x-text="r.label"></button></template>
+      <button type="button" class="small" id="trend-custom" :aria-pressed="pressed(!live)" :aria-expanded="pressed(custom)" @click="toggleCustom()" x-text="t('trends.from_to')"></button>
+    </div>
+    <div class="tr-group">
+      <button type="button" class="small" id="trend-back" @click="stepBack()" x-text="t('trends.earlier')"></button>
+      <button type="button" class="small" id="trend-on" :disabled="!canStepOn()" @click="stepOn()" x-text="t('trends.later')"></button>
+      <button type="button" class="small" id="trend-out" @click="zoomOut()" x-text="t('trends.zoom_out')"></button>
+      <button type="button" class="small" id="trend-pause" x-show="live" @click="togglePause()" x-text="t(paused ? 'trends.resume' : 'trends.pause')"></button>
+    </div>
+    <div class="tr-seg" id="trend-view">
+      <button type="button" class="small" :aria-pressed="pressed(!one)" @click="setOne(false)" x-text="t('trends.strips')"></button>
+      <button type="button" class="small" :aria-pressed="pressed(one)" @click="setOne(true)" x-text="t('trends.one_chart')"></button>
+    </div>
+  </div>
+  <form class="tr-bar" id="trend-times" x-show="custom" x-cloak @submit.prevent="pickCustom()">
+    <label class="al-filter"><span x-text="t('trends.from')"></span> <input type="datetime-local" step="1" name="trend-from" required x-model="from"></label>
+    <label class="al-filter"><span x-text="t('trends.to')"></span> <input type="datetime-local" step="1" name="trend-to" required x-model="to"></label>
+    <button type="submit" class="small" x-text="t('trends.show')"></button>
+    <span class="field-error" role="alert" x-show="customError" x-text="customError"></span>
+  </form>
+  <div class="tr-bar">
+    <div class="tr-add">
+      <input type="search" id="trend-add" role="combobox" aria-autocomplete="list" aria-controls="trend-options" autocomplete="off" spellcheck="false" :aria-expanded="pressed(open)" :aria-activedescendant="activeId()"
+             :aria-label="t('trends.add')" :placeholder="addHint()" :readonly="full()" :aria-disabled="pressed(full())" x-model="q" @input="typed()" @click="openOptions()" @keydown="onSearchKey($event)" @blur="closeOptions()">
+      <div class="tr-options" x-show="open" x-cloak @mousedown.prevent="noop()">
+        <ul id="trend-options" role="listbox" :aria-label="t('trends.add')">
+          <template x-for="(o, i) in options" :key="o.id">
+            <li role="option" :id="o.id" :class="optionClass(i)" :aria-selected="isActive(i)" @click="add(o.tag)">
+              <span class="tr-option-tag" x-text="o.tag"></span> <span class="muted small" x-text="o.about"></span> <span class="badge small" x-show="o.off" x-text="t('trends.not_recorded')"></span>
+            </li>
+          </template>
+        </ul>
+        <p class="muted small tr-options-note" x-show="optionsNote" x-text="optionsNote"></p>
+      </div>
+    </div>
+    <span class="muted small" id="trend-span" x-text="span"></span>
+  </div>
+
+  <div class="tr-empty" id="trend-no-groups" x-show="ready && !error && noGroups" x-cloak>
+    <h2 x-text="t('trends.no_groups')"></h2>
+    <p x-text="t('trends.no_groups_how')"></p>
+    <p><a class="button" href="#/logger" x-show="isAdmin()" x-text="t('trends.open_logger')"></a><span class="muted" x-show="!isAdmin()" x-text="t('trends.ask_admin')"></span></p>
+  </div>
+  <div class="tr-empty" id="trend-no-tag" x-show="emptyKind() === 'tags'" x-cloak>
+    <h2 x-text="t('trends.no_tag')"></h2>
+    <p class="muted" x-text="t('trends.no_tag_how')"></p>
+  </div>
+
+  <div class="tr-panel" x-show="hasCards()" x-cloak>
+    <div id="trend-charts" role="group" tabindex="0" :aria-label="t('trends.charts')" aria-describedby="trend-keys" @pointermove="onMove($event)" @pointerdown="onDown($event)"
+         @pointerleave="onLeave($event)" @keydown="onChartKey($event)">
+      <template x-for="c in cards" :key="c.id">
+        <div :class="cardClass(c)">
+          <ul class="tr-legend">
+            <template x-for="m in c.members" :key="m.tag">
+              <li class="tr-member" :data-tag="m.tag">
+                <div class="tr-head">
+                  <span :class="m.key"></span>
+                  <span class="tr-tag" x-text="m.tag"></span>
+                  <span class="muted small tr-about" :title="m.description" x-text="m.description"></span>
+                  <span class="small muted tr-wait" x-show="m.loading" x-text="t('trends.loading')"></span>
+                  <span class="tr-now"><strong x-text="m.now"></strong> <span class="muted" x-text="m.unit"></span></span>
+                  <span :class="qualityClass(m.quality)" x-show="m.quality" x-text="m.quality"></span>
+                  <button type="button" class="link tr-remove" @click="remove(m)" :aria-label="t('trends.remove', {tag: m.tag})" :title="t('trends.remove', {tag: m.tag})">×</button>
+                </div>
+                <div class="muted small tr-how" x-show="m.how">
+                  <template x-if="count(m.groups) > 1">
+                    <select class="small" :aria-label="t('trends.group_of', {tag: m.tag})" @change="pickGroup(m, $event.target.value)">
+                      <template x-for="g in m.groups" :key="g.id"><option :value="g.id" :selected="g.id === m.log" x-text="g.name"></option></template>
+                    </select>
+                  </template>
+                  <span x-show="count(m.groups) === 1" x-text="m.group"></span> · <span x-text="m.how"></span>
+                </div>
+                <p class="small tr-note" x-show="m.off"><span x-text="t('trends.off_note')"></span> <a href="#/logger" x-show="isAdmin()" x-text="t('trends.off_link')"></a><span x-show="!isAdmin()" x-text="t('trends.off_ask')"></span></p>
+                <template x-for="n in m.notes" :key="n"><p class="small tr-note" x-text="n"></p></template>
+              </li>
+            </template>
+          </ul>
+          <template x-if="c.drawn"><div class="tr-plot"></div></template>
+        </div>
+      </template>
+      <div class="tr-axis" id="trend-axis" x-show="hasDrawn()"></div>
+      <div class="tr-tip" id="trend-tip" hidden></div>
+    </div>
+    <div class="tr-keys small muted" x-show="hasDrawn()">
+      <span x-show="keys.band"><span class="tr-swatch tr-swatch-band"></span> <span x-text="t('trends.key_band')"></span></span>
+      <span x-show="keys.held"><span class="tr-swatch tr-swatch-held"></span> <span x-text="t('trends.key_held')"></span></span>
+      <span x-show="keys.bad"><span class="tr-swatch tr-swatch-bad"></span> <span x-text="t('trends.key_bad')"></span></span>
+      <span x-show="keys.part"><span class="tr-swatch tr-swatch-part"></span> <span x-text="t('trends.key_part')"></span></span>
+      <span x-show="keys.foot"><span class="tr-swatch tr-swatch-foot"></span> <span x-text="t('trends.key_foot')"></span></span>
+      <span x-show="keys.none"><span class="tr-swatch tr-swatch-none"></span> <span x-text="t('trends.key_none')"></span></span>
+      <span id="trend-keys" x-text="t('trends.keys')"></span>
+    </div>
+    <p class="tr-say" aria-live="polite" x-text="say"></p>
+  </div>
+
+  <details id="trend-table" x-show="hasCards()" x-cloak @toggle="onTable($event)">
+    <summary x-text="t('trends.table')"></summary>
+    <div class="tr-bar">
+      <label class="al-filter" x-show="count(list) > 1"><span x-text="t('common.tag')"></span>
+        <select name="trend-rows-tag" x-model="rowsTag" @change="pickRowsTag()">
+          <option value="" x-text="t('trends.all_tags')"></option>
+          <template x-for="m in list" :key="m.tag"><option :value="m.tag" x-text="m.tag"></option></template>
+        </select></label>
+      <span class="muted small" id="trend-rows-note" x-text="rowsNote"></span>
+      <button type="button" class="small" x-show="hasNewer()" @click="newerRows()" x-text="t('trends.newer')"></button>
+      <button type="button" class="small" x-show="hasOlder()" @click="olderRows()" x-text="t('trends.older')"></button>
+    </div>
+    <div class="table-wrap" x-show="has(rows)">
+      <table class="grid tr-table">
+        <thead><tr><th x-text="t('trends.time')"></th><th x-text="t('common.tag')"></th><th x-text="t(wide ? 'trends.average' : 'common.value')"></th><th x-show="wide" x-text="t('trends.lowest')"></th><th x-show="wide" x-text="t('trends.highest')"></th><th x-text="t('common.quality')"></th></tr></thead>
+        <tbody>
+          <template x-for="r in rows" :key="r.key">
+            <tr><td class="tr-when nowrap" x-text="r.time"></td><td x-text="r.tag"></td><td :class="r.words ? '' : 'num'"><span x-text="r.value"></span> <span class="muted" x-text="r.unit"></span></td><td class="num" x-show="wide" x-text="r.lo"></td><td class="num" x-show="wide" x-text="r.hi"></td><td><span :class="qualityClass(r.quality)" x-text="r.quality"></span> <span class="muted small" x-text="r.part"></span></td></tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </details>
+</section>
+</template>
+
 <!-- ============================================================ OPC UA server (docs/northbound/opcua-server/index.md) -->
 <template x-if="view('opcua')">
 <section x-data="opcuaView" id="view-opcua">
@@ -2594,7 +2867,146 @@
   <p class="pager"><button class="link" x-show="offset > 0" @click="newer()" x-text="t('audit.newer')"></button><button class="link" x-show="more" @click="older()" x-text="t('audit.older')"></button></p>
 </section>
 </template>
+
+<!-- ============================================================ users (users.js) -->
+<template x-if="view('users')">
+<section x-data="usersView" id="view-users">
+  <div class="toolbar">
+    <h1 x-text="t('users.title')"></h1>
+    <div class="actions" x-show="isAdmin()">
+      <label class="al-filter"><span x-text="t('users.filter')"></span> <input type="search" name="filter" x-model="q"></label>
+      <button type="button" class="primary" id="users-add" x-show="can('add')" @click="ask('add')" x-text="t('users.add')"></button>
+    </div>
+  </div>
+  <p class="muted" id="users-not-admin" x-show="!isAdmin()" x-text="t('users.for_admins')"></p>
+  <p class="error" role="alert" x-show="loadError" x-text="loadError"></p>
+  <div class="notice notice-warn" id="users-blocked" x-show="blockedText()" x-text="blockedText()"></div>
+  <div class="notice" id="users-pair" x-show="isLoaded() && writable && inPair()" x-text="t('users.pair')"></div>
+  <div class="notice" id="users-no-admin" x-show="writable && noAdmin()" x-text="t('users.no_admin')"></div>
+  <div x-show="isLoaded()">
+    <div class="table-wrap">
+      <table class="responsive" id="users-table">
+        <thead><tr><th x-text="t('common.name')"></th><th x-text="t('users.role')"></th><th x-text="t('common.state')"></th><th x-text="t('users.last_login')"></th><th x-show="writable" x-text="t('users.actions')"></th></tr></thead>
+        <tbody>
+          <template x-for="u in rows()" :key="u.name">
+            <tr :data-user="u.name">
+              <td :data-label="t('common.name')"><span><strong x-text="u.name"></strong> <span class="badge small" x-show="isOwn(u)" x-text="t('users.you')"></span></span></td>
+              <td :data-label="t('users.role')" :title="roleText(u.role)" x-text="u.role"></td>
+              <td :data-label="t('common.state')"><span><span :class="stateBadge(u)" x-text="enabledText(u)"></span> <span class="badge state-demoted" x-show="u.change_password" x-text="t('users.has_to_choose')"></span></span></td>
+              <td :data-label="t('users.last_login')" :title="lastLogin(u)" x-text="lastLoginText(u)"></td>
+              <td x-show="writable" :data-label="t('users.actions')"><span class="user-actions">
+                <button type="button" class="small" x-show="can('role', u)" @click="ask('role', u)" :aria-label="t('users.title_role', {name: u.name})" x-text="t('users.act_role')"></button>
+                <button type="button" class="small" x-show="can('password', u)" @click="ask('password', u)" :aria-label="t('users.title_password', {name: u.name})" x-text="t('users.act_password')"></button>
+                <button type="button" class="small" x-show="can('disable', u)" @click="ask('disable', u)" :aria-label="t('users.title_disable', {name: u.name})" x-text="t('users.act_disable')"></button>
+                <button type="button" class="small" x-show="can('enable', u)" @click="ask('enable', u)" :aria-label="t('users.title_enable', {name: u.name})" x-text="t('users.act_enable')"></button>
+                <button type="button" class="small danger" x-show="can('delete', u)" @click="ask('delete', u)" :aria-label="t('users.title_delete', {name: u.name})" x-text="t('users.act_delete')"></button>
+                <span class="muted small" x-show="rowNote(u)" x-text="rowNote(u)"></span>
+              </span></td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted" x-show="nobody()" x-text="t('users.none')"></p>
+    <p class="muted" x-show="!nobody() && !has(rows())" x-text="t('users.none_found')"></p>
+    <p class="muted" x-show="moreRows()" x-text="t('users.more', {n: moreRows()})"></p>
+    <h2 x-text="t('users.roles_title')"></h2>
+    <dl class="roles">
+      <template x-for="r in allRoles()" :key="r"><div><dt x-text="r"></dt><dd x-text="roleText(r)"></dd></div></template>
+    </dl>
+    <p class="muted small" x-text="t('users.last_login_note')"></p>
+  </div>
+
+  <div class="ws-modal" x-show="isAsking()" x-cloak @keydown.escape.window="dlg.open && close()">
+    <div id="users-dlg" class="ws-dlg ws-wdlg" role="dialog" aria-modal="true" :aria-label="title()" aria-describedby="users-effect" tabindex="-1">
+      <div class="ws-dlg-head"><h2 x-text="title()"></h2><button type="button" class="link close" @click="close()" :aria-label="t('shell.close')">×</button></div>
+      <form @submit.prevent="submit()">
+        <div class="ws-dlg-body stack">
+          <p class="error" id="users-error" role="alert" x-show="dlg.error" x-text="dlg.error"></p>
+          <p id="users-effect" x-text="effectText()"></p>
+          <label x-show="is('add')"><span x-text="t('login.name')"></span> <input type="text" name="new-name" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" :required="is('add')" :aria-invalid="invalid('name')" aria-describedby="users-name-error users-name-hint" x-model="dlg.name">
+            <span class="muted small" id="users-name-hint" x-show="!err('name')" x-text="t('users.name_hint')"></span>
+            <span class="field-error" id="users-name-error" x-show="err('name')" x-text="err('name')"></span></label>
+          <fieldset class="role-choice" x-show="is('add role')">
+            <legend x-text="t('users.role')"></legend>
+            <template x-for="r in roles()" :key="r">
+              <label class="check"><input type="radio" name="role" :value="r" x-model="dlg.role"> <span><strong x-text="r"></strong> <span class="muted" x-text="roleText(r)"></span></span></label>
+            </template>
+          </fieldset>
+          <template x-if="is('add password')">
+            <div class="stack">
+              <label><span x-text="t('login.password')"></span> <input :type="passwordType()" name="new-password" autocomplete="new-password" autocapitalize="none" spellcheck="false" required :aria-invalid="invalid('password')" aria-describedby="users-password-error users-password-hint" x-model="password">
+                <span class="muted small" id="users-password-hint" x-show="!err('password')" x-text="t('password.hint')"></span>
+                <span class="field-error" id="users-password-error" x-show="err('password')" x-text="err('password')"></span></label>
+              <label><span x-text="t('password.again')"></span> <input :type="passwordType()" name="new-password-again" autocomplete="new-password" autocapitalize="none" spellcheck="false" required :aria-invalid="invalid('again')" aria-describedby="users-again-error" x-model="again">
+                <span class="field-error" id="users-again-error" x-show="err('again')" x-text="err('again')"></span></label>
+              <label class="check"><input type="checkbox" name="reveal" x-model="reveal"> <span x-text="t('password.reveal')"></span></label>
+              <label class="check"><input type="checkbox" name="has-to-choose" x-model="dlg.change"> <span x-text="t('users.choose_own')"></span></label>
+              <p class="muted small" x-show="!dlg.change" x-text="t('users.choose_own_off')"></p>
+            </div>
+          </template>
+          <p class="notice" x-show="inPair()" x-text="t('users.pair')"></p>
+        </div>
+        <div class="ws-dlg-foot">
+          <button type="button" @click="close()" x-text="t('ws.cancel')"></button>
+          <button type="submit" :class="isDanger() ? 'danger' : 'primary'" :disabled="dlg.busy" x-text="buttonText()"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+</template>
 </main>
+
+<!-- ============================================================ over the whole page: one's own password (account.js), and signing in again (signin.js) -->
+<div class="ws-modal cover" x-data="ownPassword" x-show="open" x-cloak @keydown.stop>
+  <div id="own-password" class="ws-dlg ws-wdlg" role="dialog" aria-modal="true" :aria-label="title()" aria-describedby="own-why" tabindex="-1" @keydown.escape="close()">
+    <div class="ws-dlg-head"><h2 x-text="title()"></h2><button type="button" class="link close" x-show="!forced" @click="close()" :aria-label="t('shell.close')">×</button></div>
+    <form @submit.prevent="submit()">
+      <div class="ws-dlg-body stack">
+        <p id="own-why" x-show="forced" x-text="t('password.why_forced')"></p>
+        <p class="error" role="alert" x-show="error" x-text="error"></p>
+        <input type="text" name="username" autocomplete="username" :value="name" readonly hidden>
+        <label x-show="askCurrent"><span x-text="t('password.current')"></span> <input :type="passwordType()" name="current" autocomplete="current-password" autocapitalize="none" spellcheck="false" :required="askCurrent" :aria-invalid="invalid('current')" aria-describedby="own-current-error" x-model="current">
+          <span class="field-error" id="own-current-error" x-show="err('current')" x-text="err('current')"></span></label>
+        <label><span x-text="t('password.new')"></span> <input :type="passwordType()" name="new-password" autocomplete="new-password" autocapitalize="none" spellcheck="false" required :aria-invalid="invalid('password')" aria-describedby="own-new-error own-new-hint" x-model="password">
+          <span class="muted small" id="own-new-hint" x-show="!err('password')" x-text="t('password.hint')"></span>
+          <span class="field-error" id="own-new-error" x-show="err('password')" x-text="err('password')"></span></label>
+        <label><span x-text="t('password.again')"></span> <input :type="passwordType()" name="new-password-again" autocomplete="new-password" autocapitalize="none" spellcheck="false" required :aria-invalid="invalid('again')" aria-describedby="own-again-error" x-model="again">
+          <span class="field-error" id="own-again-error" x-show="err('again')" x-text="err('again')"></span></label>
+        <label class="check"><input type="checkbox" name="reveal" x-model="reveal"> <span x-text="t('password.reveal')"></span></label>
+        <p class="muted small" x-text="t('password.others_end')"></p>
+        <p class="notice" x-show="inPair()" x-text="t('password.pair')"></p>
+      </div>
+      <div class="ws-dlg-foot">
+        <button type="button" x-show="!forced" @click="close()" x-text="t('ws.cancel')"></button>
+        <button type="button" class="left" id="own-sign-out" x-show="forced" @click="signOut()" x-text="t('account.sign_out')"></button>
+        <button type="submit" class="primary" :disabled="busy" x-text="t('password.change')"></button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="ws-modal cover" x-data="signInAgain" x-show="open" x-cloak @keydown.stop>
+  <div id="again" class="ws-dlg ws-wdlg" role="dialog" aria-modal="true" :aria-label="t('again.title')" aria-describedby="again-why" tabindex="-1">
+    <div class="ws-dlg-head"><h2 x-text="t('again.title')"></h2></div>
+    <form @submit.prevent="submit()">
+      <div class="ws-dlg-body stack">
+        <p id="again-why"><span x-text="t('again.why')"></span> <span x-show="!other && !isDesktop()" x-rich="rich('again.goes_on', {name: was})"></span><span x-show="isDesktop()" x-text="t('again.desktop')"></span></p>
+        <p class="notice notice-warn" x-show="other" x-text="t('again.other_warning', {name: was})"></p>
+        <p class="error" id="again-error" role="alert" x-show="error" x-text="error"></p>
+        <p class="error" id="again-wait" x-show="wait" x-text="t('login.wait', {n: wait})"></p>
+        <label x-show="other"><span x-text="t('login.name')"></span> <input type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" :required="other" :aria-invalid="invalid()" aria-describedby="again-error" x-model="name"></label>
+        <label x-show="!isDesktop()"><span x-text="t('login.password')"></span> <input :type="passwordType()" name="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" :required="!isDesktop()" :aria-invalid="invalid()" aria-describedby="again-error" x-model="password"></label>
+        <label class="check" x-show="!isDesktop()"><input type="checkbox" name="reveal" x-model="reveal"> <span x-text="t('password.reveal')"></span></label>
+      </div>
+      <div class="ws-dlg-foot" x-show="!isDesktop()">
+        <button type="button" class="link left" id="again-other" x-show="!other" @click="somebodyElse(true)" x-text="t('again.somebody_else')"></button>
+        <button type="button" class="link left" id="again-back" x-show="other" @click="somebodyElse(false)" x-text="t('again.back', {name: was})"></button>
+        <button type="submit" class="primary" :disabled="cannotSubmit()" aria-describedby="again-wait" x-text="t('login.sign_in')"></button>
+      </div>
+    </form>
+  </div>
+</div>
 <footer class="foot" x-rich="rich(writesLive() ? 'writes.footer' : 'shell.footer')"></footer>
 </body>
 </html>

@@ -15,7 +15,7 @@ use opentag_core::config::audit::{AuditFilter, AuditLog};
 use opentag_core::config::grants::{Confirm, DeviceWrites, TagWrite, WriteLimits, WritesCfg};
 use opentag_core::config::{DType, Device, Tag};
 use opentag_core::value::{Clock, Quality, TagValue, Value};
-use opentag_core::writes::service::{NewRequest, Principal, WriteService};
+use opentag_core::writes::service::{NewRequest, People, Principal, WriteService, ACCOUNT_CHANGED};
 use opentag_core::writes::{Code, WriteFrame, WriteHost, WriteOutcome};
 use serde_json::{json, Map, Value as Json};
 
@@ -23,6 +23,9 @@ const DEV: &str = "plant/pump";
 
 /// A tag's stored value, quality and age in ms.
 type Stored = (Option<Value>, Quality, i64);
+
+/// The names whose account was deleted, disabled or given another role. Everybody else has the one they ask with.
+type Gone = Arc<Mutex<Vec<String>>>;
 
 struct Fake {
     device: Mutex<Device>,
@@ -37,6 +40,9 @@ struct Fake {
     active: Mutex<bool>,
     identity: Mutex<Option<Map<String, Json>>>,
     revision: Mutex<String>,
+    gone: Gone,
+    /// Whose account goes while the device is asked for its identity, which is what the checks wait for.
+    goes_during_the_checks: Mutex<Option<String>>,
 }
 
 impl Fake {
@@ -67,6 +73,7 @@ impl WriteHost for Fake {
         self.revision.lock().unwrap().clone()
     }
     async fn identity(&self, _device: &str) -> Option<Map<String, Json>> {
+        self.gone.lock().unwrap().extend(self.goes_during_the_checks.lock().unwrap().take());
         self.identity.lock().unwrap().clone()
     }
     async fn send(&self, _device: &str, frame: &WriteFrame) -> WriteOutcome {
@@ -83,6 +90,37 @@ impl WriteHost for Fake {
             return Some(TagValue::new(Some(v), Quality::Good, Some(self.now())));
         }
         self.tv(tag)
+    }
+}
+
+/// The device takes its time: `entered` says that a frame is on its way, and it arrives after `release`.
+struct Slow {
+    inner: Arc<Fake>,
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+}
+
+#[async_trait]
+impl WriteHost for Slow {
+    fn device(&self, id: &str) -> Option<Device> {
+        self.inner.device(id)
+    }
+    fn tag_value(&self, d: &str, t: &str) -> Option<TagValue> {
+        self.inner.tag_value(d, t)
+    }
+    fn config_revision(&self) -> String {
+        self.inner.config_revision()
+    }
+    async fn identity(&self, d: &str) -> Option<Map<String, Json>> {
+        self.inner.identity(d).await
+    }
+    async fn send(&self, d: &str, f: &WriteFrame) -> WriteOutcome {
+        self.entered.notify_one();
+        self.release.notified().await;
+        self.inner.send(d, f).await
+    }
+    async fn read_back(&self, d: &str, t: &str) -> Option<TagValue> {
+        self.inner.read_back(d, t).await
     }
 }
 
@@ -134,10 +172,10 @@ struct Rig {
 }
 
 fn operator(name: &str) -> Principal {
-    Principal { name: name.into(), role: "operator".into(), client: "192.0.2.50".into() }
+    Principal { name: name.into(), person: 1, role: "operator".into(), client: "192.0.2.50".into() }
 }
 fn admin(name: &str) -> Principal {
-    Principal { name: name.into(), role: "admin".into(), client: "192.0.2.51".into() }
+    Principal { name: name.into(), person: 1, role: "admin".into(), client: "192.0.2.51".into() }
 }
 
 fn dir(name: &str) -> PathBuf {
@@ -161,6 +199,8 @@ fn rig_with(name: &str, confirm: Confirm, node: WritesCfg, with_audit: bool) -> 
         active: Mutex::new(true),
         identity: Mutex::new(Some(Map::new())),
         revision: Mutex::new("rev1".into()),
+        gone: Gone::default(),
+        goes_during_the_checks: Mutex::default(),
     });
     host.set("SETPOINT", Value::Int(50));
     host.set("REMOTE", Value::Bool(true));
@@ -168,7 +208,8 @@ fn rig_with(name: &str, confirm: Confirm, node: WritesCfg, with_audit: bool) -> 
     let audit = Arc::new(AuditLog::new(with_audit.then(|| dir.join("audit.jsonl"))));
     let c2 = clock.clone();
     let clk: Clock = Arc::new(move || *c2.lock().unwrap());
-    let svc = WriteService::new(host.clone(), audit.clone(), node, dir.join("writes.disabled"), Some(clk));
+    let people = people(&host.gone);
+    let svc = WriteService::new(host.clone(), people, audit.clone(), node, dir.join("writes.disabled"), Some(clk));
     Rig { svc, host, dir, audit, clock, n: AtomicUsize::new(0) }
 }
 
@@ -176,7 +217,28 @@ fn rig(name: &str, confirm: Confirm) -> Rig {
     rig_with(name, confirm, cfg(), true)
 }
 
+fn people(gone: &Gone) -> People {
+    let gone = gone.clone();
+    Arc::new(move |who| !gone.lock().unwrap().contains(&who.name))
+}
+
 impl Rig {
+    fn people(&self) -> People {
+        people(&self.host.gone)
+    }
+    /// Another service of the same node, whose device is a [`Slow`] one.
+    fn slowly(&self) -> (Arc<Slow>, Arc<WriteService>) {
+        let slow =
+            Arc::new(Slow { inner: self.host.clone(), entered: Default::default(), release: Default::default() });
+        let clock = self.clock.clone();
+        let clock: Clock = Arc::new(move || *clock.lock().unwrap());
+        let (audit, kill_file) = (self.audit.clone(), self.dir.join("writes.disabled"));
+        let svc = WriteService::new(slow.clone(), self.people(), audit, cfg(), kill_file, Some(clock));
+        (slow, svc)
+    }
+    fn goes(&self, name: &str) {
+        self.host.gone.lock().unwrap().push(name.into());
+    }
     fn req(&self, tag: &str, value: Json) -> NewRequest {
         let n = self.n.fetch_add(1, Ordering::SeqCst);
         NewRequest {
@@ -306,10 +368,7 @@ async fn two_person_needs_a_second_principal() {
     // the same person with another token is another name: allowed only if that name is another person,
     // but one name can never approve itself
     assert_eq!(code(r.svc.approve(&Principal { role: "admin".into(), ..op.clone() }, &id).await), Code::SamePrincipal);
-    assert_eq!(
-        code(r.svc.approve(&Principal { name: "v".into(), role: "viewer".into(), client: "-".into() }, &id).await),
-        Code::Role
-    );
+    assert_eq!(code(r.svc.approve(&Principal { role: "viewer".into(), ..operator("v") }, &id).await), Code::Role);
     assert_eq!(r.sends(), 0);
     let done = r.svc.approve(&admin("ada"), &id).await.unwrap();
     assert_eq!(done["state"], "written");
@@ -625,7 +684,7 @@ async fn replays_are_refused_and_survive_a_restart() {
     let c2 = r.clock.clone();
     let clk: Clock = Arc::new(move || *c2.lock().unwrap());
     let audit2 = Arc::new(AuditLog::new(Some(r.dir.join("audit.jsonl"))));
-    let svc2 = WriteService::new(r.host.clone(), audit2, cfg(), r.dir.join("writes.disabled"), Some(clk));
+    let svc2 = WriteService::new(r.host.clone(), r.people(), audit2, cfg(), r.dir.join("writes.disabled"), Some(clk));
     assert_eq!(code(svc2.request(&op, first).await), Code::Replay);
     assert_eq!(r.sends(), 1);
 }
@@ -691,7 +750,7 @@ async fn the_kill_switch_cancels_pending_survives_a_restart_and_has_no_off_call(
     assert!(r.actions().contains(&"write.killswitch".to_string()));
     assert_eq!(r.svc.status()["kill_switch"], json!(true));
     // a restart (a new service) and a reload with new settings do not turn it off
-    let r2 = WriteService::new(r.host.clone(), r.audit.clone(), cfg(), r.dir.join("writes.disabled"), None);
+    let r2 = WriteService::new(r.host.clone(), r.people(), r.audit.clone(), cfg(), r.dir.join("writes.disabled"), None);
     assert_eq!(code(r2.request(&operator("olga"), r.req("SETPOINT", json!(71))).await), Code::Killswitch);
     r.svc.reconfigure(cfg());
     assert_eq!(code(r.svc.request(&operator("olga"), r.req("SETPOINT", json!(72))).await), Code::Killswitch);
@@ -702,39 +761,8 @@ async fn the_kill_switch_cancels_pending_survives_a_restart_and_has_no_off_call(
 
 #[tokio::test]
 async fn a_write_in_flight_when_the_switch_is_thrown_finishes_and_the_next_is_refused() {
-    struct Slow {
-        inner: Arc<Fake>,
-        entered: tokio::sync::Notify,
-        release: tokio::sync::Notify,
-    }
-    #[async_trait]
-    impl WriteHost for Slow {
-        fn device(&self, id: &str) -> Option<Device> {
-            self.inner.device(id)
-        }
-        fn tag_value(&self, d: &str, t: &str) -> Option<TagValue> {
-            self.inner.tag_value(d, t)
-        }
-        fn config_revision(&self) -> String {
-            self.inner.config_revision()
-        }
-        async fn identity(&self, d: &str) -> Option<Map<String, Json>> {
-            self.inner.identity(d).await
-        }
-        async fn send(&self, d: &str, f: &WriteFrame) -> WriteOutcome {
-            self.entered.notify_one();
-            self.release.notified().await;
-            self.inner.send(d, f).await
-        }
-        async fn read_back(&self, d: &str, t: &str) -> Option<TagValue> {
-            self.inner.read_back(d, t).await
-        }
-    }
     let r = rig("inflight", Confirm::None);
-    let slow = Arc::new(Slow { inner: r.host.clone(), entered: Default::default(), release: Default::default() });
-    let c2 = r.clock.clone();
-    let clk: Clock = Arc::new(move || *c2.lock().unwrap());
-    let svc = WriteService::new(slow.clone(), r.audit.clone(), cfg(), r.dir.join("writes.disabled"), Some(clk));
+    let (slow, svc) = r.slowly();
     let op = operator("olga");
     let first = {
         let (svc, op, req) = (svc.clone(), op.clone(), r.req("SETPOINT", json!(70)));
@@ -805,7 +833,7 @@ async fn a_node_that_cannot_write_its_audit_does_not_write() {
     let broken = Arc::new(AuditLog::new(Some(dir.join("file").join("audit.jsonl"))));
     let c2 = r.clock.clone();
     let clk: Clock = Arc::new(move || *c2.lock().unwrap());
-    let svc = WriteService::new(r.host.clone(), broken, cfg(), r.dir.join("writes.disabled"), Some(clk));
+    let svc = WriteService::new(r.host.clone(), r.people(), broken, cfg(), r.dir.join("writes.disabled"), Some(clk));
     assert_eq!(code(svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await), Code::AuditUnavailable);
     assert_eq!(r.sends(), 0, "fail closed: no audit line, no write");
 }
@@ -885,7 +913,7 @@ async fn a_key_is_not_burned_by_a_request_that_was_never_accepted() {
     let broken = Arc::new(AuditLog::new(Some(dir.join("file").join("audit.jsonl"))));
     let c2 = r.clock.clone();
     let clk: Clock = Arc::new(move || *c2.lock().unwrap());
-    let svc = WriteService::new(r.host.clone(), broken, cfg(), r.dir.join("writes.disabled"), Some(clk));
+    let svc = WriteService::new(r.host.clone(), r.people(), broken, cfg(), r.dir.join("writes.disabled"), Some(clk));
     let req = r.req("SETPOINT", json!(70));
     assert_eq!(code(svc.request(&operator("olga"), req.clone()).await), Code::AuditUnavailable);
     assert_eq!(code(svc.request(&operator("olga"), req).await), Code::AuditUnavailable, "still not a replay");
@@ -899,7 +927,7 @@ async fn the_kill_switch_holds_even_when_its_file_cannot_be_created() {
     let c2 = r.clock.clone();
     let clk: Clock = Arc::new(move || *c2.lock().unwrap());
     let nowhere = r.dir.join("no-such-dir").join("writes.disabled");
-    let svc = WriteService::new(r.host.clone(), r.audit.clone(), cfg(), nowhere.clone(), Some(clk));
+    let svc = WriteService::new(r.host.clone(), r.people(), r.audit.clone(), cfg(), nowhere.clone(), Some(clk));
     let p = svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await.unwrap();
     let id = p["request_id"].as_str().unwrap().to_string();
     let out = svc.kill(&operator("olga"), "test").unwrap();
@@ -955,4 +983,131 @@ async fn the_two_person_rule_ignores_case_and_the_modes_do_not_mix() {
         "a single-confirmation request is not approved by another"
     );
     assert_eq!(s.sends(), 0);
+}
+
+// --- the accounts of the people (RFC 0005 section 6) -------------------------------------------------------
+
+/// The account is asked for after everything the checks wait for: the last moment it can go is while the device answers.
+#[tokio::test]
+async fn a_write_is_not_sent_when_an_account_goes_before_the_sending() {
+    let refused = |r: &Rig, id: &str, who: &str| {
+        assert_eq!((r.sends(), r.svc.get(id).unwrap()["state"].clone()), (0, json!("refused")), "{who}");
+        let last = &r.audit.tail(1, 0, &AuditFilter::default())[0];
+        assert_eq!((&last["action"], &last["detail"]["reason"]), (&json!("write.refused"), &json!("write.account")));
+        assert!(last["detail"]["message"].as_str().unwrap().starts_with(who), "{last}");
+        assert!(!r.actions().contains(&"write.sending".to_string()), "{who}");
+    };
+    let r = rig("gone-none", Confirm::None);
+    *r.host.goes_during_the_checks.lock().unwrap() = Some("olga".into());
+    assert_eq!(code(r.svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await), Code::Account);
+    let id = r.svc.list(None)[0]["request_id"].as_str().unwrap().to_string();
+    refused(&r, &id, "olga");
+
+    let r = rig("gone-single", Confirm::Single);
+    let p = r.svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await.unwrap();
+    let (id, token) = (p["request_id"].as_str().unwrap(), p["token"].as_str().unwrap());
+    *r.host.goes_during_the_checks.lock().unwrap() = Some("olga".into());
+    assert_eq!(code(r.svc.confirm(&operator("olga"), id, token, &json!(70)).await), Code::Account);
+    refused(&r, id, "olga");
+
+    // the requester, who has long left, as well as the approver, who is asking
+    for who in ["olga", "ada"] {
+        let r = rig(&format!("gone-two-{who}"), Confirm::TwoPerson);
+        let p = r.svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await.unwrap();
+        let id = p["request_id"].as_str().unwrap();
+        *r.host.goes_during_the_checks.lock().unwrap() = Some(who.into());
+        assert_eq!(code(r.svc.approve(&admin("ada"), id).await), Code::Account);
+        refused(&r, id, who);
+        assert_eq!(code(r.svc.approve(&admin("eve"), id).await), Code::State, "it cannot be approved again");
+    }
+}
+
+/// The line of the audit log waits for the disk, so there is a last look behind it.
+#[tokio::test]
+async fn a_write_is_not_sent_when_an_account_goes_while_the_audit_line_is_written() {
+    let r = rig("gone-audit", Confirm::None);
+    let looks = AtomicUsize::new(0);
+    let there_once: People = Arc::new(move |_| looks.fetch_add(1, Ordering::SeqCst) == 0);
+    let clock = r.clock.clone();
+    let clock: Clock = Arc::new(move || *clock.lock().unwrap());
+    let kill_file = r.dir.join("writes.disabled");
+    let svc = WriteService::new(r.host.clone(), there_once, r.audit.clone(), cfg(), kill_file, Some(clock));
+    let refused = svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await.unwrap_err();
+    assert_eq!(refused.code, Code::NotSent);
+    assert!(refused.message.contains("olga has no enabled account"), "{refused}");
+    assert_eq!(
+        (r.sends(), r.actions()),
+        (0, ["write.request", "write.sending", "write.done"].map(String::from).into())
+    );
+    assert_eq!(r.audit.tail(1, 0, &AuditFilter::default())[0]["detail"]["wire_status"], "not sent");
+}
+
+#[tokio::test]
+async fn a_write_that_waits_for_the_device_is_not_sent_when_its_account_goes_meanwhile() {
+    let r = rig("gone-waiting", Confirm::None);
+    let (slow, svc) = r.slowly();
+    let ask = |name: &str, value: i64| {
+        let (svc, who, req) = (svc.clone(), operator(name), r.req("SETPOINT", json!(value)));
+        tokio::spawn(async move { svc.request(&who, req).await })
+    };
+    let first = ask("olga", 70);
+    slow.entered.notified().await;
+    let second = ask("omar", 71);
+    let requests = AuditFilter { action: Some("write.request".into()), ..Default::default() };
+    while r.audit.tail(10, 0, &requests).len() < 2 {
+        tokio::task::yield_now().await;
+    }
+    r.goes("omar");
+    slow.release.notify_one();
+    assert_eq!(first.await.unwrap().unwrap()["state"], "written");
+    assert_eq!(code(second.await.unwrap()), Code::Account);
+    assert_eq!(r.sends(), 1);
+}
+
+#[tokio::test]
+async fn what_somebody_asked_for_is_cancelled_with_their_account_and_nothing_else() {
+    for confirm in [Confirm::Single, Confirm::TwoPerson] {
+        let r = rig(&format!("cancel-of-{confirm:?}"), confirm);
+        let mut ids = Vec::new();
+        for (name, value) in [("Olga", 70), ("Olga", 71), ("omar", 72)] {
+            let p = r.svc.request(&operator(name), r.req("SETPOINT", json!(value))).await.unwrap();
+            ids.push(p["request_id"].as_str().unwrap().to_string());
+        }
+        // names are compared without regard to case, as everywhere
+        assert_eq!(r.svc.cancel_of("olga", ACCOUNT_CHANGED), 2);
+        assert_eq!(r.svc.cancel_of("olga", ACCOUNT_CHANGED), 0);
+        let states: Vec<Json> = ids.iter().map(|id| r.svc.get(id).unwrap()["state"].clone()).collect();
+        assert_eq!((&states[0], &states[1]), (&json!("cancelled"), &json!("cancelled")));
+        assert_ne!(states[2], "cancelled");
+        let filter = AuditFilter { action: Some("write.cancelled".into()), ..Default::default() };
+        let lines = r.audit.tail(10, 0, &filter);
+        assert_eq!(lines.len(), 2);
+        assert!(lines.iter().all(|l| l["who"] == "Olga" && l["detail"]["reason"] == ACCOUNT_CHANGED), "{lines:?}");
+        assert_eq!(r.sends(), 0);
+    }
+}
+
+/// Whoever takes an account away cancels what waits at that moment. A request that is still in its checks then is not there yet,
+/// so it looks for itself.
+#[tokio::test]
+async fn a_request_that_begins_to_wait_after_its_account_went_is_cancelled_too() {
+    for confirm in [Confirm::Single, Confirm::TwoPerson] {
+        let r = rig(&format!("late-{confirm:?}"), confirm);
+        *r.host.goes_during_the_checks.lock().unwrap() = Some("olga".into());
+        assert_eq!(code(r.svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await), Code::Account);
+        assert!(r.svc.list(Some("pending")).is_empty());
+        assert_eq!(r.svc.list(None)[0]["state"], "cancelled");
+        assert_eq!(r.actions(), ["write.request", "write.cancelled", "write.refused"]);
+    }
+}
+
+/// It is no fault of the approver that the requester is gone, and a suspension would keep them from the next write.
+#[tokio::test]
+async fn an_account_that_is_gone_counts_against_nobody() {
+    let limits = WriteLimits { refusals_before_suspension: 1, ..WriteLimits::default() };
+    let r = rig_with("gone-suspend", Confirm::TwoPerson, WritesCfg { limits, ..cfg() }, true);
+    let p = r.svc.request(&operator("olga"), r.req("SETPOINT", json!(70))).await.unwrap();
+    r.goes("olga");
+    assert_eq!(code(r.svc.approve(&admin("ada"), p["request_id"].as_str().unwrap()).await), Code::Account);
+    assert!(r.svc.request(&admin("ada"), r.req("SETPOINT", json!(70))).await.is_ok(), "ada may still ask");
 }
