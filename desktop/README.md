@@ -84,11 +84,11 @@ The app signs in with the user name and the password of the entry and opens the 
   a window each session once, so that one that has ended does not come back when the page is loaded again, and it leaves a session
   alone that the person has made in the window (`core/src/page.js`).
 - **An engine without accounts** opens as it is: on this computer it offers to make the first one. The launcher says so.
-- **An engine that is older than the app** (up to 1.1) knows only API tokens. It opens at its own login page, which asks for the token,
-  and the launcher says that it is older. The app does not send it the password.
-- **Entries from version 1.1** had a token and no user name. They sign in as `admin` with the token as the password: that is the account
-  an engine makes of `OPENTAG_API_TOKEN` when it is updated. For a token out of `api.tokens`, change the user name of the entry to the
-  name the token had there; the password stays.
+- **An engine that is older than the app** (release 1.0.1) knows only API tokens. It opens at its own login page, which asks for the
+  token, and the launcher says that it is older. The app does not send it the password.
+- **Entries from before the accounts** had a token and no user name. They sign in as `admin` with the token as the password: that is
+  the account an engine makes of its token (`api.token_env`) when it is updated. For a token out of `api.tokens`, change the user name
+  of the entry to the name the token had there. After release 1.0.1 the token has to be [typed once more](#coming-from-release-101).
 
 ## Security
 
@@ -132,7 +132,7 @@ The release workflow attaches them to each release ([docs/release.md](../docs/re
 | Installer | Installs | Notes |
 |---|---|---|
 | `opentag-desktop_<v>_x64_en-US.msi` | `C:\Program Files\opentag-desktop\`, a Start menu entry | per machine; needs no internet where WebView2 is present, as on Windows 10 and 11. A PC without it needs Microsoft's offline installer first |
-| `opentag-desktop_<v>_amd64.deb` | `/usr/bin/opentag-desktop`, `/usr/bin/opentag-desktop-engine`, a menu entry | can be installed beside the engine's own package |
+| `opentag-desktop_<v>_amd64.deb` | `/usr/bin/opentag-desktop`, `/usr/bin/opentag-desktop-engine`, a menu entry | can be installed beside the engine's own package; takes the place of `opencap-desktop` |
 | `opentag-desktop_<v>_amd64.AppImage` | nothing: it runs where it is | the same two programs |
 
 `<v>` is the version of the engine: a test compares `desktop/Cargo.toml` with `engine/Cargo.toml`.
@@ -151,7 +151,64 @@ npx @tauri-apps/cli@2.13.1 build --config src-tauri/tauri.engine.conf.json
 
 `tauri.engine.conf.json` is a file of its own so that `cargo build` works without an engine. The name of the product, the identifier
 and the MSI's upgrade code stay as they are: with others, a new version is installed beside the old one and does not find its
-engines and passwords (`src-tauri/tests/package.rs`).
+engines and passwords (`src-tauri/tests/package.rs`). The upgrade code is the one of release 1.0.1.
+
+## Coming from release 1.0.1
+
+The app was called opencap desktop then. The MSI and the deb remove it; an AppImage you delete yourself. **Its files stay where they
+are, and this app does not look at them:** it begins with an empty project and an empty list. To go on with yours, copy them:
+
+1. **In the old app,** switch off *Start opencap when I log in* and quit it (*Quit opencap* in the tray menu). No `opencap-engine` may
+   run any more.
+2. **Install this version.** If you have started its engine already, quit the app and move its folder
+   [`engine`](#the-engine-of-this-computer) out of the way: two projects cannot be mixed.
+3. **Copy the files** while the app is closed. On Linux:
+
+   ```bash
+   mkdir -p ~/.config/org.opentag.desktop ~/.local/share/org.opentag.desktop
+   cp ~/.config/org.opencap.desktop/*.json ~/.config/org.opentag.desktop/
+   cp -a ~/.local/share/org.opencap.desktop/engine ~/.local/share/org.opentag.desktop/
+   ```
+
+   On Windows, in PowerShell:
+
+   ```powershell
+   $old, $new = 'org.opencap.desktop', 'org.opentag.desktop'
+   New-Item -ItemType Directory -Force "$env:APPDATA\$new", "$env:LOCALAPPDATA\$new" | Out-Null
+   Copy-Item "$env:APPDATA\$old\*.json" "$env:APPDATA\$new"
+   Copy-Item -Recurse "$env:LOCALAPPDATA\$old\engine" "$env:LOCALAPPDATA\$new"
+   ```
+
+4. **Before you start the engine,** add two lines to the copied `engine/config/node.yaml`, if you use MQTT. 1.0.1 left them out of the
+   file, and their defaults have changed. Write them below the `mqtt:` that is there. With a second `mqtt:` the engine would take only that
+   one, without the address of your broker, and not say so:
+
+   ```yaml
+   mqtt:
+     topic_prefix: opencap                  # otherwise the topics begin with opentag/
+     password_env: OPENCAP_MQTT_PASSWORD    # otherwise the password is looked for in OPENTAG_MQTT_PASSWORD
+   ```
+
+   As long as a broker has a user name here and its password is not found, nothing is kept for it. For the OPC UA server and the data
+   logger see [Upgrading from opencap](../docs/install.md#upgrading-from-opencap).
+5. **In this app,** switch on *Start opentag when I log in*, and type the passwords of the other engines again (*Edit*). The old ones
+   are in the keychain under `org.opencap.desktop`, where this app does not look; the list says "password in the keychain" all the
+   same. The password of `admin` is the old API token, once that engine is
+   [updated](../docs/releases.md#from-api-tokens-to-user-accounts).
+
+| Copied | What comes of it |
+|---|---|
+| `engine/config/` | The project and the settings of the engine. No file needs another name, and a variable that is named in them keeps that name. `token_env: OPENCAP_API_TOKEN` has no use any more and can stay |
+| `engine/data/` | Messages that wait for the broker are sent, under the topics they had. The alarms and the audit log go on |
+| `profiles.json` | The list of the other engines, without their passwords |
+| `settings.json` | The preferences. With this file the engine also keeps its port, the one in `node.yaml` |
+
+**To delete when all is well:** the old folders; the old entries of the keychain (their names end in `.org.opencap.desktop` in the
+Credential Manager of Windows); and on Windows the links `opencap-desktop` in the Start menu and on the desktop, which the MSI leaves
+behind (they go too if you uninstall the old app before step 2). If you did not switch off the start at login,
+`opencap-desktop.desktop` is still in `~/.config/autostart/`, or the value `opencap-desktop` under the `Run` key. It does nothing once
+the old app is gone. An old AppImage that is still there does start: then two engines read the same PLCs, and because both have the
+same name the broker throws them out in turns.
 
 ## Licences (ADR-0007)
 

@@ -15,15 +15,24 @@ fn json(file: &str) -> Value {
     serde_json::from_str(&text(file)).unwrap()
 }
 
-/// With another name, identifier or code, the next MSI is installed beside the last one, and the app finds neither its engines nor
-/// their passwords. The code is the one Tauri made up for release 1.0.1.
+/// With another name, identifier or code, the next installer puts the app beside the last one, and the app finds neither its engines
+/// nor their passwords.
+///
+/// Release 1.0.1 was called `opencap-desktop`. The code is the one of its MSI, which Tauri made of that name. The published file
+/// says it: `msiinfo export opencap-desktop_1.0.1_x64_en-US.msi Property`, the line `UpgradeCode`. Tauri would make another one of
+/// the name of today, and no published file has that. A deb has no code: there the package names the one it takes the place of.
 #[test]
 fn a_new_version_takes_the_place_of_the_old_one() {
     let conf = json("tauri.conf.json");
     assert_eq!(conf["productName"], "opentag-desktop");
     assert_eq!(conf["identifier"], IDENTIFIER);
     assert_eq!(IDENTIFIER, "org.opentag.desktop");
-    assert_eq!(conf["bundle"]["windows"]["wix"]["upgradeCode"], "8d8f1714-93f7-5d76-bac3-57e226ba69f0");
+    let bundle = &conf["bundle"];
+    assert_eq!(bundle["windows"]["wix"]["upgradeCode"], "3842fbdd-e84f-5f05-94fa-39d36a45db95");
+    // with both dpkg removes the old package; with `conflicts` alone it refuses the new one, with `replaces` alone it keeps both
+    for relation in ["conflicts", "replaces"] {
+        assert_eq!(bundle["linux"]["deb"][relation], serde_json::json!(["opencap-desktop"]), "{relation}");
+    }
 }
 
 /// The app and its engine are installed and tested together (docs/release.md).

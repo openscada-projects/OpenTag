@@ -7437,7 +7437,9 @@ network and `cfg` in it.
 - **The engine of this computer** is started with `run --child` (D-731). It stops when the app does, also when the app is killed;
   on Windows it stops cleanly instead of being killed. It is started again after a crash (1, 5, then every 30 s), not when its
   project does not load. It is no entry of the list any more, and its token is new for each start of the app and only in memory.
-  The entry and the token of release 1.0.1 are removed. The project, the outbox and the port stay.
+  The entry and the token of release 1.0.1 are removed. The project, the outbox and the port stay. *(Amended for 2.0.0: they stay when
+  the person copies them. The app and its folders have another name since 1.0.1, and it does not look at the old ones; what to copy is
+  in `desktop/README.md`, "Coming from release 1.0.1".)*
 - A new project gets the instance name `opentag-<computer>`, so that two computers with the app do not publish under one name.
 - **One app for each person.** A second start shows the first one. The first listens on a free port of 127.0.0.1 and accepts one
   line, with a secret from a file that only this person can read. A lock on a file decides who is first, not the port.

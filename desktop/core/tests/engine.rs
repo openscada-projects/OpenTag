@@ -248,6 +248,64 @@ fn the_engine_proper_runs_answers_and_stops() {
     assert!(!run.dir.path().join("data/engine/config/users.json").exists(), "it is no account");
 }
 
+/// The `node.yaml` that release 1.0.1 made for its engine (`{port}` stands for the free port it chose).
+const NODE_OF_1_0_1: &str = "\
+# node.yaml for the engine bundled with opencap desktop (#58).
+# Edit freely, except: keep the marked `port:` line (the app picks a free port there)
+# and keep `bind: 127.0.0.1` (the app passes the API token in OPENCAP_API_TOKEN).
+# Full reference: docs/configuration in the opencap repository.
+
+instance: opencap-desktop
+
+mqtt:
+  host: localhost
+  port: 1883
+
+saf:
+  path: data/saf.sqlite
+
+api:
+  bind: 127.0.0.1
+  port: {port}  # port managed by opencap desktop
+  token_env: OPENCAP_API_TOKEN
+";
+
+/// The engine proper on the files of release 1.0.1 that a person has copied (README.md, "Coming from release 1.0.1"): it takes them as
+/// they are, and its address stays.
+#[test]
+fn the_engine_proper_goes_on_with_the_files_of_release_1_0_1() {
+    let Some(program) = the_engine_proper() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let write = |file: &str, text: &str| {
+        let path = dir.path().join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    // below the numbers that a system chooses for other sockets by itself
+    let is_free = |port: &u16| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok();
+    let port = (20_000 + std::process::id() as u16 % 900..21_000).find(is_free).unwrap();
+    let node = NODE_OF_1_0_1.replace("{port}", &port.to_string());
+    let project = "{\"version\": 2, \"revision\": 1, \"channels\": []}\n";
+    write("data/engine/config/node.yaml", &node);
+    write("data/engine/config/project.json", project);
+    write("config/settings.json", r#"{"keep_in_tray": true, "last_profile": "bundled"}"#);
+    let other = r#"{"id": "p1", "name": "Plant A", "base_url": "http://192.0.2.10:8080", "token_origin": "http://192.0.2.10:8080"}"#;
+    let own = r#"{"id": "bundled", "name": "Engine on this computer", "base_url": "http://127.0.0.1:20000"}"#;
+    write("config/profiles.json", &format!("[{other}, {own}]"));
+
+    let run = Run { app: app_in(dir.path(), Some(program)), dir };
+    let page = run.app.open(BUNDLED).unwrap();
+    assert_eq!(page.origin, format!("http://127.0.0.1:{port}"));
+    assert_eq!(whoami(&page.origin, page.session.as_deref()), (200, "desktop".into()));
+    let config = run.status().config;
+    assert_eq!(fs::read_to_string(config.join("node.yaml")).unwrap(), node);
+    assert_eq!(fs::read_to_string(config.join("project.json")).unwrap(), project);
+    let state = run.app.state();
+    assert!(state.settings.keep_in_tray && state.notices.is_empty(), "{:?}", state.notices);
+    let others: Vec<_> = state.nodes.iter().map(|node| (&*node.name, &*node.user)).collect();
+    assert_eq!(others, [("Plant A", "admin")]);
+}
+
 /// The engine proper as somebody else runs it: with accounts, in a folder of its own.
 struct Elsewhere {
     dir: tempfile::TempDir,
