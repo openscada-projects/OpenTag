@@ -265,8 +265,8 @@ true.
 | `write.interlocks` | `TAG == value` or `TAG != value`, joined with `&&`, on other tags of the same device |
 | `write.maintenance_only`, `write.read_back` | default `false`, `true` |
 
-A grant is refused at load on a disabled tag, on a driver without write support (phase 1: `modbus_tcp`,
-`ab_logix`, `simulator`), and on a tag whose scale cannot be inverted (square-root, empty range).
+A grant is refused at load on a disabled tag, on a driver without write support (it is there for `modbus_tcp`,
+`modbus_rtu`, `ab_logix`, `melsec_mc` and `simulator`), and on a tag whose scale cannot be inverted (square-root, empty range).
 
 ## Output streams
 

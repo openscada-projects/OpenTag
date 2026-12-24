@@ -243,7 +243,7 @@ Planned, in no fixed order (the full page, with every driver and feature, is the
 
 - **Drivers:** field checks of the built drivers first (with `opentag-engine field-check`, [how](docs/commissioning/field-check.md)); an OPC DA client on Windows.
 - **Servers for SCADA:** an OPC DA bridge on Windows (designed in [RFC 0004](docs/rfc/0004-opc-da-bridge.md), not built); a run of the connection recipes against each real SCADA product.
-- **Data features:** more KEPServerEX import coverage (Advanced Tags, alarms, IoT Gateway agents); a reset action for totalizers.
+- **Data features:** more KEPServerEX import coverage (Advanced Tags, alarms, IoT Gateway agents).
 - **Operations:** code signing; arm64 deb and rpm packages; mutual TLS between redundant nodes (redundancy itself is built, in beta).
 - **Writes:** a live check on a real PLC, writes for more drivers and a fence between two nodes. Writes are built and off by default.
 

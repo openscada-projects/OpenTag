@@ -47,7 +47,7 @@ Recorded when PR #431 (redundancy, SQL stream sinks, JS shapes, crash harness) w
 - JS shapes: `ctx.tags` sees only the frame's own samples; a shape runs on a blocking thread.
 - Streams to a database table: no table is created and the preview does not check that it exists or fits.
 - Data logger: no trigger at a time of day; conditions are one comparison or two joined by `and`/`or` (no nesting, no tag against a
-  tag); no KEPServerEX log-group import. No Oracle sink.
+  tag). No Oracle sink.
 - Redundancy: no mutual TLS (HMAC pre-shared secret only), no OPC UA `ServerUriArray`.
 - [User accounts](configuration/users.md): no HTTPS (the owner's decision, D-744), no users from Active Directory or OAuth, no rights
   per device. Signed-in people have to sign in again after a restart of the engine, and behind a reverse proxy all share the limits on

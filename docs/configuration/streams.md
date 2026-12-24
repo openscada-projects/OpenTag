@@ -440,7 +440,7 @@ is resolved to its real path and must stay inside the project directory: a symbo
 (a link that stays inside is fine), and so is a file that is missing, is not a regular file, is empty, is not UTF-8 or is over 256 KiB.
 A stream whose file cannot be used is listed with the reason (`state: error`) and the other streams run. `opentag-engine check` and
 `GET /api/v1/project/validate` report it before you reload (`script error: stream <id>: the script file scripts/x.js does not exist in the project directory`),
-and also a file that does not compile. The script files are part of the project's **revision**: editing one shows as a pending change, and
+and also a file that does not compile. The script files are part of the project's **revision**, but an edited one is not shown as a pending change:
 a reload reads the file again and rebuilds the stream, exactly as it does for an inline `source`. Inside the script nothing changes: no file system, no network.
 
 **Keeping `ctx.state` (`persist: true`).** With `"persist": true` in the shape, `ctx.state` survives a reload and a restart of the node:
