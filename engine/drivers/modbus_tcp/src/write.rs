@@ -17,7 +17,7 @@
 //! | discrete input, input register, 64-bit, string, array | refused |
 //!
 //! One attempt, never retried. A timeout after the request went out, or a connection lost after sending, is
-//! `Unknown` (the read-back decides); an exception answer is `Rejected` (the device did not write).
+//! `Unknown` (the read-back decides). What an exception answer says: [`exception_outcome`].
 
 use std::time::Instant;
 
@@ -223,6 +223,16 @@ pub fn plan_write(
     }
 }
 
+/// What an exception answer to a write with the function code `fc` says about the write. 05 says that the device has the request and is
+/// still at it, 0B that a gateway sent it on and heard nothing: neither says that the device did not write (D-754).
+pub fn exception_outcome(fc: u8, code: u8) -> WriteOutcome {
+    let wire = format!("FC{fc:02} {}", exception_text(code));
+    match code {
+        0x05 | 0x0B => WriteOutcome::Unknown { reason: format!("{wire}; the write may or may not have happened") },
+        _ => WriteOutcome::Rejected { wire },
+    }
+}
+
 #[async_trait]
 impl Writer for ModbusTcpDriver {
     fn refusal(&self, tag: &opentag_core::config::Tag) -> Option<String> {
@@ -249,7 +259,7 @@ impl Writer for ModbusTcpDriver {
         };
         let fc = plan.fc();
         let started = Instant::now();
-        // From here the request may be on the wire: every failure below is "unknown", except an exception answer.
+        // From here the request may be on the wire: every failure below is "unknown", except an exception that refuses it.
         let res = tokio::time::timeout(timeout, async {
             match &plan {
                 WritePlan::SingleCoil { address, on } => ctx.write_single_coil(*address, *on).await,
@@ -290,7 +300,7 @@ impl Writer for ModbusTcpDriver {
             Ok(Ok(Err(exc))) => {
                 let code: u8 = exc.into();
                 debug!(device = %dev, fc, result = "exception", code, ms, "modbus write");
-                WriteOutcome::Rejected { wire: format!("FC{fc:02} {}", exception_text(code)) }
+                exception_outcome(fc, code)
             }
             Ok(Ok(Ok(()))) => {
                 debug!(device = %dev, fc, result = "ok", ms, "modbus write");

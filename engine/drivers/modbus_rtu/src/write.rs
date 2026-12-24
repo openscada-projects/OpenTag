@@ -18,15 +18,15 @@
 //!   late reply could be taken for the next request's. The outcome is `Unknown` (the read-back decides), and the
 //!   other units on the line reconnect on their next request.
 //! - A reply from another unit id or with another function code is the same: `Unknown`, the line closed.
-//! - An exception answer is `Rejected` (the device did not write); the line stays open. Never retried.
+//! - After an exception answer the line stays open. What it says about the write is the same as over TCP
+//!   ([`exception_outcome`]). Never retried.
 
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use opentag_core::config::Tag;
 use opentag_core::writes::{Sending, WriteFrame, WriteOutcome, Writer};
-use opentag_driver_modbus_tcp::exception_text;
-use opentag_driver_modbus_tcp::write::{address_refusal, plan_write, WriteOptions, WritePlan};
+use opentag_driver_modbus_tcp::write::{address_refusal, exception_outcome, plan_write, WriteOptions, WritePlan};
 use opentag_serial::IoGuard;
 use tokio_modbus::client::Writer as ModbusWrite;
 use tokio_modbus::prelude::SlaveContext;
@@ -67,7 +67,7 @@ impl ModbusRtuDriver {
         let fc = plan.fc();
         let started = Instant::now();
         let ctx = &mut line.ctx;
-        // From here the request may be on the wire: every failure below is "unknown", except an exception answer.
+        // From here the request may be on the wire: every failure below is "unknown", except an exception that refuses it.
         let res = tokio::time::timeout(timeout, async {
             match &plan {
                 WritePlan::SingleCoil { address, on } => ctx.write_single_coil(*address, *on).await,
@@ -109,7 +109,7 @@ impl ModbusRtuDriver {
             Ok(Ok(Err(exc))) => {
                 let code: u8 = exc.into();
                 debug!(device = %dev, fc, unit, result = "exception", code, ms, "modbus_rtu write");
-                WriteOutcome::Rejected { wire: format!("FC{fc:02} {}", exception_text(code)) }
+                exception_outcome(fc, code)
             }
             Ok(Ok(Ok(()))) => {
                 debug!(device = %dev, fc, unit, result = "ok", ms, "modbus_rtu write");

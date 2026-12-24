@@ -20,6 +20,9 @@ pub enum SlaveBehaviour {
     Normal,
     /// Every write is answered with this exception code (the value is not stored).
     RejectWrites(u8),
+    /// Writes are stored, and answered with this exception code: 05 while the device is still at it, 0B from a gateway that heard
+    /// nothing of its device.
+    StoreAndAnswerWith(u8),
     /// Writes are stored and never answered (the client sees a timeout after sending).
     SwallowWriteReplies,
     /// Writes are stored, then the connection is closed without a reply.
@@ -285,7 +288,10 @@ fn handle(s: &mut State, pdu: &[u8]) -> (Option<Vec<u8>>, bool) {
             SlaveBehaviour::RejectWrites(code) => return (exception(fc, code), false),
             SlaveBehaviour::DiscardWrites => return (None, false),
             SlaveBehaviour::AcknowledgeWithoutStoring => return (handle(&mut s.scratch(), pdu).0, false),
-            SlaveBehaviour::Normal | SlaveBehaviour::SwallowWriteReplies | SlaveBehaviour::DropOnWrite => {}
+            SlaveBehaviour::Normal
+            | SlaveBehaviour::StoreAndAnswerWith(_)
+            | SlaveBehaviour::SwallowWriteReplies
+            | SlaveBehaviour::DropOnWrite => {}
         }
     }
     let reply = match fc {
@@ -365,6 +371,7 @@ fn handle(s: &mut State, pdu: &[u8]) -> (Option<Vec<u8>>, bool) {
     };
     if is_write(fc) {
         match s.behaviour {
+            SlaveBehaviour::StoreAndAnswerWith(code) => return (exception(fc, code), false),
             SlaveBehaviour::SwallowWriteReplies => return (None, false),
             SlaveBehaviour::DropOnWrite => return (None, true),
             _ => {}

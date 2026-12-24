@@ -140,6 +140,21 @@ async fn an_exception_is_a_rejection_the_slave_keeps_its_value_and_the_line_stay
     assert_eq!(r.slave.holding(6), 5);
 }
 
+/// 05: the device has the request and is still at it. 0B: a gateway heard nothing of the device behind it.
+#[tokio::test]
+async fn an_exception_that_does_not_say_that_nothing_was_written_is_unknown_and_the_line_stays_open() {
+    for code in [0x05, 0x0B] {
+        let mut r = rig(&[1], json!({})).await;
+        r.slave.set_behaviour(SlaveBehaviour::StoreAndAnswerWith(code));
+        let out = send(&mut r, "400007", DType::Int16, Value::Int(5)).await;
+        let text = format!("exception {code:02}");
+        assert!(matches!(&out, WriteOutcome::Unknown { reason } if reason.contains(&text)), "{out:?}");
+        assert_eq!(r.slave.holding(6), 5, "the slave did take it: the read-back is what tells");
+        assert_eq!(r.proxy.frames(), [6], "one attempt, never retried");
+        assert!(r.driver.connected(), "an exception is an answer: the line is fine");
+    }
+}
+
 #[tokio::test]
 async fn no_answer_after_sending_is_unknown_not_retried_and_closes_the_line() {
     let mut r = rig(&[1], json!({"close_on_timeout": false})).await;

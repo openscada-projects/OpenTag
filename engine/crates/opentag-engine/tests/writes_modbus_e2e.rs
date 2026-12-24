@@ -286,26 +286,32 @@ async fn a_rejection_and_a_lost_answer_are_one_frame_each_and_never_retried() {
     assert_eq!((code, body["state"].clone()), (200, json!("written")), "{body}");
     assert_eq!(body["result"]["wire_status"], "unknown, confirmed by the read-back");
     assert_eq!(r.proxy.non_read_frames(), [6, 6], "one frame per attempt, no retry");
+    // so it does when a gateway says that it heard nothing of the device
+    r.slave.set_behaviour(SlaveBehaviour::StoreAndAnswerWith(0x0B));
+    let (code, body) = ask(&r, "olga", "SP_INT", json!(420));
+    assert_eq!((code, body["state"].clone()), (200, json!("written")), "{body}");
+    assert_eq!(body["result"]["wire_status"], "unknown, confirmed by the read-back");
+    assert!(body["result"]["note"].as_str().unwrap().contains("exception 11"), "{body}");
     // the device never took it: the outcome stays unknown, not failed
     r.slave.set_behaviour(SlaveBehaviour::DiscardWrites);
     let (code, body) = ask(&r, "olga", "SP_INT", json!(450));
     assert_eq!((code, body["state"].clone()), (200, json!("unknown")), "no answer is unknown, not failed: {body}");
-    assert_eq!(r.proxy.non_read_frames(), [6, 6, 6], "still one frame per attempt");
-    assert_eq!(r.slave.holding(0), 400);
+    assert_eq!(r.proxy.non_read_frames(), [6, 6, 6, 6], "still one frame per attempt");
+    assert_eq!(r.slave.holding(0), 420);
     r.slave.set_behaviour(SlaveBehaviour::Normal);
     let t0 = Instant::now();
-    while r.node.value(DEV, "SP_INT") != json!(400) {
+    while r.node.value(DEV, "SP_INT") != json!(420) {
         assert!(t0.elapsed() < Duration::from_secs(20), "the poll did not recover");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert_eq!(r.proxy.non_read_frames(), [6, 6, 6]);
+    assert_eq!(r.proxy.non_read_frames(), [6, 6, 6, 6]);
     let lines = r.node.audit_lines();
     let outcomes: Vec<&str> = lines
         .iter()
         .filter(|l| l["action"] == "write.done")
         .map(|l| l["detail"]["outcome"].as_str().unwrap())
         .collect();
-    assert_eq!(outcomes, ["failed", "written", "unknown"]);
+    assert_eq!(outcomes, ["failed", "written", "written", "unknown"]);
     assert!(r.node.audit_verify());
 }
 
