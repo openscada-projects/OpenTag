@@ -11,6 +11,8 @@ Pre-releases (`1.1.0-rc.1`) are marked as such and are not `:latest`.
   ([Finding devices](configuration/discovery.md)). Show the page to the people who own the network before the first search.
 - The API has the same search for an administrator, with an entry in the audit log: `POST`, `GET` and `DELETE` on
   `/api/v1/channels/{channel}/discover` ([Looking for devices](api/index.md#looking-for-devices)). The contract is 3.1.0.
+- The New Channel and New Device wizards list the drivers also when you come back to the Project page from another page. The list was empty
+  until the page was loaded again.
 
 ## 2.0.1
 

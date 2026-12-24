@@ -1338,7 +1338,7 @@
         wp: { open: false, items: [], loading: false, error: "", sel: "", busy: false, kill: false, reason: "", note: "", warn: "" },
         tagDlg: { open: false, mode: "", device: "", name: "", orig: null, f: {}, bulk: "", errors: {}, error: "", busy: false },
         dtypeNames: DTYPES,
-        driverCat: [], drvInfo: {}, drvLoading: {}, theme: "", paneFilter: "",
+        driverCat: [], driversLoaded: false, drvInfo: {}, drvLoading: {}, theme: "", paneFilter: "",
         marks: [], marksDev: "", anchor: "",                                      // tags picked together in the table (ctrl/shift-click)
         edit: { open: false, dev: "", name: "", col: "", text: "", busy: false },  // the table cell being edited in place
         init: function () {
