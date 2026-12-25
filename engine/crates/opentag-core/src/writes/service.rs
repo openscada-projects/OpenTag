@@ -1008,8 +1008,17 @@ impl WriteService {
             Ok(()) => self.checks(&roles, &requester.name, &device_id, &tag_name, &value, now).await,
             Err(void) => Err(void),
         };
+        // a request that nobody had to confirm is bound to that: a grant that wants a confirmation by now has none (D-754)
+        let as_asked = |c: &Checked| {
+            if c.grant.confirm != confirm {
+                return refuse(Code::State, "the configuration changed since the request");
+            }
+            Ok(())
+        };
         // after the checks, which wait for the device
-        let c = match checked.and_then(|c| bound().and_then(|()| have_accounts()).map(|()| c)) {
+        let c = match checked
+            .and_then(|c| bound().and_then(|()| as_asked(&c)).and_then(|()| have_accounts()).map(|()| c))
+        {
             Ok(c) => c,
             Err(r) => {
                 self.set_state(id, State::Refused, Some(json!({"reason": r.code.as_str(), "message": r.message})));

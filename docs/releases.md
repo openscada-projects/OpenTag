@@ -139,9 +139,10 @@ their release runs failed; their changes are in here.
   cancels a request that is still being checked, which could be confirmed before when the switch was off again.
 - **PLC writes and a reload:** right after a reload that had moved a tag or a device, a write could go out on an interlock that was read at the
   old place, and a preview could show another address than the one that was written. After a reload that starts a channel again, its
-  writes are refused until [its tags have been read](configuration/writes.md#the-last-look), and such a preview cannot be confirmed. The
-  Modbus exceptions 05 and 0B are `unknown` now, not a refusal, because the PLC can have the value. A device with `enabled: false` is not
-  written any more, also after somebody has read it once.
+  writes are refused until [its tags have been read](configuration/writes.md#the-last-look), and such a preview cannot be confirmed. A
+  write with `confirm: none` that waited for its device went out also when a reload had given the tag `single` or `two_person` meanwhile, so
+  nobody had confirmed or approved it. It is refused with `write.state` now. The Modbus exceptions 05 and 0B are `unknown` now, not a
+  refusal, because the PLC can have the value. A device with `enabled: false` is not written any more, also after somebody has read it once.
 - **A project that was saved while the engine started** was not shown as a change that waits for a reload.
 - **A `node.yaml` that is there but cannot be read,** because it is a link into a folder that the engine may not open for example, is an error now.
   The engine ran with the default settings and said nothing.
