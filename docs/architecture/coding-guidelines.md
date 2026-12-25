@@ -56,6 +56,7 @@ Every row ends with a decision entry when a reader would ask why, and with its p
 | **A driver** | a crate in `drivers/`, its `catalogue.json`, its tests | the six steps in [CONTRIBUTING.md](../../CONTRIBUTING.md#how-to-add-a-driver) |
 | **A fact about drivers** | a column in `DriverInfo` with a value for every row | `DRIVERS` in `crates/opentag-core/src/config/drivers.rs` |
 | **A parameter of a driver** | its reading with `Params` in the driver | `catalogue.json` of the driver (the UI builds its form from it); `docs/driver_params.md` and the page of the driver; for a byte order, non-normal floats or a serial line also its row of `DRIVERS` |
+| **A driver whose devices can be looked for** | `src/discover.rs` with its `SEARCH`: the question and how to read an answer (`crates/opentag-core/src/discover.rs`) | `discovery()` in `crates/opentag-drivers/src/lib.rs` |
 | **A driver that can write** | `src/write.rs` behind the feature `writes`, handed out by `Driver::as_writer` (RFC 0002); what its frame has to wait for goes into `Writer::prepare`, before the last look (D-753) | `WRITE_DRIVERS` in `crates/opentag-core/src/config/grants.rs`, after a decision of the owner |
 | **Settings of the node** | a struct with its `validate()` in `crates/opentag-core/src/config/` | `PollerConfig`; the call of `validate()` in `node_model` (`config/loader.rs`) and in `crates/opentag-core/tests/config_conformance.rs`; `schema/node.schema.json` and `schema/poller.schema.json`; a fixture in `tests/conformance/config/valid/` that sets every key |
 | **A server for SCADA clients** | a crate in `north/` that implements `Server`; its settings, as above | `all()` in `crates/opentag-engine/src/runtime/servers.rs`; its status in `crates/opentag-api/src/routes/north.rs` and `api/openapi.json`; `ui/northservers.js` |
@@ -217,8 +218,8 @@ The steps are in [CONTRIBUTING.md](../../CONTRIBUTING.md#how-to-add-a-driver); t
   test goes over the contract and asks the first question; the others nobody asks for you, nor the first for a new action below
   `/streams/{id}`, `/derived/{id}` or `/devices/{id}`, which counts as an edit until it is named.
 - **Every role may read.** A read that is not for all, because it asks a device or shows a staged import, calls
-  `caller.must_be_admin(…)` first; the accounts are for an admin by `paths.rs` (`is_for_admins_to_read`), so that they are not
-  open while there is no account either.
+  `caller.must_be_admin(…)` first; the accounts and what a search for devices found are for an admin by `paths.rs`
+  (`is_for_admins_to_read`), so that they are not open while there is no account either.
 - A change takes `Edit` and an action takes `Act`: both write the audit log with who asked. A few older actions (reload,
   switchover, the probes of a device) only write a log line; that is not the example to follow.
 
@@ -245,6 +246,9 @@ the expressions in `index.html` stay simple (a property, a comparison, the call 
 
 - A new page or feature is a file of its own, like `alarms.js`. `app.js` has what several of them need, and the older pages. The
   markup of all is in `index.html`.
+- A test in `crates/opentag-api/src/ui.rs` limits how many bytes a browser loads to open the web UI. A line that is nothing but a
+  `//` comment costs next to nothing: it is sent empty, so a comment belongs on lines of its own. No such line may stand inside a
+  string, a template literal or a block comment, and a test in `crates/opentag-api/src/ui/script.rs` finds one that does.
 - Every text people see is in `ui/i18n/en.json`; `crates/opentag-api/tests/api/ui_strings.rs` finds a missing and a left-over
   one.
 - Forms for drivers and their parameters come from the catalogue. The code knows no driver by name, except the one a new device

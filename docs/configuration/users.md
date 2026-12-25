@@ -6,9 +6,9 @@ on the command line. (API tokens are gone. A node that had some goes on working 
 
 | Role | May |
 |---|---|
-| `viewer` | read everything but the accounts: the project, live values, alarms, diagnostics |
+| `viewer` | read everything but the accounts and the devices that a [search](../api/index.md#looking-for-devices) found: the project, live values, alarms, diagnostics |
 | `operator` | also acknowledge alarms and ask for [PLC writes](writes.md), where these are switched on |
-| `admin` | everything: change the project, reload, and manage the accounts |
+| `admin` | everything: change the project, reload, look for devices, and manage the accounts |
 
 `/health`, `/health/live`, `/health/ready` and `/metrics` need no account, for monitoring.
 

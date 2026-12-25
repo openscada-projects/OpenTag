@@ -110,6 +110,10 @@ Each device in `project.json` has a `driver` name, and each tag has an `address`
 
 Run `./opentag-engine drivers` to list the drivers this build implements. The per-driver parameters and address syntax are on the [driver pages](drivers/index.md).
 
+You do not know the address of an EtherNet/IP device? **Discover devices…** in the menu of a channel asks a range of addresses who is there, and so does
+`./opentag-engine discover` without a running engine: [Finding devices](configuration/discovery.md).
+Show that page to the people who own the network first.
+
 ### Config folder layout
 
 A config folder is a project: two files.

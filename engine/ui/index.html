@@ -9,6 +9,7 @@
 <!-- app.js registers the components on alpine:init, so it loads first; both are deferred. -->
 <script src="browse.js" defer></script>
 <script src="fieldcheck.js" defer></script>
+<script src="discover.js" defer></script>
 <script src="publish.js" defer></script>
 <script src="wizard.js" defer></script>
 <script src="derived.js" defer></script>
@@ -798,6 +799,48 @@
         <button type="button" name="wiz-next" class="primary" x-show="wzNextVisible()" @click="wzNext()" x-text="t('wiz.next')"></button>
         <button type="button" name="wiz-finish" class="primary" x-show="wzFinishVisible()" :disabled="wz.busy" @click="wzFinish()" x-text="t('wiz.finish')"></button>
         <button type="button" name="wiz-cancel" @click="closeWizard()" x-text="t('ws.cancel')"></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="ws-modal" x-show="ds.open" x-cloak @keydown.escape.window="ds.open && closeDiscover()">
+    <div id="ws-dsdlg" class="ws-dlg ws-bdlg" role="dialog" aria-modal="true" :aria-label="dsTitle()" aria-describedby="ds-intro" tabindex="-1">
+      <div class="ws-dlg-head"><h2 x-text="dsTitle()"></h2><button type="button" class="link close" @click="closeDiscover()" :aria-label="t('shell.close')">×</button></div>
+      <div class="ws-dlg-body">
+        <p id="ds-intro" x-text="t('disc.intro')"></p>
+        <form class="br-bar" @submit.prevent="dsSearch()">
+          <label class="field inline"><span x-text="t('common.driver')"></span> <select name="ds-driver" x-model="ds.driver" :disabled="dsRunning()"><template x-for="d in dsDrivers()" :key="d.name"><option :value="d.name" x-text="d.name" :selected="d.name === ds.driver"></option></template></select></label>
+          <label class="field inline"><span x-text="t('disc.range')"></span> <input type="text" id="ds-range" name="ds-range" size="28" maxlength="64" autocomplete="off" spellcheck="false" :placeholder="t('disc.range_example')" :readonly="dsRunning()" :aria-invalid="!!ds.rangeError" aria-describedby="ds-range-error ds-range-hint" x-model="ds.range"></label>
+          <button type="submit" name="ds-search" :aria-disabled="ds.busy || ds.adding || dsRunning()" x-text="t('disc.search')"></button>
+          <button type="button" name="ds-cancel" :aria-disabled="!dsRunning()" @click="dsCancel()" x-text="t('ws.cancel')"></button>
+        </form>
+        <p class="field-error" id="ds-range-error" role="alert" x-show="ds.rangeError" x-text="ds.rangeError"></p>
+        <p class="muted small" id="ds-range-hint" x-text="t('disc.range_hint')"></p>
+        <p class="error" id="ds-error" role="alert" x-show="ds.error" x-text="ds.error"></p>
+        <p class="error" id="ds-trouble" role="alert" x-show="ds.trouble" x-text="ds.trouble"></p>
+        <p><span id="ds-asked" x-text="dsAsked()"></span> <span id="ds-status" role="status" x-text="dsStatus()"></span></p>
+        <ul class="muted small br-notes" id="ds-notes"><template x-for="n in dsNotes()" :key="n"><li x-text="n"></li></template></ul>
+        <div class="table-wrap br-review" x-show="ds.rows.length">
+          <table class="grid" id="ds-list">
+            <thead><tr><th class="c-ico"><input type="checkbox" name="ds-all" :checked="dsAll()" :disabled="ds.adding || !dsNew().length" @change="dsTickAll()" :aria-label="t('disc.tick_all')"></th><th x-text="t('common.address')"></th><th x-text="t('common.device')"></th><th x-text="t('common.driver')"></th><th x-text="t('common.name')"></th></tr></thead>
+            <tbody>
+              <template x-for="r in ds.rows" :key="r.host">
+                <tr :data-host="r.host">
+                  <td class="c-ico"><input type="checkbox" x-model="r.tick" :disabled="dsFixed(r)" :aria-label="dsTickLabel(r)"></td>
+                  <td><code x-text="r.host"></code></td>
+                  <td x-text="r.what" :title="r.what"></td>
+                  <td x-text="r.driver"></td>
+                  <td class="ds-name"><input type="text" autocomplete="off" spellcheck="false" x-model="r.name" :readonly="dsFixed(r)" :aria-invalid="r.bad" :aria-label="dsNameLabel(r)" :aria-describedby="'ds-' + r.host"> <span :id="'ds-' + r.host"><span class="muted small" x-text="dsNote(r)"></span> <span class="field-error" role="alert" x-show="r.error" x-text="r.error"></span></span></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="ws-dlg-foot">
+        <span class="left" id="ds-added" role="status" x-text="dsAddedText()"></span>
+        <button type="button" @click="closeDiscover()" x-text="t('shell.close')"></button>
+        <button type="button" class="primary" name="ds-add" :aria-disabled="dsCannotAdd()" @click="dsAdd()" x-text="dsAddText()"></button>
       </div>
     </div>
   </div>

@@ -1338,7 +1338,7 @@
         wp: { open: false, items: [], loading: false, error: "", sel: "", busy: false, kill: false, reason: "", note: "", warn: "" },
         tagDlg: { open: false, mode: "", device: "", name: "", orig: null, f: {}, bulk: "", errors: {}, error: "", busy: false },
         dtypeNames: DTYPES,
-        driverCat: [], drvInfo: {}, drvLoading: {}, theme: "", paneFilter: "",
+        driverCat: [], driversLoaded: false, drvInfo: {}, drvLoading: {}, theme: "", paneFilter: "",
         marks: [], marksDev: "", anchor: "",                                      // tags picked together in the table (ctrl/shift-click)
         edit: { open: false, dev: "", name: "", col: "", text: "", busy: false },  // the table cell being edited in place
         init: function () {
@@ -1371,6 +1371,7 @@
           if (this._stopEvents) this._stopEvents();
           this.endDrag();
           this.drvDestroy();
+          this.closeDiscover();
           if (this._wpStop) this._wpStop();
           if (this._stopStatus) this._stopStatus(); if (this._stopDevs) this._stopDevs(); if (this._stopCfg) this._stopCfg(); unrouted(this); },
 
@@ -1429,6 +1430,8 @@
         },
         loadConfig: function () {
           var self = this, asked = changes;
+          // the menus of an admin ask which drivers can look for devices
+          if (this.isAdmin()) this.loadDrivers();
           return Promise.all([call("GET", "/api/v1/devices"), call("GET", "/api/v1/channels")]).then(function (r) {
             if (asked !== changes) return self.loadConfig();
             var devs = {}, chs = {};
@@ -1888,7 +1891,7 @@
         // a key must not act on the page behind a dialog
         dialogOpen: function () {
           var self = this;
-          return ["dlg", "wr", "gd", "devDlg", "tagDlg", "wz", "br", "gn", "ah", "fc", "dd", "wd", "wp"].some(function (k) { return self[k].open; });
+          return ["dlg", "wr", "gd", "devDlg", "tagDlg", "wz", "br", "gn", "ah", "fc", "ds", "dd", "wd", "wp"].some(function (k) { return self[k].open; });
         },
         // ---- channel changes (D-119 routes): New Channel, Delete, enable/disable. For an admin, with a writable config.
         channelEnabled: function (name) { var c = this.cfgChannels[name]; return !c || c.enabled !== false; },
@@ -2886,7 +2889,7 @@
           if (kind === "root" || kind === "channel" || kind === "device" || kind === "tag" || kind === "group") {
             if (kind === "root") out.push({ key: "new_channel", label: tr("ws.new_channel"), disabled: !this.canEdit(), title: this.writeBlocked("new_channel") });
             if (kind === "root") out.push({ key: "new_channel_empty", label: tr("wiz.menu_empty"), disabled: !this.canEdit(), title: this.writeBlocked("new_channel") });
-            if (kind === "channel") out.push(this.newDeviceItem());
+            if (kind === "channel") out = [this.newDeviceItem()].concat(this.dsItems());
             if (kind === "device" || kind === "tag" || kind === "group") {
               out.push({ key: "new_tag", label: tr("ws.new_tag"), disabled: !this.canEdit() || !this.selDeviceId(), title: this.writeBlocked("new_tag") });
               out.push({ key: "new_tags", label: tr("ws.new_tags_bulk"), disabled: !this.canEdit() || !this.selDeviceId(), title: this.writeBlocked("new_tags") });
@@ -3032,6 +3035,7 @@
           else if (kind === "browse_tags") this.openBrowse(false);
           else if (kind === "auto_generate") this.openBrowse(true);
           else if (kind === "field_check") this.openFieldCheck();
+          else if (kind === "discover") this.openDiscover();
           else if (kind === "gen_tags") this.openGenerate();
           else if (kind === "address_help") this.openAddressHelp("");
           else if (kind === "write_tag") this.openWrite();
@@ -3536,7 +3540,7 @@
           return ch ? ch.devices : [];
         },
         deviceLabel: function (d) { return this.deviceName(d, this.sel.id); },
-      }, mixin("browse"), mixin("fieldcheck"), mixin("publish"), mixin("wizard"), mixin("derived", { shellFlash: shellFlash }), mixin("alarmsTree"), mixin("trendsTree"));
+      }, mixin("browse"), mixin("fieldcheck"), mixin("discover"), mixin("publish"), mixin("wizard"), mixin("derived", { shellFlash: shellFlash }), mixin("alarmsTree"), mixin("trendsTree"));
     });
 
     // ------------------------------------------------------------ the dialog of a connection (connections.js)

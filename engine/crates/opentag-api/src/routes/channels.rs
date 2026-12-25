@@ -1,4 +1,4 @@
-//! `/api/v1/channels`: the channels of the project, and the devices of one.
+//! `/api/v1/channels`: the channels of the project, the devices of one, and the search for more ([`discover`]).
 
 use axum::extract::{Path, State};
 use axum::routing::get;
@@ -12,11 +12,17 @@ use crate::params::Params;
 use crate::state::App;
 use crate::work::off_runtime;
 
+mod discover;
+
 pub(crate) fn routes() -> Router<App> {
     Router::new()
         .route("/api/v1/channels", get(list).post(create))
         .route("/api/v1/channels/{channel}", get(one).patch(change).delete(remove))
         .route("/api/v1/channels/{channel}/devices", get(devices).post(create_device))
+        .route(
+            "/api/v1/channels/{channel}/discover",
+            get(discover::state).post(discover::start).delete(discover::cancel),
+        )
 }
 
 async fn list(State(app): State<App>, params: Params) -> Answer {

@@ -79,7 +79,7 @@ impl EngineView for Engine {
 
     fn drivers(&self) -> Vec<Value> {
         vec![json!({"name": "modbus_tcp", "transport": "tcp", "supports_identity": true, "supports_browse": false,
-                    "params_schema": {"type": "object"}, "dtypes": ["int16"], "address_examples": ["400001"]})]
+                    "supports_discovery": false, "params_schema": {"type": "object"}, "dtypes": ["int16"], "address_examples": ["400001"]})]
     }
 
     // ------------------------------------------------------------------------------------------------ the device

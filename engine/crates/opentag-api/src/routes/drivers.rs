@@ -17,7 +17,8 @@ pub(crate) fn routes() -> Router<App> {
 async fn list(State(app): State<App>) -> Answer {
     let short = |entry: &Value| {
         json!({"name": entry["name"], "transport": entry["transport"], "default_port": entry["default_port"],
-               "supports_identity": entry["supports_identity"], "supports_browse": entry["supports_browse"]})
+               "supports_identity": entry["supports_identity"], "supports_browse": entry["supports_browse"],
+               "supports_discovery": entry["supports_discovery"]})
     };
     let drivers: Vec<Value> = app.view.drivers().iter().map(short).collect();
     answer::json(json!({"drivers": drivers}))

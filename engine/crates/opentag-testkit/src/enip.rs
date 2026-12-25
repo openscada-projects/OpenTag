@@ -1,7 +1,10 @@
 //! A small generic EtherNet/IP device (a drive or an I/O block's explicit messaging server over TCP on loopback) for tests:
 //! assembly instances and attributes of any object that answer Get_Attribute_Single and Get_Attributes_All through
 //! SendRRData (unconnected messaging), the Identity object (class 0x01 instance 1) and the faults a real device has:
-//! refused attributes, requests never answered, delays, a closed connection, frames of the test's own making.
+//! refused attributes, requests never answered, a closed connection.
+//!
+//! On the number of its TCP port it also listens over UDP. There it answers List Identity and nothing else, with the faults of
+//! [`UdpBehaviour`], and keeps every datagram that came ([`EnipSim::datagrams`]).
 //!
 //! It has **its own encapsulation and CIP parser**, written from ODVA's public description of the encapsulation protocol and
 //! the CIP common services and not shared with the driver, so the two can disagree.
@@ -10,19 +13,28 @@
 //! supported` (0x08), every encapsulation command but RegisterSession, UnregisterSession and SendRRData is counted and
 //! refused with status 1. [`Counters`] and `services()` say what a client sent.
 
+mod sockets;
+mod udp;
+
 use std::collections::BTreeMap;
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpStream;
+use tokio::task::JoinHandle;
+
+pub use udp::{Datagram, UdpBehaviour};
 
 use crate::lock;
+use sockets::Sockets;
 
 pub const CLASS_IDENTITY: u16 = 0x01;
 pub const CLASS_ASSEMBLY: u16 = 0x04;
 const SERVICE_GET_ALL: u8 = 0x01;
 const SERVICE_GET_SINGLE: u8 = 0x0E;
 
+/// Who the device says it is. The default is a drive; the serial numbers are invented.
 #[derive(Debug, Clone)]
 pub struct EnipOptions {
     pub vendor_id: u16,
@@ -48,9 +60,40 @@ impl Default for EnipOptions {
     }
 }
 
-/// What the device has seen.
+impl EnipOptions {
+    /// A CompactLogix: a controller with an Ethernet port of its own.
+    pub fn compact_logix() -> Self {
+        Self {
+            vendor_id: 1,
+            device_type: 0x0E, // programmable logic controller
+            product_code: 107,
+            revision: (32, 11),
+            status: 0x3060, // keyswitch REMOTE (bits 12-13 = 3)
+            serial: 0x60C0_FFEE,
+            product_name: "1769-L33ER/A LOGIX5333".into(),
+        }
+    }
+
+    /// The Ethernet module of a ControlLogix chassis. It answers for itself, not for the controller in one of the slots.
+    pub fn control_logix_module() -> Self {
+        Self {
+            vendor_id: 1,
+            device_type: 0x0C, // communications adapter
+            product_code: 166,
+            revision: (11, 2),
+            status: 0x0030,
+            serial: 0x00BE_EF01,
+            product_name: "1756-EN2T/D".into(),
+        }
+    }
+}
+
+/// What the device has seen over TCP.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Counters {
+    /// Connections that were opened, also those over which nothing came. One is counted when the device accepts it, a moment
+    /// after the client has it.
+    pub connections: u64,
     /// RegisterSession commands.
     pub sessions: u64,
     /// SendRRData commands.
@@ -84,23 +127,27 @@ struct State {
     next_session: u32,
     sessions: Vec<u32>,
     silent: bool,
+    datagrams: Vec<Datagram>,
+    udp: UdpBehaviour,
 }
 
 pub struct EnipSim {
     state: Arc<Mutex<State>>,
-    port: u16,
+    at: SocketAddrV4,
     epoch: tokio::sync::watch::Sender<u64>,
-    task: tokio::task::JoinHandle<()>,
+    tasks: [JoinHandle<()>; 2],
 }
 
 impl Drop for EnipSim {
     fn drop(&mut self) {
-        self.task.abort();
+        for task in &self.tasks {
+            task.abort();
+        }
     }
 }
 
 fn identity_attrs(o: &EnipOptions) -> Vec<(u16, Vec<u8>)> {
-    let mut name = vec![o.product_name.len() as u8];
+    let mut name = vec![u8::try_from(o.product_name.len()).expect("a product name has at most 255 bytes")];
     name.extend_from_slice(o.product_name.as_bytes());
     vec![
         (1, o.vendor_id.to_le_bytes().to_vec()),
@@ -111,6 +158,22 @@ fn identity_attrs(o: &EnipOptions) -> Vec<(u16, Vec<u8>)> {
         (6, o.serial.to_le_bytes().to_vec()),
         (7, name),
     ]
+}
+
+/// What follows the header of an answer to List Identity: one item with who the device is and the address `at` where it says
+/// that it listens.
+pub(crate) fn list_identity_body(o: &EnipOptions, at: SocketAddrV4) -> Vec<u8> {
+    // the version of the protocol, then the socket address, the one field in network byte order: AF_INET, port, address, zeros
+    let mut item = vec![1, 0, 0, 2];
+    item.extend(at.port().to_be_bytes());
+    item.extend(at.ip().octets());
+    item.extend([0; 8]);
+    item.extend(identity_attrs(o).into_iter().flat_map(|(_, data)| data));
+    item.push(3); // state: operational
+    let mut body = vec![1, 0, 0x0C, 0]; // one item, an identity
+    body.extend((item.len() as u16).to_le_bytes());
+    body.extend(item);
+    body
 }
 
 /// Parse a CIP path of logical segments (8, 16 and 32 bit class, instance and attribute ids).
@@ -229,9 +292,35 @@ impl State {
 }
 
 impl EnipSim {
+    /// A device at 127.0.0.1, on a number that is free.
     pub async fn start(opts: EnipOptions) -> std::io::Result<Self> {
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let port = listener.local_addr()?.port();
+        Self::start_at(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0), opts).await
+    }
+
+    /// A device at an address of its own, for example 127.0.0.2; macOS has 127.0.0.1 only. With port 0 it takes a number that is
+    /// free over TCP and UDP.
+    pub async fn start_at(at: SocketAddrV4, opts: EnipOptions) -> std::io::Result<Self> {
+        let [sim] = Self::start_on(at.port(), [(*at.ip(), opts)]).await?;
+        Ok(sim)
+    }
+
+    /// Devices beside each other, each at its own address and all on one number that is free: who looks for devices asks a whole
+    /// range of addresses on one port.
+    pub async fn start_together<const N: usize>(devices: [(Ipv4Addr, EnipOptions); N]) -> std::io::Result<[Self; N]> {
+        Self::start_on(0, devices).await
+    }
+
+    async fn start_on<const N: usize>(port: u16, devices: [(Ipv4Addr, EnipOptions); N]) -> std::io::Result<[Self; N]> {
+        let ips = devices.each_ref().map(|(ip, _)| *ip);
+        let sockets = match port {
+            0 => sockets::listen(&ips, sockets::free_numbers(ips[0])).await?,
+            number => sockets::listen(&ips, [Ok(number)]).await?,
+        };
+        let mut sockets = sockets.into_iter();
+        Ok(devices.map(|(_, opts)| Self::run(sockets.next().expect("sockets for each device"), opts)))
+    }
+
+    fn run(Sockets { at, tcp, udp }: Sockets, opts: EnipOptions) -> Self {
         let mut attrs = BTreeMap::new();
         for (a, d) in identity_attrs(&opts) {
             attrs.insert((CLASS_IDENTITY, 1, a), d);
@@ -246,20 +335,29 @@ impl EnipSim {
             next_session: 0x0100_0001,
             sessions: Vec::new(),
             silent: false,
+            datagrams: Vec::new(),
+            udp: UdpBehaviour::Normal,
         }));
         let (epoch, _) = tokio::sync::watch::channel(0u64);
         let (st, ep) = (state.clone(), epoch.clone());
-        let task = tokio::spawn(async move {
+        let connections = tokio::spawn(async move {
             loop {
-                let Ok((sock, _)) = listener.accept().await else { break };
+                let Ok((sock, _)) = tcp.accept().await else { break };
+                lock(&st).counters.connections += 1;
                 tokio::spawn(serve(sock, st.clone(), ep.subscribe()));
             }
         });
-        Ok(Self { state, port, epoch, task })
+        let datagrams = tokio::spawn(udp::serve(udp, at, opts, state.clone()));
+        Self { state, at, epoch, tasks: [connections, datagrams] }
+    }
+
+    /// Where the device listens, over TCP and over UDP.
+    pub fn addr(&self) -> SocketAddr {
+        self.at.into()
     }
 
     pub fn port(&self) -> u16 {
-        self.port
+        self.at.port()
     }
 
     fn with<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
@@ -285,9 +383,19 @@ impl EnipSim {
         });
     }
 
-    /// Read requests but never answer them (a device that hangs).
+    /// Read requests over TCP but never answer them (a device that hangs).
     pub fn silence(&self, on: bool) {
         self.with(|s| s.silent = on);
+    }
+
+    /// How List Identity over UDP is answered from now on.
+    pub fn set_udp_behaviour(&self, b: UdpBehaviour) {
+        self.with(|s| s.udp = b);
+    }
+
+    /// Every datagram that came over UDP, in order. One is here before it is answered.
+    pub fn datagrams(&self) -> Vec<Datagram> {
+        self.with(|s| s.datagrams.clone())
     }
 
     /// Close every open connection.
@@ -381,5 +489,17 @@ async fn serve(mut sock: TcpStream, state: Arc<Mutex<State>>, mut epoch: tokio::
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_device_that_is_told_its_number_takes_no_other() {
+        let first = EnipSim::start(EnipOptions::default()).await.unwrap();
+        let there = SocketAddrV4::new(Ipv4Addr::LOCALHOST, first.port());
+        assert!(EnipSim::start_at(there, EnipOptions::compact_logix()).await.is_err());
     }
 }

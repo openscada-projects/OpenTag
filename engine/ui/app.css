@@ -532,6 +532,14 @@ table.grid td[data-col] { cursor: cell; }
 .br-notes { margin: 6px 0 0 16px; padding: 0; }
 .br-review { max-height: 40vh; overflow: auto; }
 .br-review input[type=text] { min-width: 180px; }
+.ws-dlg form.br-bar { flex-direction: row; }
+/* its top stays where it is while the list grows, so Cancel and the rows do not move away from the mouse */
+#ws-dsdlg { align-self: flex-start; margin-top: 7vh; }
+#ws-dsdlg .field.inline { max-width: 100%; }
+#ds-notes { margin-bottom: 8px; }
+#ds-added { align-self: center; }
+#ds-list input[type=text] { width: 190px; margin-right: 4px; }
+table.grid td.ds-name { max-width: none; white-space: normal; }
 .badge.st-new { background: var(--ok-bg); color: var(--ok); }
 .badge.st-replace { background: var(--info-bg); color: var(--accent); }
 .badge.st-duplicate { background: var(--warn-bg); color: var(--warn); }
@@ -766,7 +774,7 @@ table.cn-table td.wrap { white-space: normal; overflow-wrap: anywhere; min-width
 #cn-more-toggle[aria-expanded=true]::before { content: "\25BE\00A0"; }
 .cn-dlg .error-box { margin-bottom: 10px; }
 .cn-dlg .ws-dlg-foot { align-items: center; }
-.cn-dlg button[aria-disabled=true] { opacity: 0.6; cursor: progress; }
+.ws-dlg button[aria-disabled=true] { opacity: 0.6; cursor: progress; }
 .cn-try { display: flex; align-items: center; gap: 10px; min-width: 0; text-align: left; }
 .cn-try button, .cn-dlg .ws-dlg-foot > button { flex: 0 0 auto; }
 .cn-try span { overflow-wrap: anywhere; }

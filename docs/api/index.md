@@ -81,11 +81,12 @@ removes a key).
 | `GET /api/v1/outboxes`, `GET /api/v1/north/{agent}/outbox` | every durable agent's outbox: state, backlog, capacity, disk, drops (any account) |
 | `POST /api/v1/north/{agent}/outbox/pause`, `/resume`, `/purge` | hold back, release or delete an outbox (admin, audited; purge needs `If-Match: <messages seen>`); see [store-and-forward](../northbound/index.md#store-and-forward) |
 | `GET /api/v1/events` | the engine's recent log lines, newest first. Query: `since` (RFC 3339), `severity` (`debug`, `info`, `warning`, `error`), `source`, `limit` (default 100, max 1000), `before` (the previous page's `next_before`) |
-| `GET /api/v1/drivers` · `GET /api/v1/drivers/{name}` | the drivers this build can poll: name, transport, `supports_identity`, `supports_browse`; the entry adds the JSON Schema of the device's `params`, the dtypes and address examples. An unknown or not compiled-in driver is 404 |
+| `GET /api/v1/drivers` · `GET /api/v1/drivers/{name}` | the drivers this build can poll: name, transport, `supports_identity`, `supports_browse`, `supports_discovery`; the entry adds the JSON Schema of the device's `params`, the dtypes and address examples. An unknown or not compiled-in driver is 404 |
 | `GET /api/v1/project/schema` | the JSON Schemas of `channel`, `device`, `tag` and `publish` (each with its `$defs`), the same documents as `schema/*.json` |
 | `GET /api/v1/channels`, `/channels/{channel}`, `/devices` | read channels and devices |
 | `POST /api/v1/channels` · `PATCH`, `DELETE /api/v1/channels/{channel}` | create, change (`enabled`) and delete channels; a delete is refused (409, `detail` lists each) while something of the project names a tag of a device in the channel |
 | `POST /api/v1/channels/{channel}/devices` · `PUT`, `PATCH`, `DELETE /api/v1/devices/{id}` | create, replace, merge-patch and delete devices; a delete, or a `PUT`/`PATCH` that leaves out a tag, is refused (409, `detail` lists each) while an alarm, derived input, log column, exact `select` entry or interlock names the tag ([details](../configuration/index.md#deleting-a-device-or-a-channel-and-replacing-a-device)) |
+| `POST`, `GET`, `DELETE /api/v1/channels/{channel}/discover` | look for EtherNet/IP devices in a range of addresses: start a search, see how far it is and who has answered, end it (admin, also to read). [More below](#looking-for-devices) |
 | `POST /api/v1/devices/{id}/tags` (one tag or a list) · `PUT`, `PATCH`, `DELETE /api/v1/devices/{id}/tags/{tag}` | create, replace, merge-patch and delete tags; admin, `If-Match`, audited. A tag name the device has is 409. A rename (`PATCH` with `name`) rewrites what names the tag literally (alarm `tag`, derived input, wide log group column, `select` entry) in the same audited write and lists it as `references_updated` next to `data`; a `select` pattern is not rewritten and a warning says when the new name enters or leaves it. A rename or delete that would leave a name dangling, or that touches a write grant, is 409 with `detail` as a list of `{loc, msg, type}` and nothing written; there is no `force` ([renaming and deleting one tag](../configuration/index.md#renaming-and-deleting-one-tag)). `DELETE /api/v1/devices/{id}/tags` with a list is checked the same way. The device's driver plans the tag first: an address or dtype it cannot read is 422 with its message and nothing is stored |
 | `GET`, `POST /api/v1/devices/{id}/groups` · `GET`, `PATCH`, `DELETE /api/v1/devices/{id}/groups/{path}` | [tag groups](../configuration/index.md#tag-groups) of a device. The list (any account) has every group, named by a tag or listed as an object, with `path`, `name`, `parent`, `description`, `explicit`, `enabled`, `scan_ms`, `effective_enabled` and `effective_scan_ms` (what the groups above make of it), and the counts `tags` (directly in it), `total_tags` and `groups`; `q`, `sort` (`path`, `name`, `tags`, `total_tags`, `groups`), `order`, `limit` and `offset` as on the other lists. `POST` creates a group object (`{"path": "Line1.Pumps"}` or `{"name": "Pumps", "parent": "Line1"}`, with an optional `description`, `enabled` and `scan_ms`); a path that is a tag or a group already is 409. `PATCH` sets the `description` (`null` clears it), `enabled` (`false` stops the tags in and below the group from being read, exactly as if each had `enabled: false`) and `scan_ms` (the rate of the tags in and below it that have none of their own; `null` or 0 clears it; negative is 422), and renames or moves the group (`name`, `parent` with `""` for the device level, or the whole `path`): every tag below it is renamed in the same change, what names those tags follows or the change is refused with the list (409). `DELETE` removes the group; one with tags or groups in it needs `?recursive=true`. Writes: admin, `If-Match`, one revision, one audit entry (`group.create`, `group.update`, `group.rename`, `group.delete`), applied by `POST /api/v1/reload`. There is no `PUT` |
 | `GET /api/v1/devices/{id}/dynamic-tags` | the dynamic tags OPC UA clients hold on the device now (TAG-13): `enabled`, `max`, `idle_s`, `count` and `items` (`key`, `address`, `dtype`, `dims`, `created`, `last_used`, `items` = monitored items holding it, `value`, `quality`). They are not in `/values`. 404 for a device that is not polled or has the feature off |
@@ -115,3 +116,35 @@ curl -s -H "$H" -X POST $API/logout
 Every change is checked by loading the result as the engine would (a tag address is not parsed per driver); a `422` lists each error with
 its field. The previous version is kept as `<file>.bak`, bodies are limited to 1 MiB, and every accepted change and reload is in
 the audit log. If the config directory is read-only, writes answer `503` with the path.
+
+## Looking for devices
+
+`POST /api/v1/channels/{channel}/discover` starts a search and answers `202` at once. `GET` on the same path tells how far it is,
+`DELETE` ends it. All three need an admin. Which addresses are asked, why a device can be missing and what the people who own the network
+have to know: [Finding devices](../configuration/discovery.md).
+
+```bash
+curl -u anna -H 'Content-Type: application/json' -d '{"driver": "ab_logix", "range": "192.168.1.0/24"}' \
+  http://127.0.0.1:8080/api/v1/channels/Line%201/discover
+```
+
+- **What is sent:** one UDP datagram that asks "who are you?" (EtherNet/IP List Identity), to one address of the range every 300
+  ms, at most twice to each. It opens no connection and changes nothing in a device.
+- **`range`:** `192.168.1.0/24`, `192.168.1.10-192.168.1.40`, `192.168.1.10-40` or one address, in private networks only. Of
+  more than 256 addresses the first 256 are asked, and `limit_reached` is true. The network and the broadcast address of the range
+  are left out, and so is every address that ends in `.0` or `.255`.
+- **`timeout_ms`:** how long the search waits for answers after each of its two rounds: 500 to 5000, 2500 without it.
+- **`state`:** `idle` (no search of this channel is known), `running`, `done`, `cancelled` or `failed` (then `error` says why).
+  The engine runs one search at a time and keeps the last one until the next one starts or the engine stops.
+- **`devices`:** who has answered, with the `identity` of each, the `driver` and the `params` to add it with, a free `name`, and
+  in `present` the id of a device of the project that has this address already. Without one the project can still have the
+  device, by a host name. A `hint` of `slot` means: set the slot of the controller if it is not 0. A device that does not answer
+  is not in the list; it can be there all the same.
+
+A search adds nothing to the project. To add a device, send its `name`, `driver`, `host`, `port` and `params` with `"tags": []` to
+`POST /api/v1/channels/{channel}/devices`, and reload.
+
+`409` means that the driver cannot look for devices (`supports_discovery` is false), that a search is running, that this node is
+not the active one of its pair, or that the engine is stopping. `503` means that the start could not be written to the audit log,
+or that the node keeps none (`api.audit_log` is empty). In all these cases nothing is sent. The audit log has `discovery.start`,
+and `discovery.cancel` when somebody ended a search.

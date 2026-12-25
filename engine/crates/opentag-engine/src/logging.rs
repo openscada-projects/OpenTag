@@ -35,7 +35,7 @@ const PRUNE_AT: usize = 1024;
 
 /// Warnings and errors that are written every time: they mark a state change, or whoever writes them does so seldom enough. Each line
 /// of the accounts says something else, and a wrong password names its address.
-const STATE_CHANGES: [&str; 10] = [
+const STATE_CHANGES: [&str; 11] = [
     "accounts",
     "api.sign_in_refused",
     "alarm.activated",
@@ -45,6 +45,7 @@ const STATE_CHANGES: [&str; 10] = [
     "device.offline",
     "device.demoted",
     "device.resumed",
+    "discovery.failed",
     "sparkplug.session_lost",
 ];
 
@@ -266,13 +267,14 @@ where
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::Write;
+    use tracing::subscriber::DefaultGuard;
     use tracing_subscriber::fmt::MakeWriter;
 
     #[derive(Clone, Default)]
-    struct Sink(Arc<Mutex<Vec<u8>>>);
+    pub(crate) struct Sink(Arc<Mutex<Vec<u8>>>);
 
     impl Write for Sink {
         fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
@@ -291,20 +293,26 @@ mod tests {
         }
     }
 
-    fn lines(sink: &Sink) -> Vec<Value> {
+    pub(crate) fn lines(sink: &Sink) -> Vec<Value> {
         let text = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
         text.lines().map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("not JSON: {l}: {e}"))).collect()
     }
 
     fn with_subscriber(flood: FloodControl, body: impl FnOnce()) -> Sink {
+        let (sink, _guard) = listen(flood);
+        body();
+        sink
+    }
+
+    /// What this thread logs from now on, until the guard is dropped.
+    pub(crate) fn listen(flood: FloodControl) -> (Sink, DefaultGuard) {
         let sink = Sink::default();
         let sub = tracing_subscriber::fmt()
             .event_format(LineFormat::with_flood(flood))
             .with_writer(sink.clone())
             .with_max_level(tracing::Level::DEBUG)
             .finish();
-        tracing::subscriber::with_default(sub, body);
-        sink
+        (sink, tracing::subscriber::set_default(sub))
     }
 
     fn fake_clock() -> (Arc<Mutex<f64>>, FloodControl) {

@@ -12,7 +12,7 @@ Python script that has been removed): edit the feature file, then this list. `[x
 | [01 Runtime and process modes](features/01-runtime-and-process-modes.md) | 13 | 9 | 0 | 4 | 0 | 0 |
 | [02 Client interfaces](features/02-client-interfaces.md) | 20 | 3 | 0 | 7 | 3 | 7 |
 | [03 Projects and configuration files](features/03-projects-and-configuration-files.md) | 20 | 10 | 0 | 7 | 1 | 2 |
-| [04 Channels](features/04-channels.md) | 16 | 5 | 0 | 9 | 0 | 2 |
+| [04 Channels](features/04-channels.md) | 16 | 6 | 0 | 8 | 0 | 2 |
 | [05 Devices](features/05-devices.md) | 18 | 9 | 0 | 8 | 0 | 1 |
 | [06 Tags, tag groups and the alias map](features/06-tags-groups-aliases.md) | 17 | 13 | 0 | 3 | 0 | 1 |
 | [07 Tag management and system tags](features/07-tag-management-and-system-tags.md) | 13 | 0 | 0 | 10 | 0 | 3 |
@@ -23,10 +23,10 @@ Python script that has been removed): edit the feature file, then this list. `[x
 | [12 Diagnostics](features/12-diagnostics.md) | 13 | 3 | 0 | 6 | 3 | 1 |
 | [13 iFIX](features/13-ifix.md) | 12 | 2 | 0 | 5 | 3 | 2 |
 | [14 UI and tools](features/14-ui-and-tools.md) | 20 | 12 | 0 | 5 | 1 | 2 |
-| [15 Event log messages](features/15-event-log-messages.md) | 54 | 16 | 0 | 25 | 4 | 9 |
+| [15 Event log messages](features/15-event-log-messages.md) | 54 | 17 | 0 | 24 | 4 | 9 |
 | [16 Alarms and events](features/16-alarms.md) | 14 | 12 | 0 | 0 | 2 | 0 |
 | [17 Data logger](features/17-data-logger.md) | 9 | 6 | 0 | 2 | 1 | 0 |
-| **Total** | **321** | **150** | **0** | **108** | **21** | **42** |
+| **Total** | **321** | **152** | **0** | **106** | **21** | **42** |
 
 ## [01 Runtime and process modes](features/01-runtime-and-process-modes.md)
 
@@ -107,7 +107,7 @@ Python script that has been removed): edit the feature file, then this list. `[x
 - ~~CH-13 Operation with no communications~~ (Out of scope · Out of scope)
 - [ ] **CH-14** Communication serialization (virtual networks) (Adapt · Planned (#104) · #104)
 - ~~CH-15 Write optimizations~~ (Out of scope · Out of scope · #19)
-- [ ] **CH-16** Device discovery (Defer · Planned (#110) · #110 · M5)
+- [x] **CH-16** Device discovery (Defer · Done · #110 · M5)
 
 ## [05 Devices](features/05-devices.md)
 
@@ -329,7 +329,7 @@ Python script that has been removed): edit the feature file, then this list. `[x
 - [x] **LOG-11** Auto-demotion and promotion (Adopt · Done · M2)
 - [x] **LOG-12** Data collection enabled/disabled (Adapt · Done · M2)
 - [ ] **LOG-13** Simulation mode (Defer · Planned (#12) · #12)
-- [ ] **LOG-14** Device discovery (Defer · Planned (#110) · #110 · M5)
+- [x] **LOG-14** Device discovery (Defer · Done · #110 · M5)
 - ~~LOG-15 Modem and telephony lines~~ (Out of scope · Out of scope)
 - [ ] **LOG-16** Network adapter selection (Defer · Planned (#106) · #106 · M5)
 - [x] **LOG-17** Serial over TCP (Ethernet encapsulation) (Adapt · Done · M3)

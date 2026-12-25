@@ -14,6 +14,7 @@ use serde_json::{json, Value as Json};
 
 use opentag_core::config::loader::register_load_check;
 use opentag_core::config::{driver_info, Channel, DType, Device};
+use opentag_core::discover::Search;
 use opentag_core::driver::{Driver, DriverFactory};
 use opentag_core::pyfmt::py_repr_str;
 
@@ -92,7 +93,8 @@ pub fn default_factory() -> DriverFactory {
 
 /// The driver catalogue (API-16), one entry per driver in the order of [`DRIVERS`]. The `catalogue.json` of a driver's crate
 /// has what only the driver knows: its transport in words, what it can do beyond reading, the JSON Schema of `Device.params`
-/// and address examples. The name, the usual port, the dtypes and whether it reads arrays come from the driver table.
+/// and address examples. The name, the usual port, the dtypes and whether it reads arrays come from the driver table, and whether
+/// its devices can be looked for from [`discovery`].
 pub fn catalogue() -> &'static [Json] {
     static CATALOGUE: OnceLock<Vec<Json>> = OnceLock::new();
     CATALOGUE.get_or_init(|| {
@@ -103,6 +105,7 @@ pub fn catalogue() -> &'static [Json] {
             entry["default_port"] = json!(info.default_port);
             entry["dtypes"] = DType::ALL.iter().filter(|d| info.reads(**d)).map(|d| json!(d)).collect();
             entry["arrays"] = json!(info.reads_arrays());
+            entry["supports_discovery"] = json!(discovery(e.name).is_some());
             entry
         };
         DRIVERS.iter().map(entry).collect()
@@ -138,6 +141,18 @@ fn param_warnings(channels: &[Channel]) -> Result<Vec<String>, String> {
     Ok(warnings)
 }
 
+/// How devices of the driver `name` are looked for (D-755), `None` when it cannot look for any.
+///
+/// `enip` and `ab_logix` find the same devices with the same question. It is the one of `ab_logix`, and it is mapped here, because
+/// the crate of `enip` must not depend on one that can write (ADR-0022). So a build without `ab_logix` cannot look for devices.
+pub fn discovery(name: &str) -> Option<&'static Search> {
+    match name {
+        #[cfg(feature = "driver-ab-logix")]
+        "ab_logix" | "enip" => Some(&opentag_driver_ab_logix::discover::SEARCH),
+        _ => None,
+    }
+}
+
 /// Add the drivers' checks to every configuration load. Call once at start-up, before the first load (idempotent). A load
 /// without it (core tests) skips them.
 pub fn register_load_checks() {
@@ -158,6 +173,7 @@ mod catalogue_tests {
                 "transport",
                 "supports_identity",
                 "supports_browse",
+                "supports_discovery",
                 "params_schema",
                 "dtypes",
                 "address_examples",

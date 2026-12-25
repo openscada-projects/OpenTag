@@ -184,6 +184,19 @@ async function scenario(pseudo) {
   await page.click("button[name=wiz-cancel]");
   await page.waitForSelector("#ws-wzdlg", { state: "hidden" });
 
+  // ================================================================ another page and back
+  await page.goto(base + "/ui/#/dashboard");
+  await page.waitForSelector("#view-dashboard");
+  await page.goto(base + "/ui/#/tree");
+  await page.waitForSelector("#view-tree .tb-btn:not([disabled])");
+  await page.locator("#view-tree .tb-btn").nth(0).click();
+  await page.fill("input[name=wiz-channel-name]", "Line 3");
+  await next();
+  await page.fill("input[name=wiz-device-name]", "Press1");
+  await next();
+  await page.waitForSelector("button[name=wiz-driver-ab_logix]");
+  check((await page.locator("#ws-wzdlg button[name^=wiz-driver-]").count()) > 5, "the wizard lists the drivers when somebody comes back from another page");
+
   await browser.close();
   check(problems.length === 0, "no console error, no CSP violation" + (problems.length ? ": " + problems.join(" | ") : ""));
   W.stopWorld();

@@ -5,6 +5,17 @@ archives and packages, the desktop installers, the container image and `SHA256SU
 an incompatible change to the config files, the MQTT payload or the admin API needs a new major version.
 Pre-releases (`1.1.0-rc.1`) are marked as such and are not `:latest`.
 
+## Unreleased
+
+- `opentag-engine discover` asks a range of addresses who is there and lists the EtherNet/IP devices that answer
+  ([Finding devices](configuration/discovery.md)). Show the page to the people who own the network before the first search.
+- The web UI has the same search for an administrator: **Discover devices…** in the menu of a channel lists who answers and adds the devices
+  that you tick ([In the web UI](configuration/discovery.md#in-the-web-ui)).
+- The API has the same search for an administrator, with an entry in the audit log: `POST`, `GET` and `DELETE` on
+  `/api/v1/channels/{channel}/discover` ([Looking for devices](api/index.md#looking-for-devices)). The contract is 3.1.0.
+- The New Channel and New Device wizards list the drivers also when you come back to the Project page from another page. The list was empty
+  until the page was loaded again.
+
 ## 2.0.1
 
 The release after 1.0.1. The tags `v1.1.0` of 17 December 2026 and `v2.0.0` of 24 December 2026 were never published, because the checks of

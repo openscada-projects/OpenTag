@@ -3,8 +3,11 @@
 //! CSP build).
 //!
 //! A browser asks for every file each time the page is opened, and gets it only when it has another one: the answer is
-//! `304 Not Modified` otherwise. Texts are sent compressed.
+//! `304 Not Modified` otherwise. Texts are sent compressed, and our own scripts without their comment lines.
 
+mod script;
+
+use std::borrow::Cow;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Write;
 use std::sync::{LazyLock, OnceLock};
@@ -60,14 +63,29 @@ struct Sent {
 }
 
 impl File {
+    fn is_our_script(&self) -> bool {
+        self.path.ends_with(".js") && !self.path.starts_with("vendor/")
+    }
+
+    /// What is sent of the file, before it is compressed. A script of our own goes without its comment lines, which would be
+    /// nearly a tenth of what opening the web UI takes; every other file as it is, so what others wrote keeps its licence.
+    fn body(&self) -> Cow<'static, [u8]> {
+        if self.is_our_script() {
+            script::without_comment_lines(self.bytes).into()
+        } else {
+            self.bytes.into()
+        }
+    }
+
     fn sent(&self) -> &Sent {
         self.sent.get_or_init(|| {
+            let body = self.body();
             let mut hash = DefaultHasher::new();
-            self.bytes.hash(&mut hash);
+            body.hash(&mut hash);
             let tag = HeaderValue::try_from(format!("W/\"{:016x}\"", hash.finish())).expect("hexadecimal digits");
             let gzip = (!self.gzipped).then(|| {
                 let mut out = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-                out.write_all(self.bytes).and_then(|()| out.finish()).expect("a Vec takes everything")
+                out.write_all(&body).and_then(|()| out.finish()).expect("a Vec takes everything")
             });
             Sent { tag, gzip }
         })
@@ -137,6 +155,8 @@ static FILES: LazyLock<Vec<File>> = LazyLock::new(|| {
         file!("browse.js", "text/javascript; charset=utf-8"),
         // the field check dialog of a device (the first-contact check of `field-check`, read only), a mixin of the project tree page
         file!("fieldcheck.js", "text/javascript; charset=utf-8"),
+        // the Discover devices dialog of a channel (D-755), a mixin of the project tree page
+        file!("discover.js", "text/javascript; charset=utf-8"),
         // the publishing settings of the Edit device dialog (SubDeviceId, topic, mode, interval, format), a mixin of the project tree page
         file!("publish.js", "text/javascript; charset=utf-8"),
         // the New Channel and New Device wizards (D-242), a mixin of the project tree page
@@ -212,7 +232,7 @@ fn serve(wanted: &str, asked: &HeaderMap) -> Response {
     let mut resp = match gzip {
         _ if known => StatusCode::NOT_MODIFIED.into_response(),
         Some(gzip) => gzip.into_response(),
-        None => file.bytes.into_response(),
+        None => file.body().into_response(),
     };
     let h = resp.headers_mut();
     h.insert(header::ETAG, sent.tag.clone());
@@ -336,11 +356,11 @@ mod tests {
         let file = FILES.iter().find(|f| f.path == "app.js").unwrap();
         let mut plain = Vec::new();
         flate2::read::GzDecoder::new(file.sent().gzip.as_deref().unwrap()).read_to_end(&mut plain).unwrap();
-        assert!(plain == file.bytes);
+        assert!(plain == *file.body());
         // the page and what it loads at once, with some room to grow; it was 960 kB before it was compressed (D-734)
         let first = FILES.iter().filter(|f| !f.path.starts_with("vendor/monaco-") && !f.path.starts_with("editor"));
         let size: usize = first.map(|f| f.sent().gzip.as_ref().unwrap().len()).sum();
-        assert!(size < 290_000, "{size} bytes to open the web UI");
+        assert!(size < 270_000, "{size} bytes to open the web UI");
     }
 
     #[test]

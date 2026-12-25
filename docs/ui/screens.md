@@ -241,8 +241,7 @@ on the left, the current one marked and a page with an engine error marked red:
 ![New Channel: the summary](screenshots/browse/28-wizard-summary.png)
 
 **Actions (editor).** Save (PATCH name and enabled); delete with a
-confirmation that lists its devices and tags; discover devices (CH-16, #110: an
-admin starts it, it sends read-only identity requests, then lists candidates to add);
+confirmation that lists its devices and tags; **Discover devices…** (CH-16, below);
 **Diagnostics** opens the channel's frame capture (screen 6).
 
 **API.**
@@ -254,7 +253,36 @@ admin starts it, it sends read-only identity requests, then lists candidates to 
 - ✗ `POST /api/v1/project/validate` on a draft change, so the summary step can show the plan (blocks, cycle estimate) of
   an unsaved channel. Today `GET /project/validate` checks only the files on disk, so the summary shows what will be
   written and the test result, not the estimate.
-- ✗ `POST /api/v1/channels/{c}/discover` (CH-16, #110).
+- ✓ `POST/GET/DELETE /api/v1/channels/{c}/discover` (CH-16, D-755).
+
+**Discover devices** (CH-16, D-755; `discover.js`). **Discover devices…** in the menu of a channel and in the Edit menu, for an admin of an engine
+with a driver that can look for devices; off, with the reason, where the project cannot be changed.
+
+```text
+Discover devices: Line 1                                                                              ×
+OpenTag asks each address of the range who it is. It changes nothing there and adds nothing by itself.
+Driver [ab_logix v]   Addresses [192.168.1.0/24          ]  (Search) (Cancel)
+Asked 143 of 254 addresses. The two rounds take up to 2 min 38 s. Found: 3.
+ [x] Address       Device                         Driver    Name
+ [x] 192.168.1.12  1769-L33ER/A LOGIX5333 (32.11) ab_logix  [1769-L33ER_12 ]
+ [x] 192.168.1.20  1756-EN2T/D (11.2)             ab_logix  [1756-EN2T_20  ] Set the slot of the controller if it is not 0.
+ [ ] 192.168.1.31  PowerFlex 525 (5.1)            enip      [PowerFlex_31  ] In the project as Line 1/Fan.
+                                                                         (Close)  (Add 2 device(s))
+```
+
+- The dialog shows the last search of the channel, whoever started it. It asks once a second how far a running one is, and no more when that has
+  ended or the dialog is closed. Closing it ends nothing: only **Cancel** does, also when the channel has been deleted meanwhile.
+- The keyboard goes to the range when it is empty. When the range of the last search stands there it goes to the dialog, so that Enter held too
+  long on the menu entry does not start that search again.
+- The list fills while the search runs. A row stays as the person left it: its tick, its name, the keyboard and the place of the list. The top of
+  the dialog stays where it is, so **Cancel** and the rows do not move away from the mouse while devices are found.
+- A device that the project does not have is ticked. Who takes away the tick in the head gets no more ticks with what is found later. One whose
+  driver this build does not have cannot be ticked.
+- **Add** sends one `POST /api/v1/channels/{c}/devices` for each ticked row, each over the revision that the one before led to. Meanwhile the list
+  cannot be changed and no search can start. The first refusal stops and stands at its row. What was added stays in the list as added.
+- A range that is none is refused at its field. Another search that runs, a node that is not the active one of its pair and a missing audit log are
+  told in the words of the engine. When the engine does not answer, the list stays and the dialog tries again; after a restart
+  of the engine it says that the search is no longer known.
 
 **Roles.** viewer (see); admin (edit, wizard, discover).
 
@@ -937,7 +965,7 @@ an open issue covers it; the unfiled rows are for the lead to file (#26 asks for
 | Group routes `GET /devices/{id}/groups`, `PATCH/DELETE …/groups/{path}`; `POST …/tags:generate` | 1, 4 | API-24, TAG-09 | #117 |
 | `GET …/tags?format=csv`, `POST …/tags:import?dry_run=` | 4 | SYS-01/02 | #10 |
 | `POST /api/v1/devices/{id}/browse` | 3 | API-29 | #11 |
-| `POST /api/v1/channels/{c}/discover` | 2 | CH-16 | #110 |
+| `POST/GET/DELETE /api/v1/channels/{c}/discover` | 2 | CH-16 | done (D-755) |
 | `GET /api/v1/system/tags`, `include_system` on values and the feed | 1, 5 | SYS-* | #127, #22 |
 | Subscription cap, error frames for unknown devices; `/api/v1/ws` in Rust | 5 | UI-16 | #164 |
 | `POST/GET/DELETE /api/v1/diagnostics/channels/{c}/capture` | 6 | DIAG-11 | #138 |

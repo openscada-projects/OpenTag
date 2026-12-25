@@ -16,6 +16,7 @@ pub mod browse;
 pub mod cip;
 pub mod conn;
 pub mod decode;
+pub mod discover;
 pub mod params;
 pub mod plan;
 pub mod tags;

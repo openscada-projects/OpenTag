@@ -126,6 +126,11 @@ pub fn fence_in(after: Duration) -> u64 {
     ((mono() + after.as_secs_f64()) * 1e6) as u64
 }
 
+/// The deadline has passed: this node does not hold its lease, so no request may go out.
+pub fn fence_closed(fence: &Fence) -> bool {
+    (mono() * 1e6) as u64 >= fence.load(Ordering::Relaxed)
+}
+
 #[derive(Clone)]
 pub struct WorkerOptions {
     /// `Some`: a channel starts no request after the deadline (RFC 0003 §10).
@@ -282,9 +287,9 @@ impl Drop for WireGuard<'_> {
 }
 
 impl Shared {
-    /// The pair's fence has passed: this node does not hold its lease, so no request goes out.
+    /// The pair's fence is closed: no request goes out.
     fn fenced(&self) -> bool {
-        self.opts.fence.as_ref().is_some_and(|f| (mono() * 1e6) as u64 >= f.load(Ordering::Relaxed))
+        self.opts.fence.as_ref().is_some_and(fence_closed)
     }
 
     async fn wire(&self) -> WireGuard<'_> {
@@ -2192,6 +2197,15 @@ mod tests {
             enabled: true,
             devices: vec![Device::new("S/D", "S", "D", "fake", "192.0.2.1", 1, tags)],
         }
+    }
+
+    #[test]
+    fn a_fence_is_open_until_its_deadline_and_without_one_for_ever() {
+        assert!(!fence_closed(&open_fence()));
+        let until = |after| Arc::new(AtomicU64::new(fence_in(after)));
+        assert!(!fence_closed(&until(Duration::from_secs(60))));
+        assert!(fence_closed(&until(Duration::ZERO)));
+        assert!(fence_closed(&Arc::new(AtomicU64::new(0))));
     }
 
     /// The registry, the plan and the runner of a device are one allocation of it, not three copies (every copy of a

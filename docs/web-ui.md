@@ -148,6 +148,12 @@ keeps what you typed and **Nothing is saved before Finish**. If the engine refus
 opens with the engine's reason. In OpenTag the driver belongs to the device, so the New Channel wizard also creates the channel's
 first device; a channel without a device is still made with **New empty channel…**. A new device is polled after **Reload**.
 
+**Devices on the network.** You do not know the address of an EtherNet/IP device (an Allen-Bradley controller, a drive)? **Discover
+devices…** (right-click on a channel, or the Edit menu) asks each address of a range who it is and lists those that answer: type the range, press
+**Search**, look through the names and press **Add**. The devices are added without tags and polled after **Reload**. Nothing is changed in
+a device, and the search goes on when you close the window. Read [Finding devices](configuration/discovery.md) before the first search, and show
+the page to the people who own the network.
+
 **Tags from the PLC.** On a device with tags to add, **Browse tags…** (the table header, the Edit menu or right-click) opens the
 device's own tag list as a tree: an Allen-Bradley controller's programs, tags, structure members and array elements, or an OPC UA
 server's folders and variables. Tick what you want (a folder takes everything below it), press **Add selected tags**, check the

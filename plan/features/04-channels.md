@@ -252,7 +252,9 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
   settings (range, timeout, scope), lists name, id and description, and adds the chosen ones.
 - **Decision:** Defer — M5, with the first driver that has a discovery service (BACnet Who-Is,
   EtherNet/IP List Identity); read-only services only, and only on operator request.
-- **Status:** Not started (the bacnet_ip driver sends Who-Is for one configured device, D-302; no scan dialog or `discover` method yet)
+- **Status:** Done (D-755): **Discover devices…** in the web UI, the API and `opentag-engine discover` look for EtherNet/IP devices, and the
+  web UI adds the chosen ones. The other drivers cannot look for devices. The bacnet_ip
+  driver sends Who-Is for one configured device (D-302)
 - **Requirements:**
   - Optional driver method `discover(options) -> list[DeviceCandidate]` (ADR-0004), using only
     identity/list services; a driver without it answers "not supported".
@@ -271,7 +273,8 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
 - Drivers with native float types (`ab_logix`, `ab_pccc`, `opcua_client`) pass NaN/Inf through today
   (SubDevice JSON then marks the tag bad): should they also honour `nonnormal_float` (CH-04)?
 - Device discovery sends broadcast traffic onto plant networks: may OpenTag offer it at all, and
-  behind which role?
+  behind which role? Answered by D-755: yes, without a broadcast: one question to each address of a range, slowly and with a limit,
+  for an admin and for whoever is signed in on the computer.
 - Per-channel concurrency (FR-3, ADR-0004 `max_inflight`) is the opposite of CH-14; confirm both
   can be options on the same `Channel` model.
 
@@ -293,4 +296,4 @@ write optimizations, and a driver-specific device discovery dialog (manual p. 76
 | CH-13 | Operation with no communications | Out of scope | Out of scope | — | — |
 | CH-14 | Communication serialization (virtual networks) | Adapt | Planned (#104) | #104 | — |
 | CH-15 | Write optimizations | Out of scope | Out of scope | #19 | — |
-| CH-16 | Device discovery | Defer | Planned (#110) | #110 | M5 |
+| CH-16 | Device discovery | Defer | Done | #110 | M5 |

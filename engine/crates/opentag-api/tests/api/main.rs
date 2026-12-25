@@ -15,6 +15,7 @@ mod channels;
 mod connections;
 mod derived;
 mod devices;
+mod discover;
 mod drivers;
 mod health;
 mod history;
