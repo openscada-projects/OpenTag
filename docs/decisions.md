@@ -7902,7 +7902,7 @@ The identity of the device is that of before the wait.
 
 ### D-754 A write rests on what was read since its channel was started
 
-**Finding.** Two checks of D-753 found eight more faults. All of them are in 1.0.1 too, except the one of the failover: 1.0.1 has no pair.
+**Finding.** Three checks of D-753 found nine more faults. All of them are in 1.0.1 too, except the one of the failover: 1.0.1 has no pair.
 
 - **The store keeps the last values over a reload,** so that nobody sees a gap. A write took them as well. When the reload had moved an
   interlock tag to another address, or the device to another PLC, the write went out on the value of the old place until the new one had
@@ -7915,6 +7915,9 @@ The identity of the device is that of before the wait.
   while the engine started or while a reload read it, the devices could run with the revision of the other content. A reload could then
   change the devices and not the revision, and an old preview was still good. After such a start `GET /api/v1/project/pending` said that
   nothing was waiting.
+- **A write could go out without the confirmation that its grant asks for.** A request with `confirm: none` is bound to no revision, because
+  nobody has seen a preview of one, and it can wait long for its device. When a reload gave its tag `single` or `two_person` meanwhile, the
+  checks before the frame took the new grant, and the value went out. Nobody had confirmed or approved it.
 - **The Modbus exceptions 05 and 0B were a rejection.** 05 says that the device has the request and is still at it, 0B that a gateway sent it
   on and heard nothing. The answer said "refused" although the value could be in the PLC, and nobody read it back.
 - **A read-back that never took place was recorded.** When a reload came between the frame and the read-back, the value from before the
@@ -7943,6 +7946,9 @@ The identity of the device is that of before the wait.
   the one of its revision.
 - **A revision is made of the bytes that are loaded.** `load_revision` reads `project.json` and `node.yaml` once, for both. So one revision
   is always one set of devices, whoever saves meanwhile, and what somebody was shown needs no other comparison.
+- **The grant that is checked last wants the kind of confirmation with which the write was asked for.** Otherwise the write is refused with
+  `write.state`, like a preview after a reload. For all else a write with `confirm: none` goes on with the configuration that runs when its
+  turn comes: what was checked is what is written, and the log says so.
 - **05 and 0B are `unknown`,** with Modbus TCP and RTU, and the read-back decides. The write is never repeated.
 - **A read-back counts when the device is still the one that was written,** and is `unavailable` otherwise.
 - **`write.no_writer` is audited and counted** like every other refusal, but not towards the suspension: the client can do nothing about it.

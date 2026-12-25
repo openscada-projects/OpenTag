@@ -1663,6 +1663,30 @@ async fn a_confirmed_write_is_void_when_a_reload_begins_during_its_checks() {
     assert_eq!(r.sends(), 0);
 }
 
+/// Nobody had to confirm it when it was asked for, and nobody was asked to. The reload comes during the checks of the request, or during
+/// those that come when the write has its turn at the device.
+#[tokio::test]
+async fn a_write_that_nobody_confirmed_is_not_sent_when_its_grant_wants_a_confirmation_by_then() {
+    for confirm in [Confirm::Single, Confirm::TwoPerson] {
+        for in_its_turn in [false, true] {
+            let r = rig(&format!("unconfirmed-{confirm:?}-{in_its_turn}"), Confirm::None);
+            let (slow, svc) = r.slowly(Held::InItsChecks);
+            let (me, req) = (svc.clone(), r.req("SETPOINT", json!(70)));
+            let waiting = tokio::spawn(async move { me.request(&operator("olga"), req).await });
+            slow.entered.notified().await;
+            if in_its_turn {
+                slow.release.notify_one();
+                slow.entered.notified().await;
+            }
+            r.host.reload(|tag| tag.write.as_mut().unwrap().confirm = confirm);
+            *slow.held.lock().unwrap() = None;
+            slow.release.notify_one();
+            assert_eq!(code(waiting.await.unwrap()), Code::State, "{confirm:?}, {in_its_turn}");
+            assert_eq!(r.sends(), 0, "{confirm:?}, {in_its_turn}");
+        }
+    }
+}
+
 /// The host says in one answer what runs and of which revision it is, so a reload comes before that or after it: whenever it comes, a
 /// line has the address of its revision, and the address that somebody confirms is the one that is written.
 #[tokio::test]
