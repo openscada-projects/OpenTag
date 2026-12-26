@@ -21,6 +21,17 @@
 //! `--config` (default `config`) is the directory of a project: `project.json`, and `node.yaml` with the settings of this
 //! node. The configuration files of before the first release are refused (D-424).
 
+/// `println!` that outlives its reader: `opentag-engine check | head -1` closes the pipe early, and the standard macro panics
+/// then (exit 101). The command goes on and exits with its own code. Declared before the modules, so they use it too.
+macro_rules! println {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        if let Err(e) = writeln!(std::io::stdout(), $($arg)*) {
+            assert!(e.kind() == std::io::ErrorKind::BrokenPipe, "failed printing to stdout: {e}");
+        }
+    }};
+}
+
 mod accounts;
 mod check;
 mod discover;
@@ -342,18 +353,20 @@ fn find_device(config_dir: &Path, device_id: &str) -> Result<(Channel, Device)> 
 }
 
 async fn cmd_read(config_dir: &Path, device_id: &str, tag: Option<&str>) -> Result<i32> {
-    logging::configure("WARNING", None, To::Stdout);
+    logging::configure("WARNING", None, To::Stderr);
     let (channel, device) = find_device(config_dir, device_id)?;
     let factory = opentag_drivers::default_factory();
     let plan = plan_device(&device, &factory);
     if let Some(e) = &plan.error {
         bail!("{device_id}: {e}");
     }
+    let invalid = plan.invalid();
     let single = Channel { devices: vec![device.clone()], ..channel };
     let store = Arc::new(TagStore::new());
     let plans = [(device.id.clone(), Arc::new(plan))].into_iter().collect();
     let worker = ChannelWorker::new(&single, &plans, store, factory, WorkerOptions::default());
     let result = worker.read_once(&device.id).await;
+    let why = worker.device_status(&device.id).and_then(|s| s.last_error);
     worker.stop().await;
     let values = result.map_err(|e| anyhow::anyhow!("{e}"))?;
     let mut names: Vec<String> = match tag {
@@ -373,6 +386,15 @@ async fn cmd_read(config_dir: &Path, device_id: &str, tag: Option<&str>) -> Resu
         }
     }
     let bad = values.values().filter(|tv| tv.quality != opentag_core::value::Quality::Good).count();
+    // why a value is not good: on stderr, so that the table stays three columns
+    for name in &names {
+        if let Some(reason) = invalid.get(name) {
+            eprintln!("{name}: {reason}");
+        }
+    }
+    if let (true, Some(why)) = (bad > 0, why) {
+        eprintln!("{}: {why}", device.id);
+    }
     Ok(if bad == 0 { 0 } else { 3 })
 }
 
@@ -384,7 +406,7 @@ async fn cmd_browse(
     out: Option<&Path>,
 ) -> Result<i32> {
     use opentag_core::driver::{BrowseKind, BrowseRequest, BROWSE_LIMIT, BROWSE_MAX_DEPTH};
-    logging::configure("WARNING", None, To::Stdout);
+    logging::configure("WARNING", None, To::Stderr);
     let (channel, device) = find_device(config_dir, device_id)?;
     if !(1..=BROWSE_MAX_DEPTH).contains(&depth) {
         bail!("--depth must be 1 to {BROWSE_MAX_DEPTH}");
@@ -431,7 +453,7 @@ async fn cmd_browse(
 }
 
 async fn cmd_identity(config_dir: &Path, device_id: &str) -> Result<i32> {
-    logging::configure("WARNING", None, To::Stdout);
+    logging::configure("WARNING", None, To::Stderr);
     let (_, device) = find_device(config_dir, device_id)?;
     let factory = opentag_drivers::default_factory();
     let result = async {
@@ -539,7 +561,12 @@ fn cmd_modbus_map(cmd: ModbusMapCmd) -> Result<i32> {
             std::fs::write(path, &text).with_context(|| format!("write {}", path.display()))?;
             println!("wrote {} map entries to {}", generated.cfg.map.len(), path.display());
         }
-        None => print!("{text}"),
+        None => {
+            use std::io::Write as _;
+            if let Err(e) = write!(std::io::stdout(), "{text}") {
+                anyhow::ensure!(e.kind() == std::io::ErrorKind::BrokenPipe, "failed printing to stdout: {e}");
+            }
+        }
     }
     for s in &generated.skipped {
         eprintln!("skipped {}: {}", s.tag, s.reason);

@@ -332,7 +332,8 @@ impl Driver for OpcUaClientDriver {
                     .map_err(|e| lost(self, e))?;
                 b = b.certificate_path(c.clone()).private_key_path(k.clone());
             }
-            _ => b = b.create_sample_keypair(p.policy != SecurityPolicy::None),
+            // also under policy None: without a pair in the store the library logs four errors at every connect
+            _ => b = b.create_sample_keypair(true),
         }
         let mut client = b.client().map_err(|e| lost(self, e.join("; ")))?;
         let policy = p.policy.to_str();

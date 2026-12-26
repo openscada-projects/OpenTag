@@ -1066,7 +1066,7 @@ impl Runner {
             debug!(channel = %w.channel, device = %self.id, error = %reason, retry_in_s = delay, ms, "device.connect_failed");
             if st.link_up {
                 st.link_up = false;
-                info!(channel = %w.channel, device = %self.id, error = %reason, "device.disconnected");
+                warn!(channel = %w.channel, device = %self.id, error = %reason, "device.disconnected");
             }
             self.refresh_status(st, w);
             return Ok(Some(err));
@@ -1415,14 +1415,14 @@ impl Runner {
         METRICS.device_state.with_label_values(&[&self.id]).set(st.health.state.code());
         let err = st.last_error.clone().unwrap_or_default();
         match event {
-            HealthEvent::Demoted => info!(channel = %w.channel, device = %self.id,
+            HealthEvent::Demoted => warn!(channel = %w.channel, device = %self.id,
                 after_failed_cycles = st.health.consecutive_failures, for_ms = self.device.demote_for_ms,
                 error = %err, "device.demoted"),
             HealthEvent::Redemoted => debug!(channel = %w.channel, device = %self.id,
                 for_ms = self.device.demote_for_ms, error = %err, "device.probe_failed"),
             HealthEvent::Resumed => info!(channel = %w.channel, device = %self.id, "device.resumed"),
             HealthEvent::Ok => info!(channel = %w.channel, device = %self.id, "device.ok"),
-            HealthEvent::Offline => info!(channel = %w.channel, device = %self.id, error = %err, "device.offline"),
+            HealthEvent::Offline => warn!(channel = %w.channel, device = %self.id, error = %err, "device.offline"),
         }
         if matches!(event, HealthEvent::Demoted | HealthEvent::Redemoted) {
             self.drop_conn(st, w, "demoted").await;

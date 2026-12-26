@@ -374,13 +374,13 @@
         var self = this, ed = this.ed, errs = {};
         var spec = toSpec(ed.f, ed.tag, errs);
         ed.errors = errs; ed.general = errs.tag ? [errs.tag] : [];
-        if (!spec) return;
+        if (!spec) { this.alShowError(); return; }
         // a save quotes the revision the definitions were read at: read them first when this page has not (it answers 428 without one)
         if (!this.df.revision) {
           ed.busy = true;
           return this.alDefinitions().then(function () {
             ed.busy = false;
-            if (self.df.revision) self.alSave(); else ed.general = [self.df.error || tr("alarms.changed_meanwhile")];
+            if (self.df.revision) self.alSave(); else { ed.general = [self.df.error || tr("alarms.changed_meanwhile")]; self.alShowError(); }
           });
         }
         ed.busy = true;
@@ -407,13 +407,24 @@
       },
       alWriteFailed: function (e) {
         var ed = this.ed;
-        if (e.status === 412 || e.status === 428) { ed.general = [tr("alarms.changed_meanwhile")]; return this.alDefinitions(); }
+        if (e.status === 412 || e.status === 428) { ed.general = [tr("alarms.changed_meanwhile")]; this.alShowError(); return this.alDefinitions(); }
         var s = serverErrors(e);
         ed.errors = s.fields;
         // a field the form does not show goes into the box at the top
         var shown = ["id", "severity", "deadband", "state", "rate", "window_ms", "on_delay_ms", "off_delay_ms", "bad_severity", "limits"];
         ed.general = s.general.concat(Object.keys(s.fields).filter(function (k) { return shown.indexOf(k) === -1 && k.indexOf("limits.") !== 0; }).map(function (k) { return s.fields[k]; }));
+        this.alShowError();
         return Promise.resolve();
+      },
+      // the dialog scrolls: without this a refusal above or below the visible part looks like a Save that did nothing
+      alShowError: function () {
+        this.$nextTick(function () {
+          var at = Array.prototype.filter.call(document.querySelectorAll("#al-dlg .ws-dlg-body .error, #al-errors"), function (el) { return el.getClientRects().length && el.textContent.trim(); })[0];
+          if (!at) return;
+          var field = at.closest("label, td"), control = field && field.querySelector("input:not(:disabled), select:not(:disabled)");
+          if (control) control.focus({ preventScroll: true });
+          at.scrollIntoView({ block: "nearest" });
+        });
       },
     };
   };

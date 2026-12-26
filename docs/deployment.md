@@ -228,7 +228,8 @@ the filters below keep working. Every `warning` and `error` carries `reason`, a 
 code (`timeout`, `refused`, `reset`, `address_rejected`, ...), next to the free-text `error`; `GET /api/v1/devices/{id}`
 shows `last_reason` next to `last_error`. A warning that repeats for the same event, device and reason is written
 once; the next line after a minute carries `suppressed` (how many repeats it stands for). State changes
-(`device.demoted`, `mqtt_disconnected`, ...) are never suppressed. A part of the engine that crashes is a line too
+(`device.demoted`, `mqtt_disconnected`, ...) are never suppressed. A device that stops answering is a `warning` (`device.disconnected`,
+`device.offline`, `device.demoted`). `read`, `browse` and `identity` write their log lines to stderr, so that stdout is their result. A part of the engine that crashes is a line too
 (`panic`, with the place in the code): please report it. The Windows service writes a log file of its own, and so does
 `opentag-engine run --log-file FILE`; elsewhere the platform keeps the lines and rotates them:
 

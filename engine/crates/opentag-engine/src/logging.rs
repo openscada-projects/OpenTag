@@ -35,13 +35,14 @@ const PRUNE_AT: usize = 1024;
 
 /// Warnings and errors that are written every time: they mark a state change, or whoever writes them does so seldom enough. Each line
 /// of the accounts says something else, and a wrong password names its address.
-const STATE_CHANGES: [&str; 11] = [
+const STATE_CHANGES: [&str; 12] = [
     "accounts",
     "api.sign_in_refused",
     "alarm.activated",
     "logger.disconnected",
     "mqtt_disconnected",
     "mqtt_connected",
+    "device.disconnected",
     "device.offline",
     "device.demoted",
     "device.resumed",
@@ -71,6 +72,9 @@ pub fn configure(level: &str, instance: Option<&str>, to: To) {
     // Library chatter stays at WARN unless DEBUG is asked for.
     let libs = if level == "debug" { "debug" } else { "warn" };
     let filter = format!("{level},rumqttc={libs},tokio_modbus={libs},hyper={libs},axum={libs}");
+    // the OPC UA client library warns on every connect that its configuration lists no endpoints; the driver names one
+    // per connect (`connect_to_matching_endpoint`), so there is nothing to act on
+    let filter = if level == "debug" { filter } else { format!("{filter},opcua_client::config=error") };
     if let Some(name) = instance {
         let _ = INSTANCE.set(name.to_string());
     }
@@ -396,13 +400,14 @@ pub(crate) mod tests {
         let sink = with_subscriber(flood, || {
             for _ in 0..5 {
                 tracing::warn!(error = "Connection reset by peer", "mqtt_disconnected");
-                tracing::info!(device = "S/D", "device.demoted");
+                tracing::warn!(device = "S/D", error = "timed out", "device.demoted");
+                tracing::warn!(device = "S/D", error = "Connection refused", "device.disconnected");
                 tracing::warn!(alarm = "level:hi", "alarm.activated");
             }
         });
         let all = lines(&sink);
-        assert_eq!(all.len(), 15);
-        assert_eq!(all[2]["reason"], "alarm", "an alarm is a state change with its own reason");
+        assert_eq!(all.len(), 20);
+        assert_eq!(all[3]["reason"], "alarm", "an alarm is a state change with its own reason");
     }
 
     #[test]

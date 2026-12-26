@@ -135,6 +135,22 @@ async function main() {
         await page.fill("#al-dlg input[name=al-value-hi]", "50");
         await page.fill("#al-dlg input[name=al-msg-hi]", "Spare input high");
         await shot(page, "alarms-new");
+        // a refusal is brought into view: Save is pressed with the end of the form showing, and the wrong id is at the top
+        const size = page.viewportSize();
+        await page.setViewportSize({ width: size.width, height: 480 });
+        await page.fill("#al-dlg input[name=al-id]", "spare_high");
+        await page.evaluate(() => { const body = document.querySelector("#al-dlg .ws-dlg-body"); body.scrollTop = body.scrollHeight; });
+        const inView = () => page.evaluate(() => {
+          const body = document.querySelector("#al-dlg .ws-dlg-body").getBoundingClientRect();
+          const error = document.querySelector("#al-dlg input[name=al-id] ~ .error").getBoundingClientRect();
+          return error.height > 0 && error.top >= body.top - 1 && error.bottom <= body.bottom + 1;   // to the pixel
+        });
+        check(await page.evaluate(() => document.querySelector("#al-dlg input[name=al-id]").getBoundingClientRect().bottom < document.querySelector("#al-dlg .ws-dlg-body").getBoundingClientRect().top), "the id field is scrolled out of view");
+        await page.click("#al-save");
+        await waitFor(inView, "the id's error to be in view", 10000);
+        check(await page.evaluate(() => document.activeElement.name === "al-id"), "and its field has the keyboard");
+        await page.fill("#al-dlg input[name=al-id]", "spare");
+        await page.setViewportSize(size);
         await page.click("#al-save");
         await page.waitForSelector("#al-dlg", { state: "hidden" });
         await page.waitForSelector("#al-defs-table tr[data-id=spare]");
