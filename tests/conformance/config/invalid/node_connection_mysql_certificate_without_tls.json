@@ -1,0 +1,18 @@
+{
+  "document": "node",
+  "expected_error": "tls: true",
+  "semantic": true,
+  "data": {
+    "connections": {
+      "db": {
+        "type": "mysql",
+        "host": "192.0.2.41",
+        "database": "plant",
+        "user_env": "U",
+        "tls": false,
+        "certificate": "/etc/opentag/line.pem",
+        "private_key": "/etc/opentag/line.key"
+      }
+    }
+  }
+}

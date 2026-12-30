@@ -11,9 +11,9 @@ use opentag_testkit::pki::{Authority, Signed};
 use rustls::{version, ServerConfig, ServerConnection, StreamOwned};
 use serde_json::{json, Value};
 
-use super::tls::explained;
 use super::{sender_for, Secrets};
 use crate::streams::out::{Item, SendError, Sender};
+use opentag_tls::explained;
 
 const LIMIT: Duration = Duration::from_secs(5);
 

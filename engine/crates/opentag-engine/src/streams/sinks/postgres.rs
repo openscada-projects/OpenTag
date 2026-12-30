@@ -7,12 +7,15 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use opentag_core::config::streams::PostgresConnection;
-use opentag_datalogger::sink::postgres::{described, refuses_rows, tls_connector};
+use opentag_datalogger::sink::postgres::{described, refuses_rows};
+use opentag_tls::{ended, explained};
 use tokio_postgres::config::SslMode;
 use tokio_postgres::types::{ToSql, Type};
 use tokio_postgres::{Client, Config, Error, NoTls, Statement};
+use tokio_postgres_rustls::MakeRustlsConnect;
 
 use super::sql::{Database, Failure};
+use super::tls::client;
 use super::{millis, Secrets};
 
 pub struct Postgres(pub PostgresConnection, pub Secrets);
@@ -60,7 +63,9 @@ impl Database for Postgres {
         }
         let failed = |e: Error| described(&e);
         let (client, task) = if cfg.tls {
-            let tls = tls_connector(cfg.ca_file.as_deref()).map_err(|e| e.to_string())?;
+            let tls = client(&cfg.ca_file, false, &cfg.certificate, &cfg.private_key);
+            let tls = MakeRustlsConnect::new(tls.config().map_err(|why| format!("postgres: {why}"))?);
+            let failed = |e: Error| explained(described(&e), ended(&e));
             let (client, connection) = config.ssl_mode(SslMode::Require).connect(tls).await.map_err(failed)?;
             (client, tokio::spawn(async move { drop(connection.await) }))
         } else {

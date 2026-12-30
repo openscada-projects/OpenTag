@@ -134,7 +134,6 @@ fn check_path(at: &str, field: &str, file: &Option<String>) -> Result<(), String
     }
 }
 
-/// The certificate that the engine shows to a server that asks for one: a file with it and one with its key, or neither.
 fn check_own_certificate(
     at: &str,
     certificate: &Option<String>,
@@ -142,15 +141,27 @@ fn check_own_certificate(
     encrypted: bool,
     how: &str,
 ) -> Result<(), String> {
-    check_path(at, "certificate", certificate)?;
-    check_path(at, "private_key", private_key)?;
+    own_certificate(certificate, private_key, encrypted, how).map_err(|why| format!("{at}.{why}"))
+}
+
+/// The certificate that the engine shows to a server that asks for one: a file with it and one with its key, or neither, and
+/// only when the connection is `encrypted`; `how` says what does that. An error begins with the setting.
+pub(in crate::config) fn own_certificate(
+    certificate: &Option<String>,
+    private_key: &Option<String>,
+    encrypted: bool,
+    how: &str,
+) -> Result<(), String> {
+    for (field, file) in [("certificate", certificate), ("private_key", private_key)] {
+        if file.as_ref().is_some_and(|file| file.trim().is_empty() || file.contains('\0')) {
+            return Err(format!("{field}: must be a file path"));
+        }
+    }
     match (certificate, private_key) {
         (None, None) => Ok(()),
-        (Some(_), None) => {
-            Err(format!("{at}.certificate: needs private_key, the file with the key that belongs to it"))
-        }
-        (None, Some(_)) => Err(format!("{at}.private_key: needs certificate, the file with the certificate it is for")),
-        (Some(_), Some(_)) if !encrypted => Err(format!("{at}.certificate: needs {how}")),
+        (Some(_), None) => Err("certificate: needs private_key, the file with the key that belongs to it".into()),
+        (None, Some(_)) => Err("private_key: needs certificate, the file with the certificate it is for".into()),
+        (Some(_), Some(_)) if !encrypted => Err(format!("certificate: needs {how}")),
         (Some(_), Some(_)) => Ok(()),
     }
 }
@@ -238,6 +249,16 @@ pub struct MqttConnection {
     /// The environment variable that holds the password.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password_env: Option<String>,
+    /// A PEM or DER file of the authorities that may have signed the broker's certificate, and nobody else then; the system's
+    /// are used without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca_file: Option<String>,
+    /// The certificate of this engine, for a server that asks for one, and the ones between it and the authority (PEM), with
+    /// the file of its key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_key: Option<String>,
     /// Defaults to `<instance>-<connection name>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_id: Option<String>,
@@ -251,6 +272,9 @@ impl MqttConnection {
     fn check(&self, at: &str) -> Result<(), String> {
         check_server(at, &self.host, self.port)?;
         check_env(at, "password_env", &self.password_env)?;
+        check_path(at, "ca_file", &self.ca_file)?;
+        check_ca_needs_tls(at, &self.ca_file, self.tls)?;
+        check_own_certificate(at, &self.certificate, &self.private_key, self.tls, "tls: true")?;
         if self.username.as_deref().is_some_and(|u| u.contains('\0')) {
             return Err(format!("{at}.username: must not contain NUL"));
         }
@@ -380,6 +404,12 @@ pub struct PostgresConnection {
     /// A PEM file of certificate authorities; the system's are used without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ca_file: Option<String>,
+    /// The certificate of this engine, for a server that asks for one, and the ones between it and the authority (PEM), with
+    /// the file of its key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_key: Option<String>,
     /// A statement that runs longer than this is cancelled and tried again.
     #[serde(default = "d_sql_timeout")]
     pub statement_timeout_ms: i64,
@@ -394,6 +424,7 @@ impl PostgresConnection {
         check_server(at, &self.host, self.port)?;
         check_database(at, &self.database, &self.user_env, &self.password_env)?;
         check_ca_needs_tls(at, &self.ca_file, self.tls)?;
+        check_own_certificate(at, &self.certificate, &self.private_key, self.tls, "tls: true")?;
         check_statement_timeout(at, self.statement_timeout_ms)
     }
 }
@@ -422,6 +453,12 @@ pub struct MysqlConnection {
     /// verified. A test server; never a plant.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub trust_server_certificate: bool,
+    /// The certificate of this engine, for a server that asks for one, and the ones between it and the authority (PEM), with
+    /// the file of its key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_key: Option<String>,
     /// A statement that runs longer than this is cancelled and tried again.
     #[serde(default = "d_sql_timeout")]
     pub statement_timeout_ms: i64,
@@ -437,6 +474,7 @@ impl MysqlConnection {
         check_database(at, &self.database, &self.user_env, &self.password_env)?;
         check_path(at, "ca_file", &self.ca_file)?;
         check_trust(at, self.tls, &self.ca_file, self.trust_server_certificate)?;
+        check_own_certificate(at, &self.certificate, &self.private_key, self.tls, "tls: true")?;
         check_statement_timeout(at, self.statement_timeout_ms)
     }
 }
@@ -499,6 +537,12 @@ pub struct KafkaConnection {
     /// A PEM file of certificate authorities for `tls: true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ca_file: Option<String>,
+    /// The certificate of this engine, for a server that asks for one, and the ones between it and the authority (PEM), with
+    /// the file of its key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_key: Option<String>,
     #[serde(default)]
     pub sasl: KafkaSasl,
     /// `sasl` other than `none`: the environment variable that holds the user name.
@@ -542,6 +586,7 @@ impl KafkaConnection {
         }
         check_path(at, "ca_file", &self.ca_file)?;
         check_ca_needs_tls(at, &self.ca_file, self.tls)?;
+        check_own_certificate(at, &self.certificate, &self.private_key, self.tls, "tls: true")?;
         check_env(at, "user_env", &self.user_env)?;
         check_env(at, "password_env", &self.password_env)?;
         if self.sasl == KafkaSasl::None {

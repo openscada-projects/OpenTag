@@ -114,7 +114,7 @@ is wrong with it and, if it is not obvious, what to do. **The texts of errors an
 | something one program at a time may use | `opentag_shared::lock::FileLock` |
 | the value of a secret that the configuration names | `opentag_core::secrets::value`, never `std::env::var`: the web UI keeps some in a file (D-745) |
 | changing a block of `node.yaml` | `opentag-core/src/config/node_text.rs`: the rest of the file stays as it is |
-| the certificates of a `ca_file` | `opentag_datalogger::sink::ca_file`: no error of it quotes the file |
+| TLS to a server that an operator names, with `ca_file`, `certificate` and `private_key` | `opentag_tls::Client`: no error of it quotes a file; `opentag_tls::explained` says what to set |
 | hexadecimal, a field of a CSV file | `opentag_core::text` |
 | locking what threads share | `opentag_core::sync::{lock, rlock, wlock}` |
 | numbers and texts in published payloads | `opentag_core::pyfmt`: the exact form is part of the contract |

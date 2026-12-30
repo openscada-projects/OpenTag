@@ -1,0 +1,14 @@
+{
+  "document": "node",
+  "expected_error": "tls: true",
+  "semantic": true,
+  "data": {
+    "connections": {
+      "bus": {
+        "type": "mqtt",
+        "host": "broker.example",
+        "ca_file": "/etc/opentag/plant-ca.pem"
+      }
+    }
+  }
+}

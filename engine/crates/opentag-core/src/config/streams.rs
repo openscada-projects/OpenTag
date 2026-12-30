@@ -29,6 +29,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::models::PollerConfig;
+pub(in crate::config) use connection::own_certificate;
 pub use connection::*;
 pub use delivery::*;
 pub use duplicates::duplicate_topics;

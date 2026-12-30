@@ -20,7 +20,8 @@
   var CA_FILE = { key: "ca_file", control: "text", more: true };
   var TRUST = { key: "trust_server_certificate", control: "check", value: false, more: true };
   // the files are on the node; what is in them never comes here
-  var CERTIFICATES = [CA_FILE, TRUST, { key: "certificate", control: "text", more: true }, { key: "private_key", control: "text", more: true }];
+  var OWN = [{ key: "certificate", control: "text", more: true }, { key: "private_key", control: "text", more: true }];
+  var CERTIFICATES = [CA_FILE, TRUST].concat(OWN);
   function text(key) { return { key: key, control: "text", need: true }; }
   function lines(key) { return { key: key, control: "lines", need: true }; }
   function port(number) { return { key: "port", control: "number", value: String(number), lo: 1, hi: 65535 }; }
@@ -31,12 +32,12 @@
     return [text("host"), port(number), text("database"), tls(true), USER, PASSWORD_IF_ANY, CA_FILE].concat(more, wait("statement_timeout_ms", 30000));
   }
   var KINDS = {
-    mqtt: [text("host"), port(1883), tls(false), USERNAME, PASSWORD_IF_ANY, { key: "client_id", control: "text", more: true }],
+    mqtt: [text("host"), port(1883), tls(false), USERNAME, PASSWORD_IF_ANY, CA_FILE].concat(OWN, { key: "client_id", control: "text", more: true }),
     http: [text("base_url"), choice("auth", ["none", "bearer_env", "basic_env"]), Object.assign({ need: true }, USERNAME), TOKEN, PASSWORD].concat(CERTIFICATES, wait("timeout_ms", 5000)),
-    postgres: database(5432, []),
-    mysql: database(3306, [TRUST]),
+    postgres: database(5432, OWN),
+    mysql: database(3306, [TRUST].concat(OWN)),
     sqlserver: database(1433, [TRUST]),
-    kafka: [lines("brokers"), tls(false), choice("sasl", ["none", "plain", "scram_sha_256", "scram_sha_512"]), USER, PASSWORD, CA_FILE, wait("timeout_ms", 10000)],
+    kafka: [lines("brokers"), tls(false), choice("sasl", ["none", "plain", "scram_sha_256", "scram_sha_512"]), USER, PASSWORD, CA_FILE].concat(OWN, wait("timeout_ms", 10000)),
     nats: [lines("servers"), tls(false), choice("auth", ["none", "token_env", "user_env"]), TOKEN, USER, PASSWORD].concat(CERTIFICATES, wait("timeout_ms", 5000)),
     file: [text("directory")],
   };

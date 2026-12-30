@@ -6638,7 +6638,7 @@
           },
           "ca_file": {
             "type": "string",
-            "description": "postgres, mysql, sqlserver, kafka, nats, http (since 3.2.0): a file on the node with the authorities to verify the server with, in the place of those the system trusts"
+            "description": "every kind but file, http, nats and mqtt since 3.2.0: a file on the node with the authorities to verify the server with, in the place of those the system trusts"
           },
           "trust_server_certificate": {
             "type": "boolean",
@@ -6646,11 +6646,11 @@
           },
           "certificate": {
             "type": "string",
-            "description": "http, nats: a PEM file on the node with the certificate the engine shows to the server; together with `private_key` (since 3.2.0)"
+            "description": "every kind but sqlserver and file: a PEM file on the node with the certificate the engine shows to the server; together with `private_key` (since 3.2.0)"
           },
           "private_key": {
             "type": "string",
-            "description": "http, nats: the file on the node with the key of `certificate`, without a passphrase (since 3.2.0)"
+            "description": "every kind but sqlserver and file: the file on the node with the key of `certificate`, without a passphrase (since 3.2.0)"
           },
           "timeout_ms": {
             "type": "integer",

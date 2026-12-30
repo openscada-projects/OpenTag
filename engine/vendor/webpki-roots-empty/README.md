@@ -13,4 +13,7 @@ PostgreSQL and SQL Server sinks do. `streams/sinks/mysql.rs` in the engine there
 for real, it gets no roots and trusts no server (it fails closed). Remove this crate and the `[patch]` when `mysql_async`
 (or a replacement) has a TLS feature without `webpki-roots`.
 
-`cargo tree -i webpki-roots` shows this crate; `cargo deny check licenses` must pass without `CDLA-Permissive-2.0`.
+**The version** is the highest patch of the line that the dependencies ask for (`mysql_async` 0.37: `^1`). With a lower one than the registry has, Cargo
+would take the real crate.
+
+`cargo tree -i webpki-roots@1.0.99` shows this crate; `cargo deny check licenses` must pass without `CDLA-Permissive-2.0`.

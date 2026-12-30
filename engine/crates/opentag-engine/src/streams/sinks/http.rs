@@ -10,10 +10,11 @@ use base64::Engine as _;
 use opentag_core::config::streams::{http_header_reserved, HttpAuth, HttpConnection, HttpSink, SinkSpec};
 use opentag_core::sync::lock;
 use opentag_shared::https;
+use opentag_tls::explained;
 use tracing::warn;
 use ureq::tls::{Certificate, ClientCert, PrivateKey, RootCerts, TlsConfig};
 
-use super::tls::{explained, key_as_pem, Tls};
+use super::tls::{client, key_as_pem};
 use super::{millis, no_answer, Secrets};
 use crate::streams::out::{Item, SendError, Sender};
 
@@ -70,12 +71,7 @@ impl HttpSender {
 
 /// A client that waits for a whole answer as long as `limit`.
 fn agent(cfg: &HttpConnection, limit: Duration) -> Result<ureq::Agent, String> {
-    let tls = Tls {
-        ca_file: cfg.ca_file.clone(),
-        trust: cfg.trust_server_certificate,
-        certificate: cfg.certificate.clone(),
-        private_key: cfg.private_key.clone(),
-    };
+    let tls = client(&cfg.ca_file, cfg.trust_server_certificate, &cfg.certificate, &cfg.private_key);
     if !cfg.encrypted() {
         return Ok(https::agent_with(limit, TlsConfig::default()));
     }

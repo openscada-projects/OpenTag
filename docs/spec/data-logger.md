@@ -27,6 +27,7 @@ logger:
       user_env: OPENTAG_PG_USER        # the NAMES of environment variables
       password_env: OPENTAG_PG_PASSWORD
       tls: true                        # default; ca_file: /path/ca.pem for a private CA
+                                       # certificate, private_key: PEM files, for a server that asks for one
     local:
       type: sqlite
       path: data/log.sqlite
@@ -41,7 +42,8 @@ logger:
 
 **Credentials come only from environment variables.** There is no field for a user name or a password; `user_env` and
 `password_env` are variable names (a value that is not a variable name is a load error, which catches a pasted secret).
-`tls: true` verifies the server certificate (system roots, or `ca_file`); `tls: false` has to be written out. Names are
+`tls: true` verifies the server certificate (system roots, or `ca_file`) and shows the server `certificate`, if there is one, with the key
+in `private_key`; `tls: false` has to be written out. Names are
 slugs of 1 to 40 characters `[a-z0-9-]`.
 
 ## 1a. ODBC destinations

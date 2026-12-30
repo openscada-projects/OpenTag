@@ -13,6 +13,7 @@
 
 use std::time::{Duration, Instant};
 
+use opentag_testkit::pki::{Authority, Signed};
 use rskafka::client::partition::UnknownTopicHandling;
 use rskafka::client::ClientBuilder;
 use serde_json::json;
@@ -368,6 +369,42 @@ fn sasl_over_tls_logs_in_from_the_environment_and_a_wrong_password_waits() {
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A listener that lets nobody in without a certificate (`ssl.client.auth=required`, D-825).
+#[test]
+fn a_broker_that_wants_a_certificate_gets_it_and_a_refusal_says_why() {
+    let (ca, other) = (Authority::new(), Authority::new());
+    let Some(kafka) = Kafka::with_certificates("mtls", &ca, &ca.sign("broker")) else { return };
+    let rt = rt();
+    create_topic(&rt, &kafka.broker, "opentag-mtls", 1);
+    let connection = |ca_file: &str, own: Option<Signed>| {
+        let own = own.map(|own| (own.certificate, own.private_key)).unzip();
+        json!({"type": "kafka", "brokers": [kafka.client], "tls": true, "ca_file": ca_file, "timeout_ms": 5000,
+               "certificate": own.0, "private_key": own.1})
+    };
+    let mut node = Node::prepare("streams-kafka-mtls", project("opentag-mtls", json!({})), false);
+    let connections = json!({
+        "bus": connection(&ca.ca_file, Some(ca.sign("line"))),
+        "wrong-ca": connection(&other.ca_file, Some(ca.sign("line-2"))),
+        "no-certificate": connection(&ca.ca_file, None),
+        "stranger": connection(&ca.ca_file, Some(other.sign("stranger"))),
+    });
+    node.add_yaml(&format!("connections: {connections}\n"));
+    node.start();
+    until("records in the topic", 60, || records(&rt, &kafka.broker, "opentag-mtls").len() >= 3);
+    let (works, why) = node.try_connection("bus");
+    assert!(works, "{why}");
+    for (name, says) in [
+        ("wrong-ca", "UnknownIssuer"),
+        ("no-certificate", "set certificate and private_key"),
+        ("stranger", "certificate that this connection shows"),
+    ] {
+        let (works, why) = node.try_connection(name);
+        eprintln!("{name}: {why}");
+        assert!(!works && why.contains(says), "{name}: {why}");
+    }
+    node.stop();
 }
 
 /// A short soak and a rate, for the numbers in the decision log (D-564): fifty counters change every 100 ms (about 500 messages a

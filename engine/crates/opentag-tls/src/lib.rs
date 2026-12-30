@@ -1,9 +1,11 @@
-//! TLS for protocols in which both sides show a certificate, as IEC 62351-3 asks of IEC 60870-5-104 (D-772): TLS 1.2 and
-//! 1.3 with rustls, which has no renegotiation, no compression and no weak cipher that could be switched on by mistake.
+//! TLS 1.2 and 1.3 with rustls, which has no renegotiation, no compression and no weak cipher that could be switched on by
+//! mistake: for protocols in which both sides show a certificate ([`Files`]), as IEC 62351-3 asks of IEC 60870-5-104 (D-772),
+//! and for the clients of servers that may ask for one ([`Client`]; D-800, D-825).
 //!
 //! The settings name files. What is in them is read when a connection is made, so a renewed certificate needs no restart, and
 //! it is in no setting, no export and no message.
 
+mod client;
 mod files;
 mod peer;
 
@@ -15,6 +17,7 @@ use rustls::server::danger::ClientCertVerifier;
 use rustls::server::WebPkiClientVerifier;
 use rustls::{ClientConfig, RootCertStore, ServerConfig};
 
+pub use client::{ended, explained, Client};
 pub use files::{certificates, check_key_is_private, identity, private_key, Identity};
 pub use peer::Peer;
 pub use rustls::pki_types::ServerName;

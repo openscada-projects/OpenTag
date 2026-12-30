@@ -33,7 +33,6 @@ tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
 rustls.workspace = true
-rustls-native-certs = "0.8"
 tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
 tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["ring"] }
 

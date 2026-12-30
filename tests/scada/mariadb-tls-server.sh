@@ -49,6 +49,11 @@ if [ ! -f "$pki/ca.pem" ]; then
   printf 'subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n' >"$pki/server.ext"
   openssl x509 -req -in "$pki/server.csr" -CA "$pki/ca.pem" -CAkey "$pki/ca.key" -CAcreateserial -days 3650 \
     -extfile "$pki/server.ext" -out "$pki/server.pem" 2>/dev/null
+  # what a client shows that a server asks for a certificate, with a key as OpenSSL writes it today (PKCS #8, elliptic curve)
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=line" -keyout "$pki/client.key" -out "$pki/client.csr" 2>/dev/null
+  printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nextendedKeyUsage=clientAuth\n' >"$pki/client.ext"
+  openssl x509 -req -in "$pki/client.csr" -CA "$pki/ca.pem" -CAkey "$pki/ca.key" -CAcreateserial -days 3650 \
+    -extfile "$pki/client.ext" -out "$pki/client.pem" 2>/dev/null
   # a second authority that signed nothing here: a client that is given it must refuse this server
   openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=opentag other authority" \
     -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
@@ -80,11 +85,13 @@ until mariadb --no-defaults --protocol=socket -S "$run/mariadb.sock" -u root -e 
 done
 
 # `opentag` must use TLS (the server refuses it otherwise: that is the proof that the test's connection is encrypted);
-# `admin` does not, and is what the test's own queries use
+# `certificate` must show one that the authority signed; `admin` needs neither, and is what the test's own queries use
 mariadb --no-defaults --protocol=socket -S "$run/mariadb.sock" -u root <<'SQL'
 CREATE DATABASE IF NOT EXISTS opentag_test;
 CREATE USER IF NOT EXISTS 'opentag'@'%' IDENTIFIED BY 'opentag-ci-only' REQUIRE SSL;
 GRANT ALL ON opentag_test.* TO 'opentag'@'%';
+CREATE USER IF NOT EXISTS 'certificate'@'%' IDENTIFIED BY 'opentag-ci-only' REQUIRE X509;
+GRANT ALL ON opentag_test.* TO 'certificate'@'%';
 CREATE USER IF NOT EXISTS 'admin'@'%' IDENTIFIED BY 'opentag-ci-only';
 GRANT ALL ON opentag_test.* TO 'admin'@'%';
 FLUSH PRIVILEGES;
@@ -95,6 +102,9 @@ export OPENTAG_TEST_MYSQL_TLS_HOST=localhost
 export OPENTAG_TEST_MYSQL_TLS_PORT=$port
 export OPENTAG_TEST_MYSQL_TLS_USER=opentag
 export OPENTAG_TEST_MYSQL_TLS_PASSWORD=opentag-ci-only
+export OPENTAG_TEST_MYSQL_TLS_CERTIFICATE_USER=certificate
+export OPENTAG_TEST_MYSQL_TLS_CERTIFICATE=$pki/client.pem
+export OPENTAG_TEST_MYSQL_TLS_PRIVATE_KEY=$pki/client.key
 export OPENTAG_TEST_MYSQL_TLS_ADMIN_USER=admin
 export OPENTAG_TEST_MYSQL_TLS_DB=opentag_test
 export OPENTAG_TEST_MYSQL_TLS_CA=$pki/ca.pem

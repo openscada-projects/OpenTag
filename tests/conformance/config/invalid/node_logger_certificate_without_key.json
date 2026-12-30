@@ -1,0 +1,18 @@
+{
+  "document": "node",
+  "expected_error": "private_key",
+  "semantic": true,
+  "data": {
+    "logger": {
+      "destinations": {
+        "historian": {
+          "type": "postgres",
+          "host": "192.0.2.20",
+          "database": "plant",
+          "user_env": "PG_USER",
+          "certificate": "/etc/opentag/line.pem"
+        }
+      }
+    }
+  }
+}

@@ -599,7 +599,24 @@ async function main() {
     await row("site-bus").waitFor();
     const bus = await saved("site-bus");
     check(bus.settings.private_key === secure.file("line.key") && bus.secrets.token.set && !JSON.stringify(bus).includes(TOKEN) && !node().includes(TOKEN), "NATS keeps the paths, and its token is shown nowhere: " + JSON.stringify(bus.secrets));
-    for (const name of ["mes-web", "site-bus"]) await somebodyElse("DELETE", name);
+    // ---- the other kinds have the same files, once they are encrypted; SQL Server asks nobody for a certificate
+    for (const kind of ["mqtt", "kafka", "postgres", "mysql", "sqlserver"]) {
+      await page.click("#connections-new");
+      await d.pick(kind);
+      await d.more();
+      await d.set({ tls: false });
+      await fields(kind + " without encryption has no fields for certificates", [], ["ca_file", "certificate", "private_key"]);
+      await d.set({ tls: true });
+      await fields(kind + " with it", kind === "sqlserver" ? ["ca_file"] : ["ca_file", "certificate", "private_key"], kind === "sqlserver" ? ["certificate", "private_key"] : []);
+      if (kind === "mqtt") {
+        await d.set({ name: "site-broker", host: "127.0.0.1", port: String(nobody), ca_file: secure.file("ca.pem"), certificate: secure.file("line.pem"), private_key: secure.file("line.key") });
+        await d.save();
+        await row("site-broker").waitFor();
+        const broker = (await saved("site-broker")).settings;
+        check(broker.ca_file === secure.file("ca.pem") && broker.private_key === secure.file("line.key"), "MQTT keeps the paths: " + JSON.stringify(broker));
+      } else await page.keyboard.press("Escape");
+    }
+    for (const name of ["mes-web", "site-bus", "site-broker"]) await somebodyElse("DELETE", name);
     await page.context().close();
   }
 

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use opentag_core::sync::lock;
+use opentag_north::mqtt::{client_options, password_of};
 use serde::{Deserialize, Serialize};
 
 use super::witness::{Call, Reply, Witness};
@@ -64,13 +65,14 @@ impl MqttWitness {
     ) -> Result<MqttWitness, String> {
         let topic = format!("{}/_pair/{pair}/lease", cfg.topic_prefix);
         let client_id = format!("{}-pair", opentag_core::config::slug(node));
-        let password = opentag_north::mqtt::password_of(cfg);
-        let mut opts = opentag_north::mqtt::client_options(cfg, &client_id, password.as_deref())?;
+        let password = password_of(cfg);
+        let mut opts = client_options(cfg, &client_id, password.as_deref())?;
         opts.set_keep_alive(Duration::from_secs(5));
         let (client, mut eventloop) = rumqttc::AsyncClient::new(opts, 16);
         let state = Arc::new(Mutex::new(BrokerState::default()));
         let changed = Arc::new(tokio::sync::Notify::new());
         let (st, ch, cl, tp) = (state.clone(), changed.clone(), client.clone(), topic.clone());
+        let cfg = cfg.clone();
         let task = tokio::spawn(async move {
             loop {
                 match eventloop.poll().await {
@@ -92,6 +94,10 @@ impl MqttWitness {
                         lock(&st).connected = false;
                         ch.notify_waiters();
                         tokio::time::sleep(Duration::from_millis(500)).await;
+                        // a certificate may have been renewed; while its files are not usable the last good ones stay
+                        if let (true, Ok(now)) = (cfg.tls, client_options(&cfg, &client_id, password.as_deref())) {
+                            eventloop.mqtt_options.set_transport(now.transport());
+                        }
                     }
                 }
             }

@@ -126,6 +126,11 @@ pub enum DestinationCfg {
         /// A PEM file with the certificate authority of the server; unset: the system's roots.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ca_file: Option<String>,
+        /// The certificate that the engine shows to a server that asks for one (PEM), with the file of its key.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        certificate: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        private_key: Option<String>,
     },
     Sqlite {
         path: String,
@@ -204,7 +209,17 @@ impl DestinationCfg {
             }
         };
         match self {
-            DestinationCfg::Postgres { host, port, database, user_env, password_env, tls, ca_file } => {
+            DestinationCfg::Postgres {
+                host,
+                port,
+                database,
+                user_env,
+                password_env,
+                tls,
+                ca_file,
+                certificate,
+                private_key,
+            } => {
                 if host.trim().is_empty()
                     || host.chars().any(|c| c.is_whitespace() || c.is_control() || c == '/' || c == '@')
                 {
@@ -231,7 +246,8 @@ impl DestinationCfg {
                     }
                     path("ca_file", f)?;
                 }
-                Ok(())
+                super::streams::own_certificate(certificate, private_key, *tls, "tls: true")
+                    .map_err(|why| format!("{at}.{why}"))
             }
             DestinationCfg::Sqlite { path: p } => path("path", p),
             DestinationCfg::Csv { directory, max_bytes, max_age_s, keep_files } => {

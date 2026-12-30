@@ -35,7 +35,6 @@ None of this can be done in CI.
 
 | Item | Status | Acceptance criterion |
 |---|---|---|
-| Client certificates for MQTT, Kafka and databases | 📋 | A connection of each kind shows a certificate to a server that demands one, tested against such a server; `ca_file` for the MQTT connections of streams |
 | MQTT keeps up when the CPU is short | 📋 | In the [load test](docs/stress-test.md#api-and-ui-under-load-does-data-collection-hold-2026-12-19) with too little CPU the outbox does not grow while the polling holds; before and after are measured |
 | PLC writes for more drivers | 📋 | One driver per change (D-590): its simulator takes writes, and no frame leaves while one of the switches is off |
 | An Oracle sink | 📋 | A stream writes to an Oracle database, exactly once with a key; the client's licence passes [ADR-0007](docs/adr/0007-oss-licence-policy.md) |

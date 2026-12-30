@@ -8820,3 +8820,16 @@ report late and the next on time. Windows had a lower limit for the same reason.
 **Decision.** The tests check what the stack promises (D-490, D-491): the source timestamps of two reports are at least one interval apart, and no report arrives before its own timestamp. There is no tolerance, and one rule for every system.
 
 - **Tried** with 16 busy loops on 4 CPUs: the old test failed in 2 of 24 runs, the new one in none of 60. With a server that samples faster than the test expects, both pacing tests fail.
+
+### D-825 Client certificates for every connection that can use one
+
+**Decision.** `certificate` and `private_key` are there for MQTT (streams, the node's own output, Sparkplug B, the witness), Kafka, PostgreSQL (streams and data logger) and MySQL/MariaDB, and `ca_file` for the
+MQTT connections of streams. This closes what D-800 and D-816 left open.
+
+- **One place** (`opentag_tls::Client`) makes the TLS settings from the files, for HTTP and NATS too, and one function (`explained`) adds to an error what to set. The data logger had its own copy, which is gone.
+- **MQTT files are read at each connection**, not once at the start, so that a renewed certificate needs no restart. The witness reads them again after a lost connection.
+- **A copy of the MQTT output** (D-812) was refused when `mqtt.ca_file` was set. It takes the files along now. An existing connection to the same broker with other files is not taken for the same.
+- **mysql_async 0.37** instead of 0.36, which reads only RSA keys in the old format (PKCS #1). `openssl` has written PKCS #8 for years. It asks for `webpki-roots` 1, so the empty stand-in (D-602) has a version of that line. `cargo deny` passes.
+- **Not done:** SQL Server. It does not ask its clients for a certificate, and tiberius 0.12 cannot show one. `tiberius` 0.13 has rustls 0.23, which would end two ignored advisories (D-128), but needs Rust 1.88, and the workspace promises 1.85.
+- **Not done:** a passphrase for the key, revocation lists.
+- **Tried** against Mosquitto 2, Kafka 3.9.2, PostgreSQL 16 and MariaDB 10.11, each of which lets nobody in without a certificate: the right one works; none, a stranger's and one that ran out are refused with the reason.

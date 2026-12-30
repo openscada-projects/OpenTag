@@ -29,7 +29,7 @@ use std::time::Duration;
 use opentag_core::config::streams::{kafka_topic_ok, KafkaConnection, KafkaSasl, SinkSpec};
 use opentag_core::sync::lock;
 use opentag_core::time::Timestamp;
-use opentag_datalogger::sink::ca_file;
+use opentag_tls::{ended, explained};
 use rskafka::client::error::{Error as KafkaError, ProtocolError};
 use rskafka::client::partition::{Compression, PartitionClient, UnknownTopicHandling};
 use rskafka::client::{Client, ClientBuilder, Credentials, SaslConfig};
@@ -37,6 +37,7 @@ use rskafka::record::Record;
 use rskafka::BackoffConfig;
 use tokio::runtime::Handle;
 
+use super::tls::client;
 use super::{millis, wait, with_causes, Secrets};
 use crate::streams::out::{Item, SendError, Sender};
 
@@ -102,12 +103,16 @@ impl KafkaSender {
             builder = builder.sasl_config(sasl);
         }
         if self.cfg.tls {
-            builder = builder.tls_config(tls_config(self.cfg.ca_file.as_deref()).map_err(SendError::Retry)?);
+            let tls = client(&self.cfg.ca_file, false, &self.cfg.certificate, &self.cfg.private_key);
+            let config = tls.config().map_err(|why| SendError::Retry(format!("kafka: {why}")))?;
+            builder = builder.tls_config(Arc::new(config));
         }
         let brokers = self.brokers.join(", ");
-        self.in_time(&format!("no connection to {brokers}"), builder.build())
-            .await?
-            .map_err(|e| classify(&e, &format!("cannot connect to {brokers}")))
+        let connected = self.in_time(&format!("no connection to {brokers}"), builder.build()).await?;
+        connected.map_err(|e| match classify(&e, &format!("cannot connect to {brokers}")) {
+            SendError::Retry(why) if self.cfg.tls => SendError::Retry(explained(why, ended(&e))),
+            other => other,
+        })
     }
 
     fn sasl(&self) -> Result<Option<SaslConfig>, String> {
@@ -219,17 +224,6 @@ fn with_port(b: &str) -> String {
     } else {
         format!("{b}:9092")
     }
-}
-
-/// rustls with the CA file's authorities, or the system's.
-fn tls_config(ca_file: Option<&str>) -> Result<Arc<rustls::ClientConfig>, String> {
-    let roots = ca_file::roots(ca_file).map_err(|why| format!("kafka: {why}"))?;
-    let config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .with_safe_default_protocol_versions()
-        .map_err(|e| e.to_string())?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    Ok(Arc::new(config))
 }
 
 /// Java's `Utils.murmur2`, the hash behind Kafka's default partitioner.

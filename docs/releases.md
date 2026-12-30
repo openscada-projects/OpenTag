@@ -5,6 +5,13 @@ archives and packages, the desktop installers, the container image and `SHA256SU
 an incompatible change to the config files, the MQTT payload or the admin API needs a new major version.
 Pre-releases (`1.1.0-rc.1`) are marked as such and are not `:latest`.
 
+## Unreleased
+
+- **Client certificates for MQTT, Kafka, PostgreSQL and MySQL/MariaDB:** `certificate` and `private_key` for the connections of streams, for the MQTT output of the node (with Sparkplug B and the
+  witness of a redundant pair) and for the PostgreSQL destination of the data logger ([how](configuration/streams.md#certificates-of-a-connection)). HTTP and NATS had them already.
+- **`ca_file` for the MQTT connections of streams.** A copy of the MQTT output as a stream takes the files along.
+- An MQTT, Kafka or PostgreSQL server that refuses the certificate, or misses one, is reported with what to set.
+
 ## 3.2.0
 
 3.1.0 was tagged but not published, so this release brings what is under [3.1.0](#310) as well. The configuration files, the MQTT payload and the API stay compatible.

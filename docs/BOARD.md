@@ -30,7 +30,7 @@ The item-by-item status is in [ROADMAP.md](../ROADMAP.md); its first section, "W
 In this order, unless the first real PLC says otherwise.
 
 1. The first field check on a real PLC, and what it turns up.
-2. Client certificates for MQTT, Kafka and databases; MQTT that keeps up when the CPU is short; writes for more drivers; an Oracle sink (the owner's choice of 2026-12-30).
+2. MQTT that keeps up when the CPU is short; writes for more drivers; an Oracle sink (the owner's choice of 2026-12-30).
 3. arm64 deb and rpm packages.
 4. The rest of [What is left](../ROADMAP.md#what-is-left).
 
@@ -47,7 +47,7 @@ In this order, unless the first real PLC says otherwise.
 - **Owner answers, 2026-12-17 (D-593):** no to modems (#109), the KEPServerEX Configuration API shim (#141) and OPC AE (#145), all closed as not planned; yes to dynamic tags (#118, off by default, ready to build). Two issues are open on 2026-12-29: this board and #169.
 - **Needs outside material:** #169, the IoT Gateway bad-tag fields (labelled `help wanted`; the owner: later).
 - [plan/checklist.md](../plan/checklist.md) is out of date with the work since November.
-- Decision-log numbers: check the highest number in `docs/decisions.md` on `main` before adding one (D-824 at this update).
+- Decision-log numbers: check the highest number in `docs/decisions.md` on `main` before adding one (D-825 at this update).
 
 ## Risks
 - No run against a real PLC or a real SCADA client yet. Everything is simulator- or peer-tested.

@@ -113,6 +113,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends mosquitto
           cargo test --locked -p opentag-engine --test mqtt_outbox_e2e -- --ignored --test-threads=1 --nocapture
           cargo test --locked -p opentag-engine --test sparkplug_outbox_e2e -- --ignored --test-threads=1 --nocapture
+      - name: MQTT over TLS to a Mosquitto that wants a certificate
+        env:
+          OPENTAG_E2E_STDERR: "1"
+        run: |
+          sudo apt-get install -y --no-install-recommends mosquitto
+          cargo test --locked -p opentag-engine --test mqtt_tls_e2e -- --ignored --nocapture
       - name: systemd unit of the witness (deploy/opentag-witness.service)
         working-directory: .
         run: systemd-analyze verify deploy/opentag-witness.service
