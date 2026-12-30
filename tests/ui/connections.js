@@ -63,7 +63,7 @@ async function startBroker() {
 }
 
 // what a person types for each kind, what the engine must have then, and what the list says
-function kinds(broker, nobody) {
+function kinds(broker, nobody, types) {
   const database = { host: "db.example", database: "plant", user: "opentag", password: PASSWORD };
   const stored = { host: "db.example", database: "plant", tls: true };
   return [
@@ -75,7 +75,9 @@ function kinds(broker, nobody) {
     { kind: "kafka", name: "events", type: { brokers: "k1.example\nk2.example:9093", tls: true, sasl: "scram_sha_256", user: "opentag", password: PASSWORD },
       has: { brokers: ["k1.example", "k2.example:9093"], tls: true, sasl: "scram_sha_256" }, secrets: ["user", "password"], place: "k1.example, k2.example:9093" },
     { kind: "nats", name: "bus", type: { servers: `nats://127.0.0.1:${nobody}` }, more: { timeout_ms: "800" }, has: { servers: [`nats://127.0.0.1:${nobody}`], auth: "none", timeout_ms: 800 }, secrets: [], place: `nats://127.0.0.1:${nobody}` },
-  ];
+    { kind: "oracle", name: "plant-oracle", type: { host: "db.example", service: "PLANT", user: "opentag", password: PASSWORD },
+      has: { host: "db.example", port: 1521, service: "PLANT", tls: true }, secrets: ["user", "password"], place: "db.example:1521/PLANT" },
+  ].filter((one) => types.includes(one.kind));
 }
 
 // the dialog, as a person uses it
@@ -123,6 +125,9 @@ async function main() {
   };
   const names = async () => (await http(port, "GET", "/api/v1/connections", ADMIN)).json.connections.map((c) => c.name).sort().join();
 
+  // a build without the cargo feature `oracle` cannot send to that database, and says so
+  const types = (await http(port, "GET", "/api/v1/connections", ADMIN)).json.types;
+
   const browser = await w.launch();
   try {
     w.setShooting(true);
@@ -157,7 +162,8 @@ async function main() {
     await page.focus("#connections-first");
     await page.keyboard.press("Enter");
     await page.waitForSelector("#cn-kinds:visible");
-    check((await page.locator("#cn-kinds button").count()) === 8, "a new connection asks for one of the eight kinds first");
+    const offered = await page.locator("#cn-kinds button").evaluateAll((all) => all.map((e) => e.name.replace("cn-kind-", "")));
+    check(offered.length >= 8 && offered.slice().sort().join() === types.slice().sort().join(), "a new connection asks for one of the kinds first that this build can send to: " + offered.join(", "));
     await shot(page, "connections-kinds");
     await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
@@ -250,7 +256,7 @@ async function main() {
 
     // ---- one of each other kind, from the list
     await page.click("#streams-tabs a[href='#/streams/connections']");
-    const all = kinds(broker.port, nobody);
+    const all = kinds(broker.port, nobody, types);
     for (const k of all) {
       await page.click("#connections-new");
       await d.pick(k.kind);
@@ -465,14 +471,15 @@ async function main() {
     await waitFor(async () => (await page.innerText("#view-stream")).includes("The streams changed since"), "the refusal", 10000);
     check((await toErp()).name === "Theirs", "and not over what somebody changed of the stream itself");
 
-    // ---- a stream to a database: the dialog offers the three kinds that fit
+    // ---- a stream to a database: the dialog offers the kinds that fit
     await page.goto(base + "/ui/#/streamnew");
     await waitFor(async () => (await page.inputValue("input[name=id]")) === "", "the form of a new stream in place of the last one", 15000);
     await page.selectOption("select[name=stype]", "sql");
-    check((await page.locator("select[name=connection] option").allInnerTexts()).slice(1).sort().join() === "mes,reports", "a stream to a database offers the databases");
+    check((await page.locator("select[name=connection] option").allInnerTexts()).slice(1).sort().join() === (types.includes("oracle") ? "mes,plant-oracle,reports" : "mes,reports"), "a stream to a database offers the databases");
     await page.click("#stream-new-connection");
     await page.waitForSelector("#cn-kinds:visible");
-    check((await page.locator("#cn-kinds button").count()) === 3, "a new connection for it is one of the three databases");
+    const databases = ["postgres", "mysql", "sqlserver", "oracle"].filter((kind) => types.includes(kind)).length;
+    check((await page.locator("#cn-kinds button").count()) === databases, "a new connection for it is one of the databases");
     await page.keyboard.press("Escape");
 
     // ---- many streams and a long error: nothing is cut off, at the size of a small screen and on a phone
@@ -599,15 +606,16 @@ async function main() {
     await row("site-bus").waitFor();
     const bus = await saved("site-bus");
     check(bus.settings.private_key === secure.file("line.key") && bus.secrets.token.set && !JSON.stringify(bus).includes(TOKEN) && !node().includes(TOKEN), "NATS keeps the paths, and its token is shown nowhere: " + JSON.stringify(bus.secrets));
-    // ---- the other kinds have the same files, once they are encrypted; SQL Server asks nobody for a certificate
-    for (const kind of ["mqtt", "kafka", "postgres", "mysql", "sqlserver"]) {
+    // ---- the other kinds have the same files, once they are encrypted; SQL Server asks nobody for a certificate, and Oracle cannot be shown one
+    for (const kind of ["mqtt", "kafka", "postgres", "mysql", "sqlserver", "oracle"].filter((k) => types.includes(k))) {
+      const none = kind === "sqlserver" || kind === "oracle";
       await page.click("#connections-new");
       await d.pick(kind);
       await d.more();
       await d.set({ tls: false });
       await fields(kind + " without encryption has no fields for certificates", [], ["ca_file", "certificate", "private_key"]);
       await d.set({ tls: true });
-      await fields(kind + " with it", kind === "sqlserver" ? ["ca_file"] : ["ca_file", "certificate", "private_key"], kind === "sqlserver" ? ["certificate", "private_key"] : []);
+      await fields(kind + " with it", none ? ["ca_file"] : ["ca_file", "certificate", "private_key"], none ? ["certificate", "private_key"] : []);
       if (kind === "mqtt") {
         await d.set({ name: "site-broker", host: "127.0.0.1", port: String(nobody), ca_file: secure.file("ca.pem"), certificate: secure.file("line.pem"), private_key: secure.file("line.key") });
         await d.save();
@@ -637,7 +645,7 @@ async function main() {
     await page.click("#connections-new");
     await page.waitForSelector("#cn-kinds:visible");
     await translated("#cn-dlg", "the choice of the kind");
-    for (const kind of ["mqtt", "http", "postgres", "mysql", "sqlserver", "kafka", "nats", "file"]) {
+    for (const kind of types) {
       await d.pick(kind);
       if (kind === "kafka" || kind === "nats") await d.set({ tls: true });
       if (kind === "http") await d.set({ base_url: "https://" });

@@ -37,7 +37,7 @@ impl SinkSpec {
         }
     }
 
-    /// What the sink is (a `sql` sink takes a `postgres`, `mysql` or `sqlserver` connection).
+    /// What the sink is (a `sql` sink takes a `postgres`, `mysql`, `sqlserver` or `oracle` connection).
     pub fn kind(&self) -> &'static str {
         match self {
             SinkSpec::Mqtt(_) => "mqtt",
@@ -52,7 +52,7 @@ impl SinkSpec {
     /// Can this sink send through a connection of type `connection_kind`?
     pub fn accepts(&self, connection_kind: &str) -> bool {
         match self {
-            SinkSpec::Sql(_) => matches!(connection_kind, "postgres" | "mysql" | "sqlserver"),
+            SinkSpec::Sql(_) => matches!(connection_kind, "postgres" | "mysql" | "sqlserver" | "oracle"),
             other => other.kind() == connection_kind,
         }
     }
@@ -236,7 +236,7 @@ impl HttpSink {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SqlSink {
-    /// A name in the node's `connections` (type `postgres`, `mysql` or `sqlserver`).
+    /// A name in the node's `connections` (type `postgres`, `mysql`, `sqlserver` or `oracle`).
     pub connection: String,
     /// One statement (INSERT, UPDATE, `INSERT ... ON CONFLICT`, or a call of a function); not a script.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -494,7 +494,9 @@ mod tests {
         assert!(sink("", &[]).check("s").is_err());
         assert!(sink("DELETE FROM t; DROP TABLE t", &[]).check("s").is_err());
         let sink = sink("SELECT 1", &[]);
-        assert!(["postgres", "mysql", "sqlserver"].iter().all(|kind| sink.accepts(kind)) && !sink.accepts("http"));
+        assert!(
+            ["postgres", "mysql", "sqlserver", "oracle"].iter().all(|kind| sink.accepts(kind)) && !sink.accepts("http")
+        );
     }
 
     #[test]

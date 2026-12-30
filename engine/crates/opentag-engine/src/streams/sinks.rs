@@ -13,6 +13,8 @@ mod kafka;
 mod mssql;
 mod mysql;
 mod nats;
+#[cfg(feature = "oracle")]
+mod oracle;
 mod postgres;
 mod sql;
 mod tls;
@@ -138,17 +140,52 @@ pub fn sender_for(connection: &ConnectionCfg, secrets: &Secrets) -> Option<Arc<d
 
 fn plain_sender_for(connection: &ConnectionCfg, secrets: Secrets) -> Option<Arc<dyn Sender>> {
     // the TLS of the whole node; the MQTT link installs it too, and the first one counts
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = opentag_tls::provider().install_default();
     Some(match connection {
         ConnectionCfg::Mqtt(_) => return None,
         ConnectionCfg::Http(c) => Arc::new(http::HttpSender::new(c, secrets)),
         ConnectionCfg::Postgres(c) => Arc::new(SqlSender::new(postgres::Postgres(c.clone(), secrets))),
         ConnectionCfg::Mysql(c) => Arc::new(SqlSender::new(mysql::Mysql(c.clone(), secrets))),
         ConnectionCfg::Sqlserver(c) => Arc::new(SqlSender::new(mssql::SqlServer(c.clone(), secrets))),
+        #[cfg(feature = "oracle")]
+        ConnectionCfg::Oracle(c) => Arc::new(SqlSender::new(oracle::Oracle::new(c.clone(), secrets))),
+        #[cfg(not(feature = "oracle"))]
+        ConnectionCfg::Oracle(_) => Arc::new(NotBuilt(
+            "oracle: this build of OpenTag cannot send to Oracle (build it with the cargo feature `oracle`)",
+        )),
         ConnectionCfg::Kafka(c) => Arc::new(kafka::KafkaSender::new(c, secrets)),
         ConnectionCfg::Nats(c) => Arc::new(nats::NatsSender::new(c, secrets)),
         ConnectionCfg::File(c) => Arc::new(file::FileSender::new(c)),
     })
+}
+
+/// The kinds of connection that this build can send to.
+pub fn kinds() -> Vec<&'static str> {
+    let mut kinds = vec!["mqtt", "http", "postgres", "mysql", "sqlserver"];
+    if cfg!(feature = "oracle") {
+        kinds.push("oracle");
+    }
+    kinds.extend(["kafka", "nats", "file"]);
+    kinds
+}
+
+/// For a kind of connection that this build has no client for. The configuration is the same for every build, so the messages wait
+/// for one that has it.
+#[cfg(not(feature = "oracle"))]
+struct NotBuilt(&'static str);
+
+#[cfg(not(feature = "oracle"))]
+impl Sender for NotBuilt {
+    fn send(&self, item: &Item, sink: &SinkSpec) -> Result<(), SendError> {
+        match sink {
+            SinkSpec::Sql(_) => Err(SendError::Retry(self.0.into())),
+            _ => Err(item.orphaned()),
+        }
+    }
+
+    fn probe(&self, _: Duration) -> Result<String, String> {
+        Err(self.0.into())
+    }
 }
 
 /// Wait for a client that is asynchronous, on a thread that may block, and not for longer than `limit`.
@@ -195,6 +232,7 @@ mod tests {
             json!({"type": "postgres", "host": "127.0.0.1", "port": 1, "database": "d", "user_env": "U"}),
             json!({"type": "mysql", "host": "127.0.0.1", "port": 1, "database": "d", "user_env": "U"}),
             json!({"type": "sqlserver", "host": "127.0.0.1", "port": 1, "database": "d", "user_env": "U"}),
+            json!({"type": "oracle", "host": "127.0.0.1", "port": 1, "service": "d", "user_env": "U"}),
             json!({"type": "kafka", "brokers": ["127.0.0.1:1"]}),
             json!({"type": "nats", "servers": ["nats://127.0.0.1:1"]}),
             json!({"type": "file", "directory": "/nowhere"}),

@@ -8866,3 +8866,26 @@ It was chosen because the protocol has a write for a single bit, both transports
 - **Not done:** a feedback tag for each write (D-758), C-mode and CV-mode CPUs, which the driver does not read either.
 
 **Tried** against the simulator only, which this project wrote from the same manual as the driver. No independent FINS server and no real CPU has seen it.
+
+### D-828 Streams write to Oracle, in a build of its own
+The owner asked for an Oracle output. The SQL sink (RFC 0006 §6) has a fourth database: a table by name or a statement with `:1`, `:2`, ..., in a transaction per batch with a savepoint per message.
+
+- **The driver is Oracle's own for Rust,** `oracledb` 26.0.0-beta.7 (UPL-1.0 OR Apache-2.0). It speaks the protocol itself, so no Oracle client is installed. `oracle` and `sibyl` need that client, which is proprietary (ADR-0007).
+  `oracle-rs` 0.1.7 closes the connection at any error of the server and loses its code, so a refused row could not be told from a database that is away.
+- **A cargo feature, `oracle`, that is off by default.** The driver is a beta, needs Rust 1.89 where the workspace promises 1.85, and compiles AWS-LC (C). The released programs do not have it: to change that is the owner's
+  decision. The version is pinned exactly.
+- **Every build reads the configuration,** as with ODBC in the data logger. In one without the driver the connection says so and the messages wait. `GET /api/v1/connections` has `types`, the kinds this build can send to, and the web UI offers no other.
+- **Exactly once with a hint,** `IGNORE_ROW_ON_DUPKEY_INDEX`. `INSERT ... SELECT ... WHERE NOT EXISTS`, the form for SQL Server, fails here with a text of more than 4,000 bytes (`ORA-01461`). A `MERGE`
+  would need no more rights than the hint. The hint was taken because the statement stays a plain `INSERT`, and because the database refuses it without the unique index that "once" rests on (`ORA-38913`).
+- **Names of a table by name are written in capitals,** as Oracle keeps those of a `CREATE TABLE` without quotes. A table made with small letters in quotes needs a statement.
+- **A thread for each connection.** The driver blocks, and its login has no limit of its own once the server has taken the connection and says nothing. The sender gives up after its limit and leaves the thread; the pause before the next attempt
+  doubles with each that hangs, up to an hour, so that they do not pile up.
+- **Authorities** are taken by the driver only from a wallet folder. It gets one in a temporary folder of its own (mode 0700), with the certificates of `ca_file` or of the system, and the folder is removed once connected. There is no
+  `trust_server_certificate`: the driver always verifies the server.
+- **rustls 0.23.49 for every build,** which the driver asks for. It deprecates the call that gives the provider of ring. The node makes that call in one place now, `opentag_tls::provider()`, and `opentag-shared` makes its own: the
+  desktop app contains that crate, and `opentag-tls` would bring much more into it (the test `it_is_built_from_little` said so).
+- **Not done: client certificates.** The driver wants the key in that same folder, and takes the certificate of the client for an authority as well.
+- **Not done:** a SID, a list of hosts (RAC), `tnsnames.ora`, Oracle's native network encryption, PL/SQL blocks. The API document has the version 3.5.0.
+
+**Tried** against Oracle AI Database 26ai Free (23.26.4) on Linux on x86-64: the database stopped and the engine killed while a stream writes (every value once and in order, the refused one a dead letter); a named table with every type; TLS through a server of
+the test (the right authority, a wrong one, none, a certificate for another name) and through the database's own listener (the right one). An account with nothing but `INSERT` on the table can write with the hint. **Not tried:** an older version, Windows, arm64, the container image.

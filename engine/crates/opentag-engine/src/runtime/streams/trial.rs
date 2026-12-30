@@ -89,6 +89,9 @@ mod tests {
 
     /// A connection of each kind that a server has, to `port` of this computer.
     fn servers(port: u16) -> Vec<Value> {
+        // in a build without its feature the reason is another one, and the answer has the same form
+        let oracle = json!({"type": "oracle", "host": "127.0.0.1", "port": port, "service": "s", "tls": false,
+            "user_env": "USER", "password_env": "PASSWORD"});
         let database = |kind: &str| {
             json!({"type": kind, "host": "127.0.0.1", "port": port, "database": "d", "tls": false,
                    "user_env": "USER", "password_env": "PASSWORD"})
@@ -99,6 +102,7 @@ mod tests {
             database("postgres"),
             database("mysql"),
             database("sqlserver"),
+            oracle,
             json!({"type": "kafka", "brokers": [format!("127.0.0.1:{port}")]}),
             json!({"type": "nats", "servers": [format!("nats://127.0.0.1:{port}")]}),
         ]

@@ -252,6 +252,7 @@ are the contract for exact results and error texts (`cargo test -p opentag-confo
 | PostgreSQL | `-p opentag-datalogger --test postgres`; `-p opentag-engine --test logger_pg_e2e`, `streams_pg_e2e` | the installed server programs, or `OPENTAG_TEST_PG_*` |
 | PostgreSQL and psqlodbc | `-p opentag-datalogger --features odbc --test odbc_pg` | the same |
 | SQL Server | `-p opentag-engine --test streams_mssql_e2e` | `OPENTAG_TEST_MSSQL_*` |
+| Oracle | `-p opentag-engine --features oracle --test streams_oracle_e2e` | `OPENTAG_TEST_ORACLE_*` |
 | MySQL or MariaDB | `-p opentag-engine --test streams_mysql_e2e` | `OPENTAG_TEST_MYSQL_*`; with TLS `tests/scada/mariadb-tls-server.sh` |
 | opendnp3 | `-p opentag-driver-dnp3 --test opendnp3_peer`; `-p opentag-north-dnp3 --test opendnp3_master` | built by the `build.sh` next to the test; `OPENTAG_DNP3_PEER`, `OPENTAG_DNP3_MASTER` |
 

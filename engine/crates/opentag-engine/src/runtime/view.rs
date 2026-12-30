@@ -124,6 +124,10 @@ impl EngineView for Poller {
         self.test_device_json(device).await
     }
 
+    fn connection_types(&self) -> Vec<&'static str> {
+        crate::streams::sinks::kinds()
+    }
+
     async fn test_connection(&self, trial: Trial) -> Result<Value, String> {
         super::streams::trial::try_connection(trial).await
     }

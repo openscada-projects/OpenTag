@@ -47,10 +47,12 @@ Recorded when PR #431 (redundancy, SQL stream sinks, JS shapes, crash harness) w
 - JS shapes: `ctx.tags` sees only the frame's own samples; a shape runs on a blocking thread.
 - Streams to a database table: no table is created and the preview does not check that it exists or fits.
 - Data logger: no trigger at a time of day; conditions are one comparison or two joined by `and`/`or` (no nesting, no tag against a
-  tag). No Oracle sink.
+  tag).
+- Oracle: the sink for streams (D-828) is in no released program, only in a build with `--features oracle`. Its driver is a beta that needs Rust 1.89 where the workspace promises 1.85. Tried on Linux on
+  x86-64 against Oracle AI Database 26ai Free only: no older version, no cluster, no Windows or arm64 build.
 - Redundancy: no OPC UA `ServerUriArray`. TLS covers the copy of the project and of the alarm state; the heartbeats and the calls to a witness host are signed but readable, and a heartbeat
   recorded before the last start of the peer is not recognised as a replay. The permissions of a TLS key file are checked for the pair on Unix only, and not for IEC 104.
-- Certificates: no revocation lists, no passphrase for the keys of connections, no client certificate for SQL Server (its protocol has none in the library, and the server does not ask for one).
+- Certificates: no revocation lists, no passphrase for the keys of connections, no client certificate for SQL Server (its protocol has none in the library, and the server does not ask for one) and Oracle (not built).
   NATS has no credentials files and no NKeys (D-801). `check` does not report an OPC UA `server_certificate` with the security policy None; the connect does.
 - Copy of the built-in MQTT output (`copy_of`): it does not follow later changes of the original, and Sparkplug B cannot be copied. Integers above 2^53 lose digits in stream scripts.
 - Large projects: without enough CPU MQTT falls behind the polling; the lower priority of the API's threads is Linux only; the first change after an import and a change of a channel check the whole project.

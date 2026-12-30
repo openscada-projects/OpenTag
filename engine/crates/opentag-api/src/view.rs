@@ -578,6 +578,10 @@ pub trait EngineView: Send + Sync + 'static {
     async fn test_device(&self, _device: Value) -> Result<Value, String> {
         Err("testing a device is not offered by this engine".into())
     }
+    /// `types` of `GET /api/v1/connections`: the kinds of connection that this build can send to.
+    fn connection_types(&self) -> Vec<&'static str> {
+        Vec::new()
+    }
     /// `POST /api/v1/connections/_test`: is the service of a connection there, and does it take the login? Sends no data and
     /// changes nothing. `{ok, message, elapsed_ms}`; `Err` carries the reason why it is not tried now (409).
     async fn test_connection(&self, _trial: Trial) -> Result<Value, String> {

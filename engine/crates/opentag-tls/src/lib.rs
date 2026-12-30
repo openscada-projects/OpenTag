@@ -12,7 +12,7 @@ mod peer;
 use std::sync::Arc;
 
 use rustls::client::WebPkiServerVerifier;
-use rustls::crypto::ring::default_provider;
+use rustls::crypto::CryptoProvider;
 use rustls::server::danger::ClientCertVerifier;
 use rustls::server::WebPkiClientVerifier;
 use rustls::{ClientConfig, RootCertStore, ServerConfig};
@@ -22,6 +22,13 @@ pub use files::{certificates, check_key_is_private, identity, private_key, Ident
 pub use peer::Peer;
 pub use rustls::pki_types::ServerName;
 pub use tokio_rustls::{TlsAcceptor, TlsConnector};
+
+/// The ciphers of the whole node. rustls would rather have aws-lc here, which can agree on a key that a quantum computer cannot
+/// find out. It is a large library in C that needs more tools to build, and `ring` is maintained (D-828).
+#[allow(deprecated)]
+pub fn provider() -> CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
 
 /// The three files of one side. All of them are needed: neither side talks to one that shows no certificate.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,7 +53,7 @@ impl Files {
 
     /// For the side that connects.
     pub fn connector(&self) -> Result<TlsConnector, String> {
-        let provider = Arc::new(default_provider());
+        let provider = Arc::new(provider());
         let verifier = WebPkiServerVerifier::builder_with_provider(self.roots()?, provider.clone())
             .build()
             .map_err(|e| format!("ca_file {}: {e}", self.ca_file))?;
@@ -72,7 +79,7 @@ impl Files {
         &self,
         stricter: impl FnOnce(Arc<dyn ClientCertVerifier>) -> Arc<dyn ClientCertVerifier>,
     ) -> Result<TlsAcceptor, String> {
-        let provider = Arc::new(default_provider());
+        let provider = Arc::new(provider());
         let verifier = WebPkiClientVerifier::builder_with_provider(self.roots()?, provider.clone())
             .build()
             .map_err(|e| format!("ca_file {}: {e}", self.ca_file))?;

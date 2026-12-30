@@ -67,7 +67,8 @@ The running server does not serve this document.
   A secret that is left out (or `""`) is kept, `null` takes it away; an answer has only `set` and `kept_by` (`ui`, `environment` or null) for each.
   A kept secret does not go to another server: 422 "type the password again". `DELETE` is 409 while a stream uses the connection.
   `_test` is 200 with `ok`, `message` and `elapsed_ms` whether it works or not, and 409 when two tests are running.
-  `GET /api/v1/connections` has `file_dirs` now, the folders a file connection may write to.
+  `GET /api/v1/connections` has `file_dirs` now, the folders a file connection may write to. Since 3.3.0 (D-828) there is the type `oracle`, and `types` of the same
+  answer lists the kinds that this build can send to.
 - **Stream preview** (since 1.8.0, RFC 0006, D-217): `POST /api/v1/streams/_preview` (admin) takes a draft `stream` and an optional `frame`
   and returns what the stream would send now: the selected tag paths, the frame (live values, or synthetic, or the one you
   supplied), the shaped messages and the errors by stage with line and column. A faulty draft is a 200 with `ok: false`; nothing

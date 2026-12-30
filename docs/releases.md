@@ -15,6 +15,9 @@ Pre-releases (`1.1.0-rc.1`) are marked as such and are not `:latest`.
   busy programs 3.2.0 delivered about 100 of 2,020 messages a second while the outbox grew; now all of them arrive ([numbers](stress-test.md#mqtt-when-the-cpu-is-short-2026-12-30)). The messages are the same, byte for byte.
 - **Omron FINS tags can be written**, off by default as for every driver: words and single bits of `W`, `H`, `D` and the numbered EM banks, over UDP and TCP
   ([what is refused](drivers/omron-fins/index.md#writes)). Tested against our own simulator only.
+- **Streams to an Oracle database,** in a build with `--features oracle` only: the released programs do not have it ([how, and why](configuration/streams.md#oracle)). A table by name or a statement of your own,
+  each row once with a key, TLS.
+- The API lists the kinds of connection that a build can send to (`types` of `GET /api/v1/connections`), and the web UI offers those.
 - **Fixed, Omron FINS over UDP with a fixed `local_port`:** a reply that came late, after the connection had been made anew, could be taken for the answer to another request, and a
   tag then had the value of another one until the next poll.
 

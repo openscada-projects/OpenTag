@@ -334,6 +334,52 @@ jobs:
           tail -n 60 "$RUNNER_TEMP/mariadb-tls/run/mariadb.log" || true
           sudo dmesg 2>/dev/null | grep -iE 'apparmor.*DENIED' | tail -n 8 || true
 
+  streams-oracle:
+    name: streams SQL sink against Oracle (feature oracle)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # The engine with the cargo feature `oracle` (D-828), which no other job builds: lint, its unit tests, and the sink against a real
+    # Oracle AI Database Free that the test stops and starts. The passwords belong to this throwaway container only. NOT RUN where it was
+    # written (there is no GitHub runner there): the same tests ran against the same image.
+    services:
+      oracle:
+        image: gvenzl/oracle-free:23.26.4-slim-faststart
+        env:
+          ORACLE_PASSWORD: opentag-ci-only
+          APP_USER: opentag
+          APP_USER_PASSWORD: opentag-ci-only
+        ports: ["1521:1521"]
+        options: >-
+          --health-cmd healthcheck.sh --health-interval 5s --health-timeout 5s --health-retries 40
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-18
+        with:
+          toolchain: 1.101.0
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: engine
+          shared-key: engine
+          save-if: false        # the build-test job writes the shared cache
+      - name: Lint and unit tests of the build with the feature
+        run: |
+          cargo clippy --locked -p opentag-engine --features oracle --all-targets -- -D warnings
+          cargo test --locked -p opentag-engine --features oracle --bin opentag-engine streams::
+      - name: Oracle
+        env:
+          OPENTAG_TEST_ORACLE_HOST: 127.0.0.1
+          OPENTAG_TEST_ORACLE_PORT: "1521"
+          OPENTAG_TEST_ORACLE_USER: opentag
+          OPENTAG_TEST_ORACLE_PASSWORD: opentag-ci-only
+          OPENTAG_TEST_ORACLE_SERVICE: FREEPDB1
+          OPENTAG_TEST_ORACLE_STOP: docker stop ${{ job.services.oracle.id }}
+          OPENTAG_TEST_ORACLE_START: docker start ${{ job.services.oracle.id }}
+        run: cargo test --locked -p opentag-engine --features oracle --test streams_oracle_e2e -- --ignored --nocapture
+
   streams-brokers:
     name: streams Kafka and NATS sinks against real brokers
     runs-on: ubuntu-latest

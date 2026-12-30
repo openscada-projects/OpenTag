@@ -693,6 +693,77 @@
         {
           "additionalProperties": false,
           "properties": {
+            "ca_file": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "host": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "password_env": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "port": {
+              "default": 1521,
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "service": {
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._$#-]+$",
+              "type": "string"
+            },
+            "statement_timeout_ms": {
+              "default": 30000,
+              "maximum": 600000,
+              "minimum": 100,
+              "type": "integer"
+            },
+            "tls": {
+              "default": true,
+              "type": "boolean"
+            },
+            "type": {
+              "const": "oracle",
+              "type": "string"
+            },
+            "user_env": {
+              "maxLength": 128,
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "host",
+            "service",
+            "user_env"
+          ],
+          "title": "OracleConnection",
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
             "brokers": {
               "items": {
                 "maxLength": 260,

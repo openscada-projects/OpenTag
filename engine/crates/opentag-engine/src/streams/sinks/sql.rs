@@ -33,9 +33,9 @@ use super::wait;
 use crate::streams::out::{Item, SendError, Sender};
 
 /// Reaching the server and logging in may take this long.
-const CONNECT_LIMIT: Duration = Duration::from_secs(20);
+pub(super) const CONNECT_LIMIT: Duration = Duration::from_secs(20);
 /// The commit of a batch may take this long.
-const COMMIT_LIMIT: Duration = Duration::from_secs(60);
+pub(super) const COMMIT_LIMIT: Duration = Duration::from_secs(60);
 
 /// A kind of database. Its texts begin with its [`NAME`](Database::NAME).
 pub trait Database: Send + Sync {
@@ -46,9 +46,11 @@ pub trait Database: Send + Sync {
     /// Where a savepoint of the same name does not replace the one before.
     const RELEASE: Option<&'static str> = None;
     const COMMIT: &'static str = "COMMIT";
+    /// What a connection that somebody tries is asked.
+    const PROBE: &'static str = "SELECT 1";
     type Conn: Send;
 
-    /// What starts a transaction.
+    /// What starts a transaction; empty where one begins by itself.
     fn begin(&self) -> String;
 
     /// How long one statement may take before the connection is given up.
@@ -214,7 +216,7 @@ impl<D: Database> Sender for SqlSender<D> {
 
     /// Logs in on a connection of its own and has the server answer a SELECT.
     fn probe(&self, limit: Duration) -> Result<String, String> {
-        wait(limit, async { D::control(&mut self.database.connect().await?, "SELECT 1").await })?;
+        wait(limit, async { D::control(&mut self.database.connect().await?, D::PROBE).await })?;
         Ok("the server takes the login and answers a SELECT".into())
     }
 }

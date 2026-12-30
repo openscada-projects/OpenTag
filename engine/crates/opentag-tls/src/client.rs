@@ -8,7 +8,7 @@ use std::io::ErrorKind;
 use std::sync::Arc;
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::{ring, verify_tls12_signature, verify_tls13_signature, CryptoProvider};
+use rustls::crypto::{verify_tls12_signature, verify_tls13_signature, CryptoProvider};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
 
@@ -37,22 +37,29 @@ impl Client {
         self.ca_file.as_deref().map(|path| certificates("ca_file", path)).transpose()
     }
 
-    /// What the server is verified with: the authorities in `ca_file` alone, or without it those of the operating system.
-    fn roots(&self) -> Result<RootCertStore, String> {
-        let mut roots = RootCertStore::empty();
-        roots.add_parsable_certificates(match self.authorities()? {
+    /// What the server is verified with: the authorities in `ca_file` alone, or without it those of the operating system. One
+    /// that cannot be used is left out.
+    pub fn trusted(&self) -> Result<Vec<CertificateDer<'static>>, String> {
+        let mut found = match self.authorities()? {
             Some(authorities) => authorities,
             None => rustls_native_certs::load_native_certs().certs,
-        });
-        if roots.is_empty() {
+        };
+        found.retain(|authority| RootCertStore::empty().add(authority.clone()).is_ok());
+        if found.is_empty() {
             return Err("no certificate authority to verify the server with".into());
         }
+        Ok(found)
+    }
+
+    fn roots(&self) -> Result<RootCertStore, String> {
+        let mut roots = RootCertStore::empty();
+        roots.add_parsable_certificates(self.trusted()?);
         Ok(roots)
     }
 
     /// All of it for a client that is built on rustls.
     pub fn config(&self) -> Result<ClientConfig, String> {
-        let provider = Arc::new(ring::default_provider());
+        let provider = Arc::new(crate::provider());
         let builder = ClientConfig::builder_with_provider(provider.clone())
             .with_safe_default_protocol_versions()
             .map_err(|e| e.to_string())?;

@@ -1,0 +1,14 @@
+{
+  "document": "node",
+  "expected_error": "sid",
+  "data": {
+    "connections": {
+      "mes": {
+        "type": "oracle",
+        "host": "oracle.example",
+        "sid": "PLANT",
+        "user_env": "MES_USER"
+      }
+    }
+  }
+}

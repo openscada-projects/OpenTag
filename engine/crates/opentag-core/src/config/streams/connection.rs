@@ -21,6 +21,7 @@ pub enum ConnectionCfg {
     Postgres(PostgresConnection),
     Mysql(MysqlConnection),
     Sqlserver(SqlserverConnection),
+    Oracle(OracleConnection),
     Kafka(KafkaConnection),
     Nats(NatsConnection),
     File(FileConnection),
@@ -35,6 +36,7 @@ impl ConnectionCfg {
             ConnectionCfg::Postgres(_) => "postgres",
             ConnectionCfg::Mysql(_) => "mysql",
             ConnectionCfg::Sqlserver(_) => "sqlserver",
+            ConnectionCfg::Oracle(_) => "oracle",
             ConnectionCfg::Kafka(_) => "kafka",
             ConnectionCfg::Nats(_) => "nats",
             ConnectionCfg::File(_) => "file",
@@ -49,6 +51,7 @@ impl ConnectionCfg {
             ConnectionCfg::Postgres(c) => format!("{}:{}/{}", c.host, c.port, c.database),
             ConnectionCfg::Mysql(c) => format!("{}:{}/{}", c.host, c.port, c.database),
             ConnectionCfg::Sqlserver(c) => format!("{}:{}/{}", c.host, c.port, c.database),
+            ConnectionCfg::Oracle(c) => format!("{}:{}/{}", c.host, c.port, c.service),
             ConnectionCfg::Kafka(c) => c.brokers.join(", "),
             ConnectionCfg::Nats(c) => c.servers.join(", "),
             ConnectionCfg::File(c) => c.directory.clone(),
@@ -64,6 +67,7 @@ impl ConnectionCfg {
             ConnectionCfg::Postgres(c) => (Some(Some(&c.user_env)), Some(&c.password_env), None),
             ConnectionCfg::Mysql(c) => (Some(Some(&c.user_env)), Some(&c.password_env), None),
             ConnectionCfg::Sqlserver(c) => (Some(Some(&c.user_env)), Some(&c.password_env), None),
+            ConnectionCfg::Oracle(c) => (Some(Some(&c.user_env)), Some(&c.password_env), None),
             ConnectionCfg::Kafka(c) => (Some(c.user_env.as_ref()), Some(&c.password_env), None),
             ConnectionCfg::Nats(c) => (Some(c.user_env.as_ref()), Some(&c.password_env), Some(&c.token_env)),
             ConnectionCfg::File(_) => (None, None, None),
@@ -86,6 +90,7 @@ impl ConnectionCfg {
             ConnectionCfg::Postgres(c) => c.check(at),
             ConnectionCfg::Mysql(c) => c.check(at),
             ConnectionCfg::Sqlserver(c) => c.check(at),
+            ConnectionCfg::Oracle(c) => c.check(at),
             ConnectionCfg::Kafka(c) => c.check(at),
             ConnectionCfg::Nats(c) => c.check(at),
             ConnectionCfg::File(c) => c.check(at),
@@ -178,6 +183,11 @@ fn check_database(at: &str, name: &str, user_env: &str, password_env: &Option<St
     if name.trim().is_empty() || name.contains('\0') {
         return Err(format!("{at}.database: must name a database"));
     }
+    check_login(at, user_env, password_env)
+}
+
+/// The login of a database.
+fn check_login(at: &str, user_env: &str, password_env: &Option<String>) -> Result<(), String> {
     if !is_env_name(user_env) {
         return Err(format!(
             "{at}.user_env: must be the NAME of an environment variable (letters, digits, '_'), never the user itself"
@@ -522,6 +532,51 @@ impl SqlserverConnection {
     }
 }
 
+/// An Oracle database a stream's `sql` sink writes to (natively, no Oracle client to install). The user and the password come
+/// from environment variables. Every build reads it; only one with the cargo feature `oracle` can send to it (D-828).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OracleConnection {
+    pub host: String,
+    #[serde(default = "d_oracle_port")]
+    pub port: u16,
+    /// The service name, as `FREEPDB1`; not a SID.
+    pub service: String,
+    pub user_env: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_env: Option<String>,
+    /// Encrypt the connection and verify the server (the default). `false` for a server on the same machine or a closed
+    /// network; the password is not sent in the clear then either.
+    #[serde(default = "d_true")]
+    pub tls: bool,
+    /// A PEM or DER file of the authority that signed the server's certificate (the system's are used without it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca_file: Option<String>,
+    /// A statement that runs longer than this is cancelled and tried again.
+    #[serde(default = "d_sql_timeout")]
+    pub statement_timeout_ms: i64,
+}
+
+fn d_oracle_port() -> u16 {
+    1521
+}
+
+impl OracleConnection {
+    fn check(&self, at: &str) -> Result<(), String> {
+        check_server(at, &self.host, self.port)?;
+        // it goes into an address, where `?` or `:` would begin something else
+        let fits = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '$' | '#');
+        if self.service.is_empty() || !self.service.chars().all(fits) {
+            return Err(format!(
+                "{at}.service: must be the name of a service of the database (letters, digits and . _ - $ #)"
+            ));
+        }
+        check_login(at, &self.user_env, &self.password_env)?;
+        check_trust(at, self.tls, &self.ca_file, false)?;
+        check_statement_timeout(at, self.statement_timeout_ms)
+    }
+}
+
 // ------------------------------------------------------------------------------------------------------------ Kafka
 
 /// A Kafka cluster a stream's `kafka` sink produces to. The login comes from environment variables, never from the file.
@@ -775,6 +830,10 @@ mod tests {
             (database("postgres"), "db.example:5432/plant"),
             (database("mysql"), "db.example:3306/plant"),
             (database("sqlserver"), "db.example:1433/plant"),
+            (
+                json!({"type": "oracle", "host": "db.example", "service": "plant.example", "user_env": "U"}),
+                "db.example:1521/plant.example",
+            ),
             (json!({"type": "kafka", "brokers": ["k1.example", "k2.example:9093"]}), "k1.example, k2.example:9093"),
             (json!({"type": "nats", "servers": ["tls://n.example"]}), "tls://n.example"),
             (json!({"type": "file", "directory": "data/exports"}), "data/exports"),
@@ -829,6 +888,26 @@ mod tests {
         bad["ca_file"] = "/ca.pem".into();
         bad["trust_server_certificate"] = true.into();
         assert!(connection(bad).unwrap_err().contains("choose one"));
+        // Oracle (D-828): a service in the place of a database, and nothing else in its name
+        let ora = json!({"type": "oracle", "host": "db", "service": "FREEPDB1", "user_env": "ORA_USER"});
+        assert!(connection(ora.clone()).is_ok());
+        for wrong in ["", "a b", "x?wallet_location=/tmp", "x:dedicated", "a/b"] {
+            let mut bad = ora.clone();
+            bad["service"] = wrong.into();
+            assert!(connection(bad).unwrap_err().contains("connections.bus.service"), "{wrong}");
+        }
+        for setting in ["trust_server_certificate", "certificate", "database"] {
+            let mut bad = ora.clone();
+            bad[setting] = "x".into();
+            assert!(connection(bad).unwrap_err().contains("unknown field"), "{setting}");
+        }
+        let mut bad = ora.clone();
+        bad["user_env"] = "not a name".into();
+        assert!(connection(bad).unwrap_err().contains("user_env"));
+        let mut bad = ora;
+        bad["tls"] = false.into();
+        bad["ca_file"] = "/ca.pem".into();
+        assert!(connection(bad).unwrap_err().contains("need tls"));
         // MySQL and MariaDB (D-602): the same knobs as SQL Server, the same rules
         let my = json!({"type": "mysql", "host": "db", "database": "plant", "user_env": "MY_USER"});
         assert!(connection(my.clone()).is_ok(), "TLS is the default, and it is built");

@@ -45,6 +45,7 @@ async fn everybody_may_read_and_only_an_admin_change_and_nobody_sees_a_secret() 
         json!([{"name": "historian", "type": "mqtt", "address": "192.0.2.30:1883", "used_by": ["packing"]}])
     );
     assert_eq!(list["file_dirs"], json!(["data/exports"]));
+    assert_eq!(list["types"], json!(["mqtt", "http"]), "what this engine can send to");
 
     let rev = a.revision().await;
     for role in [VIEWER, OPERATOR] {

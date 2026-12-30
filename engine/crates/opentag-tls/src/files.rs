@@ -6,7 +6,6 @@
 use std::fs::File;
 use std::io::Read;
 
-use rustls::crypto::ring::default_provider;
 use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
 use rustls::sign::CertifiedKey;
 use rustls::RootCertStore;
@@ -87,7 +86,7 @@ pub fn check_key_is_private(setting: &str, path: &str) -> Result<(), String> {
 /// The certificate that this side shows when it is asked for one, and its key. They have to belong together.
 pub fn identity(certificate: &str, key: &str) -> Result<Identity, String> {
     let (chain, private_key) = (certificates("certificate", certificate)?, private_key("private_key", key)?);
-    CertifiedKey::from_der(chain.clone(), private_key.clone_key(), &default_provider())
+    CertifiedKey::from_der(chain.clone(), private_key.clone_key(), &crate::provider())
         .map_err(|e| format!("certificate {certificate} with private_key {key}: {e}"))?;
     Ok((chain, private_key))
 }

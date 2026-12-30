@@ -25,7 +25,12 @@ pub(crate) fn routes() -> Router<App> {
 }
 
 async fn all(State(app): State<App>) -> Answer {
-    off_runtime(move || answer::revised(read_connections(app.reader()?.dir())?)).await
+    off_runtime(move || {
+        let mut found = read_connections(app.reader()?.dir())?;
+        found["types"] = app.view.connection_types().into();
+        answer::revised(found)
+    })
+    .await
 }
 
 async fn one(State(app): State<App>, Path(name): Path<String>) -> Answer {

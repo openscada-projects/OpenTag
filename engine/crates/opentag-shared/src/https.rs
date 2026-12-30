@@ -21,6 +21,7 @@ pub fn agent(base_url: &str, limit: Duration, none: impl FnOnce(usize)) -> Agent
 }
 
 /// [`agent`] for a server that is trusted for another reason, or that wants a certificate from the client.
+#[allow(deprecated)] // the provider, as in `opentag_tls::provider`, which would bring more into the desktop app than this crate may
 pub fn agent_with(limit: Duration, tls: TlsConfig) -> Agent {
     let _ = rustls::crypto::ring::default_provider().install_default(); // fails when the program has one, which is as good
     let config = Agent::config_builder().timeout_global(Some(limit)).http_status_as_error(false).max_redirects(0);
