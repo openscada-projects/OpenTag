@@ -302,3 +302,10 @@ The same checks run on every PR for S7 (D-758), against a simulated PLC behind t
 `engine/crates/opentag-engine/tests/writes_s7_e2e.rs` and `engine/drivers/s7/tests/s7_write.rs`. The device pins its identity to the order
 code. **This is not a real PLC**, and nobody has run this page's procedure on one. Not covered: a real S7-300, 400, 1200 or 1500, a CPU
 without PUT/GET access, a protected or optimized data block.
+
+### Simulator run: Omron FINS on the wire
+
+The same checks run on every PR for FINS (D-827), against a simulated CJ2 behind the counting proxy (`FinsSim`, `CountingProxy::start_fins`):
+`engine/crates/opentag-engine/tests/writes_fins_e2e.rs` and `engine/drivers/omron_fins/tests/fins_write.rs`. The device pins its identity to
+the model and version that the CPU reports. **This is not a real PLC**, and nobody has run this page's procedure on one. Not covered: a real CS1,
+CJ1 or CJ2, a CPU with write protection, a gateway to another FINS network. The end-to-end run uses FINS/TCP; UDP is covered by the driver's tests.

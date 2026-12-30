@@ -33,3 +33,31 @@ KEPServerEX BCD and LBCD are `uint16`/`uint32` with the `D` suffix (Short/Long w
 four BCD digits, two words as eight, and the `D` suffix stays for a BCD value in an integer tag. They are refused on a
 bit, a flag, a string and on the binary index registers. `int8`, `uint8` and `date` are refused when the tags are
 planned.
+
+## Writes
+
+A CS/CJ CPU can be written over FINS, off by default and only where every layer of [PLC writes](../../configuration/writes.md) is on
+(the node, the device with its identity pin or `"none"`, a `write` grant on the tag, a role the grant lists). One request is sent
+for each value, MEMORY AREA WRITE (0102), over UDP or TCP. It is never retried.
+
+| Address | Written as |
+|---|---|
+| `W100`, `H10`, `D100`, `E00:100` with `int16` or `uint16` | one word |
+| the same with `int32`, `uint32` or `float32` | two words, in the order of `first_word_low` |
+| `W10.05`, `H10.05`, `D100.05`, `E00:100.05` with `bool` | one bit: the CPU sets it, nothing else in the word changes |
+
+Never written:
+
+- `CIO`: the inputs and outputs of the I/O units are in it.
+- `E200` without a bank: the program selects the current bank, so the value could land in another bank than the one that was read.
+  Name the bank (`E00:200`).
+- `H512` and above, which belongs to the function blocks, and `D20000` to `D32099`, the settings of the special I/O units, CPU bus
+  units and inner boards.
+- `A`, `T`, `C`, `TS`, `CS`, `TK`, `IR` and `DR`.
+- 64-bit types, BCD, strings and arrays.
+
+Pin the identity on `model` (and `version`) from `opentag-engine identity`: they come from the CPU (CPU UNIT DATA READ). An
+end code of the CPU is a rejection (`write.device_rejected`, the end code in the text). No answer, or an end code of the network between
+OpenTag and the CPU, is **unknown**: the connection is closed and the read-back decides. A CPU can refuse writes over the network
+(*FINS write protection* in its settings); it then answers with an end code. FINS has no password: **anybody** who reaches the unit
+can write to the CPU, past every layer of OpenTag. Tested against our own simulator only, not on a real PLC.

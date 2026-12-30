@@ -1,6 +1,7 @@
 //! FINS frames, pure (docs/protocols/omron-fins.md §1-§2, §4). Only three commands can be
-//! framed: MEMORY AREA READ (0101), MULTIPLE MEMORY AREA READ (0104) and CPU UNIT DATA READ
-//! (0501); every frame also passes [`check_read_only`] before it reaches a socket (ADR-0008).
+//! framed here: MEMORY AREA READ (0101), MULTIPLE MEMORY AREA READ (0104) and CPU UNIT DATA READ
+//! (0501); every frame of the read path also passes [`check_read_only`] before it reaches a socket
+//! (ADR-0008). The write path frames its own (`write.rs`).
 
 pub const CMD_READ: u16 = 0x0101;
 pub const CMD_MULTI_READ: u16 = 0x0104;
@@ -47,10 +48,16 @@ impl Command {
     }
 }
 
-/// A command frame: header (ICF 0x80: command, response required), command code, data.
-pub fn frame(route: &Route, sid: u8, cmd: &Command) -> Vec<u8> {
+/// What a command frame starts with: the header (ICF 0x80: command, response required) and the command code.
+pub(crate) fn header(route: &Route, sid: u8, command: u16) -> Vec<u8> {
     let mut out = vec![0x80, 0x00, route.gct, route.dna, route.da1, route.da2, route.sna, route.sa1, route.sa2, sid];
-    out.extend_from_slice(&cmd.code().to_be_bytes());
+    out.extend_from_slice(&command.to_be_bytes());
+    out
+}
+
+/// A command frame: header, command code, data.
+pub fn frame(route: &Route, sid: u8, cmd: &Command) -> Vec<u8> {
+    let mut out = header(route, sid, cmd.code());
     match cmd {
         Command::Read { code, address, bit, count } => {
             out.push(*code);
@@ -70,7 +77,7 @@ pub fn frame(route: &Route, sid: u8, cmd: &Command) -> Vec<u8> {
     out
 }
 
-/// None if this FINS frame is a read command the driver may send; else why it must not be sent.
+/// None if this FINS frame is a command the read path may send; else why it must not be sent.
 pub fn check_read_only(frame: &[u8]) -> Option<String> {
     if frame.len() < HEADER_LEN + 2 {
         return Some("not a FINS command frame".into());
@@ -82,7 +89,7 @@ pub fn check_read_only(frame: &[u8]) -> Option<String> {
     if [CMD_READ, CMD_MULTI_READ, CMD_CPU_DATA].contains(&cmd) {
         None
     } else {
-        Some(format!("FINS command {cmd:04X} refused: opentag only reads (0101, 0104, 0501)"))
+        Some(format!("FINS command {cmd:04X} refused: the read path sends 0101, 0104 and 0501 only"))
     }
 }
 
@@ -137,7 +144,8 @@ pub fn end_code_text(end: u16) -> String {
         0x1109 => "relational error",
         0x110B => "response too long",
         0x110C => "parameter error",
-        0x2001..=0x21FF => "read not possible",
+        0x2000..=0x20FF => "read not possible",
+        0x2100..=0x21FF => "write not possible",
         0x2201..=0x22FF => "wrong CPU mode",
         0x2301 => "the memory does not exist",
         0x2302 => "no file memory",

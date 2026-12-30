@@ -1,5 +1,5 @@
 //! A TCP proxy that parses the client-to-server direction and counts the requests it carries: Modbus TCP or Modbus RTU
-//! frames by function code, EtherNet/IP CIP requests by service code, MELSEC MC 3E frames by command, or S7 PDUs by job function. Bytes are
+//! frames by function code, EtherNet/IP CIP requests by service code, MELSEC MC 3E frames and Omron FINS/TCP frames by command, or S7 PDUs by job function. Bytes are
 //! forwarded as they came; counting never changes what the server sees.
 
 use std::net::SocketAddr;
@@ -27,6 +27,13 @@ pub const S7_WRITE: u8 = 0x05;
 pub const S7_SETUP: u8 = 0xF0;
 pub const S7_SZL: u8 = 0x44;
 pub const S7_OTHER: u8 = 0xFF;
+/// What the proxy records for a FINS/TCP frame, one byte each: a memory area read (0101, 0104), the CPU unit data read (0501),
+/// the memory area write (0102), or [`FINS_OTHER`] for any other command. The exact command and the area code it names are in
+/// [`CountingProxy::fins_commands`]. The node address handshake is not a FINS frame and is not counted.
+pub const FINS_READ: u8 = 0x01;
+pub const FINS_CPU_DATA: u8 = 0x05;
+pub const FINS_WRITE: u8 = 0x02;
+pub const FINS_OTHER: u8 = 0xFF;
 /// CIP services that only read: Get Attributes All, Get Attribute List, Multiple Service Packet (its members are
 /// counted on their own), Get Attribute Single, Read Tag, Read Tag Fragmented, Get Instance Attribute List.
 pub const READ_SERVICES: [u8; 7] = [0x01, 0x03, 0x0A, 0x0E, 0x4C, 0x52, 0x55];
@@ -38,6 +45,7 @@ enum Protocol {
     Eip,
     Mc,
     S7,
+    Fins,
 }
 
 pub struct CountingProxy {
@@ -98,6 +106,32 @@ fn mc_frames(pending: &mut Vec<u8>) -> Vec<(u8, (u16, u16))> {
             _ => MC_OTHER,
         };
         out.push((class, cmd));
+    }
+    out
+}
+
+/// Take every whole FINS/TCP message off `pending`: the class of each FINS frame in them (see [`FINS_READ`]), its command and the
+/// first byte of its data, which is the memory area code.
+fn fins_frames(pending: &mut Vec<u8>) -> Vec<(u8, (u16, u16))> {
+    let mut out = Vec::new();
+    while pending.len() >= 16 {
+        let len = 8 + u32::from_be_bytes([pending[4], pending[5], pending[6], pending[7]]) as usize;
+        if pending.len() < len.max(16) {
+            break;
+        }
+        let message: Vec<u8> = pending.drain(..len.max(16)).collect();
+        // "FINS", the length, the message type (2 is a FINS frame), the error; then the FINS header, 10 bytes
+        if message[8..12] != [0, 0, 0, 2] {
+            continue;
+        }
+        let command = message.get(26..28).map_or(0, |b| u16::from_be_bytes([b[0], b[1]]));
+        let class = match command {
+            0x0101 | 0x0104 => FINS_READ,
+            0x0501 => FINS_CPU_DATA,
+            0x0102 => FINS_WRITE,
+            _ => FINS_OTHER,
+        };
+        out.push((class, (command, message.get(28).copied().unwrap_or(0).into())));
     }
     out
 }
@@ -229,6 +263,12 @@ impl CountingProxy {
         Self::launch(upstream, Protocol::S7).await
     }
 
+    /// The same for an Omron unit that speaks FINS/TCP: counts FINS frames by class ([`FINS_READ`], [`FINS_CPU_DATA`],
+    /// [`FINS_WRITE`], [`FINS_OTHER`]); the exact commands are in [`CountingProxy::fins_commands`].
+    pub async fn start_fins(upstream: SocketAddr) -> std::io::Result<Self> {
+        Self::launch(upstream, Protocol::Fins).await
+    }
+
     async fn launch(upstream: SocketAddr, protocol: Protocol) -> std::io::Result<Self> {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let addr = listener.local_addr()?;
@@ -259,8 +299,11 @@ impl CountingProxy {
                                 Protocol::ModbusRtu => rtu_frames(&mut pending),
                                 Protocol::Eip => eip_frames(&mut pending),
                                 Protocol::S7 => s7_frames(&mut pending),
-                                Protocol::Mc => {
-                                    let found = mc_frames(&mut pending);
+                                Protocol::Mc | Protocol::Fins => {
+                                    let found = match protocol {
+                                        Protocol::Mc => mc_frames(&mut pending),
+                                        _ => fins_frames(&mut pending),
+                                    };
                                     lock(&seen_commands).extend(found.iter().map(|(_, c)| *c));
                                     found.into_iter().map(|(class, _)| class).collect()
                                 }
@@ -300,6 +343,11 @@ impl CountingProxy {
         lock(&self.commands).clone()
     }
 
+    /// FINS only: the command and the memory area code of every frame seen, in order.
+    pub fn fins_commands(&self) -> Vec<(u16, u8)> {
+        lock(&self.commands).iter().map(|(command, area)| (*command, *area as u8)).collect()
+    }
+
     pub fn count(&self, code: u8) -> usize {
         self.frames().iter().filter(|f| **f == code).count()
     }
@@ -309,6 +357,7 @@ impl CountingProxy {
             Protocol::Modbus | Protocol::ModbusRtu => READ_FCS.contains(&code),
             Protocol::Eip => READ_SERVICES.contains(&code),
             Protocol::Mc => code == MC_READ || code == MC_CPU_MODEL,
+            Protocol::Fins => code == FINS_READ || code == FINS_CPU_DATA,
             Protocol::S7 => [S7_READ, S7_SETUP, S7_SZL].contains(&code),
         }
     }

@@ -115,7 +115,7 @@ The engine reads. A value reaches a PLC in one way only, and that way is closed 
   the tag, a user whose role the grant lists, and a writable audit log. An admin makes the grant on the page
   Writes or its own API route (D-757), or it comes with a `project.json` that is taken in on the command line; no import or ordinary edit can make one.
 - It is asked for over the REST API (the web UI uses that too). The drivers that can write are `modbus_tcp`, `modbus_rtu`,
-  `ab_logix`, `melsec_mc` and `s7`, and `simulator` as the test double; one driver is opened at a time (D-590, `WRITE_DRIVERS` in
+  `ab_logix`, `melsec_mc`, `s7` and `omron_fins`, and `simulator` as the test double; one driver is opened at a time (D-590, `WRITE_DRIVERS` in
   `crates/opentag-core/src/config/grants.rs`).
 - The `Driver` trait has no write method: a writer is a trait and a module of its own. Every server on the north side
   refuses writes and commands of its clients, and no crate in `north/` can reach a driver.

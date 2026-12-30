@@ -1,6 +1,8 @@
 //! FINS/UDP and FINS/TCP transports (docs/protocols/omron-fins.md §1). Replies are matched by
 //! SID and command code; anything else (a late reply to a request that timed out, another
-//! client's traffic) is dropped while waiting. Every frame passes `wire::check_read_only`.
+//! client's traffic) is dropped while waiting. Every frame passes one of two doors: `request`, for
+//! what `wire::check_read_only` lets through, and in a build with the `writes` feature
+//! `request_write`, for what `write::check_write_frame` does.
 
 use opentag_core::net;
 use std::net::{IpAddr, SocketAddr};
@@ -18,6 +20,7 @@ pub enum ConnError {
     Timeout,
     Lost(String),
     Bad(String),
+    /// The door did not let the frame through; nothing was sent.
     ReadOnly(String),
 }
 
@@ -31,7 +34,9 @@ pub struct Conn {
     /// The address the frames go to (D-781).
     pub peer: SocketAddr,
     pub route: Route,
-    sid: u8,
+    /// The SID of the last request. The driver takes it along to its next connection: over UDP with a fixed local port a
+    /// late reply finds that one, and must not have the SID of a request it did not send.
+    pub sid: u8,
     /// frames dropped because their SID or command did not match
     pub dropped: u64,
 }
@@ -135,21 +140,46 @@ impl Conn {
         matches!(self.link, Link::Tcp(_))
     }
 
-    /// Send one command and wait for its reply (matched by SID and command) within `timeout`.
+    /// Send one read command and wait for its reply within `timeout`: the end code, the CPU error bits and the data.
     pub async fn request(&mut self, cmd: &Command, timeout: Duration) -> Result<(u16, u8, Vec<u8>), ConnError> {
         self.sid = self.sid.wrapping_add(1);
-        let sid = self.sid;
-        let frame = wire::frame(&self.route, sid, cmd);
+        let frame = wire::frame(&self.route, self.sid, cmd);
         if let Some(why) = wire::check_read_only(&frame) {
             return Err(ConnError::ReadOnly(why));
         }
+        self.exchange(&frame, cmd.code(), timeout).await
+    }
+
+    /// The door of the write path: the same for one approved write.
+    #[cfg(feature = "writes")]
+    pub async fn request_write(
+        &mut self,
+        write: &crate::write::FinsWrite,
+        timeout: Duration,
+    ) -> Result<(u16, u8, Vec<u8>), ConnError> {
+        self.sid = self.sid.wrapping_add(1);
+        let frame = crate::write::build_frame(&self.route, self.sid, write);
+        if let Some(why) = crate::write::check_write_frame(&frame) {
+            return Err(ConnError::ReadOnly(why));
+        }
+        self.exchange(&frame, crate::write::CMD_WRITE, timeout).await
+    }
+
+    /// Send a frame that a door let through and wait for its reply, matched by SID and command.
+    async fn exchange(
+        &mut self,
+        frame: &[u8],
+        command: u16,
+        timeout: Duration,
+    ) -> Result<(u16, u8, Vec<u8>), ConnError> {
+        let sid = self.sid;
         let deadline = Instant::now() + timeout;
         match &mut self.link {
             Link::Udp(s) => {
-                s.send(&frame).await.map_err(lost)?;
+                s.send(frame).await.map_err(lost)?;
             }
             Link::Tcp(s) => {
-                let msg = wire::tcp_message(wire::TCP_FRAME, &frame);
+                let msg = wire::tcp_message(wire::TCP_FRAME, frame);
                 tokio::time::timeout_at(deadline, s.write_all(&msg))
                     .await
                     .map_err(|_| ConnError::Timeout)?
@@ -168,23 +198,23 @@ impl Conn {
                     buf
                 }
                 Link::Tcp(s) => {
-                    let (command, error, payload) = tokio::time::timeout_at(deadline, read_tcp_message(s))
+                    let (kind, error, payload) = tokio::time::timeout_at(deadline, read_tcp_message(s))
                         .await
                         .map_err(|_| ConnError::Timeout)??;
-                    if command == wire::TCP_ERROR_NOTICE || error != 0 {
+                    if kind == wire::TCP_ERROR_NOTICE || error != 0 {
                         return Err(ConnError::Lost(format!(
                             "FINS/TCP error notification 0x{error:02X} ({})",
                             wire::tcp_error_text(error)
                         )));
                     }
-                    if command != wire::TCP_FRAME {
+                    if kind != wire::TCP_FRAME {
                         self.dropped += 1;
                         continue;
                     }
                     payload
                 }
             };
-            match wire::parse_reply(&reply, sid, cmd.code()) {
+            match wire::parse_reply(&reply, sid, command) {
                 Ok(Reply::Ok { end, cpu_error, data }) => return Ok((end, cpu_error, data)),
                 Ok(Reply::Other) => self.dropped += 1,
                 Err(e) => return Err(ConnError::Bad(e)),

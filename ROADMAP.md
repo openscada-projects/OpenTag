@@ -65,7 +65,7 @@ checked in the field.** Parameters, addresses and limits are on the [driver page
 | Allen-Bradley DF1 | | | A real SLC or MicroLogix |
 | Siemens S7 | ✅ | | |
 | Mitsubishi MELSEC MC | ✅ | | |
-| Omron FINS, TCP and UDP | | | |
+| Omron FINS, TCP and UDP | ✅ | | An independent FINS server or a real CPU |
 | DNP3 over TCP, UDP and serial, polls and events | | opendnp3 | |
 | BACnet/IP, reads and COV | | a second BACnet stack | |
 | SNMP v1, v2c, v3, walk; v1 and v2c traps | | net-snmp | MIB files; v3 notifications; AES-192/256 and SHA-2 against another agent |

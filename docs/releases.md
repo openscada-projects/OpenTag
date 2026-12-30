@@ -13,6 +13,10 @@ Pre-releases (`1.1.0-rc.1`) are marked as such and are not `:latest`.
 - An MQTT, Kafka or PostgreSQL server that refuses the certificate, or misses one, is reported with what to set.
 - **MQTT keeps up with the polling on a busy computer.** The engine needs a quarter to a third less CPU for the same tags; most of it was saved in the MQTT output. In our test on one CPU shared with six
   busy programs 3.2.0 delivered about 100 of 2,020 messages a second while the outbox grew; now all of them arrive ([numbers](stress-test.md#mqtt-when-the-cpu-is-short-2026-12-30)). The messages are the same, byte for byte.
+- **Omron FINS tags can be written**, off by default as for every driver: words and single bits of `W`, `H`, `D` and the numbered EM banks, over UDP and TCP
+  ([what is refused](drivers/omron-fins/index.md#writes)). Tested against our own simulator only.
+- **Fixed, Omron FINS over UDP with a fixed `local_port`:** a reply that came late, after the connection had been made anew, could be taken for the answer to another request, and a
+  tag then had the value of another one until the next poll.
 
 ## 3.2.0
 

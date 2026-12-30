@@ -8850,3 +8850,19 @@ engine before delivered 88 to 121 messages a second and its outbox grew by 1,800
 
 - **Not done: a larger window than 64.** With 256 messages in flight 1,159 instead of 739 a second got through, but only where the polling fails too. A broker can have a limit of its own; `mqtt.max_inflight` sets it.
 - **Not done: spreading the publishers over the second.** All devices with the same interval publish at the same moment. It would make the peaks lower and change when every message goes out.
+
+### D-827 Omron FINS has a writer
+The owner asked for writes for more drivers. FINS follows D-590: one driver, its own simulator (`FinsSim`), its own tests, a count of the commands on the wire, and no shortcut past a layer.
+It was chosen because the protocol has a write for a single bit, both transports are open, and the driver had no simulator, so its sockets were not tested at all.
+
+- **MEMORY AREA WRITE (0102) with one value**, to `W`, `H`, `D` and the numbered EM banks. A bit goes out with the bit code of its area, so the CPU changes one bit and nothing is read first.
+- **Refused on purpose, until the owner says otherwise:** `CIO` (the inputs and outputs are in it, and which words those are depends on the rack); `E` without a bank (the program selects the bank); `H512` and
+  above (function blocks); `D20000` to `D32099` (settings of units, where a wrong value can stop a unit); a range that only touches one of these is refused too.
+- **`A`, timers, counters, flags and registers, 64-bit types, BCD, strings and arrays are refused,** as for the other drivers.
+- **Two kinds of end code.** Only a code with which the CPU says that it did not carry out the command is a rejection. A code of a relay or of the network says nothing about the CPU, so it is *unknown* and the
+  read-back decides. To call it a rejection would tell the operator that nothing happened when something may have.
+- **Finding: a late reply after a reconnect was taken for another request.** Each connection began again with service number 1. Over UDP with a fixed `local_port` the old reply still arrives, and it fitted the first
+  request of the new connection: a tag got the value of another one, with good quality. The numbers go on over connections now. The new test fails without that line.
+- **Not done:** a feedback tag for each write (D-758), C-mode and CV-mode CPUs, which the driver does not read either.
+
+**Tried** against the simulator only, which this project wrote from the same manual as the driver. No independent FINS server and no real CPU has seen it.
