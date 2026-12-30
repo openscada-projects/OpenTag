@@ -230,8 +230,9 @@ So a slow request, or a hundred of them, does not hold up a poll. When all CPUs 
 stand 5 steps of "nice" below the rest of the process, whatever `Nice=` the process has: polling and MQTT go first, and the UI gets
 slower. This needs no privileges. On Windows and macOS all threads have the same priority.
 
-A computer that is too small shows it in another way now: scans stay on time and MQTT falls behind, so watch
-`north_backlog_messages` and `north_backlog_age_seconds` next to `poll_overrun_total`.
+On a computer that is too small the web UI gets slower first; then late scans and a growing MQTT outbox come at about the same point
+(D-826). So watch `north_backlog_messages` and `north_backlog_age_seconds` next to `poll_overrun_total`. An outbox that grows while no scan is late
+points at the broker or the network.
 
 The engine finds the number of CPUs when it starts: on Linux from the affinity (`CPUAffinity=`, `--cpuset-cpus`, `taskset`) and the CPU quota of the cgroup (`CPUQuota=`,
 `--cpus`; rounded down, at least one). On Windows it is the number of CPUs of the computer, an affinity is not looked

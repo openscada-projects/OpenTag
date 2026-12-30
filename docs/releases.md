@@ -11,6 +11,8 @@ Pre-releases (`1.1.0-rc.1`) are marked as such and are not `:latest`.
   witness of a redundant pair) and for the PostgreSQL destination of the data logger ([how](configuration/streams.md#certificates-of-a-connection)). HTTP and NATS had them already.
 - **`ca_file` for the MQTT connections of streams.** A copy of the MQTT output as a stream takes the files along.
 - An MQTT, Kafka or PostgreSQL server that refuses the certificate, or misses one, is reported with what to set.
+- **MQTT keeps up with the polling on a busy computer.** The engine needs a quarter to a third less CPU for the same tags; most of it was saved in the MQTT output. In our test on one CPU shared with six
+  busy programs 3.2.0 delivered about 100 of 2,020 messages a second while the outbox grew; now all of them arrive ([numbers](stress-test.md#mqtt-when-the-cpu-is-short-2026-12-30)). The messages are the same, byte for byte.
 
 ## 3.2.0
 

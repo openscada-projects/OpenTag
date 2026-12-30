@@ -8833,3 +8833,20 @@ MQTT connections of streams. This closes what D-800 and D-816 left open.
 - **Not done:** SQL Server. It does not ask its clients for a certificate, and tiberius 0.12 cannot show one. `tiberius` 0.13 has rustls 0.23, which would end two ignored advisories (D-128), but needs Rust 1.88, and the workspace promises 1.85.
 - **Not done:** a passphrase for the key, revocation lists.
 - **Tried** against Mosquitto 2, Kafka 3.9.2, PostgreSQL 16 and MariaDB 10.11, each of which lets nobody in without a certificate: the right one works; none, a stranger's and one that ran out are refused with the reason.
+
+### D-826 MQTT keeps up as long as the polling does
+D-789 gave the polling its own threads. Under a shortage of CPU the scans then stayed on time and the MQTT outbox grew. A profile of that state named three costs, and none was the network or the disk:
+
+- **The alarms asked the database after every change of a tag** whether an event waits to be published, some 2,000 times a second: 17 % of the work. SQLite also compiles a statement with `LIMIT ?` again each time (the
+  number changes its plan), so the prepared statement did not help. The store now knows whether something can be waiting and reads the file only then.
+- **A number was written with 40 digits more than needed** to find the rare case in which Rust and Python choose another last digit (`tie_to_even`): 15 %. Such a number has as many decimal places as the
+  exponent of the float says, so a look at the bits rules nearly all of them out.
+- **Rounding to `float_decimals` went through text and back:** 12 %. It is a multiplication and a division now, except next to a half, where the text decides as before. The payload has the same bytes: the tests compare
+  both ways over 460,000 roundings and 120,000 numbers, with thousands of ties among them.
+- The `INSERT` of the outbox is kept prepared.
+
+**Before and after,** 200,000 tags and 2,020 messages a second, on one CPU shared with busy loops (`tests/stress/mqtt_short_cpu.js`, numbers in [the stress test](stress-test.md#mqtt-when-the-cpu-is-short-2026-12-30)): with six of them the
+engine before delivered 88 to 121 messages a second and its outbox grew by 1,800 a second; now it delivers all of them. The polling and MQTT now reach their limit together, at eight.
+
+- **Not done: a larger window than 64.** With 256 messages in flight 1,159 instead of 739 a second got through, but only where the polling fails too. A broker can have a limit of its own; `mqtt.max_inflight` sets it.
+- **Not done: spreading the publishers over the second.** All devices with the same interval publish at the same moment. It would make the peaks lower and change when every message goes out.

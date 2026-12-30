@@ -82,6 +82,8 @@ pub struct Store {
     db: Connection,
     max_history: i64,
     history_rows: i64,
+    /// There may be rows that are not published yet.
+    waiting: bool,
 }
 
 fn bad_row(what: &str) -> rusqlite::Error {
@@ -157,7 +159,7 @@ impl Store {
         db.execute_batch("PRAGMA synchronous=FULL")?;
         db.execute_batch(SCHEMA)?;
         let history_rows = db.query_row("SELECT COUNT(*) FROM alarm_history", [], |r| r.get(0))?;
-        Ok(Self { db, max_history, history_rows })
+        Ok(Self { db, max_history, history_rows, waiting: true })
     }
 
     pub fn set_max_history(&mut self, rows: i64) {
@@ -205,6 +207,7 @@ impl Store {
             }
         }
         tx.commit()?;
+        self.waiting |= publish && !out.is_empty();
         self.history_rows += out.len() as i64;
         if self.history_rows > self.max_history + PRUNE_SLACK.min(self.max_history / 10) {
             self.prune()?;
@@ -280,12 +283,17 @@ impl Store {
         Ok((rows, next))
     }
 
-    /// The oldest rows still waiting to be published, oldest first.
-    pub fn unpublished(&self, limit: usize) -> Result<Vec<HistoryRow>, StoreError> {
+    /// The oldest rows still waiting to be published, oldest first. The running alarms ask after every change of a tag, so
+    /// the file is only read when there may be one (D-826).
+    pub fn unpublished(&mut self, limit: usize) -> Result<Vec<HistoryRow>, StoreError> {
+        if !self.waiting {
+            return Ok(Vec::new());
+        }
         let mut stmt = self.db.prepare_cached(&format!(
             "SELECT seq, event, who, {COLUMNS} FROM alarm_history WHERE published = 0 ORDER BY seq LIMIT ?"
         ))?;
         let rows = stmt.query_map([limit as i64], history_row)?.collect::<Result<Vec<_>, _>>()?;
+        self.waiting = !rows.is_empty() || limit == 0;
         Ok(rows)
     }
 

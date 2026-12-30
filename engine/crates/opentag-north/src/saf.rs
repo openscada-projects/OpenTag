@@ -728,10 +728,10 @@ impl StoreAndForward {
             // the queue may not grow: the new message pushes out as many bytes of the oldest as it adds
             limit = limit.min(self.bytes);
         }
-        let inserted = self.db()?.execute(
-            "INSERT INTO outbox (topic, payload, qos, retain, size, created) VALUES (?, ?, ?, ?, ?, ?)",
-            params![topic, payload, qos, retain as i64, size, created],
-        );
+        let inserted = self
+            .db()?
+            .prepare_cached("INSERT INTO outbox (topic, payload, qos, retain, size, created) VALUES (?, ?, ?, ?, ?, ?)")
+            .and_then(|mut insert| insert.execute(params![topic, payload, qos, retain as i64, size, created]));
         let id = match inserted {
             Ok(_) => self.db()?.last_insert_rowid(),
             Err(e) => {
