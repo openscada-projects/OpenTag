@@ -1,170 +1,130 @@
 # Roadmap: replacing KEPServerEX
 
 The goal: everything a typical KEPServerEX installation does for data collection, in an
-open-source server you can read, test and run anywhere. Each item has an **acceptance
-criterion**: the item is done when that criterion is met by tests in CI (simulators, not
-real plants), plus the listed field check where one is needed. A field check is run with
-`opentag-engine field-check` ([docs/commissioning/field-check.md](docs/commissioning/field-check.md)); its results are
-recorded in [docs/drivers/field-validation.md](docs/drivers/field-validation.md), where every driver still reads "not yet validated".
+open-source server you can read, test and run anywhere.
 
-Status: ✅ done · 🚧 in progress (open pull request) · 📋 next · 💡 later
+**Read from `main` on 2026-12-30** (after PR #473). Released: `v3.2.0` (2026-12-30); what each version brought is in the
+[release notes](docs/releases.md).
 
-**Read from `main` on 2026-12-28** (after PR #467), with the items of the branch after it. Released: `v3.0.0` (2026-12-28). The peer
-jobs in CI run against Eclipse Milo and open62541 OPC UA clients, Kafka and NATS brokers, SQL Server and MariaDB, and
-PostgreSQL ODBC. What is left is summarised in [What is left](#what-is-left) at
-the end of this page.
+This page says what is left and what is built, one line each. How a thing works is in the [documentation](docs/index.md), why it
+was made that way in [docs/decisions.md](docs/decisions.md), and what is untested in [known gaps](docs/known-gaps.md).
 
-The engineering plan behind this page (milestones M1–M5, the Python → Rust migration, the
-architecture and its decision records) is in
-[docs/architecture/](docs/architecture/06-roadmap-and-migration.md); every item below is
-broken into one-PR issues on the [program board](https://github.com/openscada-projects/OpenTag/issues/1)
-([mirror](docs/BOARD.md)).
+An item is done when its **acceptance criterion** is met by tests in CI, against simulators and independent implementations and
+never a real plant. A **field check** on real equipment is a step of its own: it is run with `opentag-engine field-check`
+([how](docs/commissioning/field-check.md)) and recorded in [field validation](docs/drivers/field-validation.md).
 
-Design rules that hold for every item: drivers stay behind the `Driver` interface; tests
-come first for parsers and planners; protocol tests run against simulators that the real
-client library talks to unmodified; deviations are recorded in
-[docs/decisions.md](docs/decisions.md); no real site data in the repository.
-
-## Done
-
-| Item | Status | Acceptance criterion |
-|---|---|---|
-| Core polling engine | ✅ | One request on the wire per channel; retries, reconnect backoff (1 s → 60 s), auto-demotion and one probe, stale marking at 3 × rate, scaling. 30 simulated devices poll at production timing with no unexpected stale tags. |
-| `opentag-engine check` | ✅ | Block plan, `bad_config` tags and estimated cycle time for every device, without opening a socket and without the protocol library installed. |
-| Modbus TCP driver | ✅ | KEPServerEX planning semantics (block size, gaps, word/byte/bit order, strings, zero-based addressing); round trips against the Modbus simulator; exception codes map to `bad_config` / `bad_comm`. |
-| Allen-Bradley Logix / Micro800 driver | ✅ | Symbolic reads against the CIP simulator through stock pycomm3; tag-list upload cached across reconnects; Micro800 batching probed and used when accepted (11 vs 402 requests per pass in simulation). |
-| Allen-Bradley PCCC driver (SLC / MicroLogix) | ✅ | Data-table reads against the PCCC simulator through stock pycomm3; the processor file-directory check (`file_check`) is not implemented: libplctag does not expose the directory, so a block for a missing or short file is rejected by the PLC itself (`bad_config`), and an explicit `file_check: true` warns at load (D-599, #440). |
-| MQTT with store-and-forward | ✅ | SQLite outbox, QoS 1, in-order drain, delete only after PUBACK; a broker outage loses no message and keeps order (acceptance test with a cut network, up to 10 minutes). Every durable agent (MQTT, Sparkplug B, each logger destination) has its own outbox: it keeps the node running when its file cannot be opened (degraded, memory queue), stops growing below a free-disk reserve, shows backlog bytes, age and capacity in `/health`, `/metrics`, the API, the system tags and the Data Logger status page, and an admin can pause, resume or purge it (audited). `opentag-engine check` sizes it for an outage. Since 2026-12-17 the drain is a **sliding window** of up to `mqtt.max_inflight` (default 64) unacknowledged messages instead of 32 at a time with a stop between windows (D-620 to D-623): the old drain was capped at about 720 messages/s by TCP Nagle and delayed ACKs against Mosquitto's defaults; the outbox still deletes only the contiguous acknowledged prefix, in order, after the PUBACK, and a crash or cut may now repeat up to `max_inflight` messages (at-least-once, as before). Measured 997 msg/s with no backlog at 100,000 tags and 2,979 msg/s at 300,000 tags, the polling limit coming first ([stress test](docs/stress-test.md)). Open: the Sparkplug B drain is still one message at a time. Memory per tag fell from about 11.9 KB to about 2.2 KB on 2026-12-17 (the north agents shared one device set instead of keeping five serialized copies, `Tag` shrank from 360 to 136 bytes; D-630 to D-633): 1,000,000 simulator tags now use 1.8 GB instead of 11 GB ([stress test](docs/stress-test.md)). |
-| KEPServerEX project import | ✅ | `opentag-engine import-kep` turns a `project.json` export into a project (`project.json` with generated SubDeviceIds) and review reports. It never copies credentials and never overwrites hand edits. Into an empty directory, or `--into <dir> [--dry-run]` into an existing project (three-way merge against the last import, conflicts reported, operator edits win; D-412), also in the API and the UI import page. |
-| Admin API and metrics | ✅ | `/health`, `/metrics` open; devices, values, read-once and reload for people and scripts with a user account; without one nothing but health and metrics is answered on the network; Prometheus metrics for requests, cycles, states and outbox. |
-| Config reload | ✅ | SIGHUP or `POST /reload` restarts only the channels whose config changed; a bad config keeps the old one running. |
-| Project infrastructure | ✅ | Apache-2.0 license, CI on Python 3.12 and 3.13, container image, systemd unit, Windows service definition, configurable MQTT topic prefix. |
-| Modbus RTU driver (`modbus_rtu`) | ✅ | Same planning as Modbus TCP over a serial line or RTU over TCP; round trips against pymodbus' RTU server on TCP and behind a pty; one connection and one request at a time per line. Field check on a real RS-485 slave still to do. |
-| Allen-Bradley DF1 driver (`ab_df1`) | ✅ | SLC/MicroLogix data-table reads over DF1 full duplex (own link layer: BCC/CRC, ACK/NAK/ENQ, retries, duplicate detection) against a DF1 simulator on TCP and behind a pty; KEPServerEX DF1 devices are imported and polled once they have the transport, host and port of their COM port. Field check on a real MicroLogix/SLC and the site gateways still to do. |
-| Simulator driver (`simulator`) | ✅ | RAMP, SINE, RANDOM, SQUARE, CONST, memory registers, TIME and COUNTER computed from the address with an injected clock (no network); fault switches for every quality; 50 simulator devices run through the poller, cache, publisher and API with no socket but the broker's and the API's; shared conformance vectors for the Rust port. |
-
-## Built in the second wave (all merged)
-
-| Item | Status | Acceptance criterion |
-|---|---|---|
-| Siemens S7 driver (`s7`) | ✅ (field check still to do) | S7-300/400/1200/1500 DB, M, I, Q addresses planned into PDU-sized reads; round trips against a simulator that stock python-snap7 talks to; KEPServerEX Siemens TCP/IP Ethernet devices import and poll. |
-| Mitsubishi MC driver (`melsec_mc`) | ✅ (field check still to do) | 3E-frame batch reads of word and bit devices (D, M, X, Y, ...) against a simulator that the client library talks to unmodified; KEPServerEX Mitsubishi Ethernet devices import and poll. |
-| OPC UA client driver (`opcua_client`) | ✅ (field check still to do) | Reads (and subscriptions where configured: `update_mode: subscribe`, D-461, tested against our own OPC UA server) from an asyncua test server with security policies None and Basic256Sha256; credentials from environment variables only. |
-| OPC UA server (north side) | ✅ (off by default; hardening in the next row) | SCADA/HMI clients browse `channel/device/tag` and read live values with quality and source timestamps (array tags as arrays, D-471); read-only unless a tag is granted to OPC UA clients (D-820); authenticated, encrypted endpoints. |
-| Web UI and config API | ✅ | Browse channels, devices and live values; edit channels, devices, tags and their publish settings through a validated API that writes `project.json` atomically; changes go live through reload; the first login makes the first account and sets the MQTT broker. |
-| User accounts | ✅ (#21, [RFC 0005](docs/rfc/0005-user-accounts.md)) | People and scripts sign in with a name and a password in place of API tokens; roles made of twelve permissions (D-761) or access by station (D-764); accounts are managed in the web UI or with `opentag-engine user`; sign-ins and changes are audited; a node with tokens goes on working after the update ([User accounts](docs/configuration/users.md)). No HTTPS, by decision (D-744). Users from Active Directory or OAuth are open, and rights per device: a station is a channel. |
-| Field check from the web UI | ✅ | `POST /api/v1/devices/{id}/field-check` and a Field check dialog (Tools menu, tag pane, device menu): read cycles, expected values typed or loaded from a CSV, one row per step, the report as Markdown or JSON. Same code as `opentag-engine field-check`, reads only, redacted. Browser test `tests/ui/field_check.js`. The real-device runs themselves are still the owner's ([docs](docs/commissioning/field-check.md#from-the-web-ui)). |
-| Publishing settings in the web UI | ✅ | The Edit device dialog has a Publishing section (SubDeviceId, topic, env, mode, interval, heartbeat, deadband, format, system tags): the project v2 home of what `devices_map.yaml` and `overrides.yaml` held. Browser test `tests/ui/publish_settings.js`. |
-
-## Built in 2.0 and 3.0, and after
-
-| Item | Status | Acceptance criterion |
-|---|---|---|
-| Configuration in a database, with history | ✅ | Every change is one version in `opentag.db`; who changed what is listed, and any of the last 500 can be brought back; PLC writes are never brought back unnoticed (D-763, [how](docs/configuration/index.md#where-it-is-kept)). |
-| Node settings over the API and in the web UI | ✅ (#132) | `GET`, `PATCH`, `PUT /node/settings` with the locked settings of D-762. |
-| Reading the log back, and trends | ✅ (#443) | `GET /history` gives rows, or min, max and average per interval; the page Trends draws them. |
-| Dynamic tags | ✅ (#118) | An OPC UA client can read an address the project does not list: per device, off by default, capped, read-only. |
-| Another name for a channel or a device; a device to another channel | ✅ (D-765) | What names a tag literally, server maps and access by station follow in one version, or it is refused with the list; `dry_run` and the dialog show it first; a write grant never follows. |
-| Slow and shared links | ✅ (#105, #113, #104; D-766 to D-768) | Delays between requests and devices and a connect timeout; other addresses for one device; channels that share a line take turns. Checked against simulators on the wire. |
-| Scan modes | ✅ (#111, D-769) | A tag is polled at its rate, only when asked for, or as fast as the clients ask. |
-| Event catalogue | ✅ (#134, D-770) | Every event the engine can log is listed with its severity and what to do; CI fails when code and list differ. |
-| Descriptions and counts | ✅ (#103, D-778) | A channel and a device have a description; a channel tells its drivers and its number of tags. |
-| Tag picker, browsing, checking a draft tag | ✅ (#139, D-775) | One picker on every page that needs tags; `GET /browse` gives a level of 250,000 tags in under 100 ms; an address is checked while it is typed. |
-| Windows of derived tags over a restart and on the clock | ✅ (#439, D-774) | `persist` keeps the samples of a window; `window_align: clock` begins it at a round local time of a zone. |
-| Advice in `check` | ✅ (#121, D-776) | Names the devices to move to a channel of their own, the endpoints that several channels poll and a shared line that is overloaded; also in the web UI. |
-| IEC 60870-5-104 redundancy groups and TLS; DNP3 over serial and UDP | ✅ (#214, #183; D-772, D-773) | Driver and server switch between the connections of a group and use mutual TLS; the DNP3 driver reads over serial, TCP and UDP. Checked against lib60870-C and opendnp3, not against a real station. |
-| Import of the serial medium, the scaled data type and IEC 104 clients | ✅ (#108, #115, #215; D-777, D-779, D-780) | What the import cannot carry over is in its report. The IEC 104 client was not tried on a real export. |
-| Protocol trace of the OPC UA server | ✅ (#137, D-783) | The Trace tab shows what clients ask and get. |
-| CPUs, priority and worker threads; long actions as jobs | ✅ (#144, #132; D-782, D-784) | Settings of the node; a long action answers at once with a job to ask for. |
-| A local source address per device | ✅ (#106, D-781) | `bind_address` per device, never another route when it is missing; a host name is looked up again at every connect. |
-| Dates and time zones on a maintained library | ✅ (#80, D-785) | `jiff` in place of `chrono`; what is written and accepted is pinned by tests; time zone data 2026f, compiled in. |
-
-## Rust engine, desktop apps and SCADA connectivity
-
-The production engine moves to Rust ([ADR-0002](docs/adr/0002-rust-engine-python-reference.md)).
-The Python implementation stays as the reference and as the simulator and acceptance-test
-harness. Both engines read the same config and serve the same API.
-
-| Item | Status | Acceptance criterion |
-|---|---|---|
-| Rust engine core (`engine/`) | ✅ (#64; conformance vectors #39/#40 to come) | Reads the shared config schema; Modbus TCP, MQTT with outbox and the admin API pass the Python Phase 1 acceptance suite against the Rust binary; conformance vectors pass in both engines. |
-| Rust ports of every Python driver | ✅ | Every driver is native Rust and passes its simulator suite and conformance vectors. The Python implementation is removed ([ADR-0018](docs/adr/0018-rust-only-engine.md)). |
-| Rust engine as default (cut-over) | ✅ | The Rust engine is the only engine ([ADR-0018](docs/adr/0018-rust-only-engine.md)). |
-| Desktop apps (Linux, Windows) | ✅ | A Tauri app that shows the web UI and bundles the engine as a sidecar; MSI, deb and AppImage built in CI. |
-| OPC UA server hardening | ✅ (D-395 to D-402, D-518, D-522, D-580 to D-582; the Milo and open62541 CI jobs pass on `main` since #436) | KEPServerEX-compatible NodeIds (`ns=2;s=Channel.Device.Tag` option), security policies and users, limits, 100k-node scale; level-L1 compatibility suite green with Eclipse Milo (Ignition's stack), open62541 and asyncua clients. Added 2026-12-16: a 100,000-tag scale gate with measured numbers (address space built in 0.3 to 0.4 s, whole-tree browse 0.4 to 0.6 s, a 10,000-node read 13 to 18 ms, 100,000 monitored items at 58k notifications/s with p99 about 1.2 s, 1.9 KB per node; 4 vCPU; D-580), a passing Eclipse Milo client run locally and in a new CI job (D-581), and read-only Alarms & Conditions with `ConditionRefresh` (D-582; Acknowledge, Confirm and AddComment answer BadUserAccessDenied; no condition nodes, limit alarm types or event history). Open: no real SCADA client (Ignition, UaExpert) was used. Fixed after that: `TranslateBrowsePaths` into a 100,000-tag folder (13.8 to 15.7 s for 200 paths, 78 to 119 ms with the browse-name index, D-600). |
-| OPC UA dynamic tags (TAG-13, #118) | ✅ (D-650 to D-653; off by default; **not verified against a real KEPServerEX or SCADA client**) | A client that reads or monitors `ns=2;s=Channel.Device.<address>[@type]`, a NodeId that is not in the address space, gets the value: the server adds the tag to that device's poll plan at runtime, read-only, never written to `project.json`. Per device: `dynamic_tags: {enabled, max (default 100), idle_s (default 60)}`; node: `opcua_server.dynamic_tags_anonymous` (default off: anonymous sessions are refused). Idle tags are dropped; first Read waits up to 5 s for a poll cycle; a write answers `BadNotWritable` and the write path of RFC 0002 cannot address a dynamic tag. API `GET /api/v1/devices/{id}/dynamic-tags`, counters on the OPC UA page, a field in the Edit device dialog. Tested with the async-opcua, Milo and open62541 clients, the Modbus testkit slave and the simulator. Default types only for Modbus TCP/RTU and the simulator; every other driver needs `@type`. Every claim about KEPServerEX's own behaviour (type names, defaults, caps, removal timing) is unverified (D-652). Open: polling only for `opcua_client` and BACnet; thousands of dynamic tags untried; no standby pair tested. |
-| Modbus TCP server (north) | ✅ (D-517; a check with a commercial SCADA client open) | Tags served as a configurable register map (four tables, int/uint 16/32/64, float32/64, bits, either word order); write function codes answered with exception 01; tested with an independent Modbus client (`tokio-modbus`) and raw frames. [Docs](docs/northbound/modbus-server.md). Open: authentication and TLS are not part of Modbus. Status API (`/api/v1/<server>-server/status`, `/api/v1/north-servers`), `/health` and `/metrics`, and a **North servers** page in the web UI (D-610 to D-613). |
-| IEC 60870-5-104 server (north) | ✅ (D-530 to D-533; a check with a commercial master open) | Utility SCADA masters (Geo SCADA, VTScada, zenon) read tags with quality and CP56 time stamps through interrogation and spontaneous data; every command is answered with a negative confirmation and reaches nothing. Tested with OpenTag's own client and lib60870-C. [Docs](docs/northbound/iec104-server.md). Open: TLS, redundancy groups. Status API (`/api/v1/<server>-server/status`, `/api/v1/north-servers`), `/health` and `/metrics`, and a **North servers** page in the web UI (D-610 to D-613). |
-| DNP3 outstation (north) | ✅ (D-540 to D-545; a check with a commercial master open) | Class 0/1/2/3 polls and events with time stamps; every control and write refused (IIN2.0 or NOT_SUPPORTED). Tested with OpenTag's own master and opendnp3 3.1.2. [Docs](docs/northbound/dnp3-outstation.md). Unsolicited responses are built, off by default (`dnp3_server.unsolicited`), tested against OpenTag's own master only. Open: a check of them against opendnp3 and a commercial master, secure authentication, serial and UDP; time sync is refused on purpose (the node's clock is never set). Status API (`/api/v1/<server>-server/status`, `/api/v1/north-servers`), `/health` and `/metrics`, and a **North servers** page in the web UI (D-610 to D-613). |
-| OPC DA server bridge (Windows, north) | 📋 (design written: [RFC 0004](docs/rfc/0004-opc-da-bridge.md), draft; **nothing built**) | FactoryTalk View, iFIX, older WinCC and AVEVA (through OI Gateway) browse, read and subscribe to OpenTag tags over OPC DA 2.05a/3.0; read-only. Blocked on the owner's answers in RFC 0004 §9 (licence of the OPC Foundation proxy/stub files, values source, first target client, a Windows test machine). |
-| SCADA compatibility matrix | 🚧 recipes written, **no product verified** | [docs/architecture/scada-compatibility.md](docs/architecture/scada-compatibility.md) verified per product, with a connection recipe for each. Done: a recipe page per product family under [docs/scada](docs/scada/index.md) and an [L2 checklist](docs/scada/l2-checklist.md). Open: the L2 run against each real product (owner's lab); every page says "not verified" until then. |
-
-## Next
-
-| Item | Status | Acceptance criterion |
-|---|---|---|
-| Derived / expression tags (Advanced Tags equivalent) | ✅ (D-260 to D-264, D-570, D-571; totalizer reset D-600) | Engine, API and UI done on this branch (D-260 to D-264, [spec](docs/spec/derived-tags.md)); time-window aggregates and a persisted totalizer are not. Acceptance: Tags computed from other tags (arithmetic, min/max/average, totalizers, bit extraction, conditional), evaluated after each cycle in a sandboxed expression language (no `eval`); quality propagates (any bad input → bad output); imported from KEPServerEX Advanced Tags where possible. Added: time-window aggregates (`window` kind: avg, min, max, sum, count, rate over a sliding or tumbling window on a monotonic clock, bad samples excluded, an empty window is bad; D-570) and a persisted totalizer (`derived-state.json`, written every 10 s and at a clean stop, a crash loses at most one interval, a corrupt file is moved aside; D-571). Open: history that survives a restart, wall-clock-aligned windows; the UI fields were not browser-tested. A totalizer can be reset from the API (`POST /api/v1/derived/{id}/reset-total`, admin, audited) and the UI (D-601). |
-| Output streams (RFC 0006) | ✅ first release plus HTTP and file sinks and jq shapes (D-419 to D-441) | Several streams, each with its own select, trigger, template and MQTT connection; delivery through a per-connection outbox with `rate_limit`, `drop`, `durable: false` (memory queue) and dead letters; pause, resume, test message and a dry-run preview; counters as system tags, `stream_*` metrics and `stream.faulted` and `stream.recovered` events; a UI page and docs ([Output streams](docs/configuration/streams.md)). Sinks: MQTT, HTTP (retry and dead letters, idempotency key) and rotating files; shapes: templates and jq. The node's own MQTT and Sparkplug outputs are listed as read-only built-in presets (D-441). SQL sink for PostgreSQL, MySQL/MariaDB and SQL Server (a statement per message, a transaction per batch, savepoints, dead letters). JavaScript shapes (QuickJS sandbox; `persist` and script files, D-700 to D-703). The Fields shape (a list of named fields, a message per reading or one of all tags), a table name instead of a statement for the SQL sink, and a preview that shows the row (D-683, D-684); the connections are made, changed and tried in the web UI and over the API (D-745 to D-748); open: creating the table. Open: copying a preset into a stream, the Kafka and NATS sinks, inbound sources. Kafka (`rskafka`, acks=all, keyed partitioning) and NATS JetStream sinks (D-560 to D-564), tested against Apache Kafka 3.9.2 and nats-server 2.15.4 with outage, TLS and SASL tests, in CI on `main` since #436 together with the SQL Server and MariaDB job; Redpanda, clusters and client-certificate TLS are untried. The MySQL/MariaDB sink now has TLS (`tls`, `ca_file`, `trust_server_certificate`, system trust store; D-602; tested against a real MariaDB 10.11), with an empty stand-in crate for `webpki-roots` so the CDLA-licensed Mozilla list is not compiled in (owner to confirm, see D-602). |
-| Alarms | ✅ | Limit (HI/HIHI/LO/LOLO with deadband and delay), digital and rate-of-change alarms per tag; active/cleared/acknowledged state survives restart; alarm events published to MQTT (retained state topic plus event topic) and shown in the API. |
-| Data logger (SQL / CSV) | ✅ | Log selected tags on interval or change to CSV, SQLite, PostgreSQL or any ODBC database, with store-and-forward when the database is down; no row lost across a database outage in the acceptance test ([Data logger](docs/configuration/data-logger.md)). Retention (`retain_days`) now prunes CSV and ODBC destinations too and is guarded against wall-clock steps (D-550, D-551); `condition` triggers and `run` start/stop windows (D-553). ODBC was run against SQLite and PostgreSQL only (the `logger-postgres` CI job passes on `main`); the SQL Server, MySQL, Oracle and generic dialects are tested as SQL text. |
-| Sparkplug B | ✅ (compatibility check open) | Sparkplug B 3.0 edge node: NBIRTH/DBIRTH with metric aliases, DDATA on change, NDEATH as LWT, rebirth on request; passes the Eclipse Tahu compatibility checks; runs alongside or instead of the SubDevice JSON payload. Since 2026-12-17 the outbox history is replayed **incrementally and rate-limited** (`sparkplug.replay_rate`, default 1000 messages/s, a guess) and a row is deleted only after it was written to the socket (D-640 to D-643). Measured against Mosquitto at its defaults after a 25 s outage with about 62,000 queued rows: the old drain lost 23 to 31 percent of them (the broker dropped what the engine had already deleted), the new one lost none at the default rate and took 68 s instead of 6 s; with `replay_rate: 0` it can still lose rows. Live DDATA can now interleave with history (before, history went first). Rows written but never read by the broker are still lost (QoS 0). |
-| PLC writes (RFC 0002) | ✅ Modbus TCP, Modbus RTU, MELSEC MC, Siemens S7 and Logix, simulators only (D-590 to D-592, D-758; live check on a real PLC open) | Writes through REST, the web UI and, since phase 2 (D-820 to D-822), OPC UA clients, **compiled into every build and off by default** (D-420): a write needs the node switch, the device switch with its pinned identity, a `write` grant on the tag and a role the grant lists. An admin makes tags writable on the page Writes, with names for values (D-757). Several values can be written with one confirmation (D-759). Value range and step checks, interlocks, a rate limit, a kill switch, optional two-person confirmation, an append-only audit log. Documented in [PLC writes](docs/configuration/writes.md); the real-PLC check is [docs/plan/writes-live-check.md](docs/plan/writes-live-check.md). Open: other drivers, the redundancy fence, other interfaces as write paths (phase 4), a try with a SCADA product. Phase 3 (RFC 0002 §15) started on the owner's chat request of 2026-12-16: Modbus RTU, Mitsubishi MC and Siemens S7 through the same gates, tested against the testkit RTU slave, `McSim` and `S7Sim`; the board record of that approval is still to be made. Every other driver stays read-only, pinned by `opentag-drivers/tests/writers.rs`. |
-| Redundancy / failover | ✅ beta (RFC 0003 phases R1 to R5 built and tested on the wire: witness (host or broker), epoch lease, switchover, give-back, project and alarm state copied to the standby, OPC UA ServiceLevel, UI banner, random-fault test: [docs](docs/configuration/redundancy.md)). The copy of the project can use mutual TLS (D-807 to D-811). Open: a field check on real PLCs | Two instances, active and warm standby ([ADR-0012](docs/adr/0012-redundancy-warm-standby.md)): only the active one polls and publishes; takeover within about the configured time; split-brain prevented by the witness; tested with killed, frozen and cut processes. |
-| Omron FINS driver | ✅ (field check open) | FINS/TCP and FINS/UDP reads of DM, CIO, W, H areas against a simulator; KEPServerEX Omron FINS Ethernet devices import. |
-| BACnet/IP driver | ✅ (field check open) | Read present-value (and status flags) of analog/binary/multistate objects via ReadPropertyMultiple; device discovery with Who-Is; COV subscription optional; tested against a BACnet simulator. Built (D-300 to D-305, [driver page](docs/drivers/bacnet-ip/index.md)); a check against a real controller is still to do. |
-| SNMP driver | ✅ (D-360 to D-366; field check open) | Read-only SNMP v1, v2c and v3 (GET, GETNEXT, GETBULK walk) on the `snmp2` crate; credentials only from environment variables; browse walks the agent and generates tags. Done: the `snmp` driver ([docs](docs/drivers/snmp/index.md), [ADR-0019](docs/adr/0019-snmp-on-snmp2.md)), tested against the testkit agent and net-snmp `snmpd`. Open: a check on a real device; AES-192/256 and SHA-2 against an independent agent; MIB files; traps. |
-| Beckhoff ADS / TwinCAT driver | ✅ (D-380 to D-389; field check open) | Read-only ADS over TCP 48898 with a native codec (three request types; a test fails if the source can send Write, WriteControl, ReadWrite or notifications); reads by symbol name, index group and offset or `%M` address, merged into few Reads; symbol table upload, cached and version-checked, drives browse and tag generation. Done: the `ads` driver ([docs](docs/drivers/ads/index.md), [ADR-0020](docs/adr/0020-ads-native-codec.md)), tested against the testkit device, the pyads test server, AdsLib request frames and ads-rs. Open: a check on a real PLC; the symbol upload against an independent server (none exists in open source); notifications. |
-| DNP3 driver | ✅ (D-320 to D-325; field check open) | DNP3 outstation polling over TCP (class 0/1/2/3 polls, event buffers, time sync off by default) against a simulated outstation; quality flags map to OpenTag quality. Done: the `dnp3` driver ([docs](docs/drivers/dnp3/index.md)), tested against the testkit outstation and opendnp3 3.1.2. Open: a check on a real outstation; serial and UDP; every event of a point between two scans (sequence of events). |
-| IEC 60870-5-104 driver | ✅ (D-340 to D-351; field check open) | Read-only controlling station over TCP 2404 with a native codec: STARTDT/STOPDT/TESTFR, general and counter interrogation (FRZ 0), spontaneous and periodic values, 25 monitor types with CP24/CP56 times, IV/NT/SB/BL/OV mapped to the five qualities, k/w and t0 to t3, several common addresses, browse. Tested against the simulator and lib60870-C (GPL, CI-only separate process); a test fails if the source can encode a command. No redundancy groups or TLS yet; KEPServerEX address syntax unverified. |
-| EtherNet/IP generic (CIP explicit / assembly) driver | ✅ (D-519 to D-521; field check open) | Read-only assembly instances and generic CIP attributes of non-Logix EtherNet/IP devices (drives, I/O blocks) over unconnected explicit messaging: Get_Attribute_Single and Get_Attributes_All, one request per object, byte offset, bit and string forms. Native codec with four request types (a test fails if the source can send Set_Attribute, Forward_Open, a Multiple Service Packet or any other service). Done: the `enip` driver ([docs](docs/drivers/enip/index.md), [ADR-0022](docs/adr/0022-enip-native-codec.md)), tested against the testkit device and request frames from a second encoder. Open: a check on a real drive or I/O block; an independent open-source peer (OpENer or cpppo in CI); Multiple Service Packet reads; ListIdentity discovery. |
-| OPC DA client driver (Windows, south) | 📋 | Reads classic OPC DA servers through COM and feeds OpenTag as a driver, so DA-only data sources can migrate; documented 32/64-bit and DCOM setup. Built on the COM layer of the OPC DA server bridge; no GPL code (OpenOPC is GPL-2.0, so [ADR-0007](docs/adr/0007-oss-licence-policy.md) excludes it). |
-| Installers: Windows service / MSI | ✅ (D-390 to D-393; clean-VM check and signing open) | The engine is a native Windows service (`windows-service` crate; automatic start, restart on failure, LocalService, restrictive ACLs under `C:\ProgramData\opentag`, Event Log) and an MSI (WiX 5) installs it with a Start menu entry for the web UI, optional firewall rules and an uninstall that keeps the project data; a portable zip does the same with scripts. Built and installed, upgraded and removed on windows-latest in CI, attached to the release. Done: [Install on Windows](docs/install-windows.md), [ADR-0021](docs/adr/0021-windows-service-and-msi.md). Open: code signing (owner decision), a hand check on a clean Windows 11 VM and a domain machine, the oldest supported Windows version. |
-| Installers: Linux deb / rpm | ✅ (amd64; arm64, signing and a package repository open) | deb and rpm packages that create the `opentag` user, install the systemd unit and config templates, and upgrade without losing config or outbox; built and install-tested in CI ([Install](docs/install.md#linux-deb-and-rpm), `deploy/linux/`). |
-| Documentation site | ✅ | Published docs (configuration, drivers, migration, deployment, API) built from the repository in CI, versioned per release. |
-
-## Later
-
-| Item | Status | Acceptance criterion |
-|---|---|---|
-| Releases and a container registry | ✅ (`v1.0.0` to `v3.0.0`; signing open) | Tagged releases publish from CI: Linux and Windows engine archives, the engine MSI, the desktop installers (MSI, deb, AppImage), a multi-arch image (amd64, arm64) on GHCR with SBOMs, and `SHA256SUMS`; release notes in [docs/releases.md](docs/releases.md). The PyPI wheel was dropped with the Python engine ([ADR-0018](docs/adr/0018-rust-only-engine.md)). Open: code signing (owner decision). |
-| Config UI import wizard | ✅ (D-412) | Upload a KEPServerEX export in the web UI, review the import report, and confirm devices without editing YAML. Done as the staged import page with a three-way merge for re-imports (see the KEPServerEX project import row). |
-| More KEPServerEX import coverage | 🚧 | Advanced Tags, alarms and IoT Gateway agent settings are imported into their OpenTag equivalents once those exist. Done: Data Logger log groups, imported disabled with no credentials copied (D-572, D-573); the log-group shape is checked against one sanitised real group only, the unit and trigger codes are inferred. Still open: Advanced Tags, alarms, IoT Gateway agents. |
+Status: ✅ done · 🚧 in progress · 📋 next · 💡 later
 
 ## What is left
 
-Read from `main` on 2026-12-28. Nothing below is started unless it says so.
+### Waiting on the owner
 
-**Waiting on the owner** (these cannot be done in CI):
+None of this can be done in CI.
 
-- **Field checks.** Every driver still reads "not yet validated" in
-  [docs/drivers/field-validation.md](docs/drivers/field-validation.md). The first one is the Phoenix Contact PLC; run
-  `opentag-engine field-check` ([how](docs/commissioning/field-check.md)) and record the result.
-- **PLC writes on a real PLC** ([docs/plan/writes-live-check.md](docs/plan/writes-live-check.md)), and a board record
-  of the phase 3 approval (D-590 notes the approval came by chat only).
-- **SCADA L2 runs** against each real product ([L2 checklist](docs/scada/l2-checklist.md)); every recipe page says
-  "not verified" until then.
-- **A KEPServerEX export that can be converted.** Advanced Tags and Custom Alarms are opaque `*_HASHED_LEGACY_BLOB` byte arrays in the only
-  real export available, and it holds no IoT Gateway agents, so no importer can be written from it without guessing property names
-  ([what a converter needs](docs/import/index.md#advanced-tags-and-custom-alarms-in-a-real-export)). An export from another KEPServerEX
-  version or route that shows readable properties, put through `scripts/sanitize_kep_export.py`, unblocks this.
-- **OPC DA bridge:** the answers to [RFC 0004](docs/rfc/0004-opc-da-bridge.md) §9 (licence of the proxy/stub files,
-  values source, first target client, a Windows test machine).
-- **Release decisions:** code signing (Windows MSI, Linux packages), a package repository for deb/rpm.
-- Checks on a clean Windows 11 VM and a domain machine for the MSI; redundancy on two real hosts.
-
-**Engineering that can start now:**
-
-| Item | Where it comes from |
+| Item | Done when |
 |---|---|
-| Large projects under UI load, what is left after D-789 to D-797 and D-817 to D-819 (threads of its own for the polling, long lists, quick changes, memory): MQTT that falls behind when the CPU is short, changes of a whole channel | [stress test](docs/stress-test.md#api-and-ui-under-load-does-data-collection-hold-2026-12-19) |
-| Output streams: inbound sources; NATS credentials files and NKeys when `async-nats` can use a fixed `curve25519-dalek` (D-801); client certificates for databases, Kafka and MQTT | Output streams row, [known gaps](docs/known-gaps.md) |
-| OPC DA client driver (Windows) | its row above; builds on the bridge's COM layer |
-| arm64 deb/rpm packages | Linux installers row |
-| OPC UA `ServerUriArray`; `async-opcua` 0.20 for the server and the client, which ends our copy of its crypto crate (D-802) | Redundancy row, [known gaps](docs/known-gaps.md) |
-| An Oracle sink; data-logger time-of-day triggers and nested conditions | [known gaps](docs/known-gaps.md) |
-| DNP3 outstation: unsolicited responses are built (`dnp3_server.unsolicited`, off by default) and still to check against opendnp3 and a commercial master; time sync stays refused on purpose (the status APIs and the North servers page of the three socket servers are built: D-610 to D-613) | its row above |
-| Writes for other drivers, one per change (D-590); the fence between two redundant nodes | PLC writes row |
+| **Field checks** | A reviewed report for each driver is in [field validation](docs/drivers/field-validation.md). All 15 read "not yet validated"; the Phoenix Contact PLC is first |
+| **PLC writes on a real PLC** | [The live check](docs/plan/writes-live-check.md) is passed; the approval of phase 3 is recorded on the board (D-590 has it from the chat only) |
+| **SCADA products** | The [L2 checklist](docs/scada/l2-checklist.md) is run against each product. Every [recipe](docs/scada/index.md) says "not verified" until then |
+| **Another KEPServerEX export** | One with readable Advanced Tags, Custom Alarms or IoT Gateway agents, put through `scripts/sanitize_kep_export.py`. The only real one has them as `*_HASHED_LEGACY_BLOB` ([what a converter needs](docs/import/index.md#advanced-tags-and-custom-alarms-in-a-real-export)) |
+| **OPC DA bridge** | The questions of [RFC 0004](docs/rfc/0004-opc-da-bridge.md) §9 are answered: licence of the proxy/stub files, source of the values, first client, a Windows test machine |
+| **Release decisions** | Code signing for Windows and Linux; a package repository for deb and rpm |
+| **Checks by hand** | The MSI on a clean Windows 11 VM and on a domain machine; redundancy on two real hosts |
 
-**Housekeeping:** two issues are open on 2026-12-29: the board (#1) and #169, which waits for material from a KEPServerEX (see [docs/BOARD.md](docs/BOARD.md)).
-[plan/checklist.md](plan/checklist.md) (the KEPServerEX manual checklist) has not been brought up to date with the work
-since November.
+### Engineering
+
+| Item | Status | Acceptance criterion |
+|---|---|---|
+| Client certificates for MQTT, Kafka and databases | 📋 | A connection of each kind shows a certificate to a server that demands one, tested against such a server; `ca_file` for the MQTT connections of streams |
+| MQTT keeps up when the CPU is short | 📋 | In the [load test](docs/stress-test.md#api-and-ui-under-load-does-data-collection-hold-2026-12-19) with too little CPU the outbox does not grow while the polling holds; before and after are measured |
+| PLC writes for more drivers | 📋 | One driver per change (D-590): its simulator takes writes, and no frame leaves while one of the switches is off |
+| An Oracle sink | 📋 | A stream writes to an Oracle database, exactly once with a key; the client's licence passes [ADR-0007](docs/adr/0007-oss-licence-policy.md) |
+| arm64 deb and rpm packages | 📋 | Built, installed and started in CI like those for amd64 |
+| Changes of a whole channel on large projects | 📋 | A change of a channel checks that channel and not the whole project |
+| Data logger: time-of-day triggers, nested conditions | 📋 | A group logs at a local time of day, also over a change to summer time |
+| Output streams: inbound sources | 💡 | [RFC 0006](docs/rfc/0006-output-streams.md) |
+| NATS credentials files and NKeys | 💡 | Waits for an `async-nats` with a fixed `curve25519-dalek` (D-801) |
+| `async-opcua` 0.20; OPC UA `ServerUriArray` | 💡 | Our copy of its crypto crate is gone (D-802); a client finds the other node of a pair by itself |
+| Writes: the fence between two redundant nodes; DNP3, IEC 104, Sparkplug and Modbus as ways in (phase 4) | 💡 | [RFC 0002](docs/rfc/0002-write-safety.md) §10 and §15; phase 4 needs the owner's approval |
+| OPC DA client driver (Windows) | 💡 | Reads classic OPC DA servers through COM. Builds on the COM layer of the bridge; no GPL code |
+
+**Housekeeping.** Two issues are open: the board (#1, mirror in [docs/BOARD.md](docs/BOARD.md)) and #169, which waits for material from a
+KEPServerEX. [plan/checklist.md](plan/checklist.md), the KEPServerEX manual as a checklist, is not up to date with the work since November.
+
+## What is built
+
+### Drivers
+
+Every driver is native Rust, reads only unless "Writes" says otherwise, and passes a simulator suite and conformance vectors. **None has been
+checked in the field.** Parameters, addresses and limits are on the [driver pages](docs/drivers/index.md).
+
+| Driver | Writes | Checked against, besides our own simulator | Still open |
+|---|:-:|---|---|
+| Modbus TCP | ✅ | | |
+| Modbus RTU, serial or over TCP | ✅ | | A real RS-485 line |
+| Allen-Bradley Logix, Micro800 | ✅ | pycomm3 | |
+| Allen-Bradley PCCC (SLC, MicroLogix, PLC-5) | | libplctag's `ab_server` | `file_check` cannot be built on libplctag (D-599) |
+| Allen-Bradley DF1 | | | A real SLC or MicroLogix |
+| Siemens S7 | ✅ | | |
+| Mitsubishi MELSEC MC | ✅ | | |
+| Omron FINS, TCP and UDP | | | |
+| DNP3 over TCP, UDP and serial, polls and events | | opendnp3 | |
+| BACnet/IP, reads and COV | | a second BACnet stack | |
+| SNMP v1, v2c, v3, walk; v1 and v2c traps | | net-snmp | MIB files; v3 notifications; AES-192/256 and SHA-2 against another agent |
+| IEC 60870-5-104, redundancy groups and TLS | | lib60870-C | KEPServerEX address syntax |
+| Beckhoff ADS, reads and notifications | | pyads, ads-rs | Symbol upload: no independent server exists |
+| EtherNet/IP generic (`enip`) | | | An independent peer; several reads in one request |
+| OPC UA client, polled or subscribed | | open62541 | |
+| Simulator | ✅ | no network at all | |
+
+### For SCADA
+
+| Item | Status | What it does | Still open |
+|---|:-:|---|---|
+| [OPC UA server](docs/northbound/opcua-server/index.md) | ✅ | KEPServerEX-style NodeIds, security policies, users and limits, 100,000 tags (D-580), read-only Alarms & Conditions, a protocol trace. Tested with Eclipse Milo and open62541. Clients write granted tags only (D-820) | A real SCADA client; acknowledging alarms over OPC UA |
+| OPC UA dynamic tags | ✅ | A client reads an address that the project does not list; off by default (D-650 to D-653) | Against a real KEPServerEX or SCADA client |
+| [Modbus TCP server (north)](docs/northbound/modbus-server.md) | ✅ | Tags as a register map; writes refused | A commercial client |
+| [IEC 60870-5-104 server (north)](docs/northbound/iec104-server.md) | ✅ | Interrogation and spontaneous data, redundancy groups, TLS; commands refused. Tested with lib60870-C | A commercial master |
+| [DNP3 outstation (north)](docs/northbound/dnp3-outstation.md) | ✅ | Classes, events, unsolicited responses (off by default); writes and time sync refused. Tested with opendnp3 | A commercial master; secure authentication; serial and UDP |
+| OPC DA server bridge (Windows) | 📋 | Design only: [RFC 0004](docs/rfc/0004-opc-da-bridge.md) | The owner's answers, see above |
+| [Connection recipes](docs/scada/index.md) | 🚧 | One page per SCADA product, from vendor documentation | Every product |
+
+### Publishing and data
+
+| Item | Status | What it does | Still open |
+|---|:-:|---|---|
+| MQTT with store-and-forward | ✅ | An outbox on disk; a message is deleted only after the broker has it, in order. A cut may repeat up to `max_inflight` messages | See "MQTT keeps up" above |
+| Sparkplug B | ✅ | Edge node with aliases, rebirth and a rate-limited replay of the outbox (D-640 to D-643) | Eclipse Tahu's compatibility checks; rows a broker never read are lost (QoS 0) |
+| [Output streams](docs/configuration/streams.md) | ✅ | To MQTT, HTTP, files, PostgreSQL, MySQL/MariaDB, SQL Server, Kafka and NATS; shaped by fields, templates, jq or JavaScript; dead letters, test and preview | Creating the table; Kafka clusters and Redpanda; MySQL 8 |
+| [Data logger](docs/configuration/data-logger.md) | ✅ | CSV, SQLite, PostgreSQL and ODBC, with retention, conditions and run windows; no row lost over a database outage; history and trends | ODBC ran against SQLite and PostgreSQL only |
+| [Derived tags](docs/spec/derived-tags.md) | ✅ | Expressions, scripts, totalizers and time windows, kept over a restart; bad inputs give bad outputs | |
+| Alarms | ✅ | Limit, digital and rate of change, with delay and acknowledgement, over MQTT, OPC UA and the API | |
+
+### The node
+
+| Item | Status | What it does | Still open |
+|---|:-:|---|---|
+| Polling | ✅ | One request at a time per channel, retries, backoff, demotion, stale marking; delays, other addresses and shared lines; scan on demand or as clients ask | |
+| `opentag-engine check` | ✅ | Read plan, bad addresses, cycle time and advice, without opening a socket | |
+| [PLC writes](docs/configuration/writes.md) | ✅ | Off by default. REST, web UI and OPC UA, through one pipeline: grants, ranges, interlocks, confirmation, rate limits, kill switch, audit log | See above |
+| [Redundancy](docs/configuration/redundancy.md) | ✅ beta | Active and warm standby with a witness; project and alarm state copied, with mutual TLS if wanted | Two real hosts, real PLCs |
+| [User accounts](docs/configuration/users.md) | ✅ | Roles of twelve permissions, or access by station; audited. No HTTPS, by decision (D-744) | Active Directory, OAuth; rights per device |
+| Web UI, API and settings | ✅ | Everything is configured there; every change is a version that can be brought back (D-760 to D-763); field check, trends, tag picker, renaming and moving | |
+| [KEPServerEX import](docs/import/index.md) | ✅ | Channels, devices, tags and log groups; three-way merge that keeps edits; report of what is left out; never credentials or write grants | Advanced Tags, alarms, IoT Gateway agents |
+| Health, metrics, events | ✅ | Health endpoints, Prometheus, a catalogue of every event with what to do (D-770) | |
+
+### Packages and documentation
+
+| Item | Status | What it does | Still open |
+|---|:-:|---|---|
+| Releases | ✅ | Linux and Windows archives, MSI with a Windows service, deb and rpm, desktop apps, image for amd64 and arm64, SBOMs, checksums, all from CI | arm64 deb and rpm; signing |
+| Documentation site | ✅ | Built from the repository in CI | |
+
+## Rules that hold for every item
+
+- Drivers stay behind the `Driver` interface, and nothing writes to a PLC except through the pipeline of [RFC 0002](docs/rfc/0002-write-safety.md).
+- Tests come first for parsers and planners. Protocol tests run against simulators that the real client library talks to unmodified.
+- What differs from what a reader would expect is written down in [docs/decisions.md](docs/decisions.md).
+- No real site data in the repository.
+
+The architecture and its decision records are in [docs/architecture/](docs/architecture/06-roadmap-and-migration.md).

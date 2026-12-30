@@ -2,8 +2,8 @@
 
 Status, assignments and priorities for OpenTag. This file and issue #1 carry the same text.
 
-**Last updated:** 2026-12-29, read from `main` after PR #471. 3.1.0 was tagged but not published (its release run stopped at a download that was away); 3.2.0 takes its place and waits for its tag. Released: `v3.0.0` (2026-12-28).
-The item-by-item status is in [ROADMAP.md](../ROADMAP.md); its last section, "What is left", is the work list.
+**Last updated:** 2026-12-30, read from `main` after PR #473. Released: `v3.2.0` (2026-12-30); 3.1.0 was tagged but not published, and 3.2.0 brings what it had.
+The item-by-item status is in [ROADMAP.md](../ROADMAP.md); its first section, "What is left", is the work list.
 
 ## Decisions in force
 - **Rust is the only engine** (ADR-0018). The Python engine is deleted; no new Python.
@@ -11,7 +11,7 @@ The item-by-item status is in [ROADMAP.md](../ROADMAP.md); its last section, "Wh
 - **Writes to PLCs (RFC 0002).** Phase 1 (Modbus TCP and Logix, REST and UI, off by default, two-person rule available, audited) is built. Phase 3 started on the owner's chat request of 2026-12-16 (D-590): Modbus RTU (D-591) and MELSEC MC (D-592), later Siemens S7 (D-758), added, one driver per change; every other driver stays read-only. Every RFC 0002 section 14 prohibition stays. A board record of the phase 3 approval is still to be made. **Phase 2** (writes of OPC UA clients) was approved by the owner in the chat on 2026-12-29 and is built (D-820 to D-822), off by default; it has not been tried with a SCADA product.
 - **The configuration is in a database** (`opentag.db`, D-760), with a history to go back to. `project.json` and `node.yaml` are an import and export format.
 - **Accounts, not tokens** (RFC 0005): roles of twelve permissions, or access by station (D-764). No HTTPS in the engine, by decision (D-744).
-- **Release:** `v1.0.0`, `v1.0.1`, `v2.0.1` and `v3.0.0` are tagged and published (archives, MSIs, desktop installers, amd64 and arm64 image on GHCR). PyPI is dropped. No field validation has been done yet; the release notes and the docs say so.
+- **Release:** `v1.0.0`, `v1.0.1`, `v2.0.1`, `v3.0.0` and `v3.2.0` are tagged and published (archives, MSIs, desktop installers, amd64 and arm64 image on GHCR). PyPI is dropped. No field validation has been done yet; the release notes and the docs say so.
 
 ## Built on `main`
 - **Drivers (16):** Modbus TCP and RTU, Allen-Bradley Logix, PCCC and DF1, Siemens S7, Mitsubishi MC, Omron FINS, OPC UA client (polled and subscriptions), DNP3, BACnet/IP, SNMP, IEC 60870-5-104, Beckhoff ADS, EtherNet/IP generic, and the simulator. All simulator-tested; peer-tested where an independent implementation exists.
@@ -30,10 +30,9 @@ The item-by-item status is in [ROADMAP.md](../ROADMAP.md); its last section, "Wh
 In this order, unless the first real PLC says otherwise.
 
 1. The first field check on a real PLC, and what it turns up.
-2. arm64 deb and rpm packages.
-3. Output streams: inbound sources; NATS credentials files and NKeys when the library allows it (D-801).
-4. What is left of large projects under load ([stress test](stress-test.md)).
-5. OPC DA client and bridge on Windows (the bridge waits on the owner, below).
+2. Client certificates for MQTT, Kafka and databases; MQTT that keeps up when the CPU is short; writes for more drivers; an Oracle sink (the owner's choice of 2026-12-30).
+3. arm64 deb and rpm packages.
+4. The rest of [What is left](../ROADMAP.md#what-is-left).
 
 ## Waiting on the owner
 - Phoenix Contact PLC: the port probe (`nc -zv PLC_IP 502`, `4840`, `44818`, `uname -m`) and then the first `opentag-engine field-check` run.
@@ -48,7 +47,7 @@ In this order, unless the first real PLC says otherwise.
 - **Owner answers, 2026-12-17 (D-593):** no to modems (#109), the KEPServerEX Configuration API shim (#141) and OPC AE (#145), all closed as not planned; yes to dynamic tags (#118, off by default, ready to build). Two issues are open on 2026-12-29: this board and #169.
 - **Needs outside material:** #169, the IoT Gateway bad-tag fields (labelled `help wanted`; the owner: later).
 - [plan/checklist.md](../plan/checklist.md) is out of date with the work since November.
-- Decision-log numbers: check the highest number in `docs/decisions.md` on `main` before adding one (D-816 at this update).
+- Decision-log numbers: check the highest number in `docs/decisions.md` on `main` before adding one (D-824 at this update).
 
 ## Risks
 - No run against a real PLC or a real SCADA client yet. Everything is simulator- or peer-tested.
