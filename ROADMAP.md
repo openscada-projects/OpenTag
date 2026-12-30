@@ -36,7 +36,7 @@ None of this can be done in CI.
 | Item | Status | Acceptance criterion |
 |---|---|---|
 | PLC writes for more drivers | 📋 | One driver per change (D-590): its simulator takes writes, and no frame leaves while one of the switches is off |
-| Oracle in the released programs | 📋 | Streams write to Oracle in a [build of its own](docs/configuration/streams.md#oracle) (D-828). The owner accepts Rust 1.89 and a beta driver, or the driver is released; the Windows and arm64 builds are tried |
+| Oracle in the released programs | 💡 | Not for now (the owner, 2026-12-30): streams write to Oracle in a [build of its own](docs/configuration/streams.md#oracle) (D-828). Waits for Oracle to release the driver, which is a beta and needs Rust 1.89 |
 | arm64 deb and rpm packages | 📋 | Built, installed and started in CI like those for amd64 |
 | Changes of a whole channel on large projects | 📋 | A change of a channel checks that channel and not the whole project |
 | Data logger: time-of-day triggers, nested conditions | 📋 | A group logs at a local time of day, also over a change to summer time |

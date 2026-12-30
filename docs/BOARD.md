@@ -41,11 +41,11 @@ In this order, unless the first real PLC says otherwise.
 - RFC 0004 §9 answers for the OPC DA bridge.
 - Code signing; a package repository for deb/rpm; the three questions on #16.
 - Approval of each further write phase or driver, recorded on the board.
-- Oracle in the released programs (D-828): accept Rust 1.89 for everybody who builds OpenTag, and a beta driver, or wait for its release.
 
 ## Housekeeping
 - **Issue triage, 2026-12-17:** every open issue was checked against `main` and got a decision comment. 37 closed (33 done, 4 not planned: #49, #107, #191, #252), 32 kept open with their remaining scope rewritten for Rust only, and 6 follow-ups filed (#438 to #443).
 - **Owner answers, 2026-12-17 (D-593):** no to modems (#109), the KEPServerEX Configuration API shim (#141) and OPC AE (#145), all closed as not planned; yes to dynamic tags (#118, off by default, ready to build). Two issues are open on 2026-12-29: this board and #169.
+- **Owner answers, 2026-12-30:** the released programs stay without Oracle for now (D-828); the areas that Omron FINS writes refuse stay refused (D-827).
 - **Needs outside material:** #169, the IoT Gateway bad-tag fields (labelled `help wanted`; the owner: later).
 - [plan/checklist.md](../plan/checklist.md) is out of date with the work since November.
 - Decision-log numbers: check the highest number in `docs/decisions.md` on `main` before adding one (D-828 at this update).

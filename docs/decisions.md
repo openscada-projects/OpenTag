@@ -8856,7 +8856,7 @@ The owner asked for writes for more drivers. FINS follows D-590: one driver, its
 It was chosen because the protocol has a write for a single bit, both transports are open, and the driver had no simulator, so its sockets were not tested at all.
 
 - **MEMORY AREA WRITE (0102) with one value**, to `W`, `H`, `D` and the numbered EM banks. A bit goes out with the bit code of its area, so the CPU changes one bit and nothing is read first.
-- **Refused on purpose, until the owner says otherwise:** `CIO` (the inputs and outputs are in it, and which words those are depends on the rack); `E` without a bank (the program selects the bank); `H512` and
+- **Refused on purpose, which the owner confirmed on 2026-12-30:** `CIO` (the inputs and outputs are in it, and which words those are depends on the rack); `E` without a bank (the program selects the bank); `H512` and
   above (function blocks); `D20000` to `D32099` (settings of units, where a wrong value can stop a unit); a range that only touches one of these is refused too.
 - **`A`, timers, counters, flags and registers, 64-bit types, BCD, strings and arrays are refused,** as for the other drivers.
 - **Two kinds of end code.** Only a code with which the CPU says that it did not carry out the command is a rejection. A code of a relay or of the network says nothing about the CPU, so it is *unknown* and the
@@ -8872,8 +8872,8 @@ The owner asked for an Oracle output. The SQL sink (RFC 0006 §6) has a fourth d
 
 - **The driver is Oracle's own for Rust,** `oracledb` 26.0.0-beta.7 (UPL-1.0 OR Apache-2.0). It speaks the protocol itself, so no Oracle client is installed. `oracle` and `sibyl` need that client, which is proprietary (ADR-0007).
   `oracle-rs` 0.1.7 closes the connection at any error of the server and loses its code, so a refused row could not be told from a database that is away.
-- **A cargo feature, `oracle`, that is off by default.** The driver is a beta, needs Rust 1.89 where the workspace promises 1.85, and compiles AWS-LC (C). The released programs do not have it: to change that is the owner's
-  decision. The version is pinned exactly.
+- **A cargo feature, `oracle`, that is off by default.** The driver is a beta, needs Rust 1.89 where the workspace promises 1.85, and compiles AWS-LC (C). The released programs do not have it, and the owner
+  leaves it so for now (2026-12-30). The version is pinned exactly.
 - **Every build reads the configuration,** as with ODBC in the data logger. In one without the driver the connection says so and the messages wait. `GET /api/v1/connections` has `types`, the kinds this build can send to, and the web UI offers no other.
 - **Exactly once with a hint,** `IGNORE_ROW_ON_DUPKEY_INDEX`. `INSERT ... SELECT ... WHERE NOT EXISTS`, the form for SQL Server, fails here with a text of more than 4,000 bytes (`ORA-01461`). A `MERGE`
   would need no more rights than the hint. The hint was taken because the statement stays a plain `INSERT`, and because the database refuses it without the unique index that "once" rests on (`ORA-38913`).
