@@ -8811,3 +8811,12 @@ the polling starts before the north agents, and an on_change group logs from the
 - **The lives of the engine** are told apart by the time of the rows and not by a counter that starts again: a late logger could begin above the last value of a short life before it, and the two would have been taken for one.
 - **The crash test** had no check of the first rows of a life at all. It has the first of the two now, and waits for a row made after each fault, where one left over from the life before was enough.
 - **Tried** with the start of the agents delayed by a second (both tests pass), and with the first rows of the second life dropped before the outbox, instead of it and in the writer (the tests fail; the crash test does not see the first of the three).
+
+### D-824 The pace of OPC UA samples is tested by the source timestamps, not by when reports arrive
+
+**Expected.** `sampling.rs` took it that two reports of a 500 ms item reach the client at least 350 ms apart. On `main` two of them came 300 ms apart (run of 2026-12-30), without a defect: a busy machine delivers one
+report late and the next on time. Windows had a lower limit for the same reason.
+
+**Decision.** The tests check what the stack promises (D-490, D-491): the source timestamps of two reports are at least one interval apart, and no report arrives before its own timestamp. There is no tolerance, and one rule for every system.
+
+- **Tried** with 16 busy loops on 4 CPUs: the old test failed in 2 of 24 runs, the new one in none of 60. With a server that samples faster than the test expects, both pacing tests fail.
