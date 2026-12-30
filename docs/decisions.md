@@ -8796,3 +8796,18 @@ Status: decided by the owner on 2026-12-29 ("leave the feature out"), after both
   still have it until then.
 - **The end of the node** waits up to 5 seconds for the outcome of what was sent, so that it is in the audit log.
 - **Once the frame is out** the work goes on without the client, and the audit log has the outcome.
+
+### D-823 The logger's acceptance tests count with the engine, not from 1
+
+**Expected.** `logger_pg_e2e` took it that the logger sees the first or the second read of a device after each start (`run[0] <= 2`). In the release run of v3.2.0 its first row was the third read, and the test failed without a defect:
+the polling starts before the north agents, and an on_change group logs from the start of the logger (`docs/spec/data-logger.md`, section 4).
+
+**Decision.** The tests say nothing about which value comes first. They compare the table with what the engine says it made.
+
+- **What was queued arrives:** before an engine is killed, the test reads `rows` and `last_row` of the group in `GET /api/v1/logger/status`. The two are set in one step, so the table must have that many rows of this life up to that time,
+  however slow the machine is. One missing row fails the test. The second life is asked while the database is still down.
+- **What was seen is queued:** the engine counts a row only once it is in the outbox. A row lost before that shows in the interval group of the same logger, which starts with it: the counter's rows may not begin after the first value
+  that group logged. It fires every 100 ms now, twice in a scan, so two lost rows show whatever the phase of the two is, and one in some of the runs.
+- **The lives of the engine** are told apart by the time of the rows and not by a counter that starts again: a late logger could begin above the last value of a short life before it, and the two would have been taken for one.
+- **The crash test** had no check of the first rows of a life at all. It has the first of the two now, and waits for a row made after each fault, where one left over from the life before was enough.
+- **Tried** with the start of the agents delayed by a second (both tests pass), and with the first rows of the second life dropped before the outbox, instead of it and in the writer (the tests fail; the crash test does not see the first of the three).
