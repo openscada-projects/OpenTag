@@ -233,7 +233,8 @@ feature `writes`, and builds an engine with one driver:
 
 ```bash
 cargo test --locked -p opentag-core -p opentag-api -p opentag-driver-simulator -p opentag-driver-modbus-tcp \
-  -p opentag-driver-modbus-rtu -p opentag-driver-melsec-mc -p opentag-driver-ab-logix -p opentag-driver-s7
+  -p opentag-driver-modbus-rtu -p opentag-driver-melsec-mc -p opentag-driver-ab-logix -p opentag-driver-s7 \
+  -p opentag-driver-omron-fins
 cargo build --locked -p opentag-engine --no-default-features --features driver-simulator
 ```
 
