@@ -202,18 +202,12 @@ fn over(loaded: &LoadedConfig, asked: Option<&str>) -> Result<Over, Refused> {
         c.host.eq_ignore_ascii_case(&to.host)
             && i64::from(c.port) == to.port
             && c.tls == to.tls
+            && (!to.tls || (&c.ca_file, &c.certificate) == (&to.ca_file, &to.certificate))
             && c.username.as_ref().filter(|u| !u.is_empty()) == username.as_ref()
     };
     let known = node.connections.iter().find(|(_, c)| matches!(c, ConnectionCfg::Mqtt(c) if same(c)));
     if let Some((name, _)) = known {
         return Ok(Over { name: name.clone(), new: None });
-    }
-    if to.tls && to.ca_file.is_some() {
-        return refused(
-            "connection",
-            "the built-in output checks its broker with the certificate authority of mqtt.ca_file, and an MQTT connection of \
-             the streams knows only the public ones: no connection was made. Name one that reaches the broker in \"connection\"",
-        );
     }
     let Ok(port) = u16::try_from(to.port) else {
         return refused("connection", format!("mqtt.port {} is not a port", to.port));
@@ -224,7 +218,18 @@ fn over(loaded: &LoadedConfig, asked: Option<&str>) -> Result<Over, Refused> {
     let name = names.into_iter().find(free).expect("there is always another number");
     // the name of the variable goes along, never what is in it
     let password_env = username.is_some().then(|| to.password_env.clone()).flatten();
-    let new = MqttConnection { host: to.host.clone(), port, tls: to.tls, username, password_env, client_id: None };
+    let file = |path: &Option<String>| path.clone().filter(|_| to.tls);
+    let new = MqttConnection {
+        host: to.host.clone(),
+        port,
+        tls: to.tls,
+        username,
+        password_env,
+        ca_file: file(&to.ca_file),
+        certificate: file(&to.certificate),
+        private_key: file(&to.private_key),
+        client_id: None,
+    };
     Ok(Over { name, new: Some(ConnectionCfg::Mqtt(new)) })
 }
 

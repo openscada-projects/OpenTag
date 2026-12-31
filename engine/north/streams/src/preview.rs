@@ -396,6 +396,7 @@ mod tests {
             ("pg", "postgres"),
             ("my", "mysql"),
             ("ms", "sqlserver"),
+            ("ora", "oracle"),
         ]
         .map(|(n, k)| (n.to_string(), k.to_string()));
         let now = Timestamp::utc(2026, 12, 1, 10, 0, 0).unwrap();
@@ -458,7 +459,12 @@ mod tests {
             {"name": "ts", "source": "time"}, {"name": "tag", "source": "tag"},
             {"name": "value", "source": "value", "type": "number", "round": 1}]});
         let sink = json!({"table": "readings", "key_column": "k"});
-        for (connection, says) in [("pg", "ON CONFLICT (\"k\")"), ("my", "ON DUPLICATE KEY"), ("ms", "NOT EXISTS")] {
+        for (connection, says) in [
+            ("pg", "ON CONFLICT (\"k\")"),
+            ("my", "ON DUPLICATE KEY"),
+            ("ms", "NOT EXISTS"),
+            ("ora", "ON_DUPKEY_INDEX"),
+        ] {
             let out = run(to_database(connection, shape.clone(), sink.clone()), None, true);
             assert_eq!(out["ok"], json!(true), "{out}");
             assert!(out["statement"].as_str().unwrap().contains(says), "{out}");

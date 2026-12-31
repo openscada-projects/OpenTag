@@ -193,7 +193,7 @@ transaction.state.log.min.isr=1\ngroup.initial.rebalance.delay.ms=0\nauto.create
 pub struct Kafka {
     /// `host:port` of the plaintext listener the test's own client uses
     pub broker: String,
-    /// `host:port` of the SASL over TLS listener of [`Kafka::secure`] (empty otherwise)
+    /// `host:port` of the TLS listener of [`Kafka::secure`] and [`Kafka::with_certificates`] (empty otherwise)
     pub client: String,
     pub port: u16,
     /// another listener that must be up before the broker is taken for started
@@ -208,6 +208,35 @@ impl Kafka {
     /// The external broker of the environment, or a new local one (one node, KRaft, no topic auto-creation).
     pub fn find(name: &str) -> Option<Kafka> {
         Kafka::find_with(name, "")
+    }
+
+    /// A broker with a listener more, `client`, which shows `own` and lets nobody in without a certificate that `ca` signed.
+    /// Always a local broker.
+    pub fn with_certificates(
+        name: &str,
+        ca: &opentag_testkit::pki::Authority,
+        own: &opentag_testkit::pki::Signed,
+    ) -> Option<Kafka> {
+        let home = Kafka::local_home()?;
+        let dir = Kafka::scratch_dir(name);
+        let (admin, client, controller) = (free_port(), free_port(), free_port());
+        let keystore = format!("{}.keystore", own.certificate);
+        let read = |path: &String| std::fs::read_to_string(path).unwrap();
+        std::fs::write(&keystore, read(&own.private_key) + &read(&own.certificate)).unwrap();
+        let properties = format!(
+            "process.roles=broker,controller\nnode.id=1\ncontroller.quorum.voters=1@127.0.0.1:{controller}\n\
+             listeners=ADMIN://127.0.0.1:{admin},CLIENT://127.0.0.1:{client},CONTROLLER://127.0.0.1:{controller}\n\
+             advertised.listeners=ADMIN://127.0.0.1:{admin},CLIENT://127.0.0.1:{client}\n\
+             controller.listener.names=CONTROLLER\ninter.broker.listener.name=ADMIN\n\
+             listener.security.protocol.map=ADMIN:PLAINTEXT,CLIENT:SSL,CONTROLLER:PLAINTEXT\n\
+             listener.name.client.ssl.keystore.type=PEM\nlistener.name.client.ssl.keystore.location={keystore}\n\
+             listener.name.client.ssl.truststore.type=PEM\nlistener.name.client.ssl.truststore.location={}\n\
+             listener.name.client.ssl.client.auth=required\n{COMMON}",
+            ca.ca_file
+        );
+        let mut k = Kafka::launch(home, dir, admin, client, properties, &[], "");
+        k.client = format!("127.0.0.1:{client}");
+        Some(k)
     }
 
     /// As [`Kafka::find`], with `extra` lines for a local broker's `server.properties` (an external one cannot be given any).

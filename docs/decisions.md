@@ -8811,3 +8811,81 @@ the polling starts before the north agents, and an on_change group logs from the
 - **The lives of the engine** are told apart by the time of the rows and not by a counter that starts again: a late logger could begin above the last value of a short life before it, and the two would have been taken for one.
 - **The crash test** had no check of the first rows of a life at all. It has the first of the two now, and waits for a row made after each fault, where one left over from the life before was enough.
 - **Tried** with the start of the agents delayed by a second (both tests pass), and with the first rows of the second life dropped before the outbox, instead of it and in the writer (the tests fail; the crash test does not see the first of the three).
+
+### D-824 The pace of OPC UA samples is tested by the source timestamps, not by when reports arrive
+
+**Expected.** `sampling.rs` took it that two reports of a 500 ms item reach the client at least 350 ms apart. On `main` two of them came 300 ms apart (run of 2026-12-30), without a defect: a busy machine delivers one
+report late and the next on time. Windows had a lower limit for the same reason.
+
+**Decision.** The tests check what the stack promises (D-490, D-491): the source timestamps of two reports are at least one interval apart, and no report arrives before its own timestamp. There is no tolerance, and one rule for every system.
+
+- **Tried** with 16 busy loops on 4 CPUs: the old test failed in 2 of 24 runs, the new one in none of 60. With a server that samples faster than the test expects, both pacing tests fail.
+
+### D-825 Client certificates for every connection that can use one
+
+**Decision.** `certificate` and `private_key` are there for MQTT (streams, the node's own output, Sparkplug B, the witness), Kafka, PostgreSQL (streams and data logger) and MySQL/MariaDB, and `ca_file` for the
+MQTT connections of streams. This closes what D-800 and D-816 left open.
+
+- **One place** (`opentag_tls::Client`) makes the TLS settings from the files, for HTTP and NATS too, and one function (`explained`) adds to an error what to set. The data logger had its own copy, which is gone.
+- **MQTT files are read at each connection**, not once at the start, so that a renewed certificate needs no restart. The witness reads them again after a lost connection.
+- **A copy of the MQTT output** (D-812) was refused when `mqtt.ca_file` was set. It takes the files along now. An existing connection to the same broker with other files is not taken for the same.
+- **mysql_async 0.37** instead of 0.36, which reads only RSA keys in the old format (PKCS #1). `openssl` has written PKCS #8 for years. It asks for `webpki-roots` 1, so the empty stand-in (D-602) has a version of that line. `cargo deny` passes.
+- **Not done:** SQL Server. It does not ask its clients for a certificate, and tiberius 0.12 cannot show one. `tiberius` 0.13 has rustls 0.23, which would end two ignored advisories (D-128), but needs Rust 1.88, and the workspace promises 1.85.
+- **Not done:** a passphrase for the key, revocation lists.
+- **Tried** against Mosquitto 2, Kafka 3.9.2, PostgreSQL 16 and MariaDB 10.11, each of which lets nobody in without a certificate: the right one works; none, a stranger's and one that ran out are refused with the reason.
+
+### D-826 MQTT keeps up as long as the polling does
+D-789 gave the polling its own threads. Under a shortage of CPU the scans then stayed on time and the MQTT outbox grew. A profile of that state named three costs, and none was the network or the disk:
+
+- **The alarms asked the database after every change of a tag** whether an event waits to be published, some 2,000 times a second: 17 % of the work. SQLite also compiles a statement with `LIMIT ?` again each time (the
+  number changes its plan), so the prepared statement did not help. The store now knows whether something can be waiting and reads the file only then.
+- **A number was written with 40 digits more than needed** to find the rare case in which Rust and Python choose another last digit (`tie_to_even`): 15 %. Such a number has as many decimal places as the
+  exponent of the float says, so a look at the bits rules nearly all of them out.
+- **Rounding to `float_decimals` went through text and back:** 12 %. It is a multiplication and a division now, except next to a half, where the text decides as before. The payload has the same bytes: the tests compare
+  both ways over 460,000 roundings and 120,000 numbers, with thousands of ties among them.
+- The `INSERT` of the outbox is kept prepared.
+
+**Before and after,** 200,000 tags and 2,020 messages a second, on one CPU shared with busy loops (`tests/stress/mqtt_short_cpu.js`, numbers in [the stress test](stress-test.md#mqtt-when-the-cpu-is-short-2026-12-30)): with six of them the
+engine before delivered 88 to 121 messages a second and its outbox grew by 1,800 a second; now it delivers all of them. The polling and MQTT now reach their limit together, at eight.
+
+- **Not done: a larger window than 64.** With 256 messages in flight 1,159 instead of 739 a second got through, but only where the polling fails too. A broker can have a limit of its own; `mqtt.max_inflight` sets it.
+- **Not done: spreading the publishers over the second.** All devices with the same interval publish at the same moment. It would make the peaks lower and change when every message goes out.
+
+### D-827 Omron FINS has a writer
+The owner asked for writes for more drivers. FINS follows D-590: one driver, its own simulator (`FinsSim`), its own tests, a count of the commands on the wire, and no shortcut past a layer.
+It was chosen because the protocol has a write for a single bit, both transports are open, and the driver had no simulator, so its sockets were not tested at all.
+
+- **MEMORY AREA WRITE (0102) with one value**, to `W`, `H`, `D` and the numbered EM banks. A bit goes out with the bit code of its area, so the CPU changes one bit and nothing is read first.
+- **Refused on purpose, which the owner confirmed on 2026-12-30:** `CIO` (the inputs and outputs are in it, and which words those are depends on the rack); `E` without a bank (the program selects the bank); `H512` and
+  above (function blocks); `D20000` to `D32099` (settings of units, where a wrong value can stop a unit); a range that only touches one of these is refused too.
+- **`A`, timers, counters, flags and registers, 64-bit types, BCD, strings and arrays are refused,** as for the other drivers.
+- **Two kinds of end code.** Only a code with which the CPU says that it did not carry out the command is a rejection. A code of a relay or of the network says nothing about the CPU, so it is *unknown* and the
+  read-back decides. To call it a rejection would tell the operator that nothing happened when something may have.
+- **Finding: a late reply after a reconnect was taken for another request.** Each connection began again with service number 1. Over UDP with a fixed `local_port` the old reply still arrives, and it fitted the first
+  request of the new connection: a tag got the value of another one, with good quality. The numbers go on over connections now. The new test fails without that line.
+- **Not done:** a feedback tag for each write (D-758), C-mode and CV-mode CPUs, which the driver does not read either.
+
+**Tried** against the simulator only, which this project wrote from the same manual as the driver. No independent FINS server and no real CPU has seen it.
+
+### D-828 Streams write to Oracle, in a build of its own
+The owner asked for an Oracle output. The SQL sink (RFC 0006 §6) has a fourth database: a table by name or a statement with `:1`, `:2`, ..., in a transaction per batch with a savepoint per message.
+
+- **The driver is Oracle's own for Rust,** `oracledb` 26.0.0-beta.7 (UPL-1.0 OR Apache-2.0). It speaks the protocol itself, so no Oracle client is installed. `oracle` and `sibyl` need that client, which is proprietary (ADR-0007).
+  `oracle-rs` 0.1.7 closes the connection at any error of the server and loses its code, so a refused row could not be told from a database that is away.
+- **A cargo feature, `oracle`, that is off by default.** The driver is a beta, needs Rust 1.89 where the workspace promises 1.85, and compiles AWS-LC (C). The released programs do not have it, and the owner
+  leaves it so for now (2026-12-30). The version is pinned exactly.
+- **Every build reads the configuration,** as with ODBC in the data logger. In one without the driver the connection says so and the messages wait. `GET /api/v1/connections` has `types`, the kinds this build can send to, and the web UI offers no other.
+- **Exactly once with a hint,** `IGNORE_ROW_ON_DUPKEY_INDEX`. `INSERT ... SELECT ... WHERE NOT EXISTS`, the form for SQL Server, fails here with a text of more than 4,000 bytes (`ORA-01461`). A `MERGE`
+  would need no more rights than the hint. The hint was taken because the statement stays a plain `INSERT`, and because the database refuses it without the unique index that "once" rests on (`ORA-38913`).
+- **Names of a table by name are written in capitals,** as Oracle keeps those of a `CREATE TABLE` without quotes. A table made with small letters in quotes needs a statement.
+- **A thread for each connection.** The driver blocks, and its login has no limit of its own once the server has taken the connection and says nothing. The sender gives up after its limit and leaves the thread; the pause before the next attempt
+  doubles with each that hangs, up to an hour, so that they do not pile up.
+- **Authorities** are taken by the driver only from a wallet folder. It gets one in a temporary folder of its own (mode 0700), with the certificates of `ca_file` or of the system, and the folder is removed once connected. There is no
+  `trust_server_certificate`: the driver always verifies the server.
+- **rustls 0.23.49 for every build,** which the driver asks for. It deprecates the call that gives the provider of ring. The node makes that call in one place now, `opentag_tls::provider()`, and `opentag-shared` makes its own: the
+  desktop app contains that crate, and `opentag-tls` would bring much more into it (the test `it_is_built_from_little` said so).
+- **Not done: client certificates.** The driver wants the key in that same folder, and takes the certificate of the client for an authority as well.
+- **Not done:** a SID, a list of hosts (RAC), `tnsnames.ora`, Oracle's native network encryption, PL/SQL blocks. The API document has the version 3.5.0.
+
+**Tried** against Oracle AI Database 26ai Free (23.26.4) on Linux on x86-64: the database stopped and the engine killed while a stream writes (every value once and in order, the refused one a dead letter); a named table with every type; TLS through a server of
+the test (the right authority, a wrong one, none, a certificate for another name) and through the database's own listener (the right one). An account with nothing but `INSERT` on the table can write with the hint. **Not tried:** an older version, Windows, arm64, the container image.

@@ -9,6 +9,8 @@ use opentag_core::time::{self, Digits, Timestamp};
 use opentag_datalogger::sink::{self, Entry, Env, SinkError};
 use opentag_datalogger::{Cell, ColType, Column, Record};
 
+use opentag_testkit::pki::{Authority, Signed};
+
 mod clock;
 use clock::{control, t0, ManualClock, HOUR};
 mod pg;
@@ -23,6 +25,8 @@ fn destination(pg: &Pg, tls: bool, ca_file: Option<String>) -> (DestinationCfg, 
         password_env: pg.password.as_ref().map(|_| "T_PASSWORD".into()),
         tls,
         ca_file,
+        certificate: None,
+        private_key: None,
     };
     let (user, password) = (pg.user.clone(), pg.password.clone());
     let env: Env = Arc::new(move |name| match name {
@@ -242,6 +246,35 @@ async fn tls_verifies_the_server() {
     );
     assert_eq!(server.query("SELECT count(*) FROM logger_tls"), ["1"]);
     let _ = std::fs::remove_dir_all(&certs);
+}
+
+/// A server that knows its users by their certificates only, as `cert` in `pg_hba.conf` does. The test's own `psql` comes in
+/// without TLS.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the PostgreSQL server programs (CI job: data logger against PostgreSQL)"]
+async fn the_certificate_of_the_destination_is_the_login() {
+    let (ca, other) = (Authority::new(), Authority::new());
+    let server = Pg::with_certificates("mtls", &ca);
+    let to = |own: Option<Signed>| {
+        let (mut cfg, env) = destination(&server, true, Some(ca.ca_file.clone()));
+        if let DestinationCfg::Postgres { certificate, private_key, .. } = &mut cfg {
+            (*certificate, *private_key) = own.map(|own| (own.certificate, own.private_key)).unzip();
+        }
+        (cfg, env)
+    };
+    // the common name is the user
+    let (cfg, env) = to(Some(ca.sign("postgres")));
+    sink::open(&cfg, env).write("w", &[entry(1, "logger_mtls", "known")]).await.unwrap();
+    for (own, says) in [
+        (None, "certificate"),
+        (Some(ca.sign("somebody-else")), "certificate authentication failed"),
+        (Some(other.sign("stranger")), "certificate"),
+    ] {
+        let (cfg, env) = to(own);
+        let e = sink::open(&cfg, env).write("w2", &[entry(1, "logger_mtls", "unknown")]).await.unwrap_err();
+        assert!(matches!(&e, SinkError::Unavailable(m) if m.contains(says)), "{e}");
+    }
+    assert_eq!(server.query("SELECT name FROM logger_mtls"), ["known"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

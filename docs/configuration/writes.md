@@ -3,13 +3,13 @@
 **Everything is off by default.** OpenTag reads PLCs; it writes only where an engineer switched on every layer
 below, on a build that was compiled for it. [RFC 0002](../rfc/0002-write-safety.md) is the design, D-115 the decision.
 A write is a request over the REST API or in the web UI, with a confirmation step and a two-person rule, or the value that a SCADA system writes over [OPC UA](#7-writing-over-opc-ua). The drivers that can
-write are **Modbus TCP** and **Logix**, both native (no libplctag), **Modbus RTU** (D-591), **MELSEC MC** (D-592) and **Siemens S7** (D-758); more are
+write are **Modbus TCP** and **Logix**, both native (no libplctag), **Modbus RTU** (D-591), **MELSEC MC** (D-592), **Siemens S7** (D-758) and **Omron FINS** (D-827); more are
 added one at a time, each with its own simulator and its own tests and no shortcut past any layer (D-590). Every
 other driver is read-only: a grant on it is refused when the project loads. The **simulator** driver is the test double.
 
 !!! warning "Two known gaps"
     1. **Untested on a real PLC.** Every write path has been tested against simulators only (a Modbus TCP slave, a Modbus
-       RTU slave, a MELSEC MC PLC, an S7 PLC and a ControlLogix simulator, with a counter on the wire). It has not run against a real controller until
+       RTU slave, a MELSEC MC PLC, an S7 PLC, an Omron CJ2 and a ControlLogix simulator, with a counter on the wire). It has not run against a real controller until
        you run the [live check](../plan/writes-live-check.md) (written for Modbus TCP: one spare register, kill switch
        tested first; use the same steps for another driver) and send back what you saw.
     2. **Two nodes that are not a pair do not know of each other.** If both have writes on and a grant for the same tag, both
@@ -345,6 +345,23 @@ memory `M`:
 - A refusal of the PLC is a rejection (`write.device_rejected`, with the code in the text). No answer, or one that makes no sense, is
   **unknown**: the connection is closed and the read-back decides.
 - **The PLC program can overwrite the value** in its next cycle. The read-back shows that as `read_back_mismatch` if it happens before the read.
+
+Tested against a simulated PLC only.
+
+### Omron FINS
+
+Each value goes out in one MEMORY AREA WRITE (0102), over UDP or TCP, to the work area `W`, the holding area `H`, the data memory `D`
+or an EM bank that the address names (`E00:100`).
+
+- **Types.** `int16` and `uint16` are one word; `int32`, `uint32` and `float32` are two, in the order of `first_word_low`; `bool` is a single
+  bit (`D100.05`), which the CPU sets by itself, so nothing is read and written back.
+- **Refused before the socket** (`write.not_sent`): `CIO` with the inputs and outputs, `E100` without a bank, `H512` and above
+  (function blocks), `D20000` to `D32099` (settings of units), `A`, timers, counters, flags and registers, 64-bit types, BCD, strings and arrays.
+- **Identity.** The CPU can be pinned on `model` and `version`, for example `"identity": {"model": "CJ2M-CPU33", "version": "02.01"}`.
+- An end code of the CPU is a rejection (`write.device_rejected`). No answer, or an end code of a network in between, is **unknown**: the
+  connection is closed and the read-back decides.
+- **FINS has no password.** Anybody who reaches the Ethernet unit can write, past every layer on this page. Keep it on a network of its own.
+- **The PLC program can overwrite the value** in its next cycle, as with S7.
 
 Tested against a simulated PLC only.
 

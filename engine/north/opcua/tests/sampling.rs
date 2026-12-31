@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use opcua::client::{DataChangeCallback, Session};
 use opcua::types::{
-    AttributeId, DataChangeFilter, DataChangeTrigger, DeadbandType, ExtensionObject, MonitoredItemCreateRequest,
-    MonitoringMode, MonitoringParameters, TimestampsToReturn, Variant,
+    AttributeId, DataChangeFilter, DataChangeTrigger, DateTime, DeadbandType, ExtensionObject,
+    MonitoredItemCreateRequest, MonitoringMode, MonitoringParameters, TimestampsToReturn, Variant,
 };
 
 use common::*;
@@ -19,7 +19,18 @@ use opentag_core::value::Value;
 use opentag_testkit::wait::eventually;
 
 const SAMPLING_MS: f64 = 500.0;
-type Seen = Arc<Mutex<Vec<(Instant, u16)>>>;
+type Seen = Arc<Mutex<Vec<Report>>>;
+
+/// One report as the client got it.
+#[derive(Clone, Copy)]
+struct Report {
+    at: Instant,
+    /// Source timestamp (none before the first poll) and time of arrival, by the wall clock that server and client share,
+    /// in units of 100 ns.
+    sampled: Option<i64>,
+    arrived: i64,
+    value: u16,
+}
 
 struct Item {
     seen: Seen,
@@ -27,13 +38,28 @@ struct Item {
 
 impl Item {
     fn values(&self) -> Vec<u16> {
-        self.seen.lock().unwrap().iter().map(|(_, v)| *v).collect()
+        self.reports().iter().map(|r| r.value).collect()
     }
     fn last(&self) -> Option<u16> {
-        self.seen.lock().unwrap().last().map(|(_, v)| *v)
+        self.seen.lock().unwrap().last().map(|r| r.value)
     }
-    fn times(&self) -> Vec<Instant> {
-        self.seen.lock().unwrap().iter().map(|(t, _)| *t).collect()
+    fn reports(&self) -> Vec<Report> {
+        self.seen.lock().unwrap().clone()
+    }
+}
+
+/// No two samples are closer than the interval, and none is sent before its time (D-824). The time between two arrivals
+/// says neither: a busy machine delivers one report late and the next on time.
+fn assert_paced(reports: &[Report]) {
+    let interval = (SAMPLING_MS * 10_000.0) as i64;
+    let sampled = |r: &Report| r.sampled.unwrap_or_else(|| panic!("{} has no source timestamp", r.value));
+    for w in reports.windows(2) {
+        let apart = sampled(&w[1]) - sampled(&w[0]);
+        assert!(apart >= interval, "{} and {} were sampled {} ms apart", w[0].value, w[1].value, apart / 10_000);
+    }
+    for r in reports {
+        let early = sampled(r) - r.arrived;
+        assert!(early <= 0, "{} came {} ms before its sample", r.value, early / 10_000);
     }
 }
 
@@ -51,7 +77,9 @@ async fn watch(s: &Arc<Session>, node: &str, sampling: f64, queue: u32, filter: 
             true,
             DataChangeCallback::new(move |dv, _| {
                 if let Some(Variant::UInt16(v)) = dv.value {
-                    sink.lock().unwrap().push((Instant::now(), v));
+                    let sampled = dv.source_timestamp.map(|t| t.ticks());
+                    let arrived = DateTime::now().ticks();
+                    sink.lock().unwrap().push(Report { at: Instant::now(), sampled, arrived, value: v });
                 }
             }),
         )
@@ -108,19 +136,15 @@ async fn a_single_change_just_after_a_sample_arrives_at_the_next_sample_and_not_
     eventually("initial value", 5, || item.last().is_some()).await;
     set(&r, "G.T0000", 1);
     eventually("first change", 5, || item.last() == Some(1)).await;
-    let reported = item.times()[1];
+    let reported = item.reports()[1];
     // a short while after that sample, one change only
     tokio::time::sleep(Duration::from_millis(100)).await;
     set(&r, "G.T0000", 2);
     eventually("the change", 3, || item.last() == Some(2)).await;
-    let at = item.times()[2];
-    let floor = if cfg!(windows) { Duration::from_millis(300) } else { Duration::from_millis(450) };
-    assert!(
-        at.duration_since(reported) >= floor,
-        "reported {:?} after the previous sample, faster than the interval asked for",
-        at.duration_since(reported)
-    );
-    assert!(at.duration_since(reported) <= Duration::from_millis(1300), "late: {:?}", at.duration_since(reported));
+    let next = item.reports()[2];
+    assert_paced(&[reported, next]);
+    let took = next.at.duration_since(reported.at);
+    assert!(took <= Duration::from_millis(1300), "late: {took:?}");
     r.stop().await;
 }
 
@@ -135,14 +159,8 @@ async fn a_burst_ends_on_its_last_value_and_never_runs_faster_than_the_interval(
         tokio::time::sleep(Duration::from_millis(40)).await;
     }
     eventually("the last value", 4, || item.last() == Some(30)).await;
-    // the gap between two reports is not below the interval (a little slack for the clock of the test)
-    let times = item.times();
-    // (a busy Windows runner delays a publish by a couple of hundred milliseconds and the report after it is on time, so two
-    // reports can be 300 ms apart there; a server that ignored the interval would send one every 40 ms, the pace of the burst)
-    let floor = if cfg!(windows) { Duration::from_millis(200) } else { Duration::from_millis(350) };
-    for w in times.windows(2).skip(1) {
-        assert!(w[1].duration_since(w[0]) >= floor, "two reports {:?} apart", w[1] - w[0]);
-    }
+    // (the initial value is from before the burst; a server that ignored the interval would report every 40 ms)
+    assert_paced(&item.reports()[1..]);
     // values never go back
     let vals = item.values();
     assert!(vals.windows(2).all(|w| w[0] <= w[1]), "out of order: {vals:?}");

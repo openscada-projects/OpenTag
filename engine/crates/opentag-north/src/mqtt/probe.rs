@@ -5,7 +5,7 @@ use rumqttc::{AsyncClient, ConnectReturnCode, ConnectionError, Event, Outgoing, 
 
 use opentag_core::config::MqttCfg;
 
-use super::{client_options, credentials_missing, password_with, set_nodelay};
+use super::{client_options, connection_failed, credentials_missing, password_with, set_nodelay};
 
 /// Log in with the password that `env` has. `client_id` is one that nobody uses, or the broker throws out whoever does. There
 /// is no limit on the time; an error is a text for a person.
@@ -23,7 +23,7 @@ pub async fn log_in(cfg: &MqttCfg, client_id: &str, env: &dyn Fn(&str) -> Option
             Err(ConnectionError::ConnectionRefused(
                 ConnectReturnCode::BadUserNamePassword | ConnectReturnCode::NotAuthorized,
             )) => return Err("the broker refuses the login: check the user name and the password".into()),
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(connection_failed(cfg, &e)),
         }
     }
     // the answer is known; the goodbye is for the broker's log
@@ -38,9 +38,12 @@ pub async fn log_in(cfg: &MqttCfg, client_id: &str, env: &dyn Fn(&str) -> Option
 
 #[cfg(test)]
 mod tests {
+    use opentag_testkit::pki::{Authority, Signed};
+    use rustls::version::{TLS12, TLS13};
     use serde_json::json;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+    use tokio_rustls::TlsAcceptor;
 
     use super::*;
 
@@ -84,6 +87,61 @@ mod tests {
             assert!(e.contains("refuses the login") && !e.contains("s3cret"), "{e}");
         }
         assert!(asked(3).await.1.unwrap_err().contains("ServiceUnavailable"));
+    }
+
+    /// How the login goes at a broker that lets nobody in without a certificate of `ca`.
+    async fn asked_for_a_certificate(
+        ca: &Authority,
+        version: usize,
+        trusts: &str,
+        own: Option<&Signed>,
+    ) -> Result<(), String> {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let acceptor = TlsAcceptor::from(ca.server(&ca.sign("broker"), [&TLS12, &TLS13][version]));
+        let broker = tokio::spawn(async move {
+            let (client, _) = listener.accept().await.unwrap();
+            let Ok(mut client) = acceptor.accept(client).await else { return };
+            let _ = client.read(&mut [0; 1024]).await;
+            let _ = client.write_all(&[0x20, 2, 0, 0]).await;
+            let _ = client.read_to_end(&mut Vec::new()).await;
+        });
+        let cfg = json!({"host": "127.0.0.1", "port": port, "tls": true, "ca_file": trusts,
+                         "certificate": own.map(|o| &o.certificate), "private_key": own.map(|o| &o.private_key)});
+        let answer = log_in(&serde_json::from_value(cfg).unwrap(), "t", &|_| None).await;
+        broker.await.unwrap();
+        answer
+    }
+
+    #[tokio::test]
+    async fn a_broker_that_asks_for_a_certificate_gets_the_one_of_the_settings() {
+        let (ca, other) = (Authority::new(), Authority::new());
+        let (mine, strange) = (ca.sign("line"), other.sign("stranger"));
+        for version in [0, 1] {
+            assert_eq!(asked_for_a_certificate(&ca, version, &ca.ca_file, Some(&mine)).await, Ok(()));
+            // the reason of a server that closes at once can be lost on the way
+            let lost = "the server ended the connection: it may want a certificate";
+            for (own, says) in [(None, "certificate"), (Some(&strange), "does not accept the certificate")] {
+                let why = asked_for_a_certificate(&ca, version, &ca.ca_file, own).await.unwrap_err();
+                assert!(why.contains(says) || why.contains(lost), "{why}");
+            }
+            let why = asked_for_a_certificate(&ca, version, &other.ca_file, Some(&mine)).await.unwrap_err();
+            assert!(why.contains("name the file of the right one in ca_file"), "{why}");
+        }
+    }
+
+    #[tokio::test]
+    async fn without_its_files_there_is_no_connection_and_the_error_names_them() {
+        let ca = Authority::new();
+        let (mine, another) = (ca.sign("line"), ca.sign("another"));
+        let missing = Signed { certificate: mine.certificate.clone(), private_key: "/no/such.key".into() };
+        let mixed = Signed { certificate: mine.certificate.clone(), private_key: another.private_key };
+        for (own, says) in [(missing, "private_key /no/such.key: "), (mixed, "certificate ")] {
+            let cfg = json!({"host": "127.0.0.1", "port": 1, "tls": true, "ca_file": ca.ca_file,
+                             "certificate": own.certificate, "private_key": own.private_key});
+            let why = log_in(&serde_json::from_value(cfg).unwrap(), "t", &|_| None).await.unwrap_err();
+            assert!(why.starts_with(says) && !why.contains("refused"), "{why}");
+        }
     }
 
     #[tokio::test]

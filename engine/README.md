@@ -115,7 +115,7 @@ The engine reads. A value reaches a PLC in one way only, and that way is closed 
   the tag, a user whose role the grant lists, and a writable audit log. An admin makes the grant on the page
   Writes or its own API route (D-757), or it comes with a `project.json` that is taken in on the command line; no import or ordinary edit can make one.
 - It is asked for over the REST API (the web UI uses that too). The drivers that can write are `modbus_tcp`, `modbus_rtu`,
-  `ab_logix`, `melsec_mc` and `s7`, and `simulator` as the test double; one driver is opened at a time (D-590, `WRITE_DRIVERS` in
+  `ab_logix`, `melsec_mc`, `s7` and `omron_fins`, and `simulator` as the test double; one driver is opened at a time (D-590, `WRITE_DRIVERS` in
   `crates/opentag-core/src/config/grants.rs`).
 - The `Driver` trait has no write method: a writer is a trait and a module of its own. Every server on the north side
   refuses writes and commands of its clients, and no crate in `north/` can reach a driver.
@@ -233,7 +233,8 @@ feature `writes`, and builds an engine with one driver:
 
 ```bash
 cargo test --locked -p opentag-core -p opentag-api -p opentag-driver-simulator -p opentag-driver-modbus-tcp \
-  -p opentag-driver-modbus-rtu -p opentag-driver-melsec-mc -p opentag-driver-ab-logix -p opentag-driver-s7
+  -p opentag-driver-modbus-rtu -p opentag-driver-melsec-mc -p opentag-driver-ab-logix -p opentag-driver-s7 \
+  -p opentag-driver-omron-fins
 cargo build --locked -p opentag-engine --no-default-features --features driver-simulator
 ```
 
@@ -252,6 +253,7 @@ are the contract for exact results and error texts (`cargo test -p opentag-confo
 | PostgreSQL | `-p opentag-datalogger --test postgres`; `-p opentag-engine --test logger_pg_e2e`, `streams_pg_e2e` | the installed server programs, or `OPENTAG_TEST_PG_*` |
 | PostgreSQL and psqlodbc | `-p opentag-datalogger --features odbc --test odbc_pg` | the same |
 | SQL Server | `-p opentag-engine --test streams_mssql_e2e` | `OPENTAG_TEST_MSSQL_*` |
+| Oracle | `-p opentag-engine --features oracle --test streams_oracle_e2e` | `OPENTAG_TEST_ORACLE_*` |
 | MySQL or MariaDB | `-p opentag-engine --test streams_mysql_e2e` | `OPENTAG_TEST_MYSQL_*`; with TLS `tests/scada/mariadb-tls-server.sh` |
 | opendnp3 | `-p opentag-driver-dnp3 --test opendnp3_peer`; `-p opentag-north-dnp3 --test opendnp3_master` | built by the `build.sh` next to the test; `OPENTAG_DNP3_PEER`, `OPENTAG_DNP3_MASTER` |
 

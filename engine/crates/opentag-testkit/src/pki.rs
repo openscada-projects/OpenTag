@@ -9,9 +9,15 @@ use rcgen::{
     date_time_ymd, BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
     KeyUsagePurpose,
 };
+use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
 use rustls::server::WebPkiClientVerifier;
 use rustls::{ClientConfig, RootCertStore, ServerConfig, SupportedProtocolVersion};
+
+#[allow(deprecated)]
+fn provider() -> CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
 
 /// A certificate and its key as files.
 #[derive(Debug, Clone)]
@@ -94,7 +100,7 @@ impl Authority {
     /// The settings of a simulated device that shows `own` and wants a certificate of this authority, with one version of TLS.
     /// Made here and not with `opentag-tls`, so that a mistake there cannot cancel itself out.
     pub fn server(&self, own: &Signed, version: &'static SupportedProtocolVersion) -> Arc<ServerConfig> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(provider());
         let mut roots = RootCertStore::empty();
         roots.add(CertificateDer::from_pem_file(&self.ca_file).expect("ca.pem")).expect("an authority");
         let clients = WebPkiClientVerifier::builder_with_provider(roots.into(), provider.clone());
@@ -112,7 +118,7 @@ impl Authority {
 
     /// The settings of a server that shows `own` and asks nobody for a certificate, with every version of TLS there is.
     pub fn open_server(own: &Signed) -> Arc<ServerConfig> {
-        let config = ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        let config = ServerConfig::builder_with_provider(Arc::new(provider()))
             .with_safe_default_protocol_versions()
             .expect("the versions of TLS")
             .with_no_client_auth()
@@ -127,7 +133,7 @@ impl Authority {
     pub fn client(&self, own: Option<&Signed>, version: &'static SupportedProtocolVersion) -> Arc<ClientConfig> {
         let mut roots = RootCertStore::empty();
         roots.add(CertificateDer::from_pem_file(&self.ca_file).expect("ca.pem")).expect("an authority");
-        let config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        let config = ClientConfig::builder_with_provider(Arc::new(provider()))
             .with_protocol_versions(&[version])
             .expect("a version of TLS")
             .with_root_certificates(roots);

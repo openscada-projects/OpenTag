@@ -1,11 +1,11 @@
 //! What OpenTag reads in the SQL statement of a stream: that it is one statement, and how many parameters it has.
 
 /// The number of parameters of a statement: the highest `$n` (PostgreSQL) or `@Pn` (SQL Server), else the number of `?` (MySQL),
-/// outside string literals, quoted names, comments and dollar-quoted text. An error when a `;` ends the statement before more text
-/// follows (a script is not one statement) or `$0` is used.
+/// else the highest `:n` (Oracle), outside string literals, quoted names, comments and dollar-quoted text. An error when a `;`
+/// ends the statement before more text follows (a script is not one statement) or a parameter has the number 0.
 pub fn sql_placeholders(sql: &str) -> Result<usize, String> {
     let b = sql.as_bytes();
-    let (mut i, mut max, mut ended, mut marks) = (0, 0usize, false, 0usize);
+    let (mut i, mut max, mut ended, mut marks, mut colons) = (0, 0usize, false, 0usize, 0usize);
     while i < b.len() {
         let c = b[i];
         if ended && !c.is_ascii_whitespace() && !(c == b'-' && b.get(i + 1) == Some(&b'-')) {
@@ -57,6 +57,21 @@ pub fn sql_placeholders(sql: &str) -> Result<usize, String> {
                     }
                 }
             }
+            // Oracle's placeholder `:1`; a cast (`a::1`) and a slice of an array (`a[1:2]`) of PostgreSQL are none
+            b':' if b.get(i + 1) == Some(&b':') => i += 1,
+            b':' if i == 0
+                || !matches!(b[i - 1], b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' | b'_' | b'[' | b']' | b')') =>
+            {
+                let digits = b[i + 1..].iter().take_while(|d| d.is_ascii_digit()).count();
+                if digits > 0 {
+                    let n: usize = sql[i + 1..i + 1 + digits].parse().map_err(|_| "a parameter number is too large")?;
+                    if n == 0 || n > 64 {
+                        return Err(format!(":{n}: parameters are :1 to :64"));
+                    }
+                    colons = colons.max(n);
+                    i += digits;
+                }
+            }
             b'$' => {
                 let digits = b[i + 1..].iter().take_while(|d| d.is_ascii_digit()).count();
                 if digits > 0 {
@@ -80,7 +95,7 @@ pub fn sql_placeholders(sql: &str) -> Result<usize, String> {
         }
         i += 1;
     }
-    Ok(if max > 0 { max } else { marks.min(64) })
+    Ok([max, marks.min(64), colons].into_iter().find(|n| *n > 0).unwrap_or(0))
 }
 
 #[cfg(test)]
@@ -107,5 +122,11 @@ mod tests {
         // MySQL's `?`, outside quotes; a PostgreSQL statement with `$n` ignores the jsonb operator `?`
         assert_eq!(sql_placeholders("INSERT INTO t VALUES (?, CAST(? AS SIGNED), 'a?b')").unwrap(), 2);
         assert_eq!(sql_placeholders("SELECT $1 WHERE doc ? 'k'").unwrap(), 1);
+        // Oracle's `:n`, and what PostgreSQL has with a colon in it
+        assert_eq!(sql_placeholders("INSERT INTO t VALUES (:1, TO_TIMESTAMP(:2, 'HH24:MI'), :1, n=:3)").unwrap(), 3);
+        assert_eq!(sql_placeholders("SELECT a[1:2], a[:2], (b)::int, 'x:4' FROM t").unwrap(), 0);
+        assert_eq!(sql_placeholders("SELECT a[2:$1], b::text").unwrap(), 1);
+        assert!(sql_placeholders("SELECT :0 FROM dual").is_err());
+        assert!(sql_placeholders("SELECT :65 FROM dual").is_err());
     }
 }

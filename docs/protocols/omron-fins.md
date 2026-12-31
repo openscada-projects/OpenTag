@@ -1,6 +1,6 @@
 # Omron FINS protocol notes (CS/CJ series, FINS/UDP and FINS/TCP)
 
-These notes cover the read subset that OpenTag's FINS driver uses. The driver is
+These notes cover the subset that OpenTag's FINS driver uses. The driver is
 [`engine/drivers/omron_fins`](../../engine/drivers/omron_fins/) (D-091,
 [#54](https://github.com/openscada-projects/OpenTag/issues/54)). The address vectors are in
 [`tests/conformance/omron_fins/`](../../tests/conformance/omron_fins/)
@@ -8,9 +8,11 @@ These notes cover the read subset that OpenTag's FINS driver uses. The driver is
 [`docs/driver_params.md`](../driver_params.md), and the user page is
 [`docs/drivers/omron-fins`](../drivers/omron-fins/index.md).
 
-The driver is read-only (ADR-0008). It frames only three commands: MEMORY AREA READ (0101),
-MULTIPLE MEMORY AREA READ (0104) and CPU UNIT DATA READ (0501). It never frames a write, fill,
-transfer, run/stop, clock, access-right or forced set/reset command.
+Polling is read-only (ADR-0008). It frames only three commands: MEMORY AREA READ (0101),
+MULTIPLE MEMORY AREA READ (0104) and CPU UNIT DATA READ (0501). The write path of
+[RFC 0002](../rfc/0002-write-safety.md) adds one, MEMORY AREA WRITE (0102, §2.4). It is off by default and has a door
+of its own on the connection (D-827). The driver never frames a fill, transfer, run/stop, clock,
+access-right or forced set/reset command.
 
 ## Sources
 
@@ -58,7 +60,9 @@ repeats the command code, then has a 2-byte **end code** (MRES, SRES; §4), then
 
 The driver matches each reply to its request by SID and command code, and drops any reply that
 does not match. On UDP, a late reply to a request that already timed out would otherwise be
-taken as the reply to the next request. Because of this the driver keeps the socket after a timeout.
+taken as the reply to the next request. Because of this the driver keeps the socket after a timed-out read.
+The SIDs go on over a new connection and do not start again: with a fixed `local_port` a late reply to
+the connection before still arrives, and it must not fit the first request of the new one (D-827).
 
 ### 1.2 FINS/UDP
 
@@ -168,21 +172,39 @@ the CPU rejects become `bad_config`. On `0401` or `0402` it uses 0101 for that d
 The driver sends `00` when identity is asked for (`FinsDriver::identity`), and reports the model
 and the version. If the CPU answers 0501 with an error, identity stays empty and reads go on.
 
-### 2.4 Commands the driver never frames
+### 2.4 MEMORY AREA WRITE (`01 02`), the write path only [W342 5-3-3]
 
-W342 5-1-1 marks these as writing to or changing the CPU: `0102` MEMORY AREA WRITE, `0103`
+Command data: the area code (1 byte), the address (word, 2 bytes, and bit, 1 byte), the number of items (2 bytes),
+then the data: two bytes for each word, high byte first, or one byte (`00` or `01`) for each bit. The reply has the
+end code and nothing else.
+
+`src/write.rs` sends one value per command: one word, two words, or one bit with the **bit** code of the area, which
+changes that bit only. Areas: W, H (up to H511), D (not D20000 to D32099) and the numbered EM banks. `check_write_frame`
+looks at every frame again before it is sent and lets nothing else through. It is compiled with the cargo feature
+`writes` only.
+
+An end code of the CPU that says that the command was not carried out (`04xx`, `10xx`, `11xx`, `20xx` to `23xx`,
+`26xx`, `30xx`) is a rejection. A code of the network in between (`01xx` to `03xx`, `05xx` and the rest) does not say
+whether the CPU has the value, so the outcome is unknown, as it is without a reply. The connection is then closed and the
+read-back decides. *(open)*: whether a CPU that rejects a write of **two** words can have written the first.
+
+### 2.5 Commands the driver never frames
+
+W342 5-1-1 marks these as writing to or changing the CPU, besides `0102`: `0103`
 MEMORY AREA FILL, `0105` MEMORY AREA TRANSFER, `0202`/`0203` parameter area write/clear,
 `0307`/`0308` program area write/clear, `0401`/`0402` RUN/STOP, `0702` CLOCK WRITE, `0C01`/`0C02`
 access right acquire, `2101`/`2103`/`2141` error and log clear, the file memory writes
 `2203`–`220C`, `2215` and `2220`, `2301`/`2302` FORCED SET/RESET (and cancel), and the serial
 gateway passthroughs `2803`–`2805`.
 
-A real CPU executes them. `wire::Command` has no variant for any of them, and
-`wire::check_read_only` checks every frame again before it is sent. Two tests hold this:
+A real CPU executes them. `wire::Command`, which polling uses, has no variant for any of them nor for `0102`, and
+`wire::check_read_only` checks every frame again before it is sent. Three tests hold this:
 `only_the_three_read_commands_pass_the_guard` in `src/wire.rs` feeds the guard the write and control
-commands of W342 5-1-1 and the CV-mode `0304`/`0305`/`0403`, and
-`a_bad_bcd_word_is_a_decode_error_and_the_driver_has_no_write` in `tests/plan_decode.rs` checks that
-`wire.rs` does not name the codes `0102`, `0103`, `0105` and `0702` outside its own tests.
+commands of W342 5-1-1 and the CV-mode `0304`/`0305`/`0403`;
+`the_read_path_never_names_a_write` in `tests/read_only.rs` checks that no source file but
+`write.rs` names the codes `0102`, `0103`, `0105` and `0702` outside its own tests; and
+`the_write_door_lets_through_one_command_and_nothing_else` in `tests/fins_write.rs` does the same for the door of the
+write path.
 
 ## 3. Memory areas (CS/CJ mode) [W342 5-2-2]
 
@@ -339,12 +361,13 @@ What checks the driver today, all with `cargo test` in `engine/`:
   commands from the layouts in §1 and §2, the read-only guard, matching replies by SID and command
   code, the relay error word, and the masked end codes.
 
-There is no FINS server in the tree. The one the driver was accepted against (D-068, D-091) was a
-Python program and was removed with the Python engine (D-159), and `opentag-testkit` has no FINS
-simulator. So no automated test covers the sockets in `src/conn.rs`: the FINS/TCP handshake, split
-TCP replies, a late reply, the fallback from 0104 to 0101, and identity. Check a change there against
-a real CPU, or write a server for `opentag-testkit` first, from the layouts above and not from the
-driver's own code.
+- **Sockets.** `engine/drivers/omron_fins/tests/client.rs` runs the driver against `FinsSim` in `opentag-testkit`,
+  a small CJ2 over UDP and TCP: the handshake, late replies, the fallback from 0104 to 0101, and identity.
+- **Writes.** `engine/drivers/omron_fins/tests/fins_write.rs`, and with the whole engine and a counting proxy
+  `engine/crates/opentag-engine/tests/writes_fins_e2e.rs`.
+
+`FinsSim` was written from the layouts above and not from the driver's code, but by the same project: where these notes
+misread a manual, both do. **No independent FINS server and no real CPU has confirmed any of it.**
 
 A finding for whoever looks for an independent FINS client: fins-driver 0.3.1 (MIT,
 [LICENSE at v0.3.1](https://github.com/indrarudianto/fins-driver/blob/v0.3.1/LICENSE)) is useful for

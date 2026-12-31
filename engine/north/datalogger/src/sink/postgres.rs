@@ -3,7 +3,6 @@
 //! and cast in the statement. User and password come from environment variables only.
 
 use std::collections::HashSet;
-use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -91,19 +90,6 @@ fn insert_failed(e: tokio_postgres::Error) -> SinkError {
     }
 }
 
-/// A rustls connector that verifies the server against `ca_file` or the system's authorities (also used by the
-/// streams' SQL sink).
-pub fn tls_connector(ca_file: Option<&str>) -> Result<MakeRustlsConnect, SinkError> {
-    let bad = |m: String| SinkError::Unavailable(m);
-    let roots = super::ca_file::roots(ca_file).map_err(bad)?;
-    let config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .with_safe_default_protocol_versions()
-        .map_err(|e| bad(e.to_string()))?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    Ok(MakeRustlsConnect::new(config))
-}
-
 struct Session {
     client: Client,
     /// Tables this session has already made sure of.
@@ -177,7 +163,18 @@ impl PostgresSink {
     }
 
     async fn connect(&self) -> Result<Session, SinkError> {
-        let DestinationCfg::Postgres { host, port, database, user_env, password_env, tls, ca_file } = &self.cfg else {
+        let DestinationCfg::Postgres {
+            host,
+            port,
+            database,
+            user_env,
+            password_env,
+            tls,
+            ca_file,
+            certificate,
+            private_key,
+        } = &self.cfg
+        else {
             return Err(SinkError::Unavailable("not a PostgreSQL destination".into()));
         };
         let variable = |name: &str| {
@@ -199,7 +196,13 @@ impl PostgresSink {
         let session = |client, connection| Session { client, ensured: HashSet::new(), connection };
         let session = if *tls {
             config.ssl_mode(SslMode::Require);
-            let (client, connection) = config.connect(tls_connector(ca_file.as_deref())?).await.map_err(unavailable)?;
+            let (ca_file, certificate, private_key) = (ca_file.clone(), certificate.clone(), private_key.clone());
+            let files = opentag_tls::Client { ca_file, trust: false, certificate, private_key };
+            let connector = files.config().map(MakeRustlsConnect::new).map_err(SinkError::Unavailable)?;
+            let failed = |e: tokio_postgres::Error| {
+                SinkError::Unavailable(opentag_tls::explained(described(&e), opentag_tls::ended(&e)))
+            };
+            let (client, connection) = config.connect(connector).await.map_err(failed)?;
             session(client, tokio::spawn(async move { drop(connection.await) }))
         } else {
             config.ssl_mode(SslMode::Disable);

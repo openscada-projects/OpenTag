@@ -1,0 +1,14 @@
+{
+  "document": "node",
+  "expected_error": "service",
+  "data": {
+    "connections": {
+      "mes": {
+        "type": "oracle",
+        "host": "oracle.example",
+        "service": "PLANT?wallet_location=/tmp",
+        "user_env": "MES_USER"
+      }
+    }
+  }
+}

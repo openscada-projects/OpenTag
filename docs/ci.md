@@ -31,7 +31,7 @@ tests, the whole Linux test step is 1.6 min and that binary is most of it; `open
 | Workflow | Pull request | Push to `main` | Nightly / tag |
 |---|---|---|---|
 | `rust-engine.yml` fmt, clippy, test, deny (Linux) | when `engine/**`, `proto/**`, `tests/conformance/**`, `tests/fixtures/**`, `config/**`, `deploy/opentagd.service` or the workflow change | same paths | in the release run |
-| `rust-engine.yml` streams against SQL Server and MariaDB, streams against Kafka and NATS brokers, data logger against PostgreSQL (three jobs with service containers) | as the Linux job | same paths | in the release run |
+| `rust-engine.yml` streams against SQL Server and MariaDB, streams against Oracle (with the lint of that build), streams against Kafka and NATS brokers, data logger against PostgreSQL (four jobs with service containers) | as the Linux job | same paths | in the release run |
 | `rust-engine.yml` dnp3 against opendnp3 (builds opendnp3 3.1.2 from pinned sources, D-321) | as the Linux job | same paths | in the release run |
 | `rust-engine.yml` dnp3 outstation against opendnp3 (the same pinned sources, opendnp3 as the master, D-545) | as the Linux job | same paths | in the release run |
 | `rust-engine.yml` Windows build, test, service smoke test | only if the PR touches Windows-specific code (a `cfg(windows)` file, `winsvc`, `svcdiag`, `windows_*`), the serial, libplctag or ab-server crates, a build script, `engine/Cargo.toml` or `Cargo.lock`, `desktop/`, `deploy/windows/`, `rust-engine.yml` or `desktop.yml`, or has the label `windows` | when the workflow runs | in the release run |

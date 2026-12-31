@@ -4,8 +4,9 @@
 //! licence policy (ADR-0007, `engine/deny.toml`) has not accepted. `mysql_async`'s only rustls feature depends on it, to build
 //! the default root store of its TLS connector. The engine never uses that default: `streams::sinks::mysql` always sets
 //! `disable_built_in_roots(true)` and gives the connector the operating system's trust store (`rustls-native-certs`) or the
-//! connection's `ca_file`. This list is therefore empty, and it must stay empty: a crate that took trust anchors from
-//! here would trust no server at all, which is the safe failure.
+//! connection's `ca_file`. Oracle's driver (`streams::sinks::oracle`, D-828) adds the authorities of a folder to this
+//! list, and the engine gives it such a folder with the same ones. This list is therefore empty, and it must stay empty: a crate
+//! that took trust anchors from here would trust no server at all, which is the safe failure.
 
 use rustls_pki_types::TrustAnchor;
 

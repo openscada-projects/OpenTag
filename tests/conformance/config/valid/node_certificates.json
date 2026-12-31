@@ -1,0 +1,64 @@
+{
+  "document": "node",
+  "data": {
+    "mqtt": {
+      "host": "broker.example",
+      "port": 8883,
+      "tls": true,
+      "ca_file": "/etc/opentag/plant-ca.pem",
+      "certificate": "/etc/opentag/line.pem",
+      "private_key": "/etc/opentag/line.key"
+    },
+    "connections": {
+      "certificate-broker": {
+        "type": "mqtt",
+        "host": "broker.example",
+        "port": 8883,
+        "tls": true,
+        "ca_file": "/etc/opentag/plant-ca.pem",
+        "certificate": "/etc/opentag/line.pem",
+        "private_key": "/etc/opentag/line.key"
+      },
+      "certificate-kafka": {
+        "type": "kafka",
+        "brokers": [
+          "kafka.example:9093"
+        ],
+        "tls": true,
+        "ca_file": "/etc/opentag/kafka-ca.pem",
+        "certificate": "/etc/opentag/line.pem",
+        "private_key": "/etc/opentag/line.key"
+      },
+      "certificate-reports": {
+        "type": "postgres",
+        "host": "192.0.2.40",
+        "database": "plant",
+        "user_env": "REPORTS_USER",
+        "ca_file": "/etc/opentag/pg-ca.pem",
+        "certificate": "/etc/opentag/line.pem",
+        "private_key": "/etc/opentag/line.key"
+      },
+      "certificate-erp-db": {
+        "type": "mysql",
+        "host": "mariadb.example",
+        "database": "plant",
+        "user_env": "ERP_DB_USER",
+        "certificate": "/etc/opentag/line.pem",
+        "private_key": "/etc/opentag/line.key"
+      }
+    },
+    "logger": {
+      "destinations": {
+        "historian": {
+          "type": "postgres",
+          "host": "192.0.2.20",
+          "database": "plant",
+          "user_env": "PG_USER",
+          "ca_file": "/etc/opentag/pg-ca.pem",
+          "certificate": "/etc/opentag/line.pem",
+          "private_key": "/etc/opentag/line.key"
+        }
+      }
+    }
+  }
+}

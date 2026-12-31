@@ -128,9 +128,11 @@ set up on the command line (`opentag-engine config import node.yaml`). A secret 
 ```yaml
 connections:
   historian: {type: mqtt, host: 192.0.2.30, port: 8883, tls: true, username: opentag, password_env: HISTORIAN_PASSWORD, client_id: opentag-historian}
+  site:      {type: mqtt, host: broker.example, port: 8883, tls: true, ca_file: /etc/opentag/plant-ca.pem, certificate: /etc/opentag/line.pem, private_key: /etc/opentag/line.key}
   erp:       {type: http, base_url: "https://erp.example/api/", auth: bearer_env, token_env: ERP_TOKEN, timeout_ms: 5000}
   exports:   {type: file, directory: /var/lib/opentag/exports}
   reports:   {type: postgres, host: 192.0.2.20, database: plant, user_env: PG_USER, password_env: PG_PASSWORD}
+  history:   {type: oracle, host: oracle.example, port: 2484, service: PLANT, user_env: ORA_USER, password_env: ORA_PASSWORD, ca_file: /etc/opentag/oracle-ca.pem}  # a build with `oracle`
   events:    {type: kafka, brokers: ["192.0.2.40:9093", "192.0.2.41:9093"], tls: true, ca_file: /etc/opentag/kafka-ca.pem, sasl: scram_sha_256, user_env: KAFKA_USER, password_env: KAFKA_PASSWORD}
   bus:       {type: nats, servers: ["tls://192.0.2.50:4222"], ca_file: /etc/opentag/nats-ca.pem, auth: token_env, token_env: NATS_TOKEN}
   mes:       {type: http, base_url: "https://mes.example/in", ca_file: /etc/opentag/plant-ca.pem, certificate: /etc/opentag/line.pem, private_key: /etc/opentag/line.key}
@@ -186,7 +188,7 @@ connections, so change them on both. A change counts from the next reload.
 |---|---|
 | `mqtt` | logs in with a client id of its own, so the running link stays, and logs out |
 | `http` | `HEAD` of `base_url`: any answer means that the server is there; `401` and `403` say that the login is refused |
-| `postgres`, `mysql`, `sqlserver` | logs in and runs `SELECT 1` |
+| `postgres`, `mysql`, `sqlserver`, `oracle` | logs in and runs a `SELECT` without a table |
 | `kafka` | logs in and asks for the metadata |
 | `nats` | logs in and flushes |
 | `file` | makes the folder if it is missing, writes a file, and removes what it made |
@@ -195,12 +197,12 @@ connections, so change them on both. A change counts from the next reload.
 
 | `sink.type` | Fields of the stream | Connection (`node.yaml`) | What the sink does |
 |---|---|---|---|
-| `mqtt` | `topic` (template), `qos` 0-2, `retain` | `host`, `port`, `tls`, `username`, `password_env`, `client_id` | publishes through the connection's MQTT 3.1.1 link |
+| `mqtt` | `topic` (template), `qos` 0-2, `retain` | `host`, `port`, `tls`, `ca_file`, `certificate` and `private_key`, `username`, `password_env`, `client_id` | publishes through the connection's MQTT 3.1.1 link |
 | `http` | `path` (template, joined to `base_url`), `method` `POST` (default), `PUT` or `PATCH`, `headers` | `base_url` (`http://` or `https://`, the only host a stream can reach), `auth` `none`, `bearer_env` (`token_env`) or `basic_env` (`username`, `password_env`), with `https://` `ca_file`, `trust_server_certificate`, `certificate` and `private_key`, `timeout_ms` (100-600 000, default 5000) | one request per message with the payload as the body, the shape's content type, the stream's `headers` and `Idempotency-Key: <stream>:<instance>:<outbox row id>` |
 | `file` | `path` (template, relative, under the connection's directory), `rotate`, `max_files`, `header` | `directory` | appends the payload and a newline; `header` is written as the first line of every new file (a CSV of the `fields` shape writes its field names when `header` is not set; `"header": ""` writes none) |
-| `kafka` | `topic` (template), `key` (template, optional) | `brokers` (`host` or `host:port`), `tls`, `ca_file`, `sasl` `none`, `plain`, `scram_sha_256` or `scram_sha_512` (`user_env`, `password_env`), `timeout_ms` (100-600 000, default 10 000) | produces one record per message with `acks=all`, to the partition of the key's hash (see below) |
+| `kafka` | `topic` (template), `key` (template, optional) | `brokers` (`host` or `host:port`), `tls`, `ca_file`, `certificate` and `private_key`, `sasl` `none`, `plain`, `scram_sha_256` or `scram_sha_512` (`user_env`, `password_env`), `timeout_ms` (100-600 000, default 10 000) | produces one record per message with `acks=all`, to the partition of the key's hash (see below) |
 | `nats` | `subject` (template) | `servers` (`nats://host[:port]` or `tls://host[:port]`), `tls`, `ca_file`, `trust_server_certificate`, `certificate` and `private_key`, `auth` `none`, `token_env` (`token_env`) or `user_env` (`user_env`, `password_env`), `timeout_ms` (100-600 000, default 5000) | publishes one message to a JetStream stream and waits for the stream's acknowledgement (see below) |
-| `sql` | `table` and `key_column` (with a `fields` shape: OpenTag writes the INSERT), or `statement` (one SQL statement) and `params` (a field of the shaped message for each parameter) | type `postgres`, `mysql` (MariaDB too) or `sqlserver`: `host`, `port` (5432, 3306, 1433), `database`, `user_env`, `password_env`, `tls` (true), `ca_file`, `statement_timeout_ms` (30 000); `mysql` and `sqlserver` also `trust_server_certificate` | runs the statement once per message, in a transaction per batch (see below) |
+| `sql` | `table` and `key_column` (with a `fields` shape: OpenTag writes the INSERT), or `statement` (one SQL statement) and `params` (a field of the shaped message for each parameter) | type `postgres`, `mysql` (MariaDB too) or `sqlserver`: `host`, `port` (5432, 3306, 1433), `database`, `user_env`, `password_env`, `tls` (true), `ca_file`, `statement_timeout_ms` (30 000); `postgres` and `mysql` also `certificate` and `private_key`; `mysql` and `sqlserver` also `trust_server_certificate`. Type `oracle`: the same with `service` in the place of `database` and port 1521 ([needs its own build](#oracle)) | runs the statement once per message, in a transaction per batch (see below) |
 
 **HTTP.** `2xx` is accepted. `401`, `403`, `408`, `425`, `429`, any `5xx`, a timeout and a refused connection **wait**: the
 message stays at the head of its connection's outbox and is tried again with the backoff of `delivery.retry`, so a wrong
@@ -214,17 +216,21 @@ the message **wait**. Another web server that does so with a page of its own mak
 
 #### Certificates of a connection
 
-An `http` connection with an `https://` address and a `nats` connection with TLS have the same four settings; `ca_file` and `trust_server_certificate` mean what
-they mean for a database.
+Every connection over a network has these settings when it is encrypted (`tls: true`, or an address with `https://` or `tls://`). SQL Server has no
+`certificate`, because it does not ask its clients for one, and Oracle has none yet. `trust_server_certificate` is there for `http`, `nats`, `mysql` and `sqlserver`.
 
 | Setting | What it does |
 |---|---|
-| `ca_file` | The authorities that may have signed the server's certificate: a PEM file, possibly with several, or one DER certificate. **Only** those count then: a private authority replaces the system's, as for the databases and Kafka. Without it the operating system's trust store counts. To trust both, put both into the file. A server with a self-signed certificate can be given with that certificate itself. |
+| `ca_file` | The authorities that may have signed the server's certificate: a PEM file, possibly with several, or one DER certificate. **Only** those count then: a private authority replaces the system's. Without it the operating system's trust store counts. To trust both, put both into the file. A server with a self-signed certificate can be given with that certificate itself. |
 | `trust_server_certificate` | `true` encrypts and verifies nothing: anybody could answer in the place of the server, and gets the login. For a test server, never for a plant. Not together with `ca_file`. |
 | `certificate`, `private_key` | What the node shows to a server that asks its clients for a certificate: a PEM file with the certificate and the ones between it and its authority, and the file of its key (PKCS #8, PKCS #1 or SEC 1, without a passphrase). Both or neither. |
 
-- The name or address in `base_url` or `servers` must be one that the server's certificate has.
-- Without encryption (`http://`, or `nats://` without `tls: true`) the load refuses these settings: they would look as if they protected something.
+- The name or address in `host`, `base_url`, `brokers` or `servers` must be one that the server's certificate has.
+- Without encryption (`http://`, or `tls: false`) the load refuses these settings: they would look as if they protected something.
+- **What the server makes of the certificate** is its own setting: Mosquitto takes any that its authority signed (`require_certificate`), and the user from it with
+  `use_identity_as_username`; Kafka the same with `ssl.client.auth=required`; PostgreSQL with `cert` in `pg_hba.conf` takes the common name as the user, which `user_env` must
+  name too; MySQL and MariaDB ask for it by user (`REQUIRE X509`), and for the password as well.
+- The MQTT output of the node itself has the same files as `mqtt.ca_file`, `mqtt.certificate` and `mqtt.private_key`; Sparkplug B and the witness of a redundant pair use its connection.
 - The files are read when a connection is made and again after a failure, so a renewed file needs no restart. A file that is missing or cannot be
   used, a key that belongs to another certificate, a certificate that has run out or that nobody vouches for: **no connection**, the messages wait, and
   the status of the connection and **Test connection** say why. An error names the file and never what is in it.
@@ -260,25 +266,28 @@ CREATE TABLE readings (uid text PRIMARY KEY, ts timestamptz, tag text, value dou
 CREATE TABLE readings (uid VARCHAR(190) PRIMARY KEY, ts DATETIME(3), tag VARCHAR(400), value DOUBLE, quality VARCHAR(20));
 -- SQL Server
 CREATE TABLE readings (uid NVARCHAR(190) PRIMARY KEY, ts DATETIME2(3), tag NVARCHAR(400), value FLOAT, quality NVARCHAR(20));
+-- Oracle, where uid is a reserved word
+CREATE TABLE readings (id VARCHAR2(190) PRIMARY KEY, ts TIMESTAMP(3), tag VARCHAR2(400), value NUMBER, quality VARCHAR2(20));
 ```
 
 - **`key_column`: each row once.** Delivery is at least once, so a row can be sent again after a crash or a lost connection. Name a text
   column **with a unique index**, here `uid`: OpenTag fills it with the message's `_uid` and leaves a row that is there already as it
-  is. It is not one of the fields. Without `key_column` the INSERT is plain and a repeated row is there twice. In PostgreSQL a
-  key column without a unique index is an error of the statement: the stream waits and says so.
+  is. It is not one of the fields. Without `key_column` the INSERT is plain and a repeated row is there twice. In PostgreSQL and
+  Oracle a key column without a unique index is an error of the statement: the stream waits and says so.
 - **Names** are written in quotes, exactly as you spell them: letters, digits and `_`, at most 63. `plant.readings` is the table
   `readings` of the schema `plant` (of the database `plant` in MySQL). PostgreSQL makes the names of an unquoted `CREATE TABLE`
-  lower case, so spell them in lower case here.
+  lower case, so spell them in lower case here. For Oracle they are written in capitals, as an unquoted `CREATE TABLE` makes them.
 - **Rights of the database user.** Without a key column, `INSERT` on the table. With one the database also looks for the row that is there: PostgreSQL needs
   `SELECT` on the key column (`GRANT INSERT, SELECT (uid)`), SQL Server `SELECT` on the table, MySQL and MariaDB `SELECT` and `UPDATE` on the table (the
-  `ON DUPLICATE KEY UPDATE` changes nothing, but the right is asked for). Without them every row is refused and waits, with the reason in the status.
+  `ON DUPLICATE KEY UPDATE` changes nothing, but the right is asked for), and Oracle no more than `INSERT`. Without them every row is refused and waits, with the reason in the status.
 - **Types.** Each field of a table has a type: `number` fits every number column, `integer` whole numbers, `boolean`, `text`, and `time`.
   Times are UTC. Use `timestamptz` in PostgreSQL (a `timestamp` without a zone gets the time of the connection's time zone) and
-  `DATETIME(3)` in MySQL (a `TIMESTAMP` reads the UTC time as one of the server's zone).
+  `DATETIME(3)` in MySQL (a `TIMESTAMP` reads the UTC time as one of the server's zone). In Oracle any `TIMESTAMP` or `DATE` works; a `boolean`
+  is written as 1 or 0, for a `NUMBER(1)` or, since version 23, a `BOOLEAN`.
 - The **preview** shows the statement and the row it would be given. It does not ask the database: a table or a column that does not
   exist shows in the stream's status when it runs, and the messages wait until it is there.
-- `streams_pg_e2e`, `streams_mysql_e2e` and `streams_mssql_e2e` write every type into a named table and send a row twice. They were
-  run against PostgreSQL 16, MariaDB 10.11 and SQL Server 2025; MySQL 8 was not tried.
+- `streams_pg_e2e`, `streams_mysql_e2e`, `streams_mssql_e2e` and `streams_oracle_e2e` write every type into a named table and send a row twice. They were
+  run against PostgreSQL 16, MariaDB 10.11, SQL Server 2025 and Oracle AI Database 26ai Free; MySQL 8 and older versions of Oracle were not tried.
 
 #### A statement of your own
 
@@ -318,8 +327,8 @@ certificate checks is on unless `tls: false`, and a statement is one statement (
   connection instead of falling back to plain TCP. A refused certificate is the reason the stream shows while its messages wait
   (`invalid peer certificate: UnknownIssuer`, or `certificate not valid for name "127.0.0.1"; certificate is only valid for DnsName("localhost")` when the name in `host` is not one the certificate has); a `ca_file` that is missing or holds no certificate is named in it.
   The library's own list of authorities (`webpki-roots`, a licence the project does not accept) is not part of the build: an
-  empty crate of that name replaces it (`engine/vendor/webpki-roots-empty`, D-602). Client certificates (a user that requires
-  `X509`) are not supported. Tested against MariaDB 10.11 (`streams_mysql_e2e`, `tests/scada/mariadb-tls-server.sh`); MySQL 8 was
+  empty crate of that name replaces it (`engine/vendor/webpki-roots-empty`, D-602). A user that requires `X509` gets the connection's
+  `certificate`. Tested against MariaDB 10.11 (`streams_mysql_e2e`, `tests/scada/mariadb-tls-server.sh`); MySQL 8 was
   not tried.
 - **MySQL and MariaDB** work the same way with `?` as the placeholder, `SAVEPOINT`s inside a transaction per batch, and
   `INSERT ... ON DUPLICATE KEY UPDATE k = k` (or `INSERT IGNORE`) for exactly once. A duplicate key (1062), a NOT NULL (1048),
@@ -337,10 +346,43 @@ certificate checks is on unless `tls: false`, and a statement is one statement (
   `ca_file`; SQL Server's own self-signed certificate needs `trust_server_certificate: true` (encrypted, server not verified: a
   test server, not a plant) or the certificate's authority in `ca_file`. `tls: false` encrypts the login only (a server on the same
   machine or a closed network). `streams_mssql_e2e` is the acceptance test (outage, killed node, refused row).
+- **Oracle** has [a section of its own](#oracle).
 - The statement and the table are yours: the sink creates nothing. Give the database user `INSERT` (and `UPDATE` for an upsert,
   and `SELECT` for a statement that looks for its key, [as above](#a-database-table)) on the table and nothing else.
 - The acceptance test (`streams_pg_e2e`) stops the database, crashes the server and kills the node while a stream writes a
   counter, and finds every value once, in order, with the refused value as a dead letter.
+
+#### Oracle
+
+**The released programs cannot send to Oracle.** The driver is Oracle's own for Rust, which needs no Oracle client on the node. It is a beta and needs a newer Rust than the
+rest of OpenTag, so it is only in a build that asks for it (Rust 1.89 or newer and a C compiler; tried on Linux on x86-64 only):
+
+```sh
+cargo build --release --locked -p opentag-engine --features oracle          # in engine/
+docker build --build-arg FEATURES="--features oracle" -t opentag-oracle .   # or a container image (not tried)
+```
+
+Every build reads the same configuration. In one without the driver such a connection says `this build of OpenTag cannot send to Oracle`, its messages wait, and the web UI does
+not offer the kind. The other way to Oracle is the [ODBC destination](data-logger.md#4-odbc-sql-server-mysql-oracle) of the data logger.
+
+```json
+{"sink": {"type": "sql", "connection": "history",
+          "statement": "INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX(levels(k)) */ INTO levels (k, ts, tag, value) VALUES (:1, TO_TIMESTAMP(:2, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF\"Z\"'), :3, :4)",
+          "params": ["_key", "ts", "tag", "value"]}}
+```
+
+- **`service`** is the service name of the database (`lsnrctl status` lists them), not a SID. One host and one port; a list of the nodes of a cluster and a `tnsnames.ora` are not read.
+- **Encryption.** `tls: true` (the default) is TCPS, which the listener of the database must offer on a port of its own, often 2484. The server is verified against the system's authorities or
+  `ca_file`, its name too. With `tls: false` the password is not sent as text, but the rows are readable on the way. Oracle's native network encryption is not supported: with a server that insists on it there is no connection, and the status names it.
+- **The placeholders are `:1`, `:2`, ...** and one can be there several times. Every value is sent as text. It goes into a number column by itself, with a decimal point whatever the server is set to;
+  a time needs `TO_TIMESTAMP` as above, and the session is in UTC.
+- **Exactly once:** the hint `IGNORE_ROW_ON_DUPKEY_INDEX(table(column))` leaves a row alone whose key is there. The column needs a unique index. The hint is not a comment here: without it a repeated row is
+  a dead letter (`ORA-00001`), which does no harm but fills the list.
+- **An empty text is `NULL`** in Oracle, so a `NOT NULL` column refuses it.
+- **A dead letter** is what the database refuses for what it is: a duplicate key (`ORA-00001`), a missing value (1400), a number that is too large or none (1426, 1438, 1722), a text that is too long (1461, 12899), a wrong date
+  (1830, 1839 to 1865), a CHECK or a foreign key (2290, 2291). Everything else waits, a lock, a full tablespace and a missing partition among it.
+- One statement, not a PL/SQL block. Put more than that into a trigger of the table.
+- `streams_oracle_e2e` is the acceptance test (outage, killed node, refused row, named table, TLS), run against Oracle AI Database 26ai Free, over TCPS with the database's own listener as well.
 
 **Apache Kafka.** One record per message, produced to the brokers with `acks=all` (every in-sync replica has it) through a pure-Rust
 client (`rskafka`). A message leaves the outbox only when the brokers have answered, and each message is produced and acknowledged before the
@@ -375,11 +417,11 @@ next is taken, so a partition receives its records in the order of the outbox.
   out of order. Over a network each record costs a round trip: a stream that makes thousands a second uses a `batch` trigger.
 - **Login.** `sasl: plain`, `scram_sha_256` and `scram_sha_512` take the user and the password from the environment variables `user_env` and
   `password_env`, read when the connection is opened and never stored. `plain` sends the password as it is, so the load refuses it without `tls: true`; SCRAM sends a
-  proof, not the password. TLS (`tls: true`) verifies the brokers' certificates against `ca_file` or the system's authorities. A plaintext connection
+  proof, not the password. TLS (`tls: true`) verifies the brokers' certificates against `ca_file` or the system's authorities, and shows them `certificate`. A plaintext connection
   (the default) is for a closed network.
 - Tested against Apache Kafka 3.9.2 (KRaft) with the broker stopped and restarted, the engine killed, a topic made late, a record the broker
   refuses, the partition of six keys checked against Kafka's own console producer, and SASL over TLS (PLAIN, SCRAM-SHA-256, SCRAM-SHA-512, a
-  certificate authority of the test's own, a wrong password that waits). Redpanda and Kafka 4 were not tried.
+  certificate authority of the test's own, a wrong password that waits), and with a listener that wants a certificate. Redpanda and Kafka 4 were not tried.
 
 **NATS JetStream.** One JetStream message per message. The sink publishes it and waits for the **acknowledgement of the JetStream stream that
 stores it**; only then does the message leave the outbox. There is no plain, unacknowledged publish: it has no answer, so a message that was lost
@@ -591,7 +633,7 @@ Over the API, `GET /api/v1/streams/_copy` answers what a copy would be, and this
 | `copy_of` | `_default`. **Sparkplug B (`_sparkplug`) cannot be copied**: births, deaths, sequence numbers and aliases belong to one session of the whole node. |
 | `id`, `name` | of the new stream; without an `id` it is the first free `mqtt-copy` |
 | `device` | the id of a device. Mode, interval, heartbeat, deadband, format and system tags are settings of each device, and a stream has one trigger and one shape: devices that send in the same way are one stream (at most 500). When there is more than one way the answer is a 422 that names a device of each; make a copy for each. |
-| `connection` | an `mqtt` connection of the node. Without it the one with the address and login of the `mqtt:` settings is used, or made in `node.yaml` (it names the same `password_env`; no answer has it). With `mqtt.ca_file` nothing is made, because an MQTT connection of the streams cannot check against an authority of your own: name a connection. |
+| `connection` | an `mqtt` connection of the node. Without it the one with the address and login of the `mqtt:` settings is used, or made in `node.yaml` (it names the same `password_env` and the same files; no answer has what is in them). |
 
 The answer has `copy` with the `differences` (each a `code` and a text), `devices`, `left_out` and a `note`.
 
@@ -629,10 +671,10 @@ load warn and name the devices: every subscriber gets both messages. To go back,
 
 ## Limits of this release
 
-- Certificates: a key with a passphrase is not supported for a stream's connection, and no revocation list is read. MQTT and Kafka connections and those of a database cannot show a client certificate.
+- Certificates: a key with a passphrase is not supported for a stream's connection, and no revocation list is read. A connection to SQL Server or Oracle cannot show a client certificate.
 - Shapes: fields, templates, jq and JavaScript (see the limits above). Fields: no reading of a tag in another tag's row, no arithmetic beyond units and rounding (a derived tag, jq or JavaScript does it).
 - A named table is only added to: no table is created, no row is updated (write the statement yourself for an upsert), and the preview does not ask the database whether the table is there.
-- Sinks: MQTT (3.1.1), HTTP, file, SQL (PostgreSQL, MySQL/MariaDB and SQL Server natively; Oracle goes through the data logger's ODBC destination for now), Apache Kafka and NATS JetStream. InfluxDB as a sink of its own is planned. Kafka: a record per request (no batching), at least once, no compression, no Kerberos or OAuth login. NATS: JetStream only. Because the MQTT link is 3.1.1, the idempotency key is not sent as an MQTT 5 user property (HTTP sends it as `Idempotency-Key`); put `{{stream.id}}` and `{{count}}` in the payload if an MQTT consumer needs one.
+- Sinks: MQTT (3.1.1), HTTP, file, SQL (PostgreSQL, MySQL/MariaDB and SQL Server; Oracle in a [build with its driver](#oracle)), Apache Kafka and NATS JetStream. InfluxDB as a sink of its own is planned. Kafka: a record per request (no batching), at least once, no compression, no Kerberos or OAuth login. NATS: JetStream only. Because the MQTT link is 3.1.1, the idempotency key is not sent as an MQTT 5 user property (HTTP sends it as `Idempotency-Key`); put `{{stream.id}}` and `{{count}}` in the payload if an MQTT consumer needs one.
 - HTTP: no `batch_max` (one request per message), `expect` is fixed to 2xx.
 - The outbox is per connection, not per stream.
 - The built-in outputs are reported, not run by the stream engine (see above). Of them the MQTT output can be copied into a stream, Sparkplug B cannot.

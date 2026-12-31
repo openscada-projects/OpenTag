@@ -328,6 +328,35 @@ fn history_filters_pages_waits_for_publishing_and_is_pruned() {
     assert!((1000..=1100).contains(&rows), "{rows} rows kept");
 }
 
+/// The running alarms ask after every change of any tag, thousands of times a second (D-826).
+#[test]
+fn whether_events_wait_is_known_without_reading_the_file() {
+    let dir = Dir::new("waiting");
+    let cfg = AlarmsNodeCfg::default();
+    let open = |t| {
+        let s = Service::open(&dir.file(), &cfg).unwrap();
+        s.configure(&[trip()], &channels(), &cfg, at(t));
+        s
+    };
+    let s = open(0);
+    assert!(s.unpublished(10).unwrap().is_empty());
+    // an event after an empty answer is seen, also one at a time, and by the next start
+    feed(&s, "TRIP", Value::Bool(true), 1);
+    feed(&s, "TRIP", Value::Bool(false), 2);
+    let first = s.unpublished(1).unwrap();
+    assert_eq!(first.len(), 1);
+    s.mark_published(first[0].seq).unwrap();
+    drop(s);
+    let s = open(3);
+    let second = s.unpublished(10).unwrap();
+    assert_eq!(second.len(), 1);
+    s.mark_published(second[0].seq).unwrap();
+    assert!(s.unpublished(10).unwrap().is_empty());
+    // with nothing waiting the table is not looked at: it is not even there
+    rusqlite::Connection::open(dir.file()).unwrap().execute_batch("DROP TABLE alarm_history").unwrap();
+    assert!(s.unpublished(10).unwrap().is_empty());
+}
+
 #[test]
 fn without_mqtt_nothing_waits() {
     let dir = Dir::new("nomqtt");

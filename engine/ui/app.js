@@ -4300,7 +4300,7 @@
           });
         },
         pickSink: function (t) { this.form.stype = t; if (this.form.connection && this.connectionList().indexOf(this.form.connection) === -1) this.form.connection = ""; this.columnTypes(); },
-        connectionTypes: function () { var t = this.form.stype; return t === "sql" ? ["postgres", "mysql", "sqlserver"] : [t]; },
+        connectionTypes: function () { var t = this.form.stype; return t === "sql" ? ["postgres", "mysql", "sqlserver", "oracle"] : [t]; },
         connectionList: function () { var types = this.connectionTypes(); return (this.connections || []).filter(function (c) { return types.indexOf(c.type) !== -1; }).map(function (c) { return c.name; }); },
         // the dialog opens over this page, so nothing that was typed here is lost, and the connection it made is chosen, unless the
         // person closed the dialog before it was made: then another stream may be here, or another choice

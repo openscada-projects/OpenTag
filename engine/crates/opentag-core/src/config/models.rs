@@ -988,6 +988,12 @@ pub struct MqttCfg {
     pub tls: bool,
     #[serde(default)]
     pub ca_file: Option<String>,
+    /// The certificate of this engine, for a broker that asks for one, and the ones between it and the authority (PEM), with
+    /// the file of its key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_key: Option<String>,
     #[serde(default)]
     pub username: Option<String>,
     #[serde(default = "d_pw_env")]
@@ -1010,9 +1016,10 @@ pub struct MqttCfg {
 }
 
 impl MqttCfg {
-    /// `max_inflight` in its range, and a `topic_prefix` a client may publish below: no empty level, no wildcard, no
-    /// `$`.
+    /// `max_inflight` in its range, a certificate with its key, and a `topic_prefix` a client may publish below: no empty level,
+    /// no wildcard, no `$`.
     pub fn validate(&self) -> Result<(), String> {
+        super::streams::own_certificate(&self.certificate, &self.private_key, self.tls, "tls: true")?;
         if !MQTT_MAX_INFLIGHT_RANGE.contains(&self.max_inflight) {
             return Err(format!(
                 "max_inflight {} must be between {} and {}",

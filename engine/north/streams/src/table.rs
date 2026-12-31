@@ -2,7 +2,7 @@
 //! sink. The senders and the preview both use this, so the row a preview shows is the row the database is given.
 //!
 //! Every parameter is sent as text (that is how a hand-written statement gets it too) and made into its type in the
-//! statement, where the three databases differ. The names in a statement are checked by the load rules (letters, digits
+//! statement, where the databases differ. The names in a statement are checked by the load rules (letters, digits
 //! and `_`) and quoted here; the values are never part of its text.
 
 use opentag_core::config::streams::{ContentType, FieldType, ShapeSpec, SinkSpec, StreamSpec, MESSAGE_NAMES};
@@ -15,6 +15,7 @@ pub enum Dialect {
     /// MySQL and MariaDB.
     Mysql,
     SqlServer,
+    Oracle,
 }
 
 impl Dialect {
@@ -24,6 +25,7 @@ impl Dialect {
             "postgres" => Some(Dialect::Postgres),
             "mysql" => Some(Dialect::Mysql),
             "sqlserver" => Some(Dialect::SqlServer),
+            "oracle" => Some(Dialect::Oracle),
             _ => None,
         }
     }
@@ -33,6 +35,8 @@ impl Dialect {
             Dialect::Postgres => format!("\"{}\"", name.replace('"', "\"\"")),
             Dialect::Mysql => format!("`{}`", name.replace('`', "``")),
             Dialect::SqlServer => format!("[{}]", name.replace(']', "]]")),
+            // a name that was written without quotes is kept in capitals, and only the exact name is found with them
+            Dialect::Oracle => format!("\"{}\"", name.to_ascii_uppercase().replace('"', "\"\"")),
         }
     }
 
@@ -63,6 +67,13 @@ impl Dialect {
                 FieldType::Boolean => format!("CAST(@P{n} AS bit)"),
                 FieldType::Time => format!("CAST(@P{n} AS datetime2(3))"),
             },
+            // a text goes into a number column by itself; before version 23 a column cannot be a boolean. The sender sets the
+            // time zone of the session to UTC, so a column with a zone gets the right one
+            Dialect::Oracle => match kind {
+                FieldType::Text | FieldType::Number | FieldType::Integer => format!(":{n}"),
+                FieldType::Boolean => format!("CASE :{n} WHEN 'true' THEN 1 WHEN 'false' THEN 0 END"),
+                FieldType::Time => format!("TO_TIMESTAMP(:{n}, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF\"Z\"')"),
+            },
         }
     }
 }
@@ -70,6 +81,7 @@ impl Dialect {
 /// The INSERT for one row and the name of each of its parameters, in order. With a `key` column the row is written once
 /// however often it is sent: the column takes `_uid`, and a row whose key is there already is left as it is.
 pub fn insert(d: Dialect, table: &str, key: Option<&str>, columns: &[(String, FieldType)]) -> (String, Vec<String>) {
+    let own_name = d.quote(table.rsplit('.').next().unwrap_or(table));
     let table = table.split('.').map(|p| d.quote(p)).collect::<Vec<_>>().join(".");
     let mut names: Vec<String> = Vec::new();
     let mut quoted: Vec<String> = Vec::new();
@@ -94,6 +106,10 @@ pub fn insert(d: Dialect, table: &str, key: Option<&str>, columns: &[(String, Fi
             format!(
                 "INSERT INTO {table} ({cols}) SELECT {vals} WHERE NOT EXISTS (SELECT 1 FROM {table} WHERE {k} = @P1)"
             )
+        }
+        // the form of the other databases, `INSERT ... SELECT`, takes no text of more than 4,000 bytes
+        (Dialect::Oracle, Some(k)) => {
+            format!("INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX({own_name}({k})) */ INTO {table} ({cols}) VALUES ({vals})")
         }
     };
     (statement, names)
@@ -211,10 +227,17 @@ mod tests {
             "INSERT INTO [dbo].[readings] ([k], [ts], [tag], [value], [n], [ok]) SELECT @P1, CAST(@P2 AS datetime2(3)), @P3, CAST(@P4 AS float), CAST(@P5 AS bigint), CAST(@P6 AS bit) WHERE NOT EXISTS (SELECT 1 FROM [dbo].[readings] WHERE [k] = @P1)"
         );
         assert_eq!(p, names(true));
+        let (s, p) = insert(Dialect::Oracle, "plant.Readings", Some("k"), &columns());
+        assert_eq!(
+            s,
+            r#"INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX("READINGS"("K")) */ INTO "PLANT"."READINGS" ("K", "TS", "TAG", "VALUE", "N", "OK") VALUES (:1, TO_TIMESTAMP(:2, 'YYYY-MM-DD"T"HH24:MI:SS.FF"Z"'), :3, :4, :5, CASE :6 WHEN 'true' THEN 1 WHEN 'false' THEN 0 END)"#
+        );
+        assert_eq!(p, names(true));
         // without a key column: a plain insert, and one parameter less
-        for d in [Dialect::Postgres, Dialect::Mysql, Dialect::SqlServer] {
+        for d in [Dialect::Postgres, Dialect::Mysql, Dialect::SqlServer, Dialect::Oracle] {
             let (s, p) = insert(d, "readings", None, &columns());
-            assert!(s.contains(" VALUES (") && !s.contains("CONFLICT") && !s.contains("DUPLICATE"), "{s}");
+            let once = ["CONFLICT", "DUPLICATE", "DUPKEY"].iter().any(|word| s.contains(word));
+            assert!(s.contains(" VALUES (") && !once, "{s}");
             assert_eq!(p, names(false));
             for key in [None, Some("k")] {
                 let (s, p) = insert(d, "readings", key, &columns());

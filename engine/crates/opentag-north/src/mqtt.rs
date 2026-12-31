@@ -35,7 +35,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use rumqttc::{
-    AsyncClient, ClientError, Event, EventLoop, LastWill, MqttOptions, Outgoing, Packet, QoS, TlsConfiguration,
+    AsyncClient, ClientError, ConnectionError, Event, EventLoop, LastWill, MqttOptions, Outgoing, Packet, QoS,
     Transport,
 };
 use tokio::sync::mpsc::{self, error::TryRecvError};
@@ -61,7 +61,7 @@ pub fn lwt_topic(instance: &str, prefix: &str) -> String {
 }
 
 /// Connection options for `cfg`'s broker under `client_id`: keep-alive, clean session,
-/// credentials (`password`: see [`password_of`]) and TLS. Each agent adds its own Will and limits
+/// credentials (`password`: see [`password_of`]) and TLS, whose files are read here. Each agent adds its own Will and limits
 /// (the MQTT link here, the Sparkplug edge node in `engine/north/sparkplug`).
 pub fn client_options(cfg: &MqttCfg, client_id: &str, password: Option<&str>) -> Result<MqttOptions, String> {
     let port = u16::try_from(cfg.port).map_err(|_| format!("bad MQTT port {}", cfg.port))?;
@@ -72,17 +72,23 @@ pub fn client_options(cfg: &MqttCfg, client_id: &str, password: Option<&str>) ->
         mo.set_credentials(user.clone(), password.unwrap_or_default());
     }
     if cfg.tls {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let tls = match &cfg.ca_file {
-            Some(path) => {
-                let ca = std::fs::read(path).map_err(|e| format!("cannot read ca_file {path}: {e}"))?;
-                TlsConfiguration::Simple { ca, alpn: None, client_auth: None }
-            }
-            None => TlsConfiguration::default(),
+        let files = opentag_tls::Client {
+            ca_file: cfg.ca_file.clone(),
+            trust: false,
+            certificate: cfg.certificate.clone(),
+            private_key: cfg.private_key.clone(),
         };
-        mo.set_transport(Transport::Tls(tls));
+        mo.set_transport(Transport::Tls(files.config()?.into()));
     }
     Ok(mo)
+}
+
+/// Why a connection of `cfg` failed, for a person.
+pub fn connection_failed(cfg: &MqttCfg, error: &ConnectionError) -> String {
+    match cfg.tls {
+        true => opentag_tls::explained(error.to_string(), opentag_tls::ended(error)),
+        false => error.to_string(),
+    }
 }
 
 /// Network options every opentag MQTT connection uses: `TCP_NODELAY`, and a connect timeout in seconds when given.
@@ -460,7 +466,7 @@ impl MqttLink {
                 match el.poll().await {
                     Ok(Event::Incoming(Packet::ConnAck(_))) => return Ok(()),
                     Ok(_) => continue,
-                    Err(e) => return Err(e.to_string()),
+                    Err(e) => return Err(connection_failed(&self.cfg, &e)),
                 }
             }
         })
@@ -478,6 +484,7 @@ impl MqttLink {
               queued = lock(&self.saf).count(), "mqtt_connected");
 
         let (tx, mut rx) = mpsc::unbounded_channel::<LinkEvent>();
+        let cfg = self.cfg.clone();
         let poller = tokio::spawn(async move {
             loop {
                 let ev = match el.poll().await {
@@ -486,7 +493,7 @@ impl MqttLink {
                     Ok(Event::Incoming(Packet::PubComp(a))) => LinkEvent::Acked(a.pkid),
                     Ok(_) => continue,
                     Err(e) => {
-                        let _ = tx.send(LinkEvent::Lost(e.to_string()));
+                        let _ = tx.send(LinkEvent::Lost(connection_failed(&cfg, &e)));
                         return;
                     }
                 };

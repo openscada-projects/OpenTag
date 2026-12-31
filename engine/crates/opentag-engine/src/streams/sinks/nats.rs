@@ -26,10 +26,11 @@ use async_nats::jetstream::{self, context::PublishErrorKind, ErrorCode};
 use async_nats::{ConnectOptions, Event, HeaderMap};
 use opentag_core::config::streams::{nats_subject_ok, NatsAuth, NatsConnection, SinkSpec};
 use opentag_core::sync::lock;
+use opentag_tls::{ended, explained};
 use rustls::pki_types::{pem::PemObject, CertificateDer};
 use tokio::runtime::Handle;
 
-use super::tls::{explained, Tls};
+use super::tls::client;
 use super::{millis, wait, with_causes, Secrets};
 use crate::streams::out::{Item, SendError, Sender};
 
@@ -136,17 +137,11 @@ impl NatsSender {
             .await
             .map_err(|_| format!("nats: no connection to {} in time", self.servers()))?
             .map_err(|e| {
-                format!("nats: cannot connect to {}: {}", self.servers(), explained(with_causes(&e), self.ended(&e)))
+                let ended = ended(&e).filter(|_| cfg.encrypted());
+                format!("nats: cannot connect to {}: {}", self.servers(), explained(with_causes(&e), ended))
             })?;
         let js = jetstream::ContextBuilder::new().timeout(self.timeout).build(client.clone());
         Ok(Session { client, js })
-    }
-
-    /// How the operating system says that an encrypted connection ended.
-    fn ended(&self, e: &(dyn std::error::Error + 'static)) -> Option<std::io::ErrorKind> {
-        let causes = std::iter::successors(Some(e), |e| e.source());
-        let io = causes.filter_map(|e| e.downcast_ref::<std::io::Error>()).last();
-        io.filter(|_| self.cfg.encrypted()).map(std::io::Error::kind)
     }
 
     fn servers(&self) -> String {
@@ -194,16 +189,11 @@ impl Sender for NatsSender {
 /// Whom the client trusts and the certificate it shows. The files are read here once before the client gets them: it would
 /// repeat in its error what it could not read.
 fn with_tls(options: ConnectOptions, cfg: &NatsConnection) -> Result<ConnectOptions, String> {
-    let tls = Tls {
-        ca_file: cfg.ca_file.clone(),
-        trust: cfg.trust_server_certificate,
-        certificate: cfg.certificate.clone(),
-        private_key: cfg.private_key.clone(),
-    };
+    let tls = client(&cfg.ca_file, cfg.trust_server_certificate, &cfg.certificate, &cfg.private_key);
     let own = tls.identity()?.is_some();
     tls.authorities()?;
     if tls.trust || own {
-        return Ok(options.tls_client_config(tls.client_config()?));
+        return Ok(options.tls_client_config(tls.config()?));
     }
     let Some(ca) = &tls.ca_file else { return Ok(options) };
     // with a finished configuration the client reads the authorities of the system too, and stops when one of them cannot be
@@ -211,7 +201,7 @@ fn with_tls(options: ConnectOptions, cfg: &NatsConnection) -> Result<ConnectOpti
     if CertificateDer::pem_file_iter(ca).is_ok_and(|mut found| found.next().is_some()) {
         Ok(options.add_root_certificates(PathBuf::from(ca)))
     } else {
-        Ok(options.tls_client_config(tls.client_config()?))
+        Ok(options.tls_client_config(tls.config()?))
     }
 }
 

@@ -144,6 +144,10 @@ impl EngineView for Engine {
         Ok(json!({"ok": true, "echo": device["host"]}))
     }
 
+    fn connection_types(&self) -> Vec<&'static str> {
+        vec!["mqtt", "http"]
+    }
+
     /// Busy with a folder; of the rest it says with how many secrets it was asked.
     async fn test_connection(&self, trial: Trial) -> Result<Value, String> {
         match trial.connection.kind() {

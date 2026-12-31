@@ -29,7 +29,7 @@ use opentag_core::store::{Change, Snapshot};
 use opentag_core::sync::lock;
 use opentag_core::time::Timestamp;
 use opentag_core::value::{Quality, TagValue, Value};
-use opentag_north::mqtt::{client_options, password_of, set_nodelay};
+use opentag_north::mqtt::{client_options, connection_failed, password_of, set_nodelay};
 use opentag_north::pipe::{LinkEvent, Pipe};
 use opentag_north::plugin::{NorthContext, NorthError, NorthPlugin, Outbox};
 use prometheus::{IntCounterVec, Opts};
@@ -378,7 +378,7 @@ impl Runner {
                 match el.poll().await {
                     Ok(Event::Incoming(Packet::ConnAck(_))) => return Ok(()),
                     Ok(_) => continue,
-                    Err(e) => return Err(e.to_string()),
+                    Err(e) => return Err(connection_failed(&self.cfg.mqtt, &e)),
                 }
             }
         })

@@ -1,0 +1,16 @@
+{
+  "document": "node",
+  "expected_error": "certificate",
+  "semantic": true,
+  "data": {
+    "connections": {
+      "db": {
+        "type": "postgres",
+        "host": "192.0.2.40",
+        "database": "plant",
+        "user_env": "U",
+        "private_key": "/etc/opentag/line.key"
+      }
+    }
+  }
+}

@@ -18,6 +18,8 @@ path = "src/main.rs"
 #   cargo build -p opentag-engine --no-default-features --features driver-modbus-tcp
 [features]
 default = ["writes", "driver-modbus-tcp", "driver-modbus-rtu", "driver-ab-logix", "driver-melsec-mc", "driver-s7", "driver-omron-fins", "driver-ab-df1", "driver-simulator", "driver-ab-pccc", "driver-opcua-client", "driver-dnp3", "driver-bacnet-ip", "driver-snmp", "driver-ads", "driver-iec104", "driver-enip"]
+# streams to an Oracle database (D-828); needs Rust 1.89
+oracle = ["dep:oracledb"]
 driver-modbus-tcp = ["opentag-drivers/driver-modbus-tcp"]
 driver-modbus-rtu = ["opentag-drivers/driver-modbus-rtu"]
 driver-ab-logix = ["opentag-drivers/driver-ab-logix"]
@@ -38,7 +40,7 @@ driver-opcua-client = ["opentag-drivers/driver-opcua-client"]
 driver-ab-df1 = ["opentag-drivers/driver-ab-df1"]
 driver-ab-pccc = ["opentag-drivers/driver-ab-pccc"]
 driver-dnp3 = ["opentag-drivers/driver-dnp3"]
-# RFC 0002 phase 1 and 3: the write path (REST; Modbus TCP, Modbus RTU, Logix, MELSEC MC, S7; one driver per change, D-590). Compiled into every
+# RFC 0002 phase 1 and 3: the write path (REST; Modbus TCP, Modbus RTU, Logix, MELSEC MC, S7, Omron FINS; one driver per change, D-590). Compiled into every
 # build (owner decision, D-420: PLC writes ship in the first release), and OFF at run time until the node, the device and the
 # tag all say so.
 writes = ["opentag-core/writes", "opentag-api/writes", "opentag-drivers/writes"]
@@ -70,11 +72,15 @@ sha2 = "0.10"
 rand.workspace = true
 rpassword.workspace = true
 tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
+tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["ring"] }   # MIT: as in the data logger
 tiberius = { version = "0.12", default-features = false, features = ["tds73", "rustls"] }
 # `rustls-tls` depends on webpki-roots (the Mozilla CA list, CDLA-Permissive-2.0, which the licence gate ADR-0007 has not
 # accepted). That crate is replaced by an empty list (`[patch.crates-io]` in the workspace Cargo.toml, vendor/webpki-roots-empty) and
 # the sink hands the connector the operating system's trust store or the connection's `ca_file` (D-602)
-mysql_async = { version = "0.36", default-features = false, features = ["minimal", "rustls-tls"] }
+mysql_async = { version = "0.37", default-features = false, features = ["minimal", "rustls-tls"] }
+# Oracle sink (D-828): Oracle's own driver, UPL-1.0 OR Apache-2.0, pure Rust, no Oracle client. Only with the feature `oracle`: it
+# needs Rust 1.89 (the workspace promises 1.85), is a beta, and brings aws-lc (C) with it. The exact version: a beta may change anything
+oracledb = { version = "=26.0.0-beta.7", optional = true }
 # Kafka sink (D-560): a pure-Rust client (MIT OR Apache-2.0), no librdkafka. No compression features: they pull lz4, zstd and snappy
 # (C code and more licences) for a feature the sink does not use. `transport-tls` is rustls 0.23 with ring, as the rest of the node.
 rskafka = { version = "0.6", default-features = false, features = ["transport-tls"] }

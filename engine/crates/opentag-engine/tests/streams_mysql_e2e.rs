@@ -297,12 +297,17 @@ enum Expect {
 }
 
 fn tls_case(name: &str, host: &str, fields: &str, expect: Expect) {
+    tls_case_of("USER", name, host, fields, expect);
+}
+
+/// `user`: the variable of the environment that has the name of the user.
+fn tls_case_of(user: &str, name: &str, host: &str, fields: &str, expect: Expect) {
     let table = format!("streams_e2e_tls_{}", name.replace('-', "_"));
     admin(&format!("DROP TABLE IF EXISTS {table}"));
     admin(&format!(
         "CREATE TABLE {table} (seq BIGINT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(190) NOT NULL UNIQUE, ts DATETIME(3) NOT NULL, value BIGINT) ENGINE=InnoDB"
     ));
-    std::env::set_var("E2E_MYTLS_USER", tls_var("USER"));
+    std::env::set_var("E2E_MYTLS_USER", tls_var(user));
     std::env::set_var("E2E_MYTLS_PASSWORD", tls_var("PASSWORD"));
     let mut node = Node::prepare(&format!("streams-mysql-tls-{name}"), tls_project(&table), false);
     node.add_yaml(&format!(
@@ -377,4 +382,12 @@ fn tls_is_verified_against_a_ca_file_or_the_system_and_trusted_only_on_request()
     tls_case("bad-ca-file", &host, "tls: true, ca_file: '/no/such/ca.pem'", Expect::Refused("ca_file /no/such/ca.pem"));
     // the server accepts this user only over TLS: plain TCP is refused by the server, which is what makes the rows above an encrypted channel
     tls_case("plain-refused", &host, "tls: false", Expect::Refused("access denied"));
+    // a user that the server lets in only with a certificate that its authority signed (D-825)
+    let (certificate, key) = (tls_var("CERTIFICATE"), tls_var("PRIVATE_KEY"));
+    let own = format!("ca_file: '{ca}', certificate: '{certificate}', private_key: '{key}'");
+    tls_case_of("CERTIFICATE_USER", "certificate", &host, &own, Expect::Rows);
+    let none = format!("ca_file: '{ca}'");
+    tls_case_of("CERTIFICATE_USER", "no-certificate", &host, &none, Expect::Refused("access denied"));
+    let mixed = format!("ca_file: '{ca}', certificate: '{ca}', private_key: '{key}'");
+    tls_case_of("CERTIFICATE_USER", "another-key", &host, &mixed, Expect::Refused("with private_key"));
 }

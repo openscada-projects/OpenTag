@@ -1,0 +1,12 @@
+{
+  "document": "node",
+  "expected_error": "tls: true",
+  "semantic": true,
+  "data": {
+    "mqtt": {
+      "host": "broker.example",
+      "certificate": "/etc/opentag/line.pem",
+      "private_key": "/etc/opentag/line.key"
+    }
+  }
+}

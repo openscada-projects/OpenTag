@@ -123,16 +123,11 @@ fn values_decode_as_kepserverex() {
 }
 
 #[test]
-fn a_bad_bcd_word_is_a_decode_error_and_the_driver_has_no_write() {
+fn a_bad_bcd_word_is_a_decode_error() {
     let drv = driver(json!({}));
     let (reqs, _) = plan(&drv, &[("X", "D0D", DType::Uint16)]);
     let Request::Read(r) = &reqs[0] else { panic!() };
     assert!(decode_range(r, &[0x12, 0x3A], &drv.params)[0].1.is_err());
-    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/wire.rs")).unwrap();
-    // write command codes (0x2301 is also an end code, so it is not in this list)
-    for word in ["0x0102", "0x0103", "0x0105", "0x0702"] {
-        assert!(!src.split("#[cfg(test)]").next().unwrap().contains(word), "wire.rs (non-test) names {word}");
-    }
 }
 
 #[test]

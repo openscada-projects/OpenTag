@@ -6523,6 +6523,7 @@
                     "postgres",
                     "mysql",
                     "sqlserver",
+                    "oracle",
                     "kafka",
                     "nats"
                   ]
@@ -6543,6 +6544,13 @@
               "type": "string"
             },
             "description": "the folders below which a `file` connection of the API may write (`streams.file_dirs` in `node.yaml`; since 3.0.0)"
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the kinds of connection that this build of the engine can send to (since 3.3.0). `oracle` is only there in one with the cargo feature of that name; the configuration may have such a connection everywhere"
           }
         }
       },
@@ -6569,6 +6577,7 @@
               "postgres",
               "mysql",
               "sqlserver",
+              "oracle",
               "kafka",
               "nats",
               "file"
@@ -6576,17 +6585,21 @@
           },
           "host": {
             "type": "string",
-            "description": "mqtt, postgres, mysql, sqlserver"
+            "description": "mqtt, postgres, mysql, sqlserver, oracle"
           },
           "port": {
             "type": "integer",
             "minimum": 1,
             "maximum": 65535,
-            "description": "mqtt (1883), postgres (5432), mysql (3306), sqlserver (1433)"
+            "description": "mqtt (1883), postgres (5432), mysql (3306), sqlserver (1433), oracle (1521)"
           },
           "database": {
             "type": "string",
             "description": "postgres, mysql, sqlserver"
+          },
+          "service": {
+            "type": "string",
+            "description": "oracle: the service name (since 3.3.0)"
           },
           "base_url": {
             "type": "string",
@@ -6634,11 +6647,11 @@
           },
           "tls": {
             "type": "boolean",
-            "description": "mqtt, postgres, mysql, sqlserver, kafka, nats"
+            "description": "mqtt, postgres, mysql, sqlserver, oracle, kafka, nats"
           },
           "ca_file": {
             "type": "string",
-            "description": "postgres, mysql, sqlserver, kafka, nats, http (since 3.2.0): a file on the node with the authorities to verify the server with, in the place of those the system trusts"
+            "description": "every kind but file, http, nats and mqtt since 3.2.0: a file on the node with the authorities to verify the server with, in the place of those the system trusts"
           },
           "trust_server_certificate": {
             "type": "boolean",
@@ -6646,11 +6659,11 @@
           },
           "certificate": {
             "type": "string",
-            "description": "http, nats: a PEM file on the node with the certificate the engine shows to the server; together with `private_key` (since 3.2.0)"
+            "description": "every kind but sqlserver, oracle and file: a PEM file on the node with the certificate the engine shows to the server; together with `private_key` (since 3.2.0)"
           },
           "private_key": {
             "type": "string",
-            "description": "http, nats: the file on the node with the key of `certificate`, without a passphrase (since 3.2.0)"
+            "description": "every kind but sqlserver, oracle and file: the file on the node with the key of `certificate`, without a passphrase (since 3.2.0)"
           },
           "timeout_ms": {
             "type": "integer",
@@ -6658,7 +6671,7 @@
           },
           "statement_timeout_ms": {
             "type": "integer",
-            "description": "postgres, mysql, sqlserver"
+            "description": "postgres, mysql, sqlserver, oracle"
           },
           "user": {
             "type": [
@@ -6666,7 +6679,7 @@
               "null"
             ],
             "writeOnly": true,
-            "description": "the user name itself (postgres, mysql, sqlserver, kafka, nats). It is stored apart from the settings and never answered. Left out or empty: the one there is stays; null: it is taken away"
+            "description": "the user name itself (postgres, mysql, sqlserver, oracle, kafka, nats). It is stored apart from the settings and never answered. Left out or empty: the one there is stays; null: it is taken away"
           },
           "password": {
             "type": [
@@ -6674,7 +6687,7 @@
               "null"
             ],
             "writeOnly": true,
-            "description": "the password itself (mqtt, http, postgres, mysql, sqlserver, kafka, nats). It is stored apart from the settings and never answered. Left out or empty: the one there is stays; null: it is taken away"
+            "description": "the password itself (mqtt, http, postgres, mysql, sqlserver, oracle, kafka, nats). It is stored apart from the settings and never answered. Left out or empty: the one there is stays; null: it is taken away"
           },
           "token": {
             "type": [
@@ -6738,6 +6751,7 @@
               "postgres",
               "mysql",
               "sqlserver",
+              "oracle",
               "kafka",
               "nats",
               "file"
@@ -11584,7 +11598,7 @@
   "info": {
     "description": "Admin and configuration API of opentag (contract: api/README.md). Somebody who asks for more than the open routes signs in with a user account (RFC 0005): with a session of `POST /api/v1/login`, or with HTTP Basic. An account has a role for the whole node, or access to some stations (section 13): `x-permission` is what an operation takes of a role, `x-station` what it takes of the latter at one station; without `x-station` they are refused with 403. An operation about a device, a tag or a channel of a station that somebody does not see answers 404, and the lists leave it out.",
     "title": "opentag",
-    "version": "3.4.0"
+    "version": "3.5.0"
   },
   "openapi": "3.1.0",
   "paths": {

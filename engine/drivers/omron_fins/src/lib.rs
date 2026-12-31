@@ -1,9 +1,10 @@
 //! Omron FINS driver for CS1/CJ1/CJ2 CPUs over FINS/UDP and FINS/TCP (D-091), written from
 //! docs/protocols/omron-fins.md. KEPServerEX "Omron FINS Ethernet" address syntax.
 //!
-//! Read-only (ADR-0008): only MEMORY AREA READ (0101), MULTIPLE MEMORY AREA READ (0104) and
-//! CPU UNIT DATA READ (0501) can be framed (`wire::Command`), and every frame is checked again
-//! before it is sent.
+//! Read-only (ADR-0008) but for the write path of RFC 0002: only MEMORY AREA READ (0101), MULTIPLE
+//! MEMORY AREA READ (0104) and CPU UNIT DATA READ (0501) can be framed (`wire::Command`), and every
+//! frame is checked again before it is sent. The write path (`write.rs`, the `writes` feature) has
+//! its own door on the connection (D-827).
 //!
 //! Errors: end codes per the protocol notes §4 (`wire::end_code_is_config`) -> `BlockConfig`
 //! or `Comm`; no reply within `timeout_ms` -> `Comm` (a late reply is dropped by its
@@ -17,6 +18,8 @@ pub mod decode;
 pub mod params;
 pub mod plan;
 pub mod wire;
+#[cfg(feature = "writes")]
+pub mod write;
 
 use opentag_core::net;
 
@@ -115,6 +118,8 @@ pub struct FinsDriver {
     device: Device,
     pub params: FinsParams,
     conn: Option<Conn>,
+    /// The SID of the last request of the connection before (see [`Conn::sid`]).
+    last_sid: u8,
     no_multi: Arc<AtomicBool>,
     /// ranges (by description) the CPU refused for good: never read again
     rejected: HashSet<String>,
@@ -134,6 +139,7 @@ impl FinsDriver {
             params: FinsParams::from_device(device)?,
             device: device.clone(),
             conn: None,
+            last_sid: 0,
             no_multi: no_multi_for(&device.id),
             rejected: HashSet::new(),
             cpu_error_logged: false,
@@ -142,6 +148,13 @@ impl FinsDriver {
 
     pub fn plan_tags<'a>(&self, tags: impl IntoIterator<Item = &'a Tag>) -> Plan {
         plan_tags(&self.params, tags, self.no_multi.clone())
+    }
+
+    /// Let the connection go; whether there was one.
+    fn disconnect(&mut self) -> bool {
+        let conn = self.conn.take();
+        self.last_sid = conn.as_ref().map_or(self.last_sid, |c| c.sid);
+        conn.is_some()
     }
 
     fn timeout(&self) -> Duration {
@@ -183,7 +196,7 @@ impl FinsDriver {
             Ok((end, _, _)) => Err(Failure::Comm(wire::end_code_text(end))),
             Err(ConnError::Timeout) => Err(Failure::Comm(format!("no reply within {ms} ms"))),
             Err(ConnError::Lost(e)) => {
-                self.conn = None;
+                self.disconnect();
                 Err(Failure::Lost(format!("connection lost: {e}")))
             }
             Err(ConnError::Bad(e)) => Err(Failure::Comm(format!("bad reply: {e}"))),
@@ -243,6 +256,11 @@ impl Driver for FinsDriver {
         self.plan_tags(shaped.iter().map(|t| t.as_ref()))
     }
 
+    #[cfg(feature = "writes")]
+    fn as_writer(&mut self) -> Option<&mut dyn opentag_core::writes::Writer> {
+        Some(self)
+    }
+
     fn connected(&self) -> bool {
         self.conn.is_some()
     }
@@ -271,7 +289,8 @@ impl Driver for FinsDriver {
             Transport::Tcp => Conn::tcp(&self.device.host, port, bind, self.route(), p.src_node, self.timeout()).await,
         };
         match opened {
-            Ok(conn) => {
+            Ok(mut conn) => {
+                conn.sid = self.last_sid;
                 debug!(device = %self.device.id, da1 = conn.route.da1, sa1 = conn.route.sa1, tcp = conn.is_tcp(), "omron_fins.connect");
                 self.conn = Some(conn);
                 self.cpu_error_logged = false;
@@ -285,7 +304,7 @@ impl Driver for FinsDriver {
     }
 
     async fn close(&mut self) {
-        if self.conn.take().is_some() {
+        if self.disconnect() {
             debug!(device = %self.device.id, "omron_fins.close");
         }
     }

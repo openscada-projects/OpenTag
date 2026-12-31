@@ -14,12 +14,13 @@
 use std::time::Duration;
 
 use mysql_async::prelude::Queryable;
-use mysql_async::{Conn, Error, OptsBuilder, Params, SslOpts, Value};
+use mysql_async::{ClientIdentity, Conn, Error, OptsBuilder, Params, SslOpts, Value};
 use opentag_core::config::streams::MysqlConnection;
-use opentag_datalogger::sink::ca_file;
+use opentag_tls::{ended, explained, Client};
 use rustls::pki_types::CertificateDer;
 
 use super::sql::{Database, Failure};
+use super::tls::{chain_as_pem, client, key_as_pem};
 use super::{millis, Secrets};
 
 pub struct Mysql(pub MysqlConnection, pub Secrets);
@@ -49,10 +50,14 @@ impl Database for Mysql {
             options = options.pass(Some(self.1.get(name)?));
         }
         if cfg.tls {
-            let ssl = tls_options(cfg.ca_file.as_deref(), cfg.trust_server_certificate, os_roots);
+            let tls = client(&cfg.ca_file, cfg.trust_server_certificate, &cfg.certificate, &cfg.private_key);
+            let ssl = tls_options(&tls, os_roots);
             options = options.ssl_opts(Some(ssl.map_err(|why| format!("mysql: {why}"))?));
         }
-        Conn::new(options).await.map_err(|e| described(&e))
+        Conn::new(options).await.map_err(|e| match cfg.tls {
+            true => explained(described(&e), ended(&e)),
+            false => described(&e),
+        })
     }
 
     async fn control(conn: &mut Conn, sql: &str) -> Result<(), String> {
@@ -115,21 +120,23 @@ fn os_roots() -> Vec<CertificateDer<'static>> {
 /// - else those of the operating system (`os_roots`, a parameter so that a test does not depend on the machine's store).
 ///
 /// The server's name is checked against the connection's `host` unless the certificate is trusted without verification.
-fn tls_options(
-    ca_file: Option<&str>,
-    trust_server_certificate: bool,
-    os_roots: impl FnOnce() -> Vec<CertificateDer<'static>>,
-) -> Result<SslOpts, String> {
-    let ssl = SslOpts::default().with_disable_built_in_roots(true);
-    if trust_server_certificate {
+///
+/// The library gets the certificate that the connection shows as text and not the names of its files (D-825): it would say in
+/// an error what it could not read.
+fn tls_options(tls: &Client, os_roots: impl FnOnce() -> Vec<CertificateDer<'static>>) -> Result<SslOpts, String> {
+    let own = match tls.identity()? {
+        Some((chain, key)) => {
+            Some(ClientIdentity::new(chain_as_pem(&chain).into_bytes().into(), key_as_pem(&key)?.into_bytes().into()))
+        }
+        None => None,
+    };
+    let ssl = SslOpts::default().with_disable_built_in_roots(true).with_client_identity(own);
+    if tls.trust {
         // the library builds a certificate verifier before it knows that it will accept anything, and refuses to build one over an
         // empty store: it is given one authority that signs nothing and is never consulted
         return Ok(ssl.with_danger_accept_invalid_certs(true).with_root_certs(vec![PLACEHOLDER_ROOT.to_vec().into()]));
     }
-    let roots = match ca_file {
-        Some(path) => ca_file::certificates(path)?,
-        None => os_roots(),
-    };
+    let roots = tls.authorities()?.unwrap_or_else(os_roots);
     if roots.is_empty() {
         return Err("the operating system's trust store has no certificate authority to verify the server with (set \
                     ca_file to the authority that signed its certificate)"
@@ -182,26 +189,30 @@ etoGr9CbyyfUzyuDok4CICxXZ4iHlNkK0ws3ElB90V78WAuoSHebidoznaLiKO+G
         CertificateDer::pem_slice_iter(pem.as_bytes()).next().unwrap().unwrap().to_vec()
     }
 
+    fn with(ca_file: &str, trust: bool) -> Client {
+        Client { ca_file: Some(ca_file.into()), trust, ..Client::default() }
+    }
+
     fn never() -> Vec<CertificateDer<'static>> {
         panic!("the operating system's store was read, and this connection does not use it")
     }
 
     #[test]
     fn a_connection_that_trusts_the_server_verifies_nothing_and_reads_no_roots() {
-        let ssl = tls_options(None, true, never).unwrap();
+        let ssl = tls_options(&Client { trust: true, ..Client::default() }, never).unwrap();
         assert!(ssl.accept_invalid_certs());
         assert!(ssl.disable_built_in_roots(), "the library's list is never used");
         // only the placeholder the library needs to build its verifier, and it is a certificate rustls takes
         assert_eq!(ssl.root_certs().len(), 1);
         assert!(rustls::RootCertStore::empty().add(CertificateDer::from(PLACEHOLDER_ROOT)).is_ok());
         // trust wins over nothing else: a ca_file does not even have to exist (the config refuses both together)
-        assert!(tls_options(Some("/no/such/file.pem"), true, never).unwrap().accept_invalid_certs());
+        assert!(tls_options(&with("/no/such/file.pem", true), never).unwrap().accept_invalid_certs());
     }
 
     #[test]
     fn a_connection_verifies_against_the_ca_file_alone_and_not_the_system() {
         let path = file("bundle.pem", format!("{CA_ONE}\n{CA_TWO}").as_bytes());
-        let ssl = tls_options(Some(&path), false, never).unwrap();
+        let ssl = tls_options(&with(&path, false), never).unwrap();
         assert!(!ssl.accept_invalid_certs(), "the server is verified");
         assert!(ssl.disable_built_in_roots());
         assert_eq!(ssl.root_certs().len(), 2, "both authorities of the bundle");
@@ -209,33 +220,33 @@ etoGr9CbyyfUzyuDok4CICxXZ4iHlNkK0ws3ElB90V78WAuoSHebidoznaLiKO+G
         assert_eq!(ssl.root_certs(), &[der_of(CA_ONE).into(), der_of(CA_TWO).into()][..]);
         // one authority in DER form
         let der = file("one.der", &der_of(CA_ONE));
-        assert_eq!(tls_options(Some(&der), false, never).unwrap().root_certs().len(), 1);
+        assert_eq!(tls_options(&with(&der, false), never).unwrap().root_certs().len(), 1);
     }
 
     #[test]
     fn without_a_ca_file_the_operating_systems_authorities_are_the_roots() {
-        let ssl = tls_options(None, false, || vec![CertificateDer::from(der_of(CA_ONE))]).unwrap();
+        let ssl = tls_options(&Client::default(), || vec![CertificateDer::from(der_of(CA_ONE))]).unwrap();
         assert_eq!(ssl.root_certs().len(), 1);
         assert!(!ssl.accept_invalid_certs() && ssl.disable_built_in_roots());
         // an empty store is an error that says what to do, never a connection that trusts nobody and fails later
-        let e = tls_options(None, false, Vec::new).unwrap_err();
+        let e = tls_options(&Client::default(), Vec::new).unwrap_err();
         assert!(e.contains("trust store") && e.contains("ca_file"), "{e}");
     }
 
     #[test]
     fn a_ca_file_that_cannot_be_used_is_an_error_that_names_it() {
-        let e = tls_options(Some("/no/such/ca.pem"), false, never).unwrap_err();
+        let e = tls_options(&with("/no/such/ca.pem", false), never).unwrap_err();
         assert!(e.contains("ca_file /no/such/ca.pem"), "{e}");
         let empty = file("empty.pem", b"");
-        assert!(tls_options(Some(&empty), false, never).unwrap_err().contains("no certificate"));
+        assert!(tls_options(&with(&empty, false), never).unwrap_err().contains("no certificate"));
         let text = file("notes.pem", b"-----BEGIN CERTIFICATE-----\nnot base64 at all!\n-----END CERTIFICATE-----\n");
-        assert!(tls_options(Some(&text), false, never).unwrap_err().contains("ca_file"));
+        assert!(tls_options(&with(&text, false), never).unwrap_err().contains("ca_file"));
         let junk = file("junk.der", b"this is not a certificate");
-        assert!(tls_options(Some(&junk), false, never).unwrap_err().contains("not a certificate"));
+        assert!(tls_options(&with(&junk, false), never).unwrap_err().contains("not a certificate"));
         // a private key is not an authority
         let key =
             file("key.pem", b"-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END PRIVATE KEY-----\n");
-        assert!(tls_options(Some(&key), false, never).unwrap_err().contains("no certificate"));
+        assert!(tls_options(&with(&key, false), never).unwrap_err().contains("no certificate"));
     }
 
     #[test]

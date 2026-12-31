@@ -194,6 +194,30 @@ The page of one device no longer reads all its values every 2 s (2.2 MB at 20,00
 **Solved since:** a tag addition at 200,000 tags read and checked the whole project (2.8 s with no load, D-659). It now reads and checks one
 device, the settings of the others and the tags that alarms and the like name (D-760, D-792); the first change after an import still takes the whole project.
 
+## MQTT when the CPU is short (2026-12-30)
+
+Since D-789 the polling has threads of its own, so with too little CPU the scans stayed on time and the MQTT outbox grew. D-826 made the work behind a message smaller. `tests/stress/mqtt_short_cpu.js`: 2,000 simulator devices of 100 tags
+at 1 s and 20 of 200 tags at 100 ms, published once a second (2,200 polls/s and 2,020 messages/s wanted). The engine, the broker and a number of endless loops share **one** CPU of the machine, 25 s for each run:
+
+```bash
+node tests/stress/mqtt_short_cpu.js engine/target/release/opentag-engine --cpus 0 --busy 6
+```
+
+| Endless loops on the same CPU | Late polls | Messages delivered/s | Outbox during the run |
+|---|---|---|---|
+| 2, before D-826 | 0 | 2,054 | 500 to 1,500 |
+| 2, after | 0 | 1,976 | 0 to 1,000, mostly 0 |
+| 6, before (two runs) | 3,024 and 319 | 121 and 88 | 3,700 → **46,000**, growing |
+| 6, after (two runs) | 0 and 2 | **2,047 and 2,051** | 0 to 1,900, not growing |
+| 7, after | 80 | 1,998 | 0 to 2,100, not growing |
+| 8, after | 31,104 | 1,374 | 1,800 → 20,000, growing |
+| 10, after | 39,771 | 739 | 3,600 → 36,000, growing |
+
+All devices publish at the same moment, so up to 2,000 messages wait at times when nothing is wrong. The engine took 0.57 to 0.59 of a CPU before and 0.36 to 0.39 after (what the MQTT side of it takes went from 0.43 to 0.22). **The polling and MQTT now reach their
+limit together:** an outbox that grows for minutes while `poll_overrun_total` stands still points at the broker or the network and not at the CPU.
+
+With all four CPUs and the load above (everything at once, 60 s, one run each) both versions keep up, and the new one has more room: 2.14 instead of 2.40 CPUs in use, 0.91 instead of 1.17 without clients, 77 instead of 64 REST requests/s, no late poll.
+
 ## What to do with this
 
 - Plan **about 2 KB of RAM per tag** plus about 33 MB, and keep below half of the machine's RAM.

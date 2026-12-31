@@ -71,6 +71,7 @@ Every key is optional and has a default. The keys below are the whole list.
 | `stats_interval_s` | `300` | one `device.stats` INFO line per device (cycle times); `0` = off |
 | `mqtt.host` / `port` | `localhost` / `1883` | broker (8883 with TLS) |
 | `mqtt.tls` / `ca_file` | `false` / `null` | TLS on, and an optional CA bundle; sets `isSecure` in the payload |
+| `mqtt.certificate` / `private_key` | `null` / `null` | with `tls: true`, the PEM files of the certificate the node shows to a broker that asks for one, and of its key ([rules](streams.md#certificates-of-a-connection)) |
 | `mqtt.username` / `password_env` | `null` / `OPENTAG_MQTT_PASSWORD` | user, and the **name** of the env var with the password |
 | `mqtt.client_id` | `null` | `null` = `instance` |
 | `mqtt.qos` / `keepalive_s` | `1` / `30` | |

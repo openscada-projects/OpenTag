@@ -223,11 +223,17 @@ async fn a_connection_is_made_only_by_who_may_and_never_with_a_weaker_check() {
     let over = json!({"copy_of": "_default", "connection": "other"});
     a.post(STREAMS).by("engineer").at(&rev).json(over).await.expect(201);
 
-    // a private authority of the original is not dropped on the way
-    let node = NODE.replace("qos: 1", "qos: 1, ca_file: plant-ca.pem");
+    // the files of the original go along, and a connection that checks the broker in another way is not taken for the same
+    let files = [("ca_file", "plant-ca.pem"), ("certificate", "line.pem"), ("private_key", "line.key")];
+    let of = files.map(|(key, file)| format!("{key}: {file}")).join(", ");
+    let weaker = "\n  other: {type: mqtt, host: broker.example, port: 8883, tls: true, username: edge}\n";
+    let node = NODE
+        .replace("qos: 1", &format!("qos: 1, {of}"))
+        .replace("\n  other: {type: mqtt, host: 192.0.2.30, port: 1883}\n", weaker);
     let (_d, a) = setup_with(json!([device("PLC1", json!({}))]), &node);
-    let refused = a.edit("POST", STREAMS, json!({"copy_of": "_default"})).await.expect(422);
-    assert_eq!(refused["detail"][0]["loc"], json!(["body", "connection"]));
-    assert!(refused["detail"][0]["msg"].as_str().unwrap().contains("mqtt.ca_file"), "{refused}");
-    a.edit("POST", STREAMS, json!({"copy_of": "_default", "connection": "other"})).await.expect(201);
+    a.edit("POST", STREAMS, json!({"copy_of": "_default"})).await.expect(201);
+    let made = a.get("/api/v1/connections/mqtt").by(ADMIN).await.expect(200);
+    for (key, file) in files {
+        assert_eq!(made["settings"][key], file, "{made}");
+    }
 }

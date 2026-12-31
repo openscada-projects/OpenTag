@@ -109,6 +109,20 @@ impl Pg {
         pg
     }
 
+    /// A local cluster that shows a certificate of `ca` and lets a user in over TLS only with one that `ca` signed in the name
+    /// of the user; without TLS connections are trusted.
+    #[allow(dead_code)] // each test file uses part of it
+    pub fn with_certificates(name: &str, ca: &opentag_testkit::pki::Authority) -> Pg {
+        let own = ca.sign("server");
+        let rules = format!("{}.hba", own.certificate);
+        std::fs::write(&rules, "hostnossl all all 127.0.0.1/32 trust\nhostssl all all 127.0.0.1/32 cert\n").unwrap();
+        let settings = format!(
+            "ssl = on\nssl_ca_file = '{}'\nssl_cert_file = '{}'\nssl_key_file = '{}'\nhba_file = '{rules}'",
+            ca.ca_file, own.certificate, own.private_key
+        );
+        Pg::local(name, &settings)
+    }
+
     pub fn dir(&self) -> Option<&PathBuf> {
         match &self.control {
             Control::Local { dir, .. } => Some(dir),

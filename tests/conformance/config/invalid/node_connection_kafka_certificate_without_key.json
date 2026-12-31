@@ -1,0 +1,17 @@
+{
+  "document": "node",
+  "expected_error": "private_key",
+  "semantic": true,
+  "data": {
+    "connections": {
+      "bus": {
+        "type": "kafka",
+        "brokers": [
+          "kafka.example:9093"
+        ],
+        "tls": true,
+        "certificate": "/etc/opentag/line.pem"
+      }
+    }
+  }
+}

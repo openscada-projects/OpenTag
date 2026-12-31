@@ -5,6 +5,22 @@ archives and packages, the desktop installers, the container image and `SHA256SU
 an incompatible change to the config files, the MQTT payload or the admin API needs a new major version.
 Pre-releases (`1.1.0-rc.1`) are marked as such and are not `:latest`.
 
+## Unreleased
+
+- **Client certificates for MQTT, Kafka, PostgreSQL and MySQL/MariaDB:** `certificate` and `private_key` for the connections of streams, for the MQTT output of the node (with Sparkplug B and the
+  witness of a redundant pair) and for the PostgreSQL destination of the data logger ([how](configuration/streams.md#certificates-of-a-connection)). HTTP and NATS had them already.
+- **`ca_file` for the MQTT connections of streams.** A copy of the MQTT output as a stream takes the files along.
+- An MQTT, Kafka or PostgreSQL server that refuses the certificate, or misses one, is reported with what to set.
+- **MQTT keeps up with the polling on a busy computer.** The engine needs a quarter to a third less CPU for the same tags; most of it was saved in the MQTT output. In our test on one CPU shared with six
+  busy programs 3.2.0 delivered about 100 of 2,020 messages a second while the outbox grew; now all of them arrive ([numbers](stress-test.md#mqtt-when-the-cpu-is-short-2026-12-30)). The messages are the same, byte for byte.
+- **Omron FINS tags can be written**, off by default as for every driver: words and single bits of `W`, `H`, `D` and the numbered EM banks, over UDP and TCP
+  ([what is refused](drivers/omron-fins/index.md#writes)). Tested against our own simulator only.
+- **Streams to an Oracle database,** in a build with `--features oracle` only: the released programs do not have it ([how, and why](configuration/streams.md#oracle)). A table by name or a statement of your own,
+  each row once with a key, TLS.
+- The API lists the kinds of connection that a build can send to (`types` of `GET /api/v1/connections`), and the web UI offers those.
+- **Fixed, Omron FINS over UDP with a fixed `local_port`:** a reply that came late, after the connection had been made anew, could be taken for the answer to another request, and a
+  tag then had the value of another one until the next poll.
+
 ## 3.2.0
 
 3.1.0 was tagged but not published, so this release brings what is under [3.1.0](#310) as well. The configuration files, the MQTT payload and the API stay compatible.

@@ -1,0 +1,31 @@
+{
+  "document": "node",
+  "data": {
+    "connections": {
+      "mes": {
+        "type": "oracle",
+        "host": "192.0.2.41",
+        "service": "PLANT",
+        "user_env": "MES_USER"
+      },
+      "mes-all": {
+        "type": "oracle",
+        "host": "oracle.example",
+        "port": 2484,
+        "service": "plant.example.com",
+        "user_env": "MES_USER",
+        "password_env": "MES_PASSWORD",
+        "tls": true,
+        "ca_file": "/etc/opentag/oracle-ca.pem",
+        "statement_timeout_ms": 10000
+      },
+      "mes-local": {
+        "type": "oracle",
+        "host": "127.0.0.1",
+        "service": "FREEPDB1",
+        "user_env": "MES_USER",
+        "tls": false
+      }
+    }
+  }
+}

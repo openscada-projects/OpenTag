@@ -29,6 +29,7 @@ logger:
       user_env: OPENTAG_PG_USER          # names of environment variables
       password_env: OPENTAG_PG_PASSWORD
       tls: true                          # the default; ca_file: /etc/opentag/ca.pem for a private CA
+                                         # certificate: and private_key: for a server that asks for a certificate
     local:
       type: sqlite
       path: data/log.sqlite

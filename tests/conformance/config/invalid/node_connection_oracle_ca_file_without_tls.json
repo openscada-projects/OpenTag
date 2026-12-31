@@ -1,0 +1,17 @@
+{
+  "document": "node",
+  "expected_error": "ca_file",
+  "semantic": true,
+  "data": {
+    "connections": {
+      "mes": {
+        "type": "oracle",
+        "host": "oracle.example",
+        "service": "PLANT",
+        "user_env": "MES_USER",
+        "tls": false,
+        "ca_file": "/etc/opentag/oracle-ca.pem"
+      }
+    }
+  }
+}

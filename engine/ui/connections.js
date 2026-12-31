@@ -20,23 +20,25 @@
   var CA_FILE = { key: "ca_file", control: "text", more: true };
   var TRUST = { key: "trust_server_certificate", control: "check", value: false, more: true };
   // the files are on the node; what is in them never comes here
-  var CERTIFICATES = [CA_FILE, TRUST, { key: "certificate", control: "text", more: true }, { key: "private_key", control: "text", more: true }];
+  var OWN = [{ key: "certificate", control: "text", more: true }, { key: "private_key", control: "text", more: true }];
+  var CERTIFICATES = [CA_FILE, TRUST].concat(OWN);
   function text(key) { return { key: key, control: "text", need: true }; }
   function lines(key) { return { key: key, control: "lines", need: true }; }
   function port(number) { return { key: "port", control: "number", value: String(number), lo: 1, hi: 65535 }; }
   function wait(key, ms) { return { key: key, control: "number", value: String(ms), lo: 100, hi: 600000, more: true }; }
   function tls(on) { return { key: "tls", control: "check", value: on }; }
   function choice(key, options) { return { key: key, control: "select", value: "none", options: options }; }
-  function database(number, more) {
-    return [text("host"), port(number), text("database"), tls(true), USER, PASSWORD_IF_ANY, CA_FILE].concat(more, wait("statement_timeout_ms", 30000));
+  function database(number, more, name) {
+    return [text("host"), port(number), text(name || "database"), tls(true), USER, PASSWORD_IF_ANY, CA_FILE].concat(more, wait("statement_timeout_ms", 30000));
   }
   var KINDS = {
-    mqtt: [text("host"), port(1883), tls(false), USERNAME, PASSWORD_IF_ANY, { key: "client_id", control: "text", more: true }],
+    mqtt: [text("host"), port(1883), tls(false), USERNAME, PASSWORD_IF_ANY, CA_FILE].concat(OWN, { key: "client_id", control: "text", more: true }),
     http: [text("base_url"), choice("auth", ["none", "bearer_env", "basic_env"]), Object.assign({ need: true }, USERNAME), TOKEN, PASSWORD].concat(CERTIFICATES, wait("timeout_ms", 5000)),
-    postgres: database(5432, []),
-    mysql: database(3306, [TRUST]),
+    postgres: database(5432, OWN),
+    mysql: database(3306, [TRUST].concat(OWN)),
     sqlserver: database(1433, [TRUST]),
-    kafka: [lines("brokers"), tls(false), choice("sasl", ["none", "plain", "scram_sha_256", "scram_sha_512"]), USER, PASSWORD, CA_FILE, wait("timeout_ms", 10000)],
+    oracle: database(1521, [], "service"),
+    kafka: [lines("brokers"), tls(false), choice("sasl", ["none", "plain", "scram_sha_256", "scram_sha_512"]), USER, PASSWORD, CA_FILE].concat(OWN, wait("timeout_ms", 10000)),
     nats: [lines("servers"), tls(false), choice("auth", ["none", "token_env", "user_env"]), TOKEN, USER, PASSWORD].concat(CERTIFICATES, wait("timeout_ms", 5000)),
     file: [text("directory")],
   };
@@ -44,7 +46,7 @@
   var LOGIN = { none: [], bearer_env: ["token"], token_env: ["token"], basic_env: ["username", "password"], user_env: ["user", "password"] };
   var LOGINS = ["token", "user", "username", "password"];
   var PORTS = { plain: "1883", tls: "8883" };
-  var DATABASES = ["postgres", "mysql", "sqlserver"];         // they have the same hints
+  var DATABASES = ["postgres", "mysql", "sqlserver", "oracle"];         // they have the same hints
 
   function encrypted(v) { return !!v.tls || /tls:\/\//.test(v.servers || "") || /^\s*https:/.test(v.base_url || ""); }
   // Has the field a meaning with the values `v` of the others?
@@ -215,8 +217,10 @@
           var all = r[0], one = r[1];
           self.cd.revision = all.revision || ""; self.cd.dirs = all.file_dirs || [];
           self.cd.names = (all.connections || []).map(function (c) { return c.name; });
+          // a kind that this build of the engine cannot send to is not offered; one that is there already can still be changed
+          if (all.types) self.cd.types = d.types.filter(function (kind) { return all.types.indexOf(kind) !== -1; });
           if (one) { self.cd.revision = one.revision || ""; self.cdFill(one.type, one.settings || {}, one.secrets || {}); }
-          else if (d.types.length === 1) self.cdFillNew(d.types[0]);
+          else if (self.cd.types.length === 1) self.cdFillNew(self.cd.types[0]);
         }).catch(function (e) { if (mine === self._opened) self.cd.general = [e.message]; }).then(function () {
           if (mine !== self._opened) return;
           self.cd.ready = true;

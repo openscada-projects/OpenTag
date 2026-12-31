@@ -243,11 +243,15 @@ impl Link {
 
 /// The settings of an MQTT connection as a link takes them.
 pub(super) fn mqtt_settings(name: &str, connection: &MqttConnection, instance: &str) -> MqttCfg {
-    let MqttConnection { host, port, tls, username, password_env, client_id } = connection.clone();
+    let MqttConnection { host, port, tls, username, password_env, ca_file, certificate, private_key, client_id } =
+        connection.clone();
     MqttCfg {
         host,
         port: i64::from(port),
         tls,
+        ca_file,
+        certificate,
+        private_key,
         username,
         password_env,
         client_id: Some(client_id.unwrap_or_else(|| format!("{instance}-{name}"))),

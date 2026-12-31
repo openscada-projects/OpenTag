@@ -5,12 +5,15 @@
 //!
 //! A second test is about a **named table** (D-684): the INSERT that OpenTag writes, with every type of field.
 //!
+//! A third is about a server that knows its users by their certificates (D-825).
+//!
 //! Ignored in the ordinary test run because it needs a server (see `logger_pg_e2e.rs` for how CI provides one).
 
 #![cfg(unix)]
 
 use std::time::Duration;
 
+use opentag_testkit::pki::Authority;
 use serde_json::json;
 
 mod common;
@@ -41,6 +44,33 @@ fn project() -> serde_json::Value {
                  "statement": format!("INSERT INTO {TABLE} (key, ts, value) VALUES ($1, $2::timestamptz, $3::bigint) ON CONFLICT (key) DO NOTHING"),
                  "params": ["_key", "ts", "value"]},
         "delivery": {"retry": {"initial_ms": 100, "max_ms": 500}}}]})
+}
+
+#[test]
+#[ignore = "needs the PostgreSQL server programs (CI job: data logger against PostgreSQL)"]
+fn a_stream_logs_in_with_a_certificate() {
+    let (ca, other) = (Authority::new(), Authority::new());
+    let server = Pg::with_certificates("streams-mtls", &ca);
+    server.query(&format!("CREATE TABLE {TABLE} (seq bigserial, key text PRIMARY KEY, ts timestamptz, value bigint)"));
+    let connection = |own: Option<opentag_testkit::pki::Signed>| {
+        let own = own.map(|own| (own.certificate, own.private_key)).unzip();
+        json!({"type": "postgres", "host": server.host, "port": server.port, "database": server.database,
+               "user_env": "E2E_PG_CERT_USER", "ca_file": ca.ca_file, "certificate": own.0, "private_key": own.1})
+    };
+    let mut node = Node::prepare("streams-pg-mtls", project(), false);
+    node.set_env("E2E_PG_CERT_USER", "postgres");
+    let connections = json!({"hist": connection(Some(ca.sign("postgres"))), "no-certificate": connection(None),
+                             "stranger": connection(Some(other.sign("postgres")))});
+    node.add_yaml(&format!("connections: {connections}\n"));
+    node.start();
+    until("rows in the database", 60, || number(&server, &format!("SELECT count(*) FROM {TABLE}")) >= 5);
+    assert!(node.try_connection("hist").0);
+    for name in ["no-certificate", "stranger"] {
+        let (works, why) = node.try_connection(name);
+        eprintln!("{name}: {why}");
+        assert!(!works && why.contains("certificate"), "{name}: {why}");
+    }
+    node.stop();
 }
 
 /// A node with that project and a connection `hist` to the server, not started.
