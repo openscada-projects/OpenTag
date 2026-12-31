@@ -82,11 +82,21 @@ fn send(sender: &dyn Sender) -> Result<(), SendError> {
     sender.send(&Item::sample("p", b"x"), &serde_json::from_value(sink).unwrap())
 }
 
+/// The words about a certificate that has run out have the time in them, `verification time 1798678057`, and how long ago that was,
+/// `(189218857 seconds ago)`: two attempts that are the same differ when a second begins between them.
+fn without_the_clock(why: &str) -> String {
+    let words: Vec<&str> = why.split(' ').collect();
+    let of_the_clock =
+        |i: usize| words[..i].ends_with(&["verification", "time"]) || words[i + 1..].starts_with(&["seconds"]);
+    let kept = words.iter().enumerate().filter(|(i, _)| !of_the_clock(*i));
+    kept.map(|(_, word)| *word).collect::<Vec<_>>().join(" ")
+}
+
 /// Neither the test of the connection nor a message gets through, for the same reason; the message waits.
 fn refused(sender: &dyn Sender) -> String {
     let probed = sender.probe(LIMIT).expect_err("the test of the connection finds it");
     match send(sender) {
-        Err(SendError::Retry(why)) => assert_eq!(why, probed),
+        Err(SendError::Retry(why)) => assert_eq!(without_the_clock(&why), without_the_clock(&probed)),
         other => panic!("the message has to wait: {other:?}"),
     }
     probed
